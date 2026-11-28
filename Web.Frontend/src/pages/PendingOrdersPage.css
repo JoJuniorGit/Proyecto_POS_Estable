@@ -266,10 +266,6 @@
   margin-left: auto;
 }
 
-:root .ppo-load-more {
-  min-width: 180px;
-}
-
 :root .ppo-cancel-icon {
   width: 48px;
   height: 48px;

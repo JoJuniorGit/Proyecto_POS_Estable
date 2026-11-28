@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -23,6 +24,7 @@ public partial class CreditReceivablesViewModel
     public ObservableCollection<PaidReceivableClientItemDto> PaidDebts { get; } = new();
     public ObservableCollection<PaidReceivablePaymentItemClientDto> PaidPayments { get; } = new();
     public ObservableCollection<PaymentMethodDto> PaidMethods { get; } = new();
+    public ObservableCollection<PageNumberItem> PaidPageNumbers { get; } = new();
 
     [ObservableProperty] private bool _isPaidSelected;
     [ObservableProperty] private bool _isPaidLoading;
@@ -37,6 +39,9 @@ public partial class CreditReceivablesViewModel
     [ObservableProperty] private int _paidPageSize = 25;
     [ObservableProperty] private int _paidTotalCount;
     [ObservableProperty] private bool _paidHasMore;
+    [ObservableProperty] private int _paidTotalPages;
+    [ObservableProperty] private string _paidPageSummary = "Página 0 de 0 (0 deudas)";
+    [ObservableProperty] private string _paidTargetPageInput = "1";
     [ObservableProperty] private string? _settledNotice;
     [ObservableProperty] private bool _showViewPaidLink;
 
@@ -49,14 +54,8 @@ public partial class CreditReceivablesViewModel
 
     public bool IsPaidInvoiceMode => !IsPaidPaymentMode;
 
-    public string PaidPageLabel
-    {
-        get
-        {
-            int pages = PaidPageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(PaidTotalCount / (double)PaidPageSize));
-            return $"Página {Math.Min(PaidPage, pages)} de {pages} · {PaidTotalCount} deudas";
-        }
-    }
+    /// <summary>Backwards-compatible alias for the catalog-style summary used by the footer.</summary>
+    public string PaidPageLabel => PaidPageSummary;
 
     public string PaidDebtsCountDisplay => PaidSummary.PaidDebtsCount.ToString("N0");
 
@@ -68,9 +67,13 @@ public partial class CreditReceivablesViewModel
 
     public string PaidAverageDaysDisplay => PaidSummary.AverageDaysDisplay;
 
-    public bool CanPaidPreviousPage => PaidPage > 1 && !IsPaidLoading;
+    public bool CanPaidFirst => !IsPaidLoading && PaidPage > 1 && PaidTotalPages > 1;
 
-    public bool CanPaidNextPage => PaidHasMore && !IsPaidLoading;
+    public bool CanPaidPreviousPage => !IsPaidLoading && PaidPage > 1 && PaidTotalPages > 1;
+
+    public bool CanPaidNextPage => !IsPaidLoading && PaidPage < PaidTotalPages && PaidTotalPages > 1;
+
+    public bool CanPaidLast => !IsPaidLoading && PaidPage < PaidTotalPages && PaidTotalPages > 1;
 
     public bool CanTimelinePrevious => _timelineNavigationIndex > 0;
 
@@ -96,24 +99,60 @@ public partial class CreditReceivablesViewModel
     partial void OnPaidPageChanged(int value)
     {
         OnPropertyChanged(nameof(PaidPageLabel));
-        OnPropertyChanged(nameof(CanPaidPreviousPage));
-        OnPropertyChanged(nameof(CanPaidNextPage));
+        NotifyPaidNavigationChanged();
     }
 
     partial void OnPaidTotalCountChanged(int value)
     {
         OnPropertyChanged(nameof(PaidPageLabel));
-        OnPropertyChanged(nameof(CanPaidNextPage));
+        NotifyPaidNavigationChanged();
     }
 
-    partial void OnPaidHasMoreChanged(bool value) => OnPropertyChanged(nameof(CanPaidNextPage));
+    partial void OnPaidTotalPagesChanged(int value) => NotifyPaidNavigationChanged();
+
+    partial void OnPaidPageSizeChanged(int value) => UpdatePaidPagination();
+
+    partial void OnPaidPageSummaryChanged(string value) => OnPropertyChanged(nameof(PaidPageLabel));
+
+    partial void OnPaidHasMoreChanged(bool value) => NotifyPaidNavigationChanged();
 
     partial void OnIsPaidLoadingChanged(bool value)
     {
-        OnPropertyChanged(nameof(CanPaidPreviousPage));
-        OnPropertyChanged(nameof(CanPaidNextPage));
+        NotifyPaidNavigationChanged();
         OnPropertyChanged(nameof(ShowPaidEmptyState));
         OnPropertyChanged(nameof(ShowPaidPaymentsEmptyState));
+    }
+
+    private void NotifyPaidNavigationChanged()
+    {
+        OnPropertyChanged(nameof(CanPaidFirst));
+        OnPropertyChanged(nameof(CanPaidPreviousPage));
+        OnPropertyChanged(nameof(CanPaidNextPage));
+        OnPropertyChanged(nameof(CanPaidLast));
+    }
+
+    private void UpdatePaidPagination()
+    {
+        PaidTotalPages = PaginationSupport.ComputeTotalPages(PaidTotalCount, PaidPageSize);
+        if (PaidTotalPages > 0 && PaidPage > PaidTotalPages)
+        {
+            PaidPage = PaidTotalPages;
+        }
+
+        if (PaidPage <= 0)
+        {
+            PaidPage = 1;
+        }
+
+        PaidPageSummary = PaginationSupport.BuildPageSummary(
+            PaidPage,
+            PaidTotalPages,
+            PaidTotalCount,
+            IsPaidPaymentMode ? "abono" : "deuda",
+            IsPaidPaymentMode ? "abonos" : "deudas");
+        PaidTargetPageInput = PaidPage.ToString(CultureInfo.InvariantCulture);
+        PaginationSupport.UpdatePageNumbers(PaidPageNumbers, PaidPage, PaidTotalPages);
+        NotifyPaidNavigationChanged();
     }
 
     partial void OnPaidSummaryChanged(PaidReceivablesSummaryClientDto value)
@@ -215,6 +254,54 @@ public partial class CreditReceivablesViewModel
     }
 
     [RelayCommand]
+    private async Task PaidFirstPageAsync()
+    {
+        if (!CanPaidFirst) return;
+        PaidPage = 1;
+        await EnsurePaidLoadedAsync();
+    }
+
+    [RelayCommand]
+    private async Task PaidLastPageAsync()
+    {
+        if (!CanPaidLast) return;
+        PaidPage = PaidTotalPages;
+        await EnsurePaidLoadedAsync();
+    }
+
+    [RelayCommand]
+    private async Task PaidGoToPageAsync(int page)
+    {
+        if (page < 1 || page > PaidTotalPages || page == PaidPage) return;
+        PaidPage = page;
+        await EnsurePaidLoadedAsync();
+    }
+
+    [RelayCommand]
+    private async Task SubmitPaidGoToPageAsync()
+    {
+        if (int.TryParse(PaidTargetPageInput, out int target) && PaidTotalPages > 0)
+        {
+            int clamped = Math.Clamp(target, 1, PaidTotalPages);
+            if (clamped != PaidPage)
+            {
+                PaidPage = clamped;
+                await EnsurePaidLoadedAsync();
+            }
+            else
+            {
+                PaidTargetPageInput = PaidPage.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+        else
+        {
+            PaidTargetPageInput = PaidPage > 0
+                ? PaidPage.ToString(CultureInfo.InvariantCulture)
+                : "1";
+        }
+    }
+
+    [RelayCommand]
     private async Task GoToPaidAsync()
     {
         SettledNotice = null;
@@ -295,9 +382,11 @@ public partial class CreditReceivablesViewModel
                     PaidPayments.Add(item);
                 }
 
-                PaidSummary = result.Summary;
-                PaidTotalCount = result.TotalCount;
-                PaidHasMore = result.HasMore;
+                if (ApplyPaidResult(result.TotalCount, result.Page, result.PageSize, result.HasMore, result.Summary))
+                {
+                    await EnsurePaidLoadedAsync();
+                    return;
+                }
             }
             else
             {
@@ -309,9 +398,11 @@ public partial class CreditReceivablesViewModel
                     PaidDebts.Add(item);
                 }
 
-                PaidSummary = result.Summary;
-                PaidTotalCount = result.TotalCount;
-                PaidHasMore = result.HasMore;
+                if (ApplyPaidResult(result.TotalCount, result.Page, result.PageSize, result.HasMore, result.Summary))
+                {
+                    await EnsurePaidLoadedAsync();
+                    return;
+                }
             }
         }
         catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
@@ -326,6 +417,39 @@ public partial class CreditReceivablesViewModel
         {
             if (generation == _paidLoadGeneration) IsPaidLoading = false;
         }
+    }
+
+    /// <summary>
+    /// Publishes the paid page state and reports whether the requested page fell out of range
+    /// (the caller reloads the clamped page). Filters reset the page before loading.
+    /// </summary>
+    private bool ApplyPaidResult(
+        int totalCount,
+        int? page,
+        int? pageSize,
+        bool hasMore,
+        PaidReceivablesSummaryClientDto summary)
+    {
+        PaidSummary = summary;
+        PaidTotalCount = totalCount;
+        PaidHasMore = hasMore;
+        if (pageSize.HasValue && pageSize.Value > 0)
+        {
+            PaidPageSize = pageSize.Value;
+        }
+
+        int serverPage = page.HasValue ? Math.Max(1, page.Value) : PaidPage;
+        int totalPages = PaginationSupport.ComputeTotalPages(PaidTotalCount, PaidPageSize);
+        if (totalPages > 0 && serverPage > totalPages)
+        {
+            PaidPage = totalPages;
+            UpdatePaidPagination();
+            return true;
+        }
+
+        PaidPage = serverPage;
+        UpdatePaidPagination();
+        return false;
     }
 
     private PaidReceivablesFilterClientDto BuildPaidFilter() => new()

@@ -368,19 +368,15 @@
 
 .credit-paid-state--error { color: #B91C1C; }
 
-.credit-paid-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.credit-paid-pagination-bar {
   padding: 10px 14px;
-  background: #FAFAFA;
+  background: var(--bg-primary);
   border-top: 1px solid var(--border-color);
-  color: var(--text-muted);
-  font-size: 0.72rem;
 }
 
-.credit-paid-pagination > div { display: flex; gap: 6px; }
+.credit-paid-pagination-bar .pagination-container {
+  margin-top: 0;
+}
 
 .credit-paid-alert {
   display: flex;

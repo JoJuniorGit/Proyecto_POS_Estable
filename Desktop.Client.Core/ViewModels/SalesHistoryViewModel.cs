@@ -13,6 +13,7 @@ using Desktop.Client.Services;
 using Core.DTOs;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
+using Desktop.Client.Presentation;
 
 namespace Desktop.Client.ViewModels;
 
@@ -121,6 +122,14 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     {
         get => _isDetailOpen;
         set => SetProperty(ref _isDetailOpen, value);
+    }
+
+    private OrderDetailDrawerModel? _detailModel;
+    /// <summary>Proyección completa que consume el slide-over compartido (Historial y Pedidos).</summary>
+    public OrderDetailDrawerModel? DetailModel
+    {
+        get => _detailModel;
+        set => SetProperty(ref _detailModel, value);
     }
 
     private decimal _totalUsdForThePeriod;
@@ -397,6 +406,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
         NotifyInvoiceNavigationCanExecute();
         LoadSelectedSaleDetailsWithDebounceAsync(_value).SafeFireAndForget("SalesHistoryViewModel.SelectedSaleDetails");
+        RefreshDetailModel();
     }
 
     /// <summary>Índice de la venta inspeccionada dentro de la página actual (-1 si no hay selección).</summary>
@@ -637,6 +647,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
             IsDetailDebouncing = false;
             IsDetailFetching = true;
+            RefreshDetailModel();
 
             var _detail = await _salesService.GetSaleHistoryDetailAsync(_saleId, _token);
 
@@ -654,6 +665,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
                 DetailTotalBsS = _detail.TotalBsS;
                 DetailSubtotalBsS = _detail.Items.Sum(_i => _i.SubtotalBsS);
                 IsDetailFetching = false;
+                RefreshDetailModel();
             });
         }
         catch (OperationCanceledException)
@@ -670,6 +682,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
                     ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
                     DetailSubtotalBsS = 0;
                     IsDetailFetching = false;
+                    RefreshDetailModel();
                 });
             }
         }
@@ -681,6 +694,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         IsDetailFetching = false;
         DetailErrorMessage = null;
         IsDetailOpen = false;
+        DetailModel = null;
         DetailAppliedRate = 0;
         DetailTotalUSD = 0;
         DetailTotalBsS = 0;
@@ -691,6 +705,30 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             ReplaceCollection(SelectedSaleItems, Array.Empty<SaleItemHistoryDto>());
             ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
         });
+    }
+
+    /// <summary>
+    /// Rebuilds the shared drawer projection from the current selection, headers, items, payments
+    /// and loading/error state. Called after every mutation so the control stays a dumb renderer.
+    /// </summary>
+    private void RefreshDetailModel()
+    {
+        if (SelectedSale is null)
+        {
+            DetailModel = null;
+            return;
+        }
+
+        DetailModel = OrderDetailProjection.FromCompletedSale(
+            SelectedSale,
+            SelectedSaleItems,
+            SelectedSalePayments,
+            DetailAppliedRate,
+            DetailTotalUSD,
+            DetailTotalBsS,
+            IsDetailDebouncing || IsDetailFetching,
+            IsDetailFetching ? "Obteniendo datos..." : "Cargando detalles...",
+            DetailErrorMessage);
     }
 
     private static void ReplaceCollection<T>(ObservableCollection<T> _target, IEnumerable<T> _source)

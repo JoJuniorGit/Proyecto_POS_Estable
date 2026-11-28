@@ -102,8 +102,12 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- POS-UI-843: sin scroll global. Las filas fijas (header, KPIs y pestañas) quedan
-             compactas y la fila * aloja la subsección activa con scroll interno propio. -->
+        <!-- Scroll general de la sección: la lista de movimientos ya no scrollea dentro de la
+             grilla; el encabezado, KPIs, pestañas, tarjetas y filas comparten un único scroll. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      HorizontalContentAlignment="Stretch"
+                      Focusable="False">
         <Grid Margin="24">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>   <!-- Header -->
@@ -864,7 +868,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
@@ -971,7 +975,7 @@
                               VerticalAlignment="Stretch"
                               RowHeight="{Binding MovementGridRowHeight}"
                               ColumnHeaderHeight="{Binding MovementGridColumnHeaderHeight}"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                   Background="#FFFFFF"
                                   RowBackground="#FFFFFF"
                                   BorderThickness="0"
@@ -1176,6 +1180,7 @@
 
                 </Grid>
             </Grid>
+        </ScrollViewer>
 
         <!-- 8.201 (S1): apertura dual de caja (fondo Bs.S + USD). Overlay solo sin sesión. -->
         <Border Background="#66000000"

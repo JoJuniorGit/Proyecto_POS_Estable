@@ -220,6 +220,9 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
 
     partial void OnSessionSearchTextChanged(string value) => ApplySessionFilter();
 
+    [RelayCommand]
+    private void ClearSessionSearch() => SessionSearchText = string.Empty;
+
     partial void OnIsCreatePanelOpenChanged(bool value) => NotifyStateChanged();
 
     partial void OnSelectedCreateScopeTypeChanged(StockCountScopeOption value)

@@ -36,7 +36,7 @@ public class PendingOrdersClaimTests : IDisposable
             .Setup(s => s.GetCurrentRateAsync())
             .ReturnsAsync((50m, (DateTime?)null));
         _salesServiceMock
-            .Setup(s => s.GetPendingSalesPagedAsync(It.IsAny<int>(), It.IsAny<int>()))
+            .Setup(s => s.GetPendingSalesPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
             .ReturnsAsync((sales, sales.Length));
         _paymentServiceMock
             .Setup(s => s.GetActiveMethodsAsync())

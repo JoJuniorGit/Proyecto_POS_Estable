@@ -4,6 +4,7 @@ import {
   getDeliveryNoteBlob,
   getPendingPickupsPage,
 } from '../services/pendingPickupApi';
+import { resolvePaginationState } from '../services/api';
 import { formatNumberEs, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -22,8 +23,10 @@ import {
   Printer,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import Pagination from '../components/ui/Pagination';
 import PartialDeliveryModal from '../components/pending/PartialDeliveryModal';
 import { computeProgress } from '../utils/deliveryProgress';
+import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import './PendingPickupsPage.css';
 
@@ -94,56 +97,71 @@ function PendingPickupsPageContent() {
   const [isPrinting, setIsPrinting] = useState(false);
   const isMobile = useMediaQuery('(max-width: 768px)');
 
-  // 8.14-N1: paginación de UI — página actual (offset) y si hay más para el botón "Ver más".
-  const PAGE_SIZE = 200;
-  const [hasMore, setHasMore] = useState(false);
-  const [pageOffset, setPageOffset] = useState(0);
+  // S2: server-side pagination at 25/page; the badge reflects the whole filtered total.
+  const PAGE_SIZE = 25;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const requestIdRef = React.useRef(0);
+  const debouncedSearch = useDebounce(searchQuery, 300);
+
+  // S5: apply the debounced search and reset to page 1 in the same state batch.
+  useEffect(() => {
+    setAppliedSearch(debouncedSearch.trim());
+    setCurrentPage(1);
+  }, [debouncedSearch]);
 
   const loadPickups = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      const { items, totalCount } = await getPendingPickupsPage({ limit: PAGE_SIZE, offset: 0 });
+      const { items, totalCount: total } = await getPendingPickupsPage({
+        limit: PAGE_SIZE,
+        offset: (currentPage - 1) * PAGE_SIZE,
+        search: appliedSearch,
+      });
+      if (requestId !== requestIdRef.current) return null;
+
+      const pagination = resolvePaginationState(total, currentPage, PAGE_SIZE);
+      setTotalCount(pagination.totalCount);
+      setTotalPages(pagination.totalPages);
+
+      if (pagination.currentPage !== currentPage) {
+        setCurrentPage(pagination.currentPage);
+        return null;
+      }
+
       const loadedItems = items || [];
       setPickups(loadedItems);
-      setPageOffset(loadedItems.length);
-      setHasMore(totalCount > loadedItems.length);
       setSelectedPickup((currentPickup) => {
         if (!currentPickup) return currentPickup;
         return loadedItems.find((item) => item.saleId === currentPickup.saleId) || null;
       });
       return loadedItems;
     } catch (err) {
+      if (requestId !== requestIdRef.current) return null;
       console.error('[PendingPickupsPage] Error cargando retiros pendientes:', err);
       setError('No se pudieron cargar los pedidos pendientes por retirar.');
       return null;
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
+  }, [currentPage, appliedSearch]);
+
+  const handlePageChange = useCallback((page) => {
+    setExpandedSaleId(null);
+    setCurrentPage(page);
   }, []);
 
-  // 8.14-N1: carga la siguiente página y la agrega a la lista ("Ver más").
-  const loadMore = useCallback(async () => {
-    if (loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const { items, totalCount } = await getPendingPickupsPage({ limit: PAGE_SIZE, offset: pageOffset });
-      if (items.length > 0) {
-        setPickups(prev => [...(prev || []), ...items]);
-        setPageOffset(prev => prev + items.length);
-      }
-      setHasMore(totalCount > pageOffset + items.length);
-    } catch (err) {
-      console.error('[PendingPickupsPage] Error cargando más retiros:', err);
-      setError('No se pudieron cargar más pedidos pendientes.');
-    } finally {
-      setLoading(false);
-    }
-  }, [loading, pageOffset]);
+  useEffect(() => {
+    // Wait for the debounced search to be applied to page 1 before requesting.
+    if (appliedSearch !== debouncedSearch.trim()) return;
+    loadPickups();
+  }, [loadPickups, appliedSearch, debouncedSearch]);
 
   useEffect(() => {
-    loadPickups();
     const handlePickupsUpdate = () => loadPickups();
     window.addEventListener('pendingPickupsUpdated', handlePickupsUpdate);
     return () => window.removeEventListener('pendingPickupsUpdated', handlePickupsUpdate);
@@ -152,15 +170,6 @@ function PendingPickupsPageContent() {
   const toggleExpand = (id) => {
     setExpandedSaleId((prev) => (prev === id ? null : id));
   };
-
-  const filteredPickups = pickups.filter((item) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const inv = (item.invoiceNumber || item.saleId || '').toString();
-    const name = (item.customerName || '').toLowerCase();
-    const cedula = (item.customerCedula || '').toLowerCase();
-    return inv.includes(q) || name.includes(q) || cedula.includes(q);
-  });
 
   const handleConfirmPickupClick = (pickup, shouldPrefillPending = false) => {
     setError(null);
@@ -244,7 +253,7 @@ function PendingPickupsPageContent() {
         </div>
 
         <div className="pending-orders-bcv-badge ppk-bcv-badge">
-          Mercancía en Custodia: <span className="ppk-bcv-count">{filteredPickups.length} {filteredPickups.length === 1 ? 'Pedido' : 'Pedidos'}</span>
+          Mercancía en Custodia: <span className="ppk-bcv-count">{totalCount} {totalCount === 1 ? 'Pedido' : 'Pedidos'}</span>
         </div>
       </div>
 
@@ -300,7 +309,7 @@ function PendingPickupsPageContent() {
           <Loader2 size={40} className="spin color-primary mb-4 mx-auto" />
           <p>Cargando pedidos pendientes por retirar...</p>
         </div>
-      ) : filteredPickups.length === 0 ? (
+      ) : pickups.length === 0 ? (
         <div className="card p-5 text-center text-muted ppk-empty-card">
           <ShoppingBag size={48} className="mx-auto mb-3 text-muted opacity-50" />
           <h3 className="font-bold text-lg mb-1 ppk-empty-title">No hay mercancía pendiente por retirar</h3>
@@ -324,7 +333,7 @@ function PendingPickupsPageContent() {
                 </tr>
               </thead>
               <tbody>
-                {filteredPickups.map((pickup) => {
+                {pickups.map((pickup) => {
                   const isExpanded = expandedSaleId === pickup.saleId;
 
                   return (
@@ -445,7 +454,7 @@ function PendingPickupsPageContent() {
           {/* ── 3B. VISTA MÓVIL ── */}
           {isMobile && (
           <div className="pending-mobile-view">
-            {filteredPickups.map((pickup) => {
+            {pickups.map((pickup) => {
               const isExpanded = expandedSaleId === pickup.saleId;
 
               return (
@@ -548,20 +557,14 @@ function PendingPickupsPageContent() {
           </div>
           )}
 
-          {/* 8.14-N1: botón "Ver más" para paginar la cola sin perder las ya cargadas. */}
-          {hasMore && (
-            <div className="text-center mt-3 mb-1">
-              <button
-                type="button"
-                className="btn btn-outline flex-align-center gap-2 mx-auto ppk-load-more"
-                onClick={loadMore}
-                disabled={loading}
-              >
-                {loading ? <Loader2 size={16} className="animate-spin" /> : <ChevronDown size={16} />}
-                {loading ? 'Cargando...' : 'Ver más retiros'}
-              </button>
-            </div>
-          )}
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalCount={totalCount}
+            onPageChange={handlePageChange}
+            loading={loading}
+            itemLabel="retiros"
+          />
         </>
       )}
 

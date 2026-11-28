@@ -71,15 +71,6 @@ public partial class SalesHistoryView : UserControl
         e.Handled = true;
     }
 
-    private void DetailBackdrop_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (DataContext is SalesHistoryViewModel vm && vm.IsDetailOpen)
-        {
-            vm.CloseDetailCommand.Execute(null);
-            e.Handled = true;
-        }
-    }
-
     private void FilterFlyoutPanel_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.NewValue is true)

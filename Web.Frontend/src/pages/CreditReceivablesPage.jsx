@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import RoleGuard from '../navigation/RoleGuard';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
@@ -9,7 +9,9 @@ import {
   getCreditReceivables,
   getCreditSaleReceipt,
 } from '../services/creditApi';
+import { resolvePaginationState } from '../services/api';
 import Modal from '../components/ui/Modal';
+import Pagination from '../components/ui/Pagination';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
 import CreditReturnModal from '../components/credit/CreditReturnModal';
@@ -79,6 +81,19 @@ function CreditReceivablesPageContent() {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const debouncedSearch = useDebounce(searchQuery, 300);
 
+  // S3/S5: server-side page of 25 with filter changes resetting to page 1.
+  const pageSize = 25;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    setAppliedSearch(debouncedSearch.trim());
+    setCurrentPage(1);
+  }, [debouncedSearch]);
+
   const [successMessage, setSuccessMessage] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [activeSection, setActiveSection] = useState('pending');
@@ -95,35 +110,58 @@ function CreditReceivablesPageContent() {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const loadList = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setLoadError(null);
     try {
       const result = await getCreditReceivables({
         status: status === 'Todas las pendientes' ? null : (status === 'En mora' ? 'Vencida' : status),
         overdueOnly,
-        search: debouncedSearch,
+        search: appliedSearch,
+        page: currentPage,
+        pageSize,
       });
-      setItems(result?.items || []);
+      if (requestId !== requestIdRef.current) return [];
+
+      const loadedItems = result?.items || [];
+      const pagination = resolvePaginationState(
+        result?.totalCount ?? loadedItems.length,
+        currentPage,
+        pageSize
+      );
+      setTotalCount(pagination.totalCount);
+      setTotalPages(pagination.totalPages);
       setTotals({
         totalOpenUSD: Number(result?.totalOpenUSD || 0),
         totalOverdueUSD: Number(result?.totalOverdueUSD || 0),
         openCount: Number(result?.openCount || 0),
         todayRate: Number(result?.todayRate || 0),
       });
-      return result?.items || [];
+
+      // S5: clamp an out-of-range page after the reload (the new page refetches).
+      if (pagination.currentPage !== currentPage) {
+        setCurrentPage(pagination.currentPage);
+        return null;
+      }
+
+      setItems(loadedItems);
+      return loadedItems;
     } catch (err) {
+      if (requestId !== requestIdRef.current) return [];
       console.error('[CreditReceivablesPage] Error al cargar la cartera CxC:', err);
       setLoadError(err?.message || 'No se pudo cargar la cartera de cuentas por cobrar.');
       setItems([]);
       return [];
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
-  }, [status, overdueOnly, debouncedSearch]);
+  }, [status, overdueOnly, appliedSearch, currentPage]);
 
   useEffect(() => {
+    // Wait for the debounced search to be applied to page 1 before requesting.
+    if (appliedSearch !== debouncedSearch.trim()) return;
     loadList();
-  }, [loadList]);
+  }, [loadList, appliedSearch, debouncedSearch]);
 
   const overdueAlert = hasOverdueAlert(totals.totalOverdueUSD);
 
@@ -131,6 +169,21 @@ function CreditReceivablesPageContent() {
     setSearchQuery('');
     setStatus('Todas las pendientes');
     setOverdueOnly(false);
+    setCurrentPage(1);
+  };
+
+  const handleStatusChange = (value) => {
+    setStatus(value);
+    setCurrentPage(1);
+  };
+
+  const handleOverdueChange = (checked) => {
+    setOverdueOnly(checked);
+    setCurrentPage(1);
+  };
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
   };
 
   const handlePaymentSuccess = async (result) => {
@@ -139,7 +192,8 @@ function CreditReceivablesPageContent() {
     const loadedItems = await loadList();
     setPaidRefreshKey((current) => current + 1);
     const settled = Boolean(rowBeingPaid)
-      && !(loadedItems || []).some((item) => item.receivableId === rowBeingPaid.receivableId);
+      && Array.isArray(loadedItems)
+      && !loadedItems.some((item) => item.receivableId === rowBeingPaid.receivableId);
     setSettledNotice(settled
       ? `Factura ${invoiceLabel(rowBeingPaid)} saldada al 100%. Disponible en Deudas Pagadas.`
       : null);
@@ -312,7 +366,7 @@ function CreditReceivablesPageContent() {
             id="credit-status-filter"
             className="form-select"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => handleStatusChange(e.target.value)}
             aria-label="Estado de la obligación"
           >
             {RECEIVABLE_STATUS_OPTIONS.map((option) => (
@@ -326,7 +380,7 @@ function CreditReceivablesPageContent() {
             id="credit-overdue-filter"
             type="checkbox"
             checked={overdueOnly}
-            onChange={(e) => setOverdueOnly(e.target.checked)}
+            onChange={(e) => handleOverdueChange(e.target.checked)}
           />
           Solo en mora
         </label>
@@ -533,6 +587,15 @@ function CreditReceivablesPageContent() {
               </div>
             ))}
           </div>
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalCount={totalCount}
+            onPageChange={handlePageChange}
+            loading={isLoading}
+            itemLabel="deudas"
+          />
         </>
       )}
 

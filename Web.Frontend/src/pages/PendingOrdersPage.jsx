@@ -1,21 +1,24 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getPendingSalesPage, completeSale, addPaymentsBatchToHoldSale, cancelSale, claimSale, releaseSale } from '../services/salesApi';
+import { resolvePaginationState } from '../services/api';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useAuth } from '../context/AuthContext';
 import CheckoutModal from '../components/checkout/CheckoutModal';
 import EditSaleModal from '../components/pos/EditSaleModal';
 import SuccessScreen from '../components/checkout/SuccessScreen';
 import Modal from '../components/ui/Modal';
+import Pagination from '../components/ui/Pagination';
 import PendingOrderDesktopRow from '../components/pending/PendingOrderDesktopRow';
 import PendingOrderMobileCard from '../components/pending/PendingOrderMobileCard';
 import { formatNumberEs } from '../utils/formatters';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
+import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
-import { Search, Loader2, Clock, ChevronDown, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import { normalizeRole } from '../navigation/roleViews';
 import './PendingOrdersPage.css';
@@ -67,54 +70,72 @@ function PendingOrdersPageContent() {
   const [selectedSaleForCheckout, setSelectedSaleForCheckout] = useState(null);
   const [selectedSaleForEdit, setSelectedSaleForEdit] = useState(null);
 
-  const pageSize = 200;
+  const pageSize = 25;
   const isMobile = useMediaQuery('(max-width: 768px)');
-  const [hasMore, setHasMore] = useState(false);
-  const [pageOffset, setPageOffset] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const requestIdRef = useRef(0);
+  const debouncedSearch = useDebounce(searchQuery, 300);
+
+  // S1/S5: the debounced search is applied together with the page reset so the
+  // filter transition issues a single request for page 1.
+  useEffect(() => {
+    setAppliedSearch(debouncedSearch.trim());
+    setCurrentPage(1);
+  }, [debouncedSearch]);
 
   const loadPendingData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      const { items, totalCount } = await getPendingSalesPage({ limit: pageSize, offset: 0 });
+      const { items, totalCount: total } = await getPendingSalesPage({
+        limit: pageSize,
+        offset: (currentPage - 1) * pageSize,
+        search: appliedSearch,
+      });
+      if (requestId !== requestIdRef.current) return;
+
+      const pagination = resolvePaginationState(total, currentPage, pageSize);
+      setTotalCount(pagination.totalCount);
+      setTotalPages(pagination.totalPages);
+
+      // S5: an out-of-range page is clamped after the reload and refetched.
+      if (pagination.currentPage !== currentPage) {
+        setCurrentPage(pagination.currentPage);
+        return;
+      }
+
       setSales(items || []);
-      setPageOffset(items?.length || 0);
-      setHasMore(totalCount > (items?.length || 0));
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       console.error(err);
       setError('No se pudieron cargar los pedidos guardados.');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, []);
+  }, [currentPage, appliedSearch]);
 
   const controller = useMemo(
     () => createHoldOrderLockController({ claimSale, releaseSale, reload: loadPendingData, onError: setError }),
     [loadPendingData, setError]
   );
 
-  const loadMore = useCallback(async () => {
-    if (loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const { items, totalCount } = await getPendingSalesPage({ limit: pageSize, offset: pageOffset });
-      if (items.length > 0) {
-        setSales(prev => [...(prev || []), ...items]);
-        setPageOffset(prev => prev + items.length);
-      }
-      setHasMore(totalCount > pageOffset + items.length);
-    } catch (err) {
-      console.error(err);
-      setError('No se pudieron cargar más pedidos.');
-    } finally {
-      setLoading(false);
-    }
-  }, [loading, pageOffset]);
+  const handlePageChange = useCallback((page) => {
+    setExpandedSaleId(null);
+    setSelectedSaleId(null);
+    setCurrentPage(page);
+  }, []);
 
   useEffect(() => {
+    // Wait for the debounced search to be applied to page 1 before requesting.
+    if (appliedSearch !== debouncedSearch.trim()) return;
     loadPendingData();
+  }, [loadPendingData, appliedSearch, debouncedSearch]);
 
+  useEffect(() => {
     const handleRefreshSignal = () => loadPendingData();
     window.addEventListener('onHoldSalesUpdated', handleRefreshSignal);
 
@@ -199,15 +220,6 @@ function PendingOrdersPageContent() {
     }
   };
 
-  const filteredSales = sales.filter(s => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    const customerName = s.customer?.name?.toLowerCase() || '';
-    const customerRif = s.customer?.cedulaOrRif?.toLowerCase() || '';
-    const saleIdStr = s.id.toString();
-    return customerName.includes(q) || customerRif.includes(q) || saleIdStr.includes(q);
-  });
-
   return (
     <div className="pending-orders-container">
       {/* ── 1. Encabezado Adaptativo ── */}
@@ -278,9 +290,13 @@ function PendingOrdersPageContent() {
           <Loader2 size={40} className="spin color-primary mb-4 mx-auto" />
           <p>Cargando pedidos guardados...</p>
         </div>
-      ) : filteredSales.length === 0 ? (
+      ) : sales.length === 0 ? (
         <div className="card p-5 text-center text-muted">
-          <p className="ppo-faded">No hay pedidos en espera pendientes.</p>
+          <p className="ppo-faded">
+            {searchQuery.trim()
+              ? 'No hay pedidos que coincidan con la búsqueda.'
+              : 'No hay pedidos en espera pendientes.'}
+          </p>
         </div>
       ) : (
         <>
@@ -297,7 +313,7 @@ function PendingOrdersPageContent() {
                 </tr>
               </thead>
               <tbody>
-                {filteredSales.map((sale) => (
+                {sales.map((sale) => (
                   <PendingOrderDesktopRow
                     key={sale.id}
                     sale={sale}
@@ -318,7 +334,7 @@ function PendingOrdersPageContent() {
           {/* ── 3B. VISTA MÓVIL (DISEÑO DE TARJETAS / CARD LAYOUT - OPCIÓN B) ── */}
           {isMobile && (
           <div className="pending-mobile-view">
-            {filteredSales.map((sale) => (
+            {sales.map((sale) => (
               <PendingOrderMobileCard
                 key={sale.id}
                 sale={sale}
@@ -335,19 +351,14 @@ function PendingOrdersPageContent() {
           </div>
           )}
 
-          {hasMore && (
-            <div className="text-center mt-3 mb-1">
-              <button
-                type="button"
-                className="btn btn-outline flex-align-center gap-2 mx-auto ppo-load-more"
-                onClick={loadMore}
-                disabled={loading}
-              >
-                {loading ? <Loader2 size={16} className="animate-spin" /> : <ChevronDown size={16} />}
-                {loading ? 'Cargando...' : 'Ver más pedidos'}
-              </button>
-            </div>
-          )}
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalCount={totalCount}
+            onPageChange={handlePageChange}
+            loading={loading}
+            itemLabel="pedidos"
+          />
         </>
       )}
 

@@ -21,6 +21,8 @@ import {
   getReceivableStatementPdf,
 } from '../../services/creditApi';
 import { saveReceiptBlob } from './receipts';
+import { resolvePaginationState } from '../../services/api';
+import Pagination from '../ui/Pagination';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -98,7 +100,6 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
   const [mode, setMode] = useState('invoice');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
   const pageSize = 25;
 
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -131,18 +132,25 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
       const result = mode === 'invoice'
         ? await getPaidReceivables(filter, signal)
         : await getPaidReceivablePayments(filter, signal);
-      setItems(result?.items || []);
+      const nextTotal = Number(result?.totalCount || 0);
+      const pagination = resolvePaginationState(nextTotal, page, pageSize);
       setSummary(result?.summary || EMPTY_SUMMARY);
-      setTotal(Number(result?.totalCount || 0));
-      setHasMore(Boolean(result?.hasMore));
-      onCountChange?.(Number(result?.totalCount || 0));
+      setTotal(pagination.totalCount);
+      onCountChange?.(pagination.totalCount);
+
+      // S5: clamp an out-of-range page after the reload (the new page refetches).
+      if (pagination.currentPage !== page) {
+        setPage(pagination.currentPage);
+        return;
+      }
+
+      setItems(result?.items || []);
     } catch (err) {
       if (err?.name === 'AbortError') return;
       setError(err?.message || 'No se pudo cargar el historial de deudas pagadas.');
       setItems([]);
       setSummary(EMPTY_SUMMARY);
       setTotal(0);
-      setHasMore(false);
     } finally {
       setLoading(false);
     }
@@ -428,13 +436,16 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
           </div>
         )}
 
-        <footer className="credit-paid-pagination">
-          <span>Página {Math.min(page, totalPages)} de {totalPages} · {total} deudas</span>
-          <div>
-            <button type="button" className="btn btn-outline btn-sm" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft size={14} /> Anterior</button>
-            <button type="button" className="btn btn-outline btn-sm" disabled={!hasMore || loading} onClick={() => setPage((current) => current + 1)}>Siguiente <ChevronRight size={14} /></button>
-          </div>
-        </footer>
+        <div className="credit-paid-pagination-bar">
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            totalCount={total}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel={mode === 'invoice' ? 'deudas' : 'abonos'}
+          />
+        </div>
       </section>
 
       {timelineOpen && (

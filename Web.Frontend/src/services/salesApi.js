@@ -147,11 +147,20 @@ export async function getCheckoutPreview(saleId, exchangeRate, payments) {
 }
 
 /**
- * 8.14-N1: página de ventas OnHold con totalCount (paginación de UI "ver más").
+ * S1: server-side page of OnHold sales. The backend filters by sale id, customer
+ * name and customer cedula/RIF before counting, so `totalCount` matches the whole
+ * search-filtered dataset instead of the current page.
+ * @param {{limit?: number, offset?: number, search?: string}} [options]
  * @returns {Promise<{items: Array, totalCount: number}>}
  */
-export async function getPendingSalesPage({ limit = 200, offset = 0 } = {}) {
-  const { data, totalCount } = await api.getWithMeta(`/api/sales/pending?limit=${limit}&offset=${offset}`);
+export async function getPendingSalesPage({ limit = 200, offset = 0, search = '' } = {}) {
+  const params = [`limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`];
+  const searchTerm = typeof search === 'string' ? search.trim() : '';
+  if (searchTerm) {
+    params.push(`search=${encodeURIComponent(searchTerm)}`);
+  }
+
+  const { data, totalCount } = await api.getWithMeta(`/api/sales/pending?${params.join('&')}`);
   return { items: Array.isArray(data) ? data : [], totalCount };
 }
 

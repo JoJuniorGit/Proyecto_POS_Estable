@@ -15,7 +15,7 @@ namespace Desktop.Client.ViewModels;
 /// servidor; la UI solo filtra, presenta alertas de mora y orquesta abonos, anulación, devolución
 /// y comprobantes. El dinero se muestra en USD y Bs.S a la tasa del día sin recalcular políticas.
 /// </summary>
-public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
+public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, IDisposable
 {
     private const string AllStatuses = "Todas las pendientes";
     private const string DefaultCustomerFilterNote = "Busque por cliente, cédula/RIF o factura.";
@@ -25,12 +25,14 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
     private int _loadGeneration;
+    private int? _reloadPage;
 
     public CreditReceivablesViewModel(
         ISalesService salesService,
         IPaymentService paymentService,
         IDialogService dialogService,
         UserSession? userSession = null)
+        : base(PaginationSupport.DefaultPageSize, "obligación", "obligaciones")
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _paymentService = paymentService ?? throw new ArgumentNullException(nameof(paymentService));
@@ -59,6 +61,7 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasOverdueAlert))]
     [NotifyPropertyChangedFor(nameof(OverdueAlertMessage))]
     [NotifyPropertyChangedFor(nameof(OverdueNote))]
+    [NotifyPropertyChangedFor(nameof(OpenCountSubtitle))]
     private decimal _totalOverdueUSD;
 
     [ObservableProperty]
@@ -88,9 +91,10 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
     {
         get
         {
-            var overdue = Receivables.Count(item => item.IsOverdue);
-            var onTime = Receivables.Count(item => item.IsOpen && !item.IsOverdue);
-            return $"{overdue} {(overdue == 1 ? "vencida" : "vencidas")} · {onTime} al día";
+            // The KPI is a server total; it must not be derived from the current page rows.
+            string obligations = OpenCount == 1 ? "obligación abierta" : "obligaciones abiertas";
+            string mora = HasOverdueAlert ? "con mora activa" : "sin mora activa";
+            return $"{OpenCount} {obligations} · {mora}";
         }
     }
 
@@ -110,8 +114,29 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
     /// <summary>Seam de pruebas para no abrir procesos externos al verificar comprobantes.</summary>
     public Func<byte[], string, Task> ReceiptOpener { get; set; }
 
-    partial void OnIsLoadingChanged(bool value) => NotifyDerivedPresentation();
+    protected override bool IsPaginationBusy => IsLoading;
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        NotifyDerivedPresentation();
+        NotifyPaginationBusyChanged();
+    }
+
     partial void OnHasLoadedChanged(bool value) => NotifyDerivedPresentation();
+
+    partial void OnSearchQueryChanged(string value) => ResetPendingPage();
+
+    partial void OnSelectedStatusChanged(string value) => ResetPendingPage();
+
+    partial void OnOverdueOnlyChanged(bool value) => ResetPendingPage();
+
+    private void ResetPendingPage()
+    {
+        if (CurrentPage > 1 || TotalPages > 0)
+        {
+            CurrentPage = 1;
+        }
+    }
 
     private void OnMonetaryProfileChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -129,9 +154,15 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(OverdueNote));
     }
 
-    public async Task EnsureLoadedAsync()
+    public Task EnsureLoadedAsync() => LoadPageAsync(CurrentPage);
+
+    protected override async Task LoadPageAsync(int page)
     {
         if (_userSession != null && !_userSession.IsLoggedIn) return;
+
+        int requestedPage = TotalPages > 0
+            ? PaginationSupport.ClampPage(page, TotalPages)
+            : Math.Max(1, page);
 
         int generation = ++_loadGeneration;
         IsLoading = true;
@@ -140,8 +171,17 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
 
         try
         {
-            var result = await _salesService.GetCreditReceivablesAsync(BuildFilter());
+            var result = await _salesService.GetCreditReceivablesAsync(BuildFilter(requestedPage));
             if (generation != _loadGeneration) return;
+
+            int totalCount = Math.Max(0, result.TotalCount);
+            int totalPages = PaginationSupport.ComputeTotalPages(totalCount, PageSize);
+            int appliedPage = PaginationSupport.ClampPage(result.Page ?? requestedPage, totalPages);
+            if (totalPages > 0 && appliedPage != requestedPage)
+            {
+                // S3/S5: the filtered set shrank; clamp only after the server response.
+                _reloadPage = appliedPage;
+            }
 
             Receivables.Clear();
             foreach (var item in result.Items)
@@ -154,6 +194,8 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
             OpenCount = result.OpenCount;
             TodayRate = result.TodayRate;
             HasLoaded = true;
+            ApplyPagination(appliedPage, totalCount);
+            ReconcileSelectionAfterLoad();
             NotifyDerivedPresentation();
 
             // El contador de la subseccion Pagadas debe estar vivo desde la primera carga.
@@ -169,25 +211,49 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (generation == _loadGeneration) IsLoading = false;
+            if (generation == _loadGeneration)
+            {
+                IsLoading = false;
+                var reloadPage = _reloadPage;
+                _reloadPage = null;
+                if (reloadPage.HasValue)
+                {
+                    await EnsureLoadedAsync();
+                }
+            }
         }
     }
 
-    private CreditReceivablesFilterClientDto BuildFilter() => new()
+    private void ReconcileSelectionAfterLoad()
+    {
+        if (SelectedReceivable is null) return;
+        if (!Receivables.Any(item => item.ReceivableId == SelectedReceivable.ReceivableId))
+        {
+            SelectedReceivable = null;
+        }
+    }
+
+    private CreditReceivablesFilterClientDto BuildFilter(int page) => new()
     {
         CustomerId = null,
         Status = string.Equals(SelectedStatus, AllStatuses, StringComparison.Ordinal)
             ? null
             : string.Equals(SelectedStatus, "En mora", StringComparison.Ordinal) ? "Vencida" : SelectedStatus,
         OverdueOnly = OverdueOnly,
-        Search = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim()
+        Search = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim(),
+        Page = Math.Max(1, page),
+        PageSize = PageSize
     };
 
     [RelayCommand]
     public Task RefreshAsync() => EnsureLoadedAsync();
 
     [RelayCommand]
-    public Task ApplyFiltersAsync() => EnsureLoadedAsync();
+    public Task ApplyFiltersAsync()
+    {
+        CurrentPage = 1;
+        return EnsureLoadedAsync();
+    }
 
     [RelayCommand]
     public async Task ClearFiltersAsync()
@@ -195,6 +261,7 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
         SearchQuery = string.Empty;
         SelectedStatus = AllStatuses;
         OverdueOnly = false;
+        CurrentPage = 1;
         await EnsureLoadedAsync();
     }
 
@@ -213,9 +280,12 @@ public partial class CreditReceivablesViewModel : ObservableObject, IDisposable
 
         try
         {
+            // El diálogo de abono necesita todas las obligaciones abiertas del cliente, no una página.
             var book = await _salesService.GetCreditReceivablesAsync(new CreditReceivablesFilterClientDto
             {
-                CustomerId = row.CustomerId
+                CustomerId = row.CustomerId,
+                Page = 1,
+                PageSize = 200
             });
             var openReceivables = book.Items.Where(item => item.IsOpen).ToList();
             var methods = (await _paymentService.GetActiveMethodsAsync()).ToList();

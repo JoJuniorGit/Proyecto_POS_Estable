@@ -75,6 +75,14 @@ export function buildCreditReceivablesQuery(filter = {}) {
     parts.push(`search=${encodeURIComponent(search)}`);
   }
 
+  if (filter.page) {
+    parts.push(`page=${encodeURIComponent(filter.page)}`);
+  }
+
+  if (filter.pageSize) {
+    parts.push(`pageSize=${encodeURIComponent(filter.pageSize)}`);
+  }
+
   return `/api/sales/credit-receivables${parts.length > 0 ? `?${parts.join('&')}` : ''}`;
 }
 

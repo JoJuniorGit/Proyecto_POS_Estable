@@ -18,6 +18,8 @@ public partial class EditSaleDialog : Window
     public EditSaleDialog()
     {
         InitializeComponent();
+        double maxHeight = Math.Max(480, SystemParameters.WorkArea.Height * 0.86);
+        MaxHeight = maxHeight;
         DataContext = _viewModel;
         _viewModel.CloseRequested += OnViewModelCloseRequested;
         Closed += OnWindowClosed;

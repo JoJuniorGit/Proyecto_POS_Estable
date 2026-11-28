@@ -20,167 +20,29 @@
 
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
-            <Style x:Key="PaidCardStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="12"/>
-            </Style>
+            <Style x:Key="PaidCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
 
-            <Style x:Key="PaidKpiCardStyle" TargetType="Border" BasedOn="{StaticResource PaidCardStyle}">
-                <Setter Property="Padding" Value="0"/>
-            </Style>
+            <Style x:Key="PaidKpiCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseKpiCardStyle}"/>
 
-            <Style x:Key="PaidKpiAccentStyle" TargetType="Border">
-                <Setter Property="Width" Value="4"/>
-                <Setter Property="HorizontalAlignment" Value="Left"/>
-                <Setter Property="CornerRadius" Value="12,0,0,12"/>
-            </Style>
+            <Style x:Key="PaidKpiAccentStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseKpiAccentStyle}"/>
 
-            <Style x:Key="PaidColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource SettingsTableHeaderStyle}">
-                <Setter Property="FontSize" Value="10.5"/>
-                <Setter Property="Padding" Value="12,10"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            </Style>
+            <Style x:Key="PaidColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
-            <Style x:Key="PaidRightColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource PaidColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Right"/>
-            </Style>
+            <Style x:Key="PaidRightColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
 
-            <Style x:Key="PaidCenterColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource PaidColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            </Style>
+            <Style x:Key="PaidCenterColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
 
-            <Style x:Key="PaidRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource SettingsTableRowStyle}">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="Transparent"/>
-                <Setter Property="BorderThickness" Value="0"/>
-            </Style>
+            <Style x:Key="PaidRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
-            <Style x:Key="PaidCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource SettingsTableCellStyle}">
-                <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            </Style>
+            <Style x:Key="PaidCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}"/>
 
-            <Style x:Key="PaidSegmentButtonStyle" TargetType="Button">
-                <Setter Property="Height" Value="28"/>
-                <Setter Property="Padding" Value="12,0"/>
-                <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="Foreground" Value="#475569"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="FontSize" Value="11.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="SegmentBorder"
-                                    Background="{TemplateBinding Background}"
-                                    CornerRadius="6"
-                                    Padding="{TemplateBinding Padding}"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SegmentBorder" Property="Background" Value="#FFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
+            <Style x:Key="PaidSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSegmentedTabStyle}"><Setter Property="Height" Value="34"/><Setter Property="Padding" Value="14,0"/></Style>
 
-            <Style x:Key="PaidChipButtonStyle" TargetType="Button">
-                <Setter Property="Height" Value="28"/>
-                <Setter Property="Padding" Value="10,0"/>
-                <Setter Property="Background" Value="#F8FAFC"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#475569"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Margin" Value="0,0,6,0"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="ChipBorder" Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="999"
-                                    Padding="{TemplateBinding Padding}"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="ChipBorder" Property="Background" Value="#F5F3FF"/>
-                                    <Setter TargetName="ChipBorder" Property="BorderBrush" Value="#DDD6FE"/>
-                                    <Setter Property="Foreground" Value="#6D28D9"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
+            <Style x:Key="PaidChipButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSecondaryButtonStyle}"><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="11.5"/></Style>
 
-            <Style x:Key="PaidSoftPrimaryButtonStyle" TargetType="Button">
-                <Setter Property="Height" Value="30"/>
-                <Setter Property="Padding" Value="10,0"/>
-                <Setter Property="Background" Value="#F5F3FF"/>
-                <Setter Property="BorderBrush" Value="#DDD6FE"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#6D28D9"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="SoftBorder" Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="7"
-                                    Padding="{TemplateBinding Padding}"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SoftBorder" Property="Background" Value="#6D28D9"/>
-                                    <Setter TargetName="SoftBorder" Property="BorderBrush" Value="#6D28D9"/>
-                                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                                </Trigger>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="SoftBorder" Property="Opacity" Value="0.55"/>
-                                    <Setter Property="Cursor" Value="Arrow"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
+            <Style x:Key="PaidSoftPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"><Setter Property="Height" Value="34"/><Setter Property="Padding" Value="14,0"/></Style>
 
-            <Style x:Key="PaidInputFrameStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="8"/>
-                <Setter Property="Height" Value="38"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                        <Setter Property="BorderBrush" Value="#6D28D9"/>
-                        <Setter Property="BorderThickness" Value="1.5"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
+            <Style x:Key="PaidInputFrameStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseSearchFrameStyle}"/>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -228,7 +90,7 @@
                                     Command="{Binding ClearPaidSearchCommand}"
                                     Style="{StaticResource SettingsBareButtonStyle}"
                                     Width="24" Height="24" Margin="0,0,4,0"
-                                    FontSize="15" Foreground="#64748B"/>
+                                    FontSize="15" Foreground="#475569"/>
                         </Grid>
                     </Border>
 
@@ -238,7 +100,7 @@
                                 <ColumnDefinition Width="42"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Desde" FontSize="10.5" Foreground="#64748B"
+                            <TextBlock Grid.Column="0" Text="Desde" FontSize="10.5" Foreground="#475569"
                                        VerticalAlignment="Center" Margin="10,0,0,0"/>
                             <DatePicker Grid.Column="1" Height="34" BorderThickness="0" Background="Transparent"
                                         AutomationProperties.AutomationId="CreditReceivablesPaid_From"
@@ -253,7 +115,7 @@
                                 <ColumnDefinition Width="42"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Hasta" FontSize="10.5" Foreground="#64748B"
+                            <TextBlock Grid.Column="0" Text="Hasta" FontSize="10.5" Foreground="#475569"
                                        VerticalAlignment="Center" Margin="10,0,0,0"/>
                             <DatePicker Grid.Column="1" Height="34" BorderThickness="0" Background="Transparent"
                                         AutomationProperties.AutomationId="CreditReceivablesPaid_To"
@@ -378,7 +240,7 @@
                 <Grid>
                     <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#16A34A"/>
                     <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="DEUDAS PAGADAS" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="DEUDAS PAGADAS" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
                         <TextBlock Text="{Binding PaidDebtsCountDisplay}" FontSize="22" FontWeight="Bold"
                                    Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
                         <TextBlock Text="✓ 100% saldadas" FontSize="11" Foreground="#15803D" Margin="0,2,0,0"/>
@@ -390,10 +252,10 @@
                 <Grid>
                     <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#6D28D9"/>
                     <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="COBRADO REAL (USD)" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="COBRADO REAL (USD)" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
                         <TextBlock Text="{Binding PaidCollectedUsdDisplay}" FontSize="22" FontWeight="Bold"
                                    Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="{Binding PaidCollectedLocalDisplay}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"
+                        <TextBlock Text="{Binding PaidCollectedLocalDisplay}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"
                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
                     </StackPanel>
                 </Grid>
@@ -403,10 +265,10 @@
                 <Grid>
                     <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#0284C7"/>
                     <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="ABONOS REGISTRADOS" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="ABONOS REGISTRADOS" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
                         <TextBlock Text="{Binding PaidPaymentsCountDisplay}" FontSize="22" FontWeight="Bold"
                                    Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="Pagos/cuotas aplicados" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                        <TextBlock Text="Pagos/cuotas aplicados" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -415,10 +277,10 @@
                 <Grid>
                     <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#64748B"/>
                     <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="TIEMPO PROM. DE PAGO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="TIEMPO PROM. DE PAGO" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
                         <TextBlock Text="{Binding PaidAverageDaysDisplay}" FontSize="22" FontWeight="Bold"
                                    Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="Emisión → cancelación" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                        <TextBlock Text="Emisión → cancelación" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -439,7 +301,7 @@
                               AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
                               SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
                               HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#F1F5F9" VerticalGridLinesBrush="Transparent"
+                              HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
                               RowHeight="56" VirtualizingStackPanel.IsVirtualizing="True"
                               VirtualizingStackPanel.VirtualizationMode="Recycling"
                               ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -453,7 +315,7 @@
                                     <DataTemplate>
                                         <StackPanel Margin="12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding InvoiceDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
-                                            <TextBlock Text="{Binding SaleId, StringFormat='Venta #{0}'}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding SaleId, StringFormat='Venta #{0}'}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -474,7 +336,7 @@
                                             <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
                                                            Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
@@ -488,7 +350,7 @@
                                             <TextBlock Text="{Binding PaidAtDisplay, StringFormat='Pagada: {0}'}"
                                                        FontSize="12" FontWeight="SemiBold" Foreground="#15803D"/>
                                             <TextBlock Text="{Binding IssuedAtDisplay, StringFormat='Emisión: {0}'}"
-                                                       FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                       FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -503,7 +365,7 @@
                                                 <TextBlock Text="{Binding PaymentsLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#5B21B6"/>
                                             </Border>
                                             <TextBlock Text="{Binding PaymentMethodsSummary}" FontSize="10.5"
-                                                       Foreground="#64748B" Margin="0,3,0,0"
+                                                       Foreground="#475569" Margin="0,3,0,0"
                                                        TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -517,7 +379,7 @@
                                         <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding TotalPaidUsdDisplay}" FontSize="13" FontWeight="Bold"
                                                        Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding TotalPaidLocalDisplay}" FontSize="11" Foreground="#64748B"
+                                            <TextBlock Text="{Binding TotalPaidLocalDisplay}" FontSize="11" Foreground="#475569"
                                                        HorizontalAlignment="Right" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"
                                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
                                         </StackPanel>
@@ -533,7 +395,7 @@
                                             <Border Background="#DCFCE7" CornerRadius="999" Padding="8,3">
                                                 <TextBlock Text="● Pagada" FontSize="10.5" FontWeight="SemiBold" Foreground="#15803D"/>
                                             </Border>
-                                            <TextBlock Text="{Binding SettledOnTimeLabel}" FontSize="10" Foreground="#64748B" Margin="0,3,0,0"/>
+                                            <TextBlock Text="{Binding SettledOnTimeLabel}" FontSize="10" Foreground="#475569" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -567,7 +429,7 @@
                               AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
                               SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
                               HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#F1F5F9" VerticalGridLinesBrush="Transparent"
+                              HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
                               RowHeight="56" VirtualizingStackPanel.IsVirtualizing="True"
                               VirtualizingStackPanel.VirtualizationMode="Recycling"
                               ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -582,7 +444,7 @@
                                         <StackPanel Margin="12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding PaidAtDisplay}" FontSize="11.5" FontWeight="SemiBold"
                                                        Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding CashierName}" FontSize="10.5" Foreground="#64748B" Margin="0,2,0,0"
+                                            <TextBlock Text="{Binding CashierName}" FontSize="10.5" Foreground="#475569" Margin="0,2,0,0"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -604,7 +466,7 @@
                                             <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
                                                            Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
@@ -632,7 +494,7 @@
                                         <StackPanel Margin="12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding PaymentMethodName}" FontSize="11.5" FontWeight="SemiBold"
                                                        Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding ReferenceDisplay}" FontSize="10.5" Foreground="#64748B"
+                                            <TextBlock Text="{Binding ReferenceDisplay}" FontSize="10.5" Foreground="#475569"
                                                        Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -647,7 +509,7 @@
                                             <TextBlock Text="{Binding AmountPaidDisplay}" FontSize="12" FontWeight="Bold"
                                                        Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
                                             <TextBlock Text="{Binding ExchangeRateDisplay, StringFormat='Tasa: {0}'}"
-                                                       FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Right"
+                                                       FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right"
                                                        Margin="0,2,0,0"
                                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
                                         </StackPanel>
@@ -687,7 +549,7 @@
                             <materialDesign:PackIcon Kind="CheckCircleOutline" Width="30" Height="30"
                                                      Foreground="#CBD5E1" HorizontalAlignment="Center"/>
                             <TextBlock Text="No hay deudas pagadas para los filtros seleccionados."
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#64748B"
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
                                        Margin="0,8,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Border>
@@ -697,24 +559,74 @@
                             <materialDesign:PackIcon Kind="ReceiptTextRemoveOutline" Width="30" Height="30"
                                                      Foreground="#CBD5E1" HorizontalAlignment="Center"/>
                             <TextBlock Text="No hay abonos registrados para los filtros seleccionados."
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#64748B"
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
                                        Margin="0,8,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Border>
                 </Grid>
 
-                <Border Grid.Row="1" Background="#FAFAFA" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="14,8">
+                <Border Grid.Row="1" Style="{StaticResource EnterprisePaginationFooterStyle}"
+                        AutomationProperties.AutomationId="CreditReceivablesPaid_Pagination">
                     <Grid>
-                        <TextBlock Text="{Binding PaidPageLabel}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Content="‹ Anterior" Command="{Binding PaidPreviousPageCommand}"
-                                    IsEnabled="{Binding CanPaidPreviousPage}"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="28" Padding="10,0" Margin="0,0,6,0"/>
-                            <Button Content="Siguiente ›" Command="{Binding PaidNextPageCommand}"
-                                    IsEnabled="{Binding CanPaidNextPage}"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="28" Padding="10,0"/>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding PaidPageSummary}"
+                                   Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding PaidFirstPageCommand}" IsEnabled="{Binding CanPaidFirst}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"
+                                    ToolTip="Primera Página">
+                                <materialDesign:PackIcon Kind="PageFirst" Width="16" Height="16"/>
+                            </Button>
+                            <Button Command="{Binding PaidPreviousPageCommand}" IsEnabled="{Binding CanPaidPreviousPage}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,6,0"
+                                    ToolTip="Página Anterior">
+                                <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16"/>
+                            </Button>
+                            <ItemsControl ItemsSource="{Binding PaidPageNumbers}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.PaidGoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding PageNumber}"
+                                                Content="{Binding PageNumber}"
+                                                Style="{StaticResource EnterprisePagerNumberButtonStyle}"
+                                                Margin="2,0"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Command="{Binding PaidNextPageCommand}" IsEnabled="{Binding CanPaidNextPage}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="6,0,4,0"
+                                    ToolTip="Página Siguiente">
+                                <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16"/>
+                            </Button>
+                            <Button Command="{Binding PaidLastPageCommand}" IsEnabled="{Binding CanPaidLast}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,14,0"
+                                    ToolTip="Última Página">
+                                <materialDesign:PackIcon Kind="PageLast" Width="16" Height="16"/>
+                            </Button>
+                            <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,14,0"/>
+                            <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12"
+                                       Margin="0,0,6,0" Foreground="#475569"/>
+                            <TextBox Text="{Binding PaidTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="CreditReceivablesPaid_TargetPage"
+                                     Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                     Margin="0,0,6,0">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding SubmitPaidGoToPageCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <Button Command="{Binding SubmitPaidGoToPageCommand}"
+                                    Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                    ToolTip="Ir a la página especificada">
+                                <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                            </Button>
                         </StackPanel>
                     </Grid>
                 </Border>

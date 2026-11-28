@@ -251,6 +251,25 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task Sales_GetPendingSalesPagedAsync_ForwardsTheServerSideSearch()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.GetPendingSalesPagedAsync(25, 25, "Ana Pérez"),
+            payload: "[]");
+
+        AssertRequest(
+            Assert.Single(requests),
+            HttpMethod.Get,
+            "/api/sales/pending",
+            typeof(SalesController),
+            nameof(SalesController.GetPendingSalesAsync),
+            "limit",
+            "offset",
+            "search");
+    }
+
+    [Fact]
     public async Task Sales_GetCustomersAsync_SendsOnlyBindableCustomerFilters()
     {
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.GetCustomersAsync("Ana", 2, 15, recentOnly: true));
@@ -328,6 +347,27 @@ public class ClientHttpContractTests
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.GetPendingPickupsPagedAsync(50, 10), payload: "[]");
 
         AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/sales/pending-pickups", typeof(SalesController), nameof(SalesController.GetPendingPickupsAsync), "limit", "offset");
+    }
+
+    [Fact]
+    public async Task Sales_GetPendingPickupsPagedAsync_ForwardsSearchStatusAndSort()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.GetPendingPickupsPagedAsync(25, 25, "carlos", "Partial", "OldestFirst"),
+            payload: "[]");
+
+        AssertRequest(
+            Assert.Single(requests),
+            HttpMethod.Get,
+            "/api/sales/pending-pickups",
+            typeof(SalesController),
+            nameof(SalesController.GetPendingPickupsAsync),
+            "limit",
+            "offset",
+            "search",
+            "status",
+            "sort");
     }
 
     [Fact]

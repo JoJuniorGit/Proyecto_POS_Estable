@@ -21,48 +21,47 @@ public class PendingOrdersReentrancyTests
         var (sales, _, _, vm) = CreateViewModel();
         using var vmDisposer = vm;
         var firstTcs = new TaskCompletionSource<(IEnumerable<SaleDto> Items, int TotalCount)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        sales.Setup(s => s.GetPendingSalesPagedAsync(200, 0)).Returns(firstTcs.Task);
+        sales.Setup(s => s.GetPendingSalesPagedAsync(25, 0, It.IsAny<string?>())).Returns(firstTcs.Task);
 
         var first = vm.EnsureLoadedAsync();
         var second = vm.EnsureLoadedAsync();
 
         await second;
-        sales.Verify(s => s.GetPendingSalesPagedAsync(200, 0), Times.Once);
+        sales.Verify(s => s.GetPendingSalesPagedAsync(25, 0, It.IsAny<string?>()), Times.Once);
 
         firstTcs.SetResult((new[] { CreateSale(1) }, 1));
         await first;
 
-        sales.Verify(s => s.GetPendingSalesPagedAsync(200, 0), Times.Exactly(2));
+        sales.Verify(s => s.GetPendingSalesPagedAsync(25, 0, It.IsAny<string?>()), Times.Exactly(2));
         Assert.Single(vm.PendingSales);
         Assert.False(vm.IsLoading);
     }
 
     [Fact]
-    public async Task LoadMore_WhenRefreshStartsLater_StalePageIsDiscarded()
+    public async Task PageNavigation_WhenRefreshIsDeferred_ReloadsTheCurrentPageAfterThePageCompletes()
     {
         var (sales, _, _, vm) = CreateViewModel();
         using var vmDisposer = vm;
-        sales.Setup(s => s.GetPendingSalesPagedAsync(200, 0))
-            .ReturnsAsync((new[] { CreateSale(1) }, 3));
+        sales.Setup(s => s.GetPendingSalesPagedAsync(25, 0, It.IsAny<string?>()))
+            .ReturnsAsync((new[] { CreateSale(10), CreateSale(11) }, 60));
+
         await vm.EnsureLoadedAsync();
-        Assert.True(vm.HasMore);
+        Assert.Equal(1, vm.CurrentPage);
 
-        var refreshTcs = new TaskCompletionSource<(IEnumerable<SaleDto> Items, int TotalCount)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var loadMoreTcs = new TaskCompletionSource<(IEnumerable<SaleDto> Items, int TotalCount)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        sales.Setup(s => s.GetPendingSalesPagedAsync(200, 0)).Returns(refreshTcs.Task);
-        sales.Setup(s => s.GetPendingSalesPagedAsync(200, 1)).Returns(loadMoreTcs.Task);
+        var pageTwoTcs = new TaskCompletionSource<(IEnumerable<SaleDto> Items, int TotalCount)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sales.Setup(s => s.GetPendingSalesPagedAsync(25, 25, It.IsAny<string?>())).Returns(pageTwoTcs.Task);
 
-        var loadMoreTask = vm.LoadMoreCommand.ExecuteAsync(null);
+        var pageTwoTask = vm.NextPageCommand.ExecuteAsync(null);
         var refreshTask = vm.EnsureLoadedAsync();
 
-        refreshTcs.SetResult((new[] { CreateSale(10), CreateSale(11) }, 2));
+        pageTwoTcs.SetResult((new[] { CreateSale(20) }, 60));
+        await pageTwoTask;
         await refreshTask;
 
-        loadMoreTcs.SetResult((new[] { CreateSale(2) }, 3));
-        await loadMoreTask;
-
+        sales.Verify(s => s.GetPendingSalesPagedAsync(25, 25, It.IsAny<string?>()), Times.Once);
+        sales.Verify(s => s.GetPendingSalesPagedAsync(25, 0, It.IsAny<string?>()), Times.Exactly(2));
+        Assert.Equal(1, vm.CurrentPage);
         Assert.Equal(new[] { 10, 11 }, vm.PendingSales.Select(s => s.Id).ToArray());
-        Assert.False(vm.IsLoadingMore);
     }
 
     private static (Mock<ISalesService> Sales, Mock<IExchangeRateService> Rate, Mock<IDialogService> Dialogs, PendingOrdersViewModel Vm) CreateViewModel()

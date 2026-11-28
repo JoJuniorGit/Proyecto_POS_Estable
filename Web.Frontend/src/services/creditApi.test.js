@@ -153,6 +153,13 @@ describe('creditApi — filtros de cartera global', () => {
     );
   });
 
+  it('7b. encodes the server page and pageSize when present', () => {
+    assert.strictEqual(
+      buildCreditReceivablesQuery({ status: 'Parcial', search: 'Ana', page: 3, pageSize: 25 }),
+      '/api/sales/credit-receivables?status=Parcial&search=Ana&page=3&pageSize=25'
+    );
+  });
+
   it('8. getCreditReceivables GETs the built filter route', async () => {
     await getCreditReceivables({ status: 'Parcial' });
 

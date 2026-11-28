@@ -123,7 +123,9 @@ public class CreditWpfClientHttpTests
             CustomerId = 7,
             Status = "Vencida",
             OverdueOnly = true,
-            Search = "Ana Pérez"
+            Search = "Ana Pérez",
+            Page = 3,
+            PageSize = 25
         });
 
         var query = handler.LastRequest!.RequestUri!.Query;
@@ -131,6 +133,8 @@ public class CreditWpfClientHttpTests
         Assert.Contains("status=Vencida", query);
         Assert.Contains("overdueOnly=true", query);
         Assert.Contains("search=Ana%20P%C3%A9rez", query);
+        Assert.Contains("page=3", query);
+        Assert.Contains("pageSize=25", query);
     }
 
     [Fact]

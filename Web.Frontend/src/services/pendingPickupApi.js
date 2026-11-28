@@ -9,12 +9,38 @@ export async function getPendingPickups() {
 }
 
 /**
- * 8.14-N1: página de retiros pendientes con totalCount (paginación de UI "ver más").
- * @returns {Promise<{items: Array, totalCount: number}>}
+ * S2: server-side page of pending pickups. Search/status/sort execute on the whole
+ * dataset; `totalCount` follows search + status, while the chip counts follow search
+ * only (they travel as response headers from the backend).
+ * @param {{limit?: number, offset?: number, search?: string, status?: string, sort?: string}} [options]
+ * @returns {Promise<{items: Array, totalCount: number, notPickedCount: number, partialCount: number}>}
  */
-export async function getPendingPickupsPage({ limit = 200, offset = 0 } = {}) {
-  const { data, totalCount } = await api.getWithMeta(`/api/sales/pending-pickups?limit=${limit}&offset=${offset}`);
-  return { items: Array.isArray(data) ? data : [], totalCount };
+export async function getPendingPickupsPage({
+  limit = 200,
+  offset = 0,
+  search = '',
+  status = '',
+  sort = '',
+} = {}) {
+  const params = [`limit=${encodeURIComponent(limit)}`, `offset=${encodeURIComponent(offset)}`];
+  const searchTerm = typeof search === 'string' ? search.trim() : '';
+  if (searchTerm) params.push(`search=${encodeURIComponent(searchTerm)}`);
+
+  const statusValue = typeof status === 'string' ? status.trim() : '';
+  if (statusValue) params.push(`status=${encodeURIComponent(statusValue)}`);
+
+  const sortValue = typeof sort === 'string' ? sort.trim() : '';
+  if (sortValue) params.push(`sort=${encodeURIComponent(sortValue)}`);
+
+  const { data, totalCount, notPickedCount, partialCount } = await api.getWithMeta(
+    `/api/sales/pending-pickups?${params.join('&')}`
+  );
+  return {
+    items: Array.isArray(data) ? data : [],
+    totalCount,
+    notPickedCount,
+    partialCount,
+  };
 }
 
 /**

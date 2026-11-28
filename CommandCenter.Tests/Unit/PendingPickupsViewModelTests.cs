@@ -10,6 +10,10 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+/// <summary>
+/// S2: Retiros Pendientes. The tray is server-paged at 25 rows; search/status/sort travel to the
+/// backend and the chip counts come from response headers, never from the current page length.
+/// </summary>
 public class PendingPickupsViewModelTests
 {
     private readonly Mock<ISalesService> _salesServiceMock = new();
@@ -18,6 +22,22 @@ public class PendingPickupsViewModelTests
     private PendingPickupsViewModel CreateViewModel(Action<DeliveryReceiptClientDto, byte[]>? openDeliveryNote = null)
     {
         return new PendingPickupsViewModel(_salesServiceMock.Object, _dialogServiceMock.Object, openDeliveryNote);
+    }
+
+    private void SetupPage(
+        IEnumerable<PendingPickupClientDto> items,
+        int totalCount,
+        int notPickedUpCount = 0,
+        int partialCount = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null,
+        int limit = 25,
+        int offset = 0)
+    {
+        _salesServiceMock
+            .Setup(s => s.GetPendingPickupsPagedAsync(limit, offset, search, status, sort))
+            .ReturnsAsync((items, totalCount, notPickedUpCount, partialCount));
     }
 
     [Fact]
@@ -30,9 +50,7 @@ public class PendingPickupsViewModelTests
             new() { SaleId = 11, InvoiceNumber = 102, CustomerName = "Cliente 2", Date = DateTime.UtcNow.AddMinutes(-5) }
         };
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((duplicateItems, 2));
+        SetupPage(duplicateItems, 2);
 
         var vm = CreateViewModel();
 
@@ -41,15 +59,15 @@ public class PendingPickupsViewModelTests
         Assert.Equal(2, vm.Pickups.Count);
         Assert.Single(vm.Pickups, p => p.SaleId == 10);
         Assert.Single(vm.Pickups, p => p.SaleId == 11);
+        Assert.Equal(2, vm.FilteredPickups.Count);
     }
 
     [Fact]
     public async Task EnsureLoadedAsync_WhenAlreadyLoading_PreventsConcurrentExecution()
     {
-        var tcs = new TaskCompletionSource<(IEnumerable<PendingPickupClientDto> Items, int TotalCount)>();
-
+        var tcs = new TaskCompletionSource<(IEnumerable<PendingPickupClientDto> Items, int TotalCount, int NotPickedUpCount, int PartialCount)>();
         _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
+            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .Returns(tcs.Task);
 
         var vm = CreateViewModel();
@@ -57,9 +75,11 @@ public class PendingPickupsViewModelTests
         var firstLoadTask = vm.EnsureLoadedAsync();
         var secondLoadTask = vm.EnsureLoadedAsync();
 
-        _salesServiceMock.Verify(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0), Times.Once);
+        _salesServiceMock.Verify(
+            s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()),
+            Times.Once);
 
-        tcs.SetResult((new List<PendingPickupClientDto>(), 0));
+        tcs.SetResult((new List<PendingPickupClientDto>(), 0, 0, 0));
         await Task.WhenAll(firstLoadTask, secondLoadTask);
     }
 
@@ -69,8 +89,9 @@ public class PendingPickupsViewModelTests
         var pickup = CreatePickup(42, totalUnits: 2m);
 
         _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(25, 0, null, null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1, 1, 0))
+            .ReturnsAsync((new List<PendingPickupClientDto>(), 0, 0, 0));
 
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
@@ -103,6 +124,7 @@ public class PendingPickupsViewModelTests
             It.Is<string>(key => key.Length == 32),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Empty(vm.Pickups);
+        Assert.Empty(vm.FilteredPickups);
         Assert.NotNull(vm.SuccessMessage);
         Assert.Contains("Factura N° 00205", vm.SuccessMessage);
     }
@@ -112,9 +134,7 @@ public class PendingPickupsViewModelTests
     {
         var pickup = CreatePickup(42);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, notPickedUpCount: 1);
 
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
@@ -158,9 +178,7 @@ public class PendingPickupsViewModelTests
         });
 
         PartialDeliveryDialogResult? receivedDraft = null;
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, partialCount: 1);
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
             .Returns((PendingPickupClientDto receivedPickup) =>
@@ -204,9 +222,7 @@ public class PendingPickupsViewModelTests
     {
         var pickup = CreatePickup(43, totalUnits: 1m, deliveredUnits: 1m, deliveryStatus: "PartiallyDelivered");
         PartialDeliveryDialogResult? receivedDraft = null;
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, partialCount: 1);
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
             .Returns((PendingPickupClientDto receivedPickup) =>
@@ -237,9 +253,9 @@ public class PendingPickupsViewModelTests
         var updatedPickup = CreatePickup(42, totalUnits: 5m, deliveredUnits: 2m, deliveryStatus: "PartiallyDelivered");
 
         _salesServiceMock
-            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1))
-            .ReturnsAsync((new List<PendingPickupClientDto> { updatedPickup }, 1));
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1, 1, 0))
+            .ReturnsAsync((new List<PendingPickupClientDto> { updatedPickup }, 1, 0, 1));
 
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
@@ -261,7 +277,9 @@ public class PendingPickupsViewModelTests
 
         await vm.ConfirmPickupCommand.ExecuteAsync(pickup);
 
-        _salesServiceMock.Verify(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0), Times.Exactly(2));
+        _salesServiceMock.Verify(
+            s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()),
+            Times.Exactly(2));
         var refreshed = Assert.Single(vm.Pickups);
         Assert.Same(updatedPickup, refreshed);
         Assert.Equal(2m, refreshed.DeliveredUnits);
@@ -275,9 +293,9 @@ public class PendingPickupsViewModelTests
         var pickup = CreatePickup(42, totalUnits: 5m);
         var updatedPickup = CreatePickup(42, totalUnits: 5m, deliveredUnits: 2m, deliveryStatus: "PartiallyDelivered");
         _salesServiceMock
-            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1))
-            .ReturnsAsync((new List<PendingPickupClientDto> { updatedPickup }, 1));
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1, 1, 0))
+            .ReturnsAsync((new List<PendingPickupClientDto> { updatedPickup }, 1, 0, 1));
         _dialogServiceMock
             .SetupSequence(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
             .ReturnsAsync(new PartialDeliveryDialogResult
@@ -301,7 +319,9 @@ public class PendingPickupsViewModelTests
         await vm.ConfirmPickupCommand.ExecuteAsync(pickup);
 
         _dialogServiceMock.Verify(d => d.ShowError("Error", errorMessage), Times.Once);
-        _salesServiceMock.Verify(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0), Times.Exactly(2));
+        _salesServiceMock.Verify(
+            s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()),
+            Times.Exactly(2));
         _salesServiceMock.Verify(s => s.DeliverPartialAsync(
             42,
             It.IsAny<IReadOnlyList<PartialDeliveryItemRequestDto>>(),
@@ -324,9 +344,7 @@ public class PendingPickupsViewModelTests
         DeliveryReceiptClientDto? openedReceipt = null;
         byte[]? openedBytes = null;
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, notPickedUpCount: 1);
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
             .ReturnsAsync(CreateDialogResult(new PartialDeliveryItemRequestDto { SaleItemId = 142, Quantity = 2m }));
@@ -370,37 +388,37 @@ public class PendingPickupsViewModelTests
         Assert.Equal(40d, pickup.ProgressPercent);
     }
 
-    [Theory]
-    [InlineData("Carlos", true)]
-    [InlineData("V-12345678", true)]
-    [InlineData("999", true)]
-    [InlineData("Inexistente", false)]
-    public void MatchesSearch_WhenSearchingByCustomerOrInvoice_ReturnsExpectedMatch(string search, bool expectedMatch)
+    [Fact]
+    public async Task EmptyState_WhenCollectionIsEmpty_ShowsCustodyEmptyCopy()
     {
+        SetupPage(new List<PendingPickupClientDto>(), 0);
+
         var vm = CreateViewModel();
-        vm.SearchQuery = search;
+        await vm.EnsureLoadedAsync();
 
-        var dto = new PendingPickupClientDto
-        {
-            SaleId = 999,
-            CustomerName = "Carlos Perez",
-            CustomerCedula = "V-12345678"
-        };
-
-        var result = vm.MatchesSearch(dto);
-
-        Assert.Equal(expectedMatch, result);
+        Assert.True(vm.IsListEmpty);
+        Assert.False(vm.HasActiveFilters);
+        Assert.Equal("No hay retiros pendientes", vm.EmptyStateTitle);
+        Assert.False(string.IsNullOrWhiteSpace(vm.EmptyStateDescription));
+        Assert.Null(vm.SelectedCustody);
+        Assert.Equal("0 mostradas", vm.VisiblePickupCountLabel);
     }
 
     [Fact]
-    public void MatchesSearch_WhenDtoIsNull_ReturnsFalse()
+    public async Task EmptyState_WhenFilterExcludesAll_ShowsSearchEmptyCopy()
     {
+        _salesServiceMock
+            .Setup(s => s.GetPendingPickupsPagedAsync(25, 0, "zzz", null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto>(), 0, 0, 0));
+
         var vm = CreateViewModel();
-        vm.SearchQuery = "algo";
+        vm.SearchQuery = "zzz";
+        await vm.SearchRefreshTask;
 
-        var result = vm.MatchesSearch(null);
-
-        Assert.False(result);
+        Assert.True(vm.IsListEmpty);
+        Assert.True(vm.HasActiveFilters);
+        Assert.Equal("Sin resultados para tu búsqueda", vm.EmptyStateTitle);
+        Assert.False(string.IsNullOrWhiteSpace(vm.EmptyStateDescription));
     }
 
     [Fact]
@@ -414,8 +432,8 @@ public class PendingPickupsViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((itemsWithNulls!, 1));
+            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync((itemsWithNulls!, 1, 1, 0));
 
         var vm = CreateViewModel();
 
@@ -438,9 +456,9 @@ public class PendingPickupsViewModelTests
         };
 
         _salesServiceMock
-            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((firstBatch, 1))
-            .ReturnsAsync((secondBatch, 1));
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync((firstBatch, 1, 1, 0))
+            .ReturnsAsync((secondBatch, 1, 1, 0));
 
         var vm = CreateViewModel();
 
@@ -481,9 +499,7 @@ public class PendingPickupsViewModelTests
             totalBsS: 15m,
             appliedRate: 2m);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { partial, pending }, 2));
+        SetupPage(new List<PendingPickupClientDto> { partial, pending }, 2, 1, 1);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
@@ -515,9 +531,7 @@ public class PendingPickupsViewModelTests
             totalBsS: 20m,
             appliedRate: 2m);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, 1, 0);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
@@ -538,137 +552,13 @@ public class PendingPickupsViewModelTests
         var nameOnly = CreatePricedPickup(703, null, new DateTime(2026, 3, 2), "Maria Gil", string.Empty, 2m, 0m, 1m, 2m, 2m);
         var nameOnlyDuplicate = CreatePricedPickup(704, null, new DateTime(2026, 3, 1), " maria gil ", string.Empty, 2m, 0m, 1m, 2m, 2m);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { cedulaA, cedulaDuplicate, nameOnly, nameOnlyDuplicate }, 4));
+        SetupPage(new List<PendingPickupClientDto> { cedulaA, cedulaDuplicate, nameOnly, nameOnlyDuplicate }, 4, 4, 0);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
 
         Assert.Equal(2, vm.DistinctCustomersCount);
         Assert.Equal("2 clientes con retiros abiertos", vm.ActiveCustodySubtitle);
-    }
-
-    [Theory]
-    [InlineData("290", true)]
-    [InlineData("carlos", true)]
-    [InlineData("V-1234", true)]
-    [InlineData("harina", true)]
-    [InlineData("Inexistente", false)]
-    public void MatchesSearch_ByInvoiceCustomerCedulaAndProduct_ReturnsExpected(string search, bool expected)
-    {
-        var vm = CreateViewModel();
-        vm.SearchQuery = search;
-
-        var dto = new PendingPickupClientDto
-        {
-            SaleId = 55,
-            InvoiceNumber = 290,
-            CustomerName = "Carlos Perez",
-            CustomerCedula = "V-12345678",
-            Items = new List<PendingPickupItemDto>
-            {
-                new() { ProductName = "Harina de Maíz" }
-            }
-        };
-
-        Assert.Equal(expected, vm.MatchesSearch(dto));
-    }
-
-    [Fact]
-    public void MatchesSearch_WhenQueryIsBlank_ReturnsTrue()
-    {
-        var vm = CreateViewModel();
-        vm.SearchQuery = "   ";
-
-        Assert.True(vm.MatchesSearch(new PendingPickupClientDto { SaleId = 1 }));
-    }
-
-    [Fact]
-    public async Task TextSearch_ByProductName_FiltersCollectionAndUpdatesLabels()
-    {
-        var withProduct = CreatePricedPickup(801, 401, new DateTime(2026, 3, 5), "Carlos", "V-1", 2m, 0m, 1m, 2m, 2m);
-        withProduct.Items[0].ProductName = "Harina de Maíz";
-        var withoutProduct = CreatePricedPickup(802, 402, new DateTime(2026, 3, 4), "Carlos", "V-2", 2m, 0m, 1m, 2m, 2m);
-        withoutProduct.Items[0].ProductName = "Café molido";
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { withProduct, withoutProduct }, 2));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        vm.SearchQuery = "harina";
-
-        Assert.Single(vm.FilteredPickups);
-        Assert.Same(withProduct, vm.FilteredPickups[0]);
-        Assert.Equal("Todas (1)", vm.AllFilterLabel);
-        Assert.Equal("1 mostrada", vm.VisiblePickupCountLabel);
-        Assert.False(vm.IsListEmpty);
-    }
-
-    [Fact]
-    public async Task StatusFilter_AppliesDeliveryStateAndExposesSearchScopedCounts()
-    {
-        var notPickedUp = CreatePricedPickup(901, 501, new DateTime(2026, 3, 5), "Carlos", "V-1", 5m, 0m, 1m, 5m, 2m);
-        var partial = CreatePricedPickup(902, 502, new DateTime(2026, 3, 4), "Carlos", "V-2", 5m, 2m, 1m, 5m, 2m, "PartiallyDelivered");
-        var delivered = CreatePricedPickup(903, 503, new DateTime(2026, 3, 3), "Ana", "V-3", 5m, 5m, 1m, 5m, 2m, "Delivered");
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { notPickedUp, partial, delivered }, 3));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        Assert.Equal(3, vm.FilteredPickups.Count);
-        Assert.Equal("Todas (3)", vm.AllFilterLabel);
-        Assert.Equal("Sin retirar (1)", vm.NotPickedUpFilterLabel);
-        Assert.Equal("Parciales (1)", vm.PartialFilterLabel);
-        Assert.Equal("3 mostradas", vm.VisiblePickupCountLabel);
-
-        vm.SetStatusFilterCommand.Execute(PickupStatusFilter.NotPickedUp);
-
-        Assert.Single(vm.FilteredPickups);
-        Assert.Same(notPickedUp, vm.FilteredPickups[0]);
-        Assert.Equal("1 mostrada", vm.VisiblePickupCountLabel);
-
-        vm.SetStatusFilterCommand.Execute(PickupStatusFilter.Partial);
-
-        Assert.Single(vm.FilteredPickups);
-        Assert.Same(partial, vm.FilteredPickups[0]);
-
-        vm.SelectedStatusFilter = PickupStatusFilter.All;
-
-        Assert.Equal(3, vm.FilteredPickups.Count);
-    }
-
-    [Fact]
-    public async Task FilterLabels_CountSearchMatchesBeforeStatusFilter()
-    {
-        var carlosPending = CreatePricedPickup(1001, 601, new DateTime(2026, 3, 5), "Carlos", "V-1", 5m, 0m, 1m, 5m, 2m);
-        var carlosPartial = CreatePricedPickup(1002, 602, new DateTime(2026, 3, 4), "Carlos", "V-2", 5m, 2m, 1m, 5m, 2m, "PartiallyDelivered");
-        var anaPending = CreatePricedPickup(1003, 603, new DateTime(2026, 3, 3), "Ana", "V-3", 5m, 0m, 1m, 5m, 2m);
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { carlosPending, carlosPartial, anaPending }, 3));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        vm.SearchQuery = "carlos";
-
-        Assert.Equal("Todas (2)", vm.AllFilterLabel);
-        Assert.Equal("Sin retirar (1)", vm.NotPickedUpFilterLabel);
-        Assert.Equal("Parciales (1)", vm.PartialFilterLabel);
-
-        vm.SelectedStatusFilter = PickupStatusFilter.Partial;
-
-        Assert.Single(vm.FilteredPickups);
-        Assert.Equal("Todas (2)", vm.AllFilterLabel);
-        Assert.Equal("Parciales (1)", vm.PartialFilterLabel);
     }
 
     [Fact]
@@ -685,39 +575,12 @@ public class PendingPickupsViewModelTests
     }
 
     [Fact]
-    public async Task Sorting_AppliesNewestOldestAndMostPendingModes()
-    {
-        var newest = CreatePricedPickup(1101, 701, new DateTime(2026, 3, 3), "Cliente A", "V-1", 5m, 0m, 1m, 5m, 2m);
-        var middle = CreatePricedPickup(1102, 702, new DateTime(2026, 3, 2), "Cliente B", "V-2", 5m, 0m, 1m, 5m, 2m);
-        var oldest = CreatePricedPickup(1103, 703, new DateTime(2026, 3, 1), "Cliente C", "V-3", 100m, 0m, 1m, 100m, 2m);
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { newest, middle, oldest }, 3));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        Assert.Equal(new[] { 1101, 1102, 1103 }, vm.FilteredPickups.Select(p => p.SaleId));
-
-        vm.SelectedSortOption = vm.SortOptions.Single(option => option.Mode == PickupSortMode.OldestFirst);
-
-        Assert.Equal(new[] { 1103, 1102, 1101 }, vm.FilteredPickups.Select(p => p.SaleId));
-
-        vm.SelectedSortOption = vm.SortOptions.Single(option => option.Mode == PickupSortMode.MostPendingUnits);
-
-        Assert.Equal(new[] { 1103, 1101, 1102 }, vm.FilteredPickups.Select(p => p.SaleId));
-    }
-
-    [Fact]
-    public async Task AutoSelection_AfterLoad_SelectsFirstFilteredPickup()
+    public async Task AutoSelection_AfterLoad_SelectsFirstPickupOfThePage()
     {
         var newest = CreatePricedPickup(1201, 801, new DateTime(2026, 3, 3), "Cliente A", "V-1", 2m, 0m, 1m, 2m, 2m);
         var older = CreatePricedPickup(1202, 802, new DateTime(2026, 3, 2), "Cliente B", "V-2", 2m, 0m, 1m, 2m, 2m);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { older, newest }, 2));
+        SetupPage(new List<PendingPickupClientDto> { newest, older }, 2, 2, 0);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
@@ -727,55 +590,15 @@ public class PendingPickupsViewModelTests
     }
 
     [Fact]
-    public async Task AutoSelection_WhenSelectedFallsOutsideFilter_SelectsFirstVisible()
-    {
-        var notPickedUp = CreatePricedPickup(1301, 901, new DateTime(2026, 3, 3), "Cliente A", "V-1", 5m, 0m, 1m, 5m, 2m);
-        var partial = CreatePricedPickup(1302, 902, new DateTime(2026, 3, 2), "Cliente B", "V-2", 5m, 2m, 1m, 5m, 2m, "PartiallyDelivered");
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { notPickedUp, partial }, 2));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        Assert.Same(notPickedUp, vm.SelectedCustody);
-
-        vm.SelectedStatusFilter = PickupStatusFilter.Partial;
-
-        Assert.Same(partial, vm.SelectedCustody);
-        Assert.Same(partial, vm.FilteredPickups[0]);
-    }
-
-    [Fact]
-    public async Task AutoSelection_WhenNoMatches_BecomesNull()
-    {
-        var pickup = CreatePricedPickup(1401, 1001, new DateTime(2026, 3, 3), "Cliente A", "V-1", 2m, 0m, 1m, 2m, 2m);
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        Assert.NotNull(vm.SelectedCustody);
-
-        vm.SearchQuery = "sin coincidencias";
-
-        Assert.Empty(vm.FilteredPickups);
-        Assert.Null(vm.SelectedCustody);
-    }
-
-    [Fact]
     public async Task AutoSelection_AfterFullDelivery_SelectsNextVisiblePickup()
     {
         var delivered = CreatePricedPickup(1501, 1101, new DateTime(2026, 3, 3), "Cliente A", "V-1", 2m, 0m, 10m, 20m, 2m);
         var remaining = CreatePricedPickup(1502, 1102, new DateTime(2026, 3, 2), "Cliente B", "V-2", 3m, 0m, 10m, 30m, 2m);
 
         _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { delivered, remaining }, 2));
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(25, 0, null, null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto> { delivered, remaining }, 2, 2, 0))
+            .ReturnsAsync((new List<PendingPickupClientDto> { remaining }, 1, 1, 0));
         _dialogServiceMock
             .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
             .ReturnsAsync(CreateDialogResult(new PartialDeliveryItemRequestDto { SaleItemId = 2501, Quantity = 2m }));
@@ -801,23 +624,26 @@ public class PendingPickupsViewModelTests
     }
 
     [Fact]
-    public async Task ClearSearchCommand_ClearsQueryAndRestoresFullList()
+    public async Task ClearSearchCommand_ClearsQueryAndReloadsFirstPage()
     {
         var first = CreatePricedPickup(1601, 1201, new DateTime(2026, 3, 3), "Cliente A", "V-1", 2m, 0m, 1m, 2m, 2m);
         var second = CreatePricedPickup(1602, 1202, new DateTime(2026, 3, 2), "Cliente B", "V-2", 2m, 0m, 1m, 2m, 2m);
 
+        SetupPage(new List<PendingPickupClientDto> { first, second }, 2, 2, 0);
         _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { first, second }, 2));
+            .Setup(s => s.GetPendingPickupsPagedAsync(25, 0, "Cliente A", null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto> { first }, 1, 1, 0));
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
 
         vm.SearchQuery = "Cliente A";
+        await vm.SearchRefreshTask;
 
         Assert.Single(vm.FilteredPickups);
 
         vm.ClearSearchCommand.Execute(null);
+        await vm.SearchRefreshTask;
 
         Assert.Equal(string.Empty, vm.SearchQuery);
         Assert.Equal(2, vm.FilteredPickups.Count);
@@ -825,15 +651,13 @@ public class PendingPickupsViewModelTests
     }
 
     [Fact]
-    public async Task ClearFiltersCommand_ResetsSearchStatusAndSort()
+    public async Task ClearFiltersCommand_ResetsSearchStatusAndSortAndReloads()
     {
         var carlosPending = CreatePricedPickup(1701, 1301, new DateTime(2026, 3, 5), "Carlos", "V-1", 5m, 0m, 1m, 5m, 2m);
         var carlosPartial = CreatePricedPickup(1702, 1302, new DateTime(2026, 3, 4), "Carlos", "V-2", 5m, 2m, 1m, 5m, 2m, "PartiallyDelivered");
         var anaPending = CreatePricedPickup(1703, 1303, new DateTime(2026, 3, 3), "Ana", "V-3", 5m, 0m, 1m, 5m, 2m);
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { carlosPending, carlosPartial, anaPending }, 3));
+        SetupPage(new List<PendingPickupClientDto> { carlosPending, carlosPartial, anaPending }, 3, 2, 1);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
@@ -844,7 +668,7 @@ public class PendingPickupsViewModelTests
 
         Assert.True(vm.HasActiveFilters);
 
-        vm.ClearFiltersCommand.Execute(null);
+        await vm.ClearFiltersCommand.ExecuteAsync(null);
 
         Assert.Equal(string.Empty, vm.SearchQuery);
         Assert.Equal(PickupStatusFilter.All, vm.SelectedStatusFilter);
@@ -852,6 +676,9 @@ public class PendingPickupsViewModelTests
         Assert.False(vm.HasActiveFilters);
         Assert.Equal(3, vm.FilteredPickups.Count);
         Assert.Equal("Todas (3)", vm.AllFilterLabel);
+        _salesServiceMock.Verify(
+            s => s.GetPendingPickupsPagedAsync(25, 0, null, null, null),
+            Times.AtLeastOnce);
     }
 
     [Fact]
@@ -870,9 +697,7 @@ public class PendingPickupsViewModelTests
             appliedRate: 2m,
             customerPhone: "0412-2222222");
 
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, 1, 0);
 
         var vm = CreateViewModel();
         await vm.EnsureLoadedAsync();
@@ -889,44 +714,6 @@ public class PendingPickupsViewModelTests
         vm.CopyCustomerPhoneCommand.Execute(null);
 
         Assert.Null(copiedPhone);
-    }
-
-    [Fact]
-    public async Task EmptyState_WhenCollectionIsEmpty_ShowsCustodyEmptyCopy()
-    {
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto>(), 0));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        Assert.True(vm.IsListEmpty);
-        Assert.False(vm.HasActiveFilters);
-        Assert.Equal("No hay retiros pendientes", vm.EmptyStateTitle);
-        Assert.False(string.IsNullOrWhiteSpace(vm.EmptyStateDescription));
-        Assert.Null(vm.SelectedCustody);
-        Assert.Equal("0 mostradas", vm.VisiblePickupCountLabel);
-    }
-
-    [Fact]
-    public async Task EmptyState_WhenFilterExcludesAll_ShowsSearchEmptyCopy()
-    {
-        var pickup = CreatePricedPickup(1901, 1501, new DateTime(2026, 3, 3), "Cliente A", "V-1", 2m, 0m, 1m, 2m, 2m);
-
-        _salesServiceMock
-            .Setup(s => s.GetPendingPickupsPagedAsync(It.IsAny<int>(), 0))
-            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1));
-
-        var vm = CreateViewModel();
-        await vm.EnsureLoadedAsync();
-
-        vm.SearchQuery = "zzz";
-
-        Assert.True(vm.IsListEmpty);
-        Assert.True(vm.HasActiveFilters);
-        Assert.Equal("Sin resultados para tu búsqueda", vm.EmptyStateTitle);
-        Assert.False(string.IsNullOrWhiteSpace(vm.EmptyStateDescription));
     }
 
     [Fact]
@@ -972,6 +759,36 @@ public class PendingPickupsViewModelTests
         Assert.Equal("27/11/26 01:48", dto.PaymentDateDisplay);
         Assert.Equal("4 de 10 unidades entregadas (40%)", dto.DeliveryProgressLabel);
         Assert.Equal("1 producto · 6 unidades pendientes por entregar", dto.DispatchSummaryLabel);
+    }
+
+    [Fact]
+    public void PendingPickupClientDto_WithOnePendingUnit_UsesSingularUnitLabel()
+    {
+        var dto = new PendingPickupClientDto
+        {
+            SaleId = 42,
+            InvoiceNumber = 290,
+            TotalUnits = 1m,
+            DeliveredUnits = 0m,
+            DeliveryStatus = "PendingPickup",
+            Items = new List<PendingPickupItemDto>
+            {
+                new()
+                {
+                    SaleItemId = 1,
+                    ProductName = "Café molido",
+                    Quantity = 1m,
+                    DeliveredQuantity = 0m,
+                    PendingQuantity = 1m,
+                    UnitPriceBsS = 10m,
+                    SubtotalBsS = 10m
+                }
+            }
+        };
+
+        Assert.Equal(1, dto.PendingLineCount);
+        Assert.Equal(1m, dto.PendingUnits);
+        Assert.Equal("1 producto · 1 unidad pendiente por entregar", dto.DispatchSummaryLabel);
     }
 
     [Theory]

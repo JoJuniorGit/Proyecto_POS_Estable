@@ -172,8 +172,12 @@ public class PendingPickupClientDto
         {
             int pendingLines = PendingLineCount;
             string productLabel = pendingLines == 1 ? "producto" : "productos";
+            decimal pendingUnits = PendingUnits;
+            string unitLabel = pendingUnits == 1m
+                ? "unidad pendiente por entregar"
+                : "unidades pendientes por entregar";
             return $"{pendingLines} {productLabel} · " +
-                   $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} unidades pendientes por entregar";
+                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
         }
     }
 }
@@ -326,7 +330,10 @@ public interface ISalesService
     Task<SaleDto> ClaimSaleAsync(int saleId, string action, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default);
     Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(int limit = 200, int offset = 0);
+    Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null);
     Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId);
     Task<(IEnumerable<CustomerDto> Items, int TotalCount)> GetCustomersAsync(string? query = null, int page = 1, int pageSize = 20, bool recentOnly = false, bool? isActive = null);
 
@@ -335,7 +342,12 @@ public interface ISalesService
     Task<CustomerDto> UpdateCustomerAsync(int id, UpdateCustomerDto request);
     Task DeleteCustomerAsync(int id);
 
-    Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount)> GetPendingPickupsPagedAsync(int limit = 200, int offset = 0);
+    Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount, int NotPickedUpCount, int PartialCount)> GetPendingPickupsPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null);
     Task ConfirmPickupAsync(int saleId);
     Task<DeliveryReceiptClientDto> DeliverPartialAsync(
         int saleId,

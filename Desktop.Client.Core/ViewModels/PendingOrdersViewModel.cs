@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Messages;
+using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 using Core.DTOs;
 using Core.Entities;
@@ -11,11 +12,12 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class PendingOrdersViewModel : ObservableObject, IDisposable
+public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDisposable
 {
     private readonly ISalesService _salesService;
     private readonly IExchangeRateService _exchangeRateService;
@@ -34,58 +36,80 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
     private decimal _currentExchangeRate = 1m;
 
     [ObservableProperty]
-    private int? _expandedSaleId;
-
-    [ObservableProperty]
     private string? _successMessage;
 
     [ObservableProperty]
-    private bool _hasMore;
+    private bool _isDetailOpen;
 
     [ObservableProperty]
-    private bool _isLoadingMore;
+    private OrderDetailDrawerModel? _detailModel;
 
-    private const int PageSize = 200;
-    private int _totalCount;
-    private bool _loaded;
-    private int _loadGeneration;
-    private bool _reloadRequested;
-
-    public ObservableCollection<SaleDto> PendingSales { get; } = new();
-
-    public IEnumerable<SaleDto> FilteredPendingSales
+    private SaleDto? _detailSale;
+    public SaleDto? DetailSale
     {
-        get
+        get => _detailSale;
+        private set
         {
-            if (string.IsNullOrWhiteSpace(SearchQuery)) return PendingSales;
-            var q = SearchQuery.Trim().ToLower();
-            return PendingSales.Where(s =>
-                (s.CustomerName ?? string.Empty).ToLower().Contains(q) ||
-                (s.CustomerCedula ?? string.Empty).ToLower().Contains(q) ||
-                (s.Customer?.Name ?? string.Empty).ToLower().Contains(q) ||
-                (s.Customer?.CedulaOrRif ?? string.Empty).ToLower().Contains(q) ||
-                s.Id.ToString().Contains(q));
+            if (!SetProperty(ref _detailSale, value)) return;
+
+            DetailModel = value is null
+                ? null
+                : OrderDetailProjection.FromPendingSale(value, CurrentExchangeRate);
+            NotifyDetailNavigation();
         }
     }
 
-    partial void OnSearchQueryChanged(string value) => NotifyListPresentation();
+    private const int SearchDebounceMilliseconds = 300;
 
-    partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(ShowEmptyState));
+    private bool _loaded;
+    private int _loadGeneration;
+    private int? _reloadPage;
+    private CancellationTokenSource? _searchCts;
 
-    public int PendingCount => PendingSales.Count;
-    public int VisibleCount => FilteredPendingSales.Count();
-    public decimal FilteredTotalLocal => FilteredPendingSales.Sum(item => item.TotalBsS);
-    public decimal FilteredTotalUsd => FilteredPendingSales.Sum(item => item.EffectiveTotalUSD);
-    public bool ShowEmptyState => _loaded && !IsLoading && VisibleCount == 0;
-    public string EmptyStateTitle => PendingSales.Count == 0
+    /// <summary>Test seam: the debounced reload triggered by the last search change.</summary>
+    public Task SearchRefreshTask { get; private set; } = Task.CompletedTask;
+
+    public ObservableCollection<SaleDto> PendingSales { get; } = new();
+
+    /// <summary>S1: the grid holds the current server page; text search runs on the backend.</summary>
+    public IEnumerable<SaleDto> FilteredPendingSales => PendingSales;
+
+    protected override bool IsPaginationBusy => IsLoading;
+
+    partial void OnSearchQueryChanged(string value)
+    {
+        NotifyListPresentation();
+        ScheduleSearchReload();
+    }
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowEmptyState));
+        NotifyPaginationBusyChanged();
+    }
+
+    partial void OnCurrentExchangeRateChanged(decimal value)
+    {
+        if (IsDetailOpen && _detailSale is not null)
+        {
+            DetailModel = OrderDetailProjection.FromPendingSale(_detailSale, value);
+        }
+    }
+
+    public int PendingCount => TotalCount;
+    public int VisibleCount => PendingSales.Count;
+    public decimal FilteredTotalLocal => PendingSales.Sum(item => item.TotalBsS);
+    public decimal FilteredTotalUsd => PendingSales.Sum(item => item.EffectiveTotalUSD);
+    public bool ShowEmptyState => _loaded && !IsLoading && PendingSales.Count == 0;
+    public string EmptyStateTitle => TotalCount == 0
         ? "No hay pedidos en espera"
         : "Sin resultados para tu búsqueda";
-    public string EmptyStateSubtitle => PendingSales.Count == 0
+    public string EmptyStateSubtitle => TotalCount == 0
         ? "Los pedidos pendientes de pago aparecerán aquí."
         : "Prueba con otro cliente, cédula/RIF o número de pedido.";
-    public string VisibleCountText => VisibleCount == 1
-        ? "Mostrando 1 pedido en espera"
-        : $"Mostrando {VisibleCount} pedidos en espera";
+    public string VisibleCountText => TotalCount == 0
+        ? "Mostrando 0 pedidos en espera"
+        : $"Mostrando {PendingSales.Count} de {TotalCount} pedidos en espera";
     public string ExchangeRateDisplay => CurrencyDisplay.Number(CurrentExchangeRate, 2);
 
     private void NotifyListPresentation()
@@ -99,6 +123,7 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateSubtitle));
         OnPropertyChanged(nameof(VisibleCountText));
+        NotifyDetailNavigation();
     }
 
     public bool CanForceRelease => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
@@ -115,6 +140,7 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         IPaymentService paymentService,
         IDialogService dialogService,
         UserSession? userSession = null)
+        : base(PaginationSupport.DefaultPageSize, "pedido", "pedidos")
     {
         _salesService = salesService;
         _exchangeRateService = exchangeRateService;
@@ -143,14 +169,20 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         });
     }
 
-    public async Task EnsureLoadedAsync()
+    public Task EnsureLoadedAsync() => LoadPageAsync(CurrentPage);
+
+    protected override async Task LoadPageAsync(int page)
     {
         if (_userSession != null && !_userSession.IsLoggedIn) return;
         if (IsLoading)
         {
-            _reloadRequested = true;
+            _reloadPage = page;
             return;
         }
+
+        int requestedPage = TotalPages > 0
+            ? PaginationSupport.ClampPage(page, TotalPages)
+            : Math.Max(1, page);
 
         IsLoading = true;
         var generation = ++_loadGeneration;
@@ -159,7 +191,10 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         {
             StartupTimeline.Mark("Wpf.PendingOrders.Load.Start");
             var rateTask = _exchangeRateService.GetCurrentRateAsync();
-            var salesTask = _salesService.GetPendingSalesPagedAsync(PageSize, 0);
+            var salesTask = _salesService.GetPendingSalesPagedAsync(
+                PageSize,
+                (requestedPage - 1) * PageSize,
+                BuildSearchFilter());
             await Task.WhenAll(rateTask, salesTask);
 
             var rateInfo = await rateTask;
@@ -167,13 +202,25 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
 
             var (list, totalCount) = await salesTask;
             if (generation != _loadGeneration) return;
-            _totalCount = totalCount;
+
+            int totalPages = PaginationSupport.ComputeTotalPages(totalCount, PageSize);
+            int appliedPage = PaginationSupport.ClampPage(requestedPage, totalPages);
+            if (totalPages > 0 && appliedPage != requestedPage)
+            {
+                // S5: the dataset shrank between requests; clamp after the reload.
+                _reloadPage = appliedPage;
+            }
+
             PendingSales.Clear();
-            foreach (var item in list.OrderByDescending(s => s.Date))
+            foreach (var item in (list ?? Enumerable.Empty<SaleDto>()).OrderByDescending(s => s.Date))
+            {
                 PendingSales.Add(item);
+            }
+
             _loaded = true;
+            ApplyPagination(appliedPage, totalCount);
             NotifyListPresentation();
-            UpdateHasMore();
+            ReconcileDetailAfterReload();
             LiquidarAbonarCommand.NotifyCanExecuteChanged();
             EditarCommand.NotifyCanExecuteChanged();
             AnularPedidoCommand.NotifyCanExecuteChanged();
@@ -188,51 +235,45 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         finally
         {
             IsLoading = false;
-            if (_reloadRequested)
+            var reloadPage = _reloadPage;
+            _reloadPage = null;
+            if (reloadPage.HasValue)
             {
-                _reloadRequested = false;
-                await EnsureLoadedAsync();
+                await LoadPageAsync(reloadPage.Value);
             }
         }
     }
 
-    private void UpdateHasMore()
+    private string? BuildSearchFilter()
     {
-        HasMore = _loaded && PendingSales.Count < _totalCount;
+        return string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim();
     }
 
-    [RelayCommand]
-    private async Task LoadMoreAsync()
+    private void ScheduleSearchReload()
     {
-        if (_userSession != null && !_userSession.IsLoggedIn) return;
-        if (IsLoading || IsLoadingMore || !HasMore) return;
-
-        IsLoadingMore = true;
-        var generation = ++_loadGeneration;
+        var newCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _searchCts, newCts);
         try
         {
-            var (list, totalCount) = await _salesService.GetPendingSalesPagedAsync(PageSize, PendingSales.Count);
-            if (generation != _loadGeneration) return;
-            _totalCount = totalCount;
-            foreach (var item in list.OrderByDescending(s => s.Date))
-            {
-                if (!PendingSales.Any(p => p.Id == item.Id))
-                {
-                    PendingSales.Add(item);
-                }
-            }
-            UpdateHasMore();
-            LiquidarAbonarCommand.NotifyCanExecuteChanged();
-            EditarCommand.NotifyCanExecuteChanged();
-            AnularPedidoCommand.NotifyCanExecuteChanged();
+            oldCts?.Cancel();
+            oldCts?.Dispose();
         }
-        catch (Exception ex)
+        catch (ObjectDisposedException)
         {
-            _dialogService.ShowError("Error", $"Error al cargar más pedidos: {ex.Message}");
         }
-        finally
+
+        SearchRefreshTask = DebouncedSearchReloadAsync(newCts.Token);
+    }
+
+    private async Task DebouncedSearchReloadAsync(CancellationToken token)
+    {
+        try
         {
-            IsLoadingMore = false;
+            await Task.Delay(SearchDebounceMilliseconds, token);
+            await LoadPageAsync(1);
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -242,11 +283,122 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ClearSearch() => SearchQuery = string.Empty;
 
-    [RelayCommand]
-    private void ToggleExpand(SaleDto? sale)
+    private (List<SaleDto> Items, int Index) ResolveDetailPosition()
     {
-        if (sale == null) return;
-        ExpandedSaleId = ExpandedSaleId == sale.Id ? (int?)null : sale.Id;
+        var items = FilteredPendingSales.ToList();
+        var index = _detailSale is null ? -1 : items.FindIndex(s => s.Id == _detailSale.Id);
+        return (items, index);
+    }
+
+    public bool CanGoPreviousDetail => ResolveDetailPosition().Index > 0;
+
+    public bool CanGoNextDetail
+    {
+        get
+        {
+            var (items, index) = ResolveDetailPosition();
+            return index >= 0 && index < items.Count - 1;
+        }
+    }
+
+    private bool CanActOnCurrentDetail => _detailSale is not null && CanActOnOrder(_detailSale);
+
+    private bool CanCancelCurrentDetail => _detailSale is not null && CanCancelOrder(_detailSale);
+
+    private void NotifyDetailNavigation()
+    {
+        OnPropertyChanged(nameof(CanGoPreviousDetail));
+        OnPropertyChanged(nameof(CanGoNextDetail));
+        PreviousDetailCommand.NotifyCanExecuteChanged();
+        NextDetailCommand.NotifyCanExecuteChanged();
+        DetailCheckoutCommand.NotifyCanExecuteChanged();
+        DetailEditCommand.NotifyCanExecuteChanged();
+        DetailCancelCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ReconcileDetailAfterReload()
+    {
+        if (!IsDetailOpen || _detailSale is null)
+        {
+            return;
+        }
+
+        var refreshed = PendingSales.FirstOrDefault(s => s.Id == _detailSale.Id);
+        if (refreshed is null)
+        {
+            CloseDetail();
+            return;
+        }
+
+        DetailSale = refreshed;
+    }
+
+    [RelayCommand]
+    private void OpenDetail(SaleDto? sale)
+    {
+        if (sale is null) return;
+
+        DetailSale = sale;
+        IsDetailOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        IsDetailOpen = false;
+        DetailSale = null;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoPreviousDetail))]
+    private void PreviousDetail()
+    {
+        var (items, index) = ResolveDetailPosition();
+        if (index > 0)
+        {
+            DetailSale = items[index - 1];
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoNextDetail))]
+    private void NextDetail()
+    {
+        var (items, index) = ResolveDetailPosition();
+        if (index >= 0 && index < items.Count - 1)
+        {
+            DetailSale = items[index + 1];
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnCurrentDetail))]
+    private async Task DetailCheckoutAsync()
+    {
+        var sale = _detailSale;
+        CloseDetail();
+        if (sale is not null)
+        {
+            await LiquidarAbonarAsync(sale);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnCurrentDetail))]
+    private async Task DetailEditAsync()
+    {
+        var sale = _detailSale;
+        CloseDetail();
+        if (sale is not null)
+        {
+            await EditarAsync(sale);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancelCurrentDetail))]
+    private async Task DetailCancelAsync()
+    {
+        var sale = _detailSale;
+        if (sale is not null)
+        {
+            await AnularPedidoAsync(sale);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanActOnOrder))]
@@ -370,6 +522,11 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
         try
         {
             await _salesService.CancelSaleAsync(sale.Id);
+            if (_detailSale?.Id == sale.Id)
+            {
+                CloseDetail();
+            }
+
             await EnsureLoadedAsync();
             SuccessMessage = $"Pedido #{sale.Id} anulado correctamente.";
         }
@@ -402,6 +559,16 @@ public partial class PendingOrdersViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        var cts = Interlocked.Exchange(ref _searchCts, null);
+        try
+        {
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         WeakReferenceMessenger.Default.UnregisterAll(this);
     }
 }

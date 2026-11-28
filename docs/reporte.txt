@@ -19640,3 +19640,137 @@ C5. fdefccd test(e2e): disable BCV auto-sync in the isolated backend.
 C6. 66411bb chore(web): rebuild static assets for the UI update.
 C7. docs(odd): registro de este ANEXO.
 ================================================================================
+
+================================================================================
+ANEXO XCIX - SLIDE-OVER COMPARTIDO PARA HISTORIAL/PEDIDOS Y SCROLL GENERAL DE CAJA - 2026-11-27
+================================================================================
+
+A. ALCANCE
+A1. WPF: se extrajo el inspector lateral de Historial de Ventas a
+    Views/Shared/OrderDetailSlideOverControl con las DependencyProperty IsOpen,
+    Model, CloseCommand, PreviousCommand, NextCommand, CanGoPrevious/Next y
+    FooterActions; backdrop clickeable, Esc, navegacion y diseno Enterprise
+    encapsulados en una sola fuente de verdad.
+A2. Presentacion: OrderDetailDrawerModel, OrderDetailLineItemModel,
+    OrderDetailPaymentItemModel y OrderDetailProjection en Desktop.Client.Core,
+    con el mismo formateo monetario y las etiquetas Total Factura / Total
+    estimado segun el contexto.
+A3. Historial de Ventas: SalesHistoryView consume el control compartido; el
+    ViewModel proyecta DetailModel con estados de carga/error y conserva la
+    navegacion anterior/siguiente por factura.
+A4. Pedidos Guardados: se elimino el RowDetailsTemplate inline; la tabla queda
+    al 100% del alto y el drawer se abre con el boton Ver o con clic en fila.
+    El footer Cobrar/Editar/Anular reutiliza los comandos y el RBAC existentes;
+    Anular cierra solo tras confirmar y cancelar. Previous/Next recorren la
+    lista filtrada visible.
+A5. Caja: ScrollViewer vertical general de la seccion; la grilla de movimientos
+    pierde su scroll vertical interno y crece con las filas de la pagina.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
+B2. Suite .NET completa con PostgreSQL aislado: 4697/4697 superadas, 0 errores.
+B3. Tests nuevos: OrderDetailProjectionTests, PendingOrdersDrawerTests y
+    OrderDetailSlideOverControlTests (carga XAML real y visibilidad Single/Dual).
+B4. No se capturaron screenshots interactivos 100%/125% DPI en esta sesion; la
+    validacion visual queda pendiente de la revision manual del mantenedor.
+
+C. COMMITS
+C1. Pendiente de commit en la rama V0.15.
+
+================================================================================
+ANEXO C - RETIROS PENDIENTES: CONTRASTE DE BUSQUEDA Y PANEL DE DESPACHO - 2026-11-28
+================================================================================
+
+A. ALCANCE
+A1. Barra de busqueda alineada al borde interno de la tarjeta de herramientas:
+    42px, borde #94A3B8 1.2, foco #6D28D9 2, icono #334155, texto 14 #0F172A,
+    placeholder 13.5 #475569 y boton de limpieza visible con hover oscuro.
+A2. Tarjeta de herramientas y selector de orden con borde #CBD5E1/#94A3B8;
+    pestanas inactivas y texto del selector #334155 SemiBold.
+A3. Panel derecho con borde #CBD5E1 1.2, cabecera #F1F5F9 con borde inferior
+    1.5, titulo 20 Bold, pildora de estado ovalada con borde, badge de pago,
+    montos 20/13.5, ficha de cliente con avatar 38, chips y boton de copia
+    34x34, y riel de progreso de 8px con avance verde.
+A4. Tabla de productos: cabecera #F1F5F9 de 42px con texto 12 Bold #1E293B,
+    filas de 56px, tipografia de alto contraste por columna y pildora de
+    pendiente con borde; encabezados sin repetir el codigo de moneda.
+A5. Pie #F1F5F9 con borde superior 1.5, resumen 13.5 SemiBold y botones
+    nítidos; pluralizacion corregida a "1 producto - 1 unidad pendiente por
+    entregar" (y su forma plural).
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
+B2. Tests enfocados de Retiros Pendientes: 54/54; suite completa con
+    PostgreSQL aislado: 4705/4705, 0 errores.
+B3. Validacion visual offscreen con recursos reales de la vista a 96 y 120 DPI:
+    busqueda alineada, panel legible y pluralizacion singular verificada.
+
+C. COMMITS
+C1. Pendiente de commit en la rama V0.15.
+
+================================================================================
+ANEXO CI - SISTEMA DE DISENO ENTERPRISE PARA 7 VISTAS WPF - 2026-11-28
+================================================================================
+
+A. ALCANCE
+A1. Se creo el ResourceDictionary compartido Styles/EnterpriseTableSystem.xaml
+    (cabecera, badge, toolbar, busqueda, ComboBox, tabla, cabeceras, filas,
+    paginacion, botones, KPI, tabs, chips y estados vacios) y se fusiono en
+    App.xaml como fuente unica de verdad.
+A2. Historial de Ventas: cabecera/badge, filtros y DatePickers estandar,
+    busqueda con placeholder/clear, tabla y pie integrados, estado vacio
+    "Sin ventas registradas en este periodo" y "Limpiar filtros".
+A3. Cuentas por Cobrar: busqueda/ComboBox/acciones estandar, KPI con barra
+    interna y borde #CBD5E1, tabla de alto contraste, capsula Vigente y
+    paginacion integrada en el pie; misma base en Deudas Pagadas.
+A4. Conteo Fisico y Kardex: cabecera/badge, estilos de tabla, filtros y
+    presets, tabla y pie; Conteo usa dos tarjetas (toolbar + tabla) con busqueda/clear, combo, CTA, cabecera, empty states y pie integrado.
+A5. Facturas de Proveedores: cabecera/badge, tarjeta de configuracion con
+    etiquetas y combos estandar, tarjeta de tabla, cabeceras en mayusculas y
+    barra de carga dentro de la cabecera interna de la tarjeta de tabla, empty state data-driven y footer moderno.
+
+A6. Usuarios/Clientes: estilos, tabs, ACCIONES alineada a la derecha, tabla
+    y footer. Tasa de Cambio: badge, orden de botones, Modo Hibrido junto al
+    titulo, input/sync, columnas proporcionales y footer con conteo.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
+B2. Suite .NET completa con PostgreSQL aislado: 4705/4705, 0 errores.
+B3. Smoke STA con recursos reales de App: 7/7 vistas cargan y renderizan;
+    tests StockCount+SupplierInvoice 413/413 con PostgreSQL aislado; renders 96/120 DPI de las 7 vistas.
+
+C. COMMITS
+C1. Pendiente de commit en la rama V0.15.
+
+================================================================================
+ANEXO CII - PAGINACION AVANZADA DE LISTAS OPERATIVAS Y ALTO CONTRASTE WPF - 2026-11-28
+================================================================================
+
+A. ALCANCE
+A1. Pedidos Guardados, Retiros Pendientes y Cuentas por Cobrar (pendientes y
+    pagadas) usan paginacion avanzada de catalogo a 25 por pagina en WPF y WEB,
+    con busqueda/filtros/orden server-side y reset a pagina 1; se eliminaron
+    los "Ver mas" y el footer anterior/siguiente de pagadas.
+A2. Backend: /api/sales/pending acepta search; /api/sales/pending-pickups acepta
+    search/status/sort y expone X-Total-Count, X-Not-Picked-Count y
+    X-Partial-Count. CxC reutiliza page/pageSize y totales del servidor.
+A3. WPF: barra de paginacion tipo catalogo en las cuatro vistas, busqueda con
+    debounce, chips de custodia desde headers y estados de pagina clampados.
+A4. POS WPF: placeholder del buscador mas oscuro (#64748B); placeholder de
+    Pedidos Guardados y ajustes de contraste/altura de filas y cabeceras.
+A5. EditSaleDialog: rediseno de alto contraste (cabecera contextual, buscador
+    con popup, tabla adaptativa, stepper editable con QuantityInputBehavior,
+    resumen Nuevo Total/Abonado/Saldo Restante, pie fijo y Ctrl+Enter/Esc).
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
+B2. Web: npm test 843/843; npm run build OK.
+B3. .NET: 4643 superadas; 62 fallos ambientales del carril PostgreSQL
+    (TEST_POSTGRES_CONNECTION no configurado); 0 fallos ajenos en la
+    repeticion final. Tests enfocados de paginacion 77/77 y de
+    EditSaleDialog 39/39. E2E WPF del modal valida el render con 1 item.
+B4. Verificacion visual: capturas WPF del POS y del modal a 100% y 125%
+    escalado (host 96 DPI) en artifacts/.
+
+C. COMMITS
+C1. feat(ui): paginacion server-side de listas y dialogos WPF de alto contraste.

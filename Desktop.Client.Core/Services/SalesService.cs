@@ -290,17 +290,30 @@ public class SalesService : ISalesService
             throw new System.Exception(ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)response.StatusCode})"));
         }
     }
-    public async Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(int limit = 200, int offset = 0)
+    public async Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null)
     {
-        var response = await _httpClient.GetAsync($"api/sales/pending?limit={limit}&offset={offset}");
+        var url = $"api/sales/pending?limit={limit}&offset={offset}";
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            url += $"&search={Uri.EscapeDataString(search.Trim())}";
+        }
+
+        var response = await _httpClient.GetAsync(url);
         response.EnsureSuccessStatusCode();
         var items = await response.Content.ReadFromJsonAsync<IEnumerable<SaleDto>>() ?? new List<SaleDto>();
-        int totalCount = 0;
-        if (response.Headers.TryGetValues("X-Total-Count", out var totalValues))
-        {
-            int.TryParse(totalValues.FirstOrDefault(), out totalCount);
-        }
-        return (items, totalCount);
+        return (items, ReadCountHeader(response, "X-Total-Count"));
+    }
+
+    private static int ReadCountHeader(HttpResponseMessage response, string headerName)
+    {
+        return response.Headers.TryGetValues(headerName, out var values)
+            && int.TryParse(values.FirstOrDefault(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int value)
+            ? value
+            : 0;
     }
 
     public async Task<(IEnumerable<CustomerDto> Items, int TotalCount)> GetCustomersAsync(
@@ -398,17 +411,37 @@ public class SalesService : ISalesService
         return sale;
     }
 
-    public async Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount)> GetPendingPickupsPagedAsync(int limit = 200, int offset = 0)
+    public async Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount, int NotPickedUpCount, int PartialCount)> GetPendingPickupsPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null)
     {
-        var response = await _httpClient.GetAsync($"api/sales/pending-pickups?limit={limit}&offset={offset}");
+        var url = $"api/sales/pending-pickups?limit={limit}&offset={offset}";
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            url += $"&search={Uri.EscapeDataString(search.Trim())}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            url += $"&status={Uri.EscapeDataString(status.Trim())}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(sort))
+        {
+            url += $"&sort={Uri.EscapeDataString(sort.Trim())}";
+        }
+
+        var response = await _httpClient.GetAsync(url);
         response.EnsureSuccessStatusCode();
         var items = await response.Content.ReadFromJsonAsync<IEnumerable<PendingPickupClientDto>>() ?? new List<PendingPickupClientDto>();
-        int totalCount = 0;
-        if (response.Headers.TryGetValues("X-Total-Count", out var totalValues))
-        {
-            int.TryParse(totalValues.FirstOrDefault(), out totalCount);
-        }
-        return (items, totalCount);
+        return (
+            items,
+            ReadCountHeader(response, "X-Total-Count"),
+            ReadCountHeader(response, "X-Not-Picked-Count"),
+            ReadCountHeader(response, "X-Partial-Count"));
     }
 
     public async Task ConfirmPickupAsync(int saleId)
@@ -562,6 +595,9 @@ public class SalesService : ISalesService
         {
             Append("search", Uri.EscapeDataString(filter.Search.Trim()));
         }
+
+        Append("page", filter.Page.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Append("pageSize", filter.PageSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         using var response = await _httpClient.GetAsync(query.ToString(), cancellationToken);
         if (!response.IsSuccessStatusCode)

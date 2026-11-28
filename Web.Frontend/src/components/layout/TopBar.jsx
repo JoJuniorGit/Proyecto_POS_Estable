@@ -25,7 +25,7 @@ export default function TopBar({ title, exchangeRate, isRateOutdated, onMenuClic
             className={`topbar-rate ${isRateOutdated ? 'rate-outdated' : ''}`}
             title={isRateOutdated ? 'Tasa no actualizada en más de 24 horas. Se recomienda sincronizar o ingresar la tasa oficial.' : undefined}
           >
-            {secondaryCurrencySymbol} {formatNumberEs(exchangeRate)}
+            Tasa: {secondaryCurrencySymbol} {formatNumberEs(exchangeRate)}
             {isRateOutdated && (
               <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">
                 <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">

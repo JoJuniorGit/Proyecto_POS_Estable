@@ -58,11 +58,11 @@
 
 .sidebar-nav {
   flex: 1;
-  padding: 0.75rem 0;
+  padding: 0.5rem 0;
 }
 
 .sidebar-section {
-  padding: 0.5rem 1rem 0.25rem;
+  padding: 0.4rem 1rem 0.2rem;
   font-size: 0.65rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -74,8 +74,8 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.6rem 1rem;
-  margin: 2px 0.5rem;
+  padding: 0.42rem 1rem;
+  margin: 1px 0.5rem;
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
   font-weight: 500;
@@ -227,6 +227,7 @@
 }
 
 .theme-toggle {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -235,6 +236,40 @@
   border-radius: var(--radius-full);
   color: var(--text-muted);
   transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.theme-toggle::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background-color: #0F172A;
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), visibility var(--transition-fast);
+}
+
+.theme-toggle:hover::after,
+.theme-toggle:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+.sidebar-footer .theme-toggle::after {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
 }
 
 .theme-toggle:hover {

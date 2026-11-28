@@ -8,6 +8,7 @@
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              xmlns:controls="clr-namespace:Desktop.Client.Controls"
+             xmlns:shared="clr-namespace:Desktop.Client.Views.Shared"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              mc:Ignorable="d"
              Background="#F8FAFC"
@@ -42,7 +43,7 @@
 
             <Style x:Key="PendingCardStyle" TargetType="Border">
                 <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="12"/>
                 <Setter Property="Effect" Value="{StaticResource PendingCardShadow}"/>
@@ -50,31 +51,42 @@
 
             <Style x:Key="PendingSearchFrameStyle" TargetType="Border">
                 <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1.2"/>
                 <Setter Property="CornerRadius" Value="8"/>
-                <Setter Property="Height" Value="40"/>
+                <Setter Property="Height" Value="42"/>
                 <Setter Property="SnapsToDevicePixels" Value="True"/>
                 <Style.Triggers>
                     <Trigger Property="IsKeyboardFocusWithin" Value="True">
                         <Setter Property="BorderBrush" Value="#6D28D9"/>
+                        <Setter Property="BorderThickness" Value="2"/>
+                        <Setter Property="Background" Value="#FAF5FF"/>
+                        <Setter Property="Effect">
+                            <Setter.Value>
+                                <DropShadowEffect Color="#6D28D9" BlurRadius="8"
+                                                  Opacity="0.18" ShadowDepth="0"/>
+                            </Setter.Value>
+                        </Setter>
                     </Trigger>
                 </Style.Triggers>
             </Style>
 
             <Style x:Key="PendingColumnHeaderStyle" TargetType="DataGridColumnHeader"
                    BasedOn="{StaticResource SettingsTableHeaderStyle}">
-                <Setter Property="FontSize" Value="11.5"/>
-                <Setter Property="Padding" Value="12,10"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Background" Value="#F1F5F9"/>
+                <Setter Property="Padding" Value="12,0"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="0,0,0,1.5"/>
                 <Setter Property="HorizontalContentAlignment" Value="Left"/>
             </Style>
 
             <Style x:Key="PendingRightColumnHeaderStyle" TargetType="DataGridColumnHeader"
                    BasedOn="{StaticResource PendingColumnHeaderStyle}">
                 <Setter Property="HorizontalContentAlignment" Value="Right"/>
-                <Setter Property="Padding" Value="12,10,16,10"/>
+                <Setter Property="Padding" Value="12,0,16,0"/>
             </Style>
 
             <Style x:Key="PendingRowStyle" TargetType="DataGridRow"
@@ -85,7 +97,7 @@
                 <Setter Property="SnapsToDevicePixels" Value="True"/>
                 <Style.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Background" Value="#F8FAFC"/>
+                        <Setter Property="Background" Value="#F1F5F9"/>
                     </Trigger>
                     <Trigger Property="IsSelected" Value="True">
                         <Setter Property="Background" Value="#F5F3FF"/>
@@ -107,7 +119,7 @@
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="14,0"/>
-                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontSize" Value="13.5"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template">
@@ -138,9 +150,9 @@
 
             <Style x:Key="PendingSecondaryButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="14,0"/>
                 <Setter Property="FontSize" Value="12"/>
@@ -160,10 +172,167 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9"/>
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="SecondaryBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter TargetName="SecondaryBorder" Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingHeaderButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="HeaderButtonBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="HeaderButtonBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="HeaderButtonBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="HeaderButtonBorder" Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingHeaderMenuButtonStyle" TargetType="Button"
+                   BasedOn="{StaticResource SidebarMenuButtonStyle}">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Width" Value="38"/>
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="MenuButtonBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <materialDesign:PackIcon Kind="Menu" Width="18" Height="18"
+                                                         Foreground="{TemplateBinding Foreground}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="MenuButtonBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="MenuButtonBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="MenuButtonBorder" Property="Background" Value="#DDD6FE"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="MenuButtonBorder" Property="Opacity" Value="0.55"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingPagerButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Width" Value="36"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="PagerBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="PagerBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="PagerBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="PagerBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter TargetName="PagerBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                    <Setter Property="Opacity" Value="1"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingPagerGoButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#E2E8F0"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Height" Value="30"/>
+                <Setter Property="Width" Value="36"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="GoBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="GoBorder" Property="Background" Value="#6D28D9"/>
+                                    <Setter TargetName="GoBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="GoBorder" Property="Background" Value="#F1F5F9"/>
+                                    <Setter TargetName="GoBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
                                     <Setter Property="Cursor" Value="Arrow"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -177,9 +346,9 @@
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#475569"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
                 <Setter Property="FontSize" Value="18"/>
                 <Setter Property="FontWeight" Value="Bold"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -194,10 +363,85 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="MoreBorder" Property="Background" Value="#F1F5F9"/>
+                                    <Setter TargetName="MoreBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="MoreBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="MoreBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter TargetName="MoreBorder" Property="Background" Value="#DDD6FE"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingIconButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="32"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="IconBorder" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6" SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="IconBorder" Property="Background" Value="#EDE9FE"/>
+                                    <Setter TargetName="IconBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="IconBorder" Property="Background" Value="#DDD6FE"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PendingDiscreetDangerButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="DangerBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="DangerBorder" Property="Background" Value="#FEF2F2"/>
+                                    <Setter TargetName="DangerBorder" Property="BorderBrush" Value="#FECACA"/>
+                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="DangerBorder" Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -290,60 +534,15 @@
                 <Setter Property="Margin" Value="6,4"/>
                 <Setter Property="Background" Value="#F1F5F9"/>
             </Style>
-
-            <DataTemplate x:Key="ExpandedRowTemplate">
-                <Border Background="#FFFFFF" CornerRadius="0,0,8,8" Padding="24,18"
-                        BorderBrush="#E2E8F0" BorderThickness="0,1,0,1">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <materialDesign:PackIcon Kind="PackageVariantClosed" Width="16" Height="16"
-                                                         Foreground="#64748B" VerticalAlignment="Center"/>
-                                <TextBlock Text="PRODUCTOS DEL PEDIDO" FontWeight="Bold" FontSize="11"
-                                           Margin="6,0,0,0" Foreground="#475569" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <ItemsControl ItemsSource="{Binding Items}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,4">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="70"/>
-                                                <ColumnDefinition Width="90"/>
-                                                <ColumnDefinition Width="110"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding ProductName}"
-                                                       FontSize="12" Foreground="#1E293B"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Quantity, StringFormat='x{0:0.###}'}"
-                                                       FontSize="12" HorizontalAlignment="Right" Foreground="#64748B"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding UnitPriceBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       FontSize="12" HorizontalAlignment="Right" FontWeight="Medium"
-                                                       Foreground="#475569" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding SubtotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       FontSize="12" HorizontalAlignment="Right" FontWeight="SemiBold"
-                                                       Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Margin="24,20,24,16">
+    <Grid>
+        <Grid Margin="24,20,24,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- HEADER -->
@@ -364,8 +563,8 @@
                     <TextBlock Text="Pedidos Guardados"
                                AutomationProperties.AutomationId="PendingOrders_Title"
                                FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
-                    <TextBlock Text="Gestión de abonos y liquidaciones de pedidos pendientes de pago."
-                               FontSize="13" Foreground="#64748B" Margin="0,3,0,0"
+                    <TextBlock Text="Pedidos en espera listos para revisar, editar o cobrar en caja."
+                               FontSize="13.5" Foreground="#475569" Margin="0,3,0,0"
                                TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </StackPanel>
@@ -373,17 +572,17 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Command="{Binding RefreshCommand}"
                         AutomationProperties.AutomationId="PendingOrders_RefreshButton"
-                        Style="{StaticResource SettingsSecondaryButtonStyle}"
+                        Style="{StaticResource PendingHeaderButtonStyle}"
                         Height="38" Padding="14,0" Margin="0,0,8,0"
                         materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsLoading}"
                         materialDesign:ButtonProgressAssist.IsIndeterminate="True"
                         materialDesign:ButtonProgressAssist.Value="-1">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <materialDesign:PackIcon Kind="Refresh" Width="16" Height="16" VerticalAlignment="Center"/>
-                        <TextBlock Text="Refrescar" FontWeight="SemiBold" FontSize="12" Margin="6,0,0,0"/>
+                        <TextBlock Text="Refrescar" FontWeight="SemiBold" FontSize="13" Margin="6,0,0,0"/>
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource SidebarMenuButtonStyle}"
+                <Button Style="{StaticResource PendingHeaderMenuButtonStyle}"
                         Width="38" Height="38" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
@@ -391,34 +590,26 @@
         <!-- TOOLBAR -->
         <Border Grid.Row="1" Style="{StaticResource PendingCardStyle}" Padding="14,12" Margin="0,0,0,12">
             <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <Border Grid.Column="0" Style="{StaticResource PendingSearchFrameStyle}"
-                            MinWidth="380" MaxWidth="460" HorizontalAlignment="Left" Margin="0,0,10,0">
+                <WrapPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource PendingSearchFrameStyle}"
+                            MinWidth="400" MaxWidth="520" HorizontalAlignment="Left" Margin="0,0,10,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="18" Height="18"
-                                                     Foreground="#94A3B8" VerticalAlignment="Center"
-                                                     Margin="10,0,2,0"/>
+                            <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                     Foreground="#334155" VerticalAlignment="Center"
+                                                     Margin="10,0,4,0"/>
                             <Grid Grid.Column="1">
                                 <TextBox AutomationProperties.AutomationId="PendingOrders_SearchInput"
                                          Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          BorderThickness="0" Background="Transparent"
-                                         VerticalContentAlignment="Center" FontSize="13"
+                                         VerticalContentAlignment="Center" FontSize="14"
                                          Foreground="#0F172A" Padding="6,0,4,0"/>
                                 <TextBlock Text="Buscar por cliente, cédula/RIF o N° de pedido..."
-                                           IsHitTestVisible="False" FontSize="13" Foreground="#94A3B8"
+                                           IsHitTestVisible="False" FontSize="14" Foreground="#475569"
                                            VerticalAlignment="Center" Margin="6,0,0,0">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -437,52 +628,73 @@
                             </Grid>
                             <Button Grid.Column="2" Content="×"
                                     Command="{Binding ClearSearchCommand}"
-                                    Style="{StaticResource SettingsBareButtonStyle}"
-                                    Width="26" Height="26" Margin="0,0,3,0"
-                                    FontSize="16" Foreground="#64748B"
+                                    Width="28" Height="28" Margin="0,0,3,0"
                                     Visibility="{Binding SearchQuery, Converter={StaticResource StringToVisibilityConverter}}"
-                                    ToolTip="Limpiar búsqueda"/>
+                                    ToolTip="Limpiar búsqueda">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SettingsBareButtonStyle}">
+                                        <Setter Property="FontSize" Value="18"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                        <Setter Property="Foreground" Value="#475569"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Foreground" Value="#0F172A"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </Grid>
                     </Border>
 
-                    <Border Grid.Column="1" Background="#F5F3FF" BorderBrush="#DDD6FE"
-                            BorderThickness="1" CornerRadius="8" Padding="10,6"
+                    <Border Background="#EDE9FE" BorderBrush="#A78BFA"
+                            BorderThickness="1.2" CornerRadius="8" Height="40" Padding="14,0"
                             VerticalAlignment="Center" Margin="0,0,8,0">
                         <TextBlock Text="{Binding PendingCount, StringFormat='En espera: {0}'}"
-                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#5B21B6"/>
+                                   FontSize="13.5" FontWeight="Bold" Foreground="#4C1D95"
+                                   VerticalAlignment="Center"/>
                     </Border>
 
-                    <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0"
-                            BorderThickness="1" CornerRadius="8" Padding="10,6"
+                    <Border Background="#F8FAFC" BorderBrush="#94A3B8"
+                            BorderThickness="1" CornerRadius="8" Height="40" Padding="14,0"
                             VerticalAlignment="Center" Margin="0,0,10,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontSize="11.5" Foreground="#0F172A">
-                                <Run Text="Total acumulado: "/>
-                                <Run Text="{Binding FilteredTotalLocal, Converter={StaticResource LocalAmountConverter}, Mode=OneWay}"
-                                     FontWeight="SemiBold"/>
-                            </TextBlock>
-                            <TextBlock FontSize="11.5" Foreground="#64748B" Margin="5,0,0,0"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                                <Run Text="· "/>
-                                <Run Text="{Binding FilteredTotalUsd, Converter={StaticResource PrimaryAmountConverter}, Mode=OneWay}"/>
-                            </TextBlock>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Total de esta página:" FontSize="13" Foreground="#334155"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding FilteredTotalLocal, Converter={StaticResource LocalAmountConverter}, Mode=OneWay}"
+                                       FontSize="14" FontWeight="Bold" Foreground="#0F172A"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text="{Binding FilteredTotalUsd, Converter={StaticResource PrimaryAmountConverter}, Mode=OneWay}"
+                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
+                                       FontSize="13" FontWeight="SemiBold" Foreground="#334155"
+                                       VerticalAlignment="Center" Margin="4,0,0,0"
+                                       Typography.NumeralAlignment="Tabular"/>
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="4" Background="#ECFDF5" BorderBrush="#A7F3D0"
-                            BorderThickness="1" CornerRadius="8" Padding="12,6"
+                    <Border Background="#DCFCE7" BorderBrush="#34D399"
+                            BorderThickness="1.2" CornerRadius="8" Height="40" Padding="14,0"
                             VerticalAlignment="Center"
                             Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                        <TextBlock FontSize="11.5" Foreground="#047857" VerticalAlignment="Center">
-                            <Run Text="Tasa BCV: "/>
-                            <Run Text="{Binding ExchangeRateDisplay, Mode=OneWay}" FontWeight="SemiBold"/>
-                            <Run Text=" "/>
-                            <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
-                            <Run Text=" / "/>
-                            <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/>
-                        </TextBlock>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8" Height="8" Fill="#059669" Margin="0,0,6,0"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock Text="Tasa BCV:" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="#065F46" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ExchangeRateDisplay, Mode=OneWay}"
+                                       FontSize="14" FontWeight="Bold" Foreground="#064E3B"
+                                       Margin="5,0,0,0" VerticalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#065F46"
+                                       Margin="4,0,0,0" VerticalAlignment="Center">
+                                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
+                                <Run Text=" / "/>
+                                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/>
+                            </TextBlock>
+                        </StackPanel>
                     </Border>
-                </Grid>
+                </WrapPanel>
 
                 <Border Visibility="{Binding SuccessMessage, Converter={StaticResource StringToVisibilityConverter}}"
                         Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1"
@@ -509,40 +721,36 @@
                     <DataGrid x:Name="PendingOrdersGrid" ItemsSource="{Binding FilteredPendingSales}"
                               AutomationProperties.AutomationId="PendingOrders_DataGrid"
                               SizeChanged="PendingOrdersGrid_SizeChanged"
+                              PreviewMouseLeftButtonUp="PendingOrdersGrid_PreviewMouseLeftButtonUp"
                               AutoGenerateColumns="False" CanUserAddRows="False"
                               IsReadOnly="True" SelectionMode="Single"
                               Background="#FFFFFF" BorderThickness="0"
                               VirtualizingStackPanel.IsVirtualizing="True"
                               VirtualizingStackPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel"
-                              RowDetailsVisibilityMode="VisibleWhenSelected"
+                              RowDetailsVisibilityMode="Collapsed"
                               GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#F1F5F9"
+                              HorizontalGridLinesBrush="#E2E8F0"
                               VerticalGridLinesBrush="Transparent"
                               HeadersVisibility="Column"
+                              ColumnHeaderHeight="44"
                               ColumnHeaderStyle="{StaticResource PendingColumnHeaderStyle}"
                               RowStyle="{StaticResource PendingRowStyle}"
                               CellStyle="{StaticResource PendingCellStyle}"
-                              RowHeight="56"
-                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                              RowHeight="60"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                               ScrollViewer.VerticalScrollBarVisibility="Auto">
-                        <DataGrid.RowDetailsTemplate>
-                            <DataTemplate>
-                                <ContentControl Content="{Binding}"
-                                                ContentTemplate="{StaticResource ExpandedRowTemplate}"/>
-                            </DataTemplate>
-                        </DataGrid.RowDetailsTemplate>
-
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="PEDIDO / FECHA" Width="165" IsReadOnly="True">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Margin="12,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Id, StringFormat='Pedido #{0}'}"
-                                                       FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                       FontSize="14" FontWeight="Bold" Foreground="#0F172A"
                                                        Typography.NumeralAlignment="Tabular"/>
                                             <TextBlock Text="{Binding Date, StringFormat='{}{0:dd/MM/yy · HH:mm}'}"
-                                                       FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                       FontSize="12.5" FontWeight="Medium" Foreground="#475569"
+                                                       Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -557,19 +765,19 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <Border Grid.Column="0" Width="32" Height="32" CornerRadius="16"
-                                                    Background="#F1F5F9" VerticalAlignment="Center">
+                                                    Background="#E2E8F0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding CustomerName, Converter={StaticResource InitialsConverter}}"
-                                                           FontSize="11" FontWeight="SemiBold"
-                                                           Foreground="#334155" HorizontalAlignment="Center"
+                                                           FontSize="11" FontWeight="Bold"
+                                                           Foreground="#1E293B" HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"/>
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding CustomerName, Converter={StaticResource TitleCaseConverter}}"
-                                                           FontSize="13.5" FontWeight="SemiBold"
+                                                           FontSize="14" FontWeight="SemiBold"
                                                            Foreground="#0F172A" TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding CustomerName}"/>
-                                                <TextBlock Text="{Binding CustomerCedula}" FontSize="11.5"
-                                                           Foreground="#64748B" Margin="0,2,0,0"
+                                                <TextBlock Text="{Binding CustomerCedula}" FontSize="12.5"
+                                                           FontWeight="Medium" Foreground="#475569" Margin="0,2,0,0"
                                                            Typography.NumeralAlignment="Tabular"/>
                                             </StackPanel>
                                         </Grid>
@@ -583,23 +791,32 @@
                                     <DataTemplate>
                                         <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding TotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       FontSize="14" FontWeight="Bold" Foreground="#0F172A"
+                                                       FontSize="14.5" FontWeight="Bold" Foreground="#0F172A"
                                                        HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
                                             <TextBlock Text="{Binding EffectiveTotalUSD, Converter={StaticResource PrimaryAmountConverter}}"
                                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                                       FontSize="12" Foreground="#64748B" HorizontalAlignment="Right"
+                                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
+                                                       HorizontalAlignment="Right"
                                                        Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="ACCIONES" Width="155" IsReadOnly="True"
+                            <DataGridTemplateColumn Header="ACCIONES" Width="200" IsReadOnly="True"
                                                     HeaderStyle="{StaticResource PendingRightColumnHeaderStyle}">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                                     VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <Button Command="{Binding Data.OpenDetailCommand, Source={StaticResource Proxy}}"
+                                                    CommandParameter="{Binding}"
+                                                    AutomationProperties.AutomationId="PendingOrders_ViewButton"
+                                                    Style="{StaticResource PendingIconButtonStyle}"
+                                                    ToolTip="Ver productos del pedido"
+                                                    Margin="0,0,8,0">
+                                                <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
+                                            </Button>
                                             <Button Content="Cobrar"
                                                     Command="{Binding Data.LiquidarAbonarCommand, Source={StaticResource Proxy}}"
                                                     CommandParameter="{Binding}"
@@ -690,40 +907,152 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- FOOTER -->
-                <Border Grid.Row="1" Background="#FAFAFA" BorderBrush="#F1F5F9"
+                <!-- FOOTER: conteo + paginador integrado -->
+                <Border Grid.Row="1" Background="#F1F5F9" BorderBrush="#CBD5E1"
                         BorderThickness="0,1,0,0" CornerRadius="0,0,12,12"
-                        Padding="16,10">
+                        Padding="20,12"
+                        AutomationProperties.AutomationId="PendingOrders_Pagination">
                     <Grid>
-                        <TextBlock Text="{Binding VisibleCountText}" FontSize="11.5"
-                                   Foreground="#64748B" VerticalAlignment="Center"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                                    VerticalAlignment="Center">
-                            <TextBlock Text="Total filtrado: " FontSize="11.5" Foreground="#64748B"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding FilteredTotalLocal, Converter={StaticResource LocalAmountConverter}}"
-                                       FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"
-                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding FilteredTotalUsd, Converter={StaticResource PrimaryAmountConverter}}"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                       FontSize="11.5" Foreground="#64748B" Margin="6,0,0,0"
-                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                                   FontSize="13" FontWeight="SemiBold" Foreground="#334155">
+                            <Run Text="Mostrando "/>
+                            <Run Text="{Binding VisibleCount, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" de "/>
+                            <Run Text="{Binding TotalCount, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" pedidos · Página "/>
+                            <Run Text="{Binding CurrentPage, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" de "/>
+                            <Run Text="{Binding TotalPages, Mode=OneWay}" FontWeight="Bold"/>
+                        </TextBlock>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Command="{Binding FirstPageCommand}"
+                                    IsEnabled="{Binding CanGoFirst}"
+                                    Style="{StaticResource PendingPagerButtonStyle}"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Primera Página">
+                                <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
+                            </Button>
+
+                            <Button Command="{Binding PreviousPageCommand}"
+                                    IsEnabled="{Binding CanGoPrevious}"
+                                    Style="{StaticResource PendingPagerButtonStyle}"
+                                    Margin="0,0,6,0"
+                                    ToolTip="Página Anterior">
+                                <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
+                            </Button>
+
+                            <ItemsControl ItemsSource="{Binding PageNumbers}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding PageNumber}"
+                                                Content="{Binding PageNumber}"
+                                                MinWidth="34" Padding="6,0" Margin="2,0">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource PendingPagerButtonStyle}">
+                                                    <Setter Property="Width" Value="Auto"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Background" Value="#6D28D9"/>
+                                                            <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                            <Setter Property="FontWeight" Value="Bold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Button Command="{Binding NextPageCommand}"
+                                    IsEnabled="{Binding CanGoNext}"
+                                    Style="{StaticResource PendingPagerButtonStyle}"
+                                    Margin="6,0,4,0"
+                                    ToolTip="Página Siguiente">
+                                <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
+                            </Button>
+
+                            <Button Command="{Binding LastPageCommand}"
+                                    IsEnabled="{Binding CanGoLast}"
+                                    Style="{StaticResource PendingPagerButtonStyle}"
+                                    Margin="0,0,10,0"
+                                    ToolTip="Última Página">
+                                <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
+                            </Button>
+
+                            <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,10,0"/>
+
+                            <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
+                                       Margin="0,0,6,0" Foreground="#334155"/>
+                            <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="PendingOrders_TargetPage"
+                                     Width="50" Height="30"
+                                     FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                     HorizontalContentAlignment="Center"
+                                     VerticalContentAlignment="Center"
+                                     Style="{DynamicResource MaterialDesignOutlinedTextBox}"
+                                     BorderBrush="#94A3B8" BorderThickness="1"
+                                     CaretBrush="#0F172A"
+                                     Padding="2,0" Margin="0,0,6,0">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <Button Command="{Binding SubmitGoToPageCommand}"
+                                    Style="{StaticResource PendingPagerGoButtonStyle}"
+                                    ToolTip="Ir a la página especificada">
+                                <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                            </Button>
                         </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
         </Border>
 
-        <!-- LOAD MORE -->
-        <StackPanel Grid.Row="3" HorizontalAlignment="Center" Margin="0,12,0,0"
-                    Visibility="{Binding HasMore, Converter={StaticResource BoolToVis}}">
-            <Button Content="Cargar más pedidos"
-                    Command="{Binding LoadMoreCommand}"
-                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                    Height="36" Padding="20,0" FontSize="12" FontWeight="SemiBold"
-                    materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsLoadingMore}"
-                    materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                    materialDesign:ButtonProgressAssist.Value="-1"/>
-        </StackPanel>
+        </Grid>
+
+        <shared:OrderDetailSlideOverControl
+            IsOpen="{Binding IsDetailOpen}"
+            Model="{Binding DetailModel}"
+            CloseCommand="{Binding CloseDetailCommand}"
+            PreviousCommand="{Binding PreviousDetailCommand}"
+            NextCommand="{Binding NextDetailCommand}"
+            CanGoPrevious="{Binding CanGoPreviousDetail}"
+            CanGoNext="{Binding CanGoNextDetail}">
+            <shared:OrderDetailSlideOverControl.FooterActions>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Anular"
+                            Command="{Binding DetailCancelCommand}"
+                            Style="{StaticResource PendingDiscreetDangerButtonStyle}"
+                            Height="32" Padding="14,0" Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="OrderDetail_Cancel"/>
+                    <Button Content="Editar"
+                            Command="{Binding DetailEditCommand}"
+                            Style="{StaticResource PendingSecondaryButtonStyle}"
+                            Height="32" Padding="14,0" Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="OrderDetail_Edit"/>
+                    <Button Content="Cobrar"
+                            Command="{Binding DetailCheckoutCommand}"
+                            Style="{StaticResource PendingPrimaryButtonStyle}"
+                            Height="32" Padding="16,0"
+                            AutomationProperties.AutomationId="OrderDetail_Checkout"/>
+                </StackPanel>
+            </shared:OrderDetailSlideOverControl.FooterActions>
+        </shared:OrderDetailSlideOverControl>
     </Grid>
 </UserControl>

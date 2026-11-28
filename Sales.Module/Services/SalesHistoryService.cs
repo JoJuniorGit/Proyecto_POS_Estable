@@ -29,21 +29,20 @@ internal sealed class SalesHistoryService
         int? cashierId = null,
         int limit = 200,
         int offset = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null,
         CancellationToken cancellationToken = default)
     {
         // 8.2-M9: tope de la cola (default 200, max 1000 en el controlador).
         // 8.14-N1: paginación real por offset.
+        // S2: search, status filter and sort are resolved server-side before Skip/Take.
         if (limit <= 0) limit = 200;
         if (offset < 0) offset = 0;
 
-        var sales = await _context.Sales
-            .AsNoTracking()
-            .Where(s => s.Status == SaleStatus.Completed
-                && (s.DeliveryStatus == SaleDeliveryStatus.PendingPickup
-                    || s.DeliveryStatus == SaleDeliveryStatus.PartiallyDelivered))
-            .Where(s => !cashierId.HasValue || s.CashierId == cashierId.Value)
-            .OrderByDescending(s => s.Date)
-            .ThenByDescending(s => s.Id)
+        var query = ApplyPendingPickupStatusFilter(BuildPendingPickupQuery(cashierId, search), status);
+
+        var sales = await ApplyPendingPickupSort(query, sort)
             .Skip(offset)
             .Take(limit)
             .Select(s => new PendingPickupDto
@@ -83,14 +82,120 @@ internal sealed class SalesHistoryService
 
     public async Task<int> CountPendingPickupsAsync(
         int? cashierId = null,
+        string? search = null,
+        string? status = null,
         CancellationToken cancellationToken = default)
     {
-        return await _context.Sales
+        return await ApplyPendingPickupStatusFilter(BuildPendingPickupQuery(cashierId, search), status)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<(int Total, int NotPickedUp, int Partial)> GetPendingPickupStatusCountsAsync(
+        int? cashierId = null,
+        string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        // S2: chips reflect the whole search-filtered dataset; the page status filter does not
+        // participate, otherwise the active chip would zero out the other ones.
+        var grouped = await BuildPendingPickupQuery(cashierId, search)
+            .GroupBy(s => s.DeliveryStatus)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+
+        int notPickedUp = grouped.Where(g => g.Status == SaleDeliveryStatus.PendingPickup).Sum(g => g.Count);
+        int partial = grouped.Where(g => g.Status == SaleDeliveryStatus.PartiallyDelivered).Sum(g => g.Count);
+        return (notPickedUp + partial, notPickedUp, partial);
+    }
+
+    /// <summary>
+    /// S2: single Retiros Pendientes base (Completed + custody, optional cashier and
+    /// invoice/customer/cedula search) shared by page, count and chips.
+    /// </summary>
+    private IQueryable<Sale> BuildPendingPickupQuery(int? cashierId, string? search)
+    {
+        var query = _context.Sales
             .AsNoTracking()
-            .CountAsync(s => s.Status == SaleStatus.Completed
+            .Where(s => s.Status == SaleStatus.Completed
                 && (s.DeliveryStatus == SaleDeliveryStatus.PendingPickup
-                    || s.DeliveryStatus == SaleDeliveryStatus.PartiallyDelivered)
-                && (!cashierId.HasValue || s.CashierId == cashierId.Value), cancellationToken);
+                    || s.DeliveryStatus == SaleDeliveryStatus.PartiallyDelivered));
+
+        if (cashierId.HasValue)
+        {
+            query = query.Where(s => s.CashierId == cashierId.Value);
+        }
+
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return query;
+        }
+
+        var term = search.Trim();
+        bool isNumericTerm = int.TryParse(term, out var invoiceMatch);
+        var lowered = term.ToLower();
+
+        // Npgsql keeps ILIKE (pg_trgm); InMemory/SQLite cannot translate it, so the test
+        // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
+        if (_context.Database.IsNpgsql())
+        {
+            var pattern = ToLikePattern(term);
+            return query.Where(s =>
+                (isNumericTerm && s.InvoiceNumber == invoiceMatch)
+                || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
+                || (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+                || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern)));
+        }
+
+        return query.Where(s =>
+            (isNumericTerm && s.InvoiceNumber == invoiceMatch)
+            || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
+            || (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
+            || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(lowered))
+            || (s.Customer != null && s.Customer.Name.ToLower().Contains(lowered))
+            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered)));
+    }
+
+    private static IQueryable<Sale> ApplyPendingPickupStatusFilter(IQueryable<Sale> query, string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)
+            || string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            return query;
+        }
+
+        if (string.Equals(status, "NotPickedUp", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => s.DeliveryStatus == SaleDeliveryStatus.PendingPickup);
+        }
+
+        if (string.Equals(status, "Partial", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => s.DeliveryStatus == SaleDeliveryStatus.PartiallyDelivered);
+        }
+
+        // Unknown value: ignored to preserve the clients' tolerant contract.
+        return query;
+    }
+
+    private static IQueryable<Sale> ApplyPendingPickupSort(IQueryable<Sale> query, string? sort)
+    {
+        if (string.Equals(sort, "OldestFirst", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.OrderBy(s => s.Date).ThenBy(s => s.Id);
+        }
+
+        if (string.Equals(sort, "MostPendingUnits", StringComparison.OrdinalIgnoreCase))
+        {
+            // Final Id tiebreak: without it, two sales with the same pending units and date
+            // could swap position across pages and duplicate or skip rows.
+            return query
+                .OrderByDescending(s => s.Items.Sum(i => i.Quantity - i.DeliveredQuantity))
+                .ThenByDescending(s => s.Date)
+                .ThenByDescending(s => s.Id);
+        }
+
+        return query.OrderByDescending(s => s.Date).ThenByDescending(s => s.Id);
     }
 
     public async Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(

@@ -33,8 +33,8 @@ const NAV_SECTIONS = [
     label: 'INVENTARIO',
     items: [
       { id: 'catalog', label: 'Catálogo', icon: Package },
-      { id: 'stock-count', label: 'Conteo físico', icon: ClipboardList },
-      { id: 'history', label: 'Historial Ventas', icon: History },
+      { id: 'stock-count', label: 'Conteo Físico', icon: ClipboardList },
+      { id: 'history', label: 'Historial de Ventas', icon: History },
       { id: 'register', label: 'Caja', icon: Landmark },
       { id: 'closing', label: 'Cierre Diario', icon: ClipboardCheck },
     ],

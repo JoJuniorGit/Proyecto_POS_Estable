@@ -83,7 +83,7 @@ public interface ISalesService
         string? requestPath = null);
     Task<byte[]> GetDeliveryNotePdfAsync(int saleId, int deliveryId, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(int? cashierId = null, int limit = 200, int offset = 0, System.Threading.CancellationToken cancellationToken = default);
+    Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, string? status = null, string? sort = null, System.Threading.CancellationToken cancellationToken = default);
     Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate, System.DateTime? endDate, string? search = null, int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
 
@@ -95,13 +95,19 @@ public interface ISalesService
     /// <summary>8.29-A05: aplica varios abonos a una venta en espera en UNA sola transacción
     /// (todo o nada): si CUALQUIER abono del lote falla la validación, ninguno se persiste.</summary>
     Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(int saleId, List<AddPaymentRequestDto> payments, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, System.Threading.CancellationToken cancellationToken = default);
+    Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, System.Threading.CancellationToken cancellationToken = default);
 
-    /// <summary>8.14-N1: total de ventas OnHold para paginación de UI.</summary>
-    Task<int> CountPendingSalesAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
+    /// <summary>8.14-N1: total de ventas OnHold para paginación de UI. The count honors the same
+    /// search filter as <see cref="GetPendingSalesAsync"/> (S1).</summary>
+    Task<int> CountPendingSalesAsync(int? cashierId = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
 
-    /// <summary>8.14-N1: total de retiros pendientes para paginación de UI.</summary>
-    Task<int> CountPendingPickupsAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
+    /// <summary>8.14-N1: total de retiros pendientes para paginación de UI. Honors search and
+    /// status, exactly like the page query.</summary>
+    Task<int> CountPendingPickupsAsync(int? cashierId = null, string? search = null, string? status = null, System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>S2: pickup chip counts over the dataset filtered by search ONLY (the status
+    /// filter is ignored), split by DeliveryStatus.</summary>
+    Task<(int Total, int NotPickedUp, int Partial)> GetPendingPickupStatusCountsAsync(int? cashierId = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<(IEnumerable<CustomerDto> Items, int TotalCount)> GetCustomersAsync(string? query = null, int page = 1, int pageSize = 20, bool recentOnly = false, System.Threading.CancellationToken cancellationToken = default, bool? isActive = null);
 

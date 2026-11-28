@@ -87,13 +87,24 @@ public partial class SalesService
         int? cashierId = null,
         int limit = 200,
         int offset = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null,
         System.Threading.CancellationToken cancellationToken = default)
-        => _history.GetPendingPickupsAsync(cashierId, limit, offset, cancellationToken);
+        => _history.GetPendingPickupsAsync(cashierId, limit, offset, search, status, sort, cancellationToken);
 
     public Task<int> CountPendingPickupsAsync(
         int? cashierId = null,
+        string? search = null,
+        string? status = null,
         System.Threading.CancellationToken cancellationToken = default)
-        => _history.CountPendingPickupsAsync(cashierId, cancellationToken);
+        => _history.CountPendingPickupsAsync(cashierId, search, status, cancellationToken);
+
+    public Task<(int Total, int NotPickedUp, int Partial)> GetPendingPickupStatusCountsAsync(
+        int? cashierId = null,
+        string? search = null,
+        System.Threading.CancellationToken cancellationToken = default)
+        => _history.GetPendingPickupStatusCountsAsync(cashierId, search, cancellationToken);
 
     public Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(
         int page,

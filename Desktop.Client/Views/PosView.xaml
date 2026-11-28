@@ -231,6 +231,7 @@
                                      AutomationProperties.AutomationId="Pos_SearchInput"
                                      Tag="PosSearchBox"
                                      materialDesign:HintAssist.Hint="Ingrese el producto deseado o escanee código"
+                                     materialDesign:HintAssist.Foreground="#64748B"
                                      materialDesign:TextFieldAssist.HasClearButton="True"
                                      materialDesign:TextFieldAssist.UnderlineBrush="Transparent"
                                      BorderThickness="0"
@@ -825,7 +826,7 @@
                                 </Button.Style>
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="ClipboardClock" Width="18" Height="18" VerticalAlignment="Center"/>
-                                    <TextBlock Text="EN ESPERA (F4)" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="Bold"/>
+                                    <TextBlock Text="GUARDAR (F4)" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="Bold"/>
                                 </StackPanel>
                             </Button>
 
@@ -924,7 +925,7 @@
                     <Border Background="#EEE" CornerRadius="3" Padding="5,2" Margin="0,0,4,0">
                         <TextBlock Text="F4" FontWeight="Bold" FontSize="11" Foreground="#333"/>
                     </Border>
-                    <TextBlock Text="Espera" VerticalAlignment="Center" FontSize="11"/>
+                    <TextBlock Text="Guardar" VerticalAlignment="Center" FontSize="11"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
                     <Border Background="#EEE" CornerRadius="3" Padding="5,2" Margin="0,0,4,0">

@@ -27,8 +27,8 @@ const ALL_LABELS = [
   'Pedidos Guardados',
   'Retiros Pendientes',
   'Catálogo',
-  'Conteo físico',
-  'Historial Ventas',
+  'Conteo Físico',
+  'Historial de Ventas',
   'Rentabilidad',
   'Salud de Inventario',
   'Caja',
@@ -40,8 +40,8 @@ const ALL_LABELS = [
 const EXPECTED_LABELS = {
   Admin: ALL_LABELS,
   Manager: ALL_LABELS,
-  Cashier: ['Punto de Venta', 'Pedidos Guardados', 'Retiros Pendientes', 'Catálogo', 'Conteo físico', 'Historial Ventas', 'Caja', 'Cierre Diario'],
-  Driver: ['Retiros Pendientes', 'Historial Ventas'],
+  Cashier: ['Punto de Venta', 'Pedidos Guardados', 'Retiros Pendientes', 'Catálogo', 'Conteo Físico', 'Historial de Ventas', 'Caja', 'Cierre Diario'],
+  Driver: ['Retiros Pendientes', 'Historial de Ventas'],
 };
 
 function renderSidebar(role) {
@@ -83,7 +83,7 @@ describe('Sidebar per-role menu [8.130]', () => {
     assert.ok(!driverText.includes('Caja'));
     assert.ok(!driverText.includes('Rentabilidad'));
     assert.ok(driverText.includes('Retiros Pendientes'));
-    assert.ok(driverText.includes('Historial Ventas'));
+    assert.ok(driverText.includes('Historial de Ventas'));
   });
 
   it('shows no menu items when there is no role', () => {
