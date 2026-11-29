@@ -335,10 +335,13 @@ public partial class WpfDialogService
     }
 
     public async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync()
+        => await ShowCustomerPickerAsync(null);
+
+    public async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId)
     {
         if (Application.Current == null) return null;
 
-        using var vm = new ViewModels.CustomerPickerViewModel(_salesService);
+        using var vm = new ViewModels.CustomerPickerViewModel(_salesService, currentCustomerId);
         await vm.InitializeAsync();
 
         CustomerDto? result = null;

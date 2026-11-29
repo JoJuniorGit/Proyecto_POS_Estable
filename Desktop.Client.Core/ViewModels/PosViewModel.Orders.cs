@@ -17,7 +17,7 @@ public partial class PosViewModel
         if (Cart.CurrentSale == null) return;
         if (_dialogService == null) return;
 
-        var customer = await _dialogService.ShowCustomerPickerAsync();
+        var customer = await _dialogService.ShowCustomerPickerAsync(Cart.CurrentSale.CustomerId);
         if (customer == null) return;
 
         try
@@ -401,7 +401,7 @@ public partial class PosViewModel
                 "Cliente Requerido",
                 "Las ventas en espera requieren asignar un cliente real registrado.\nA continuación seleccione o registre un cliente.");
 
-            var selectedCustomer = await _dialogService.ShowCustomerPickerAsync();
+            var selectedCustomer = await _dialogService.ShowCustomerPickerAsync(Cart.CurrentSale.CustomerId);
             if (selectedCustomer == null || selectedCustomer.IsDefault || selectedCustomer.CedulaOrRif == "V-00000000")
             {
                 _dialogService.ShowWarning(

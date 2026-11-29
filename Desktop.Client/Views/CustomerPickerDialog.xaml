@@ -5,427 +5,1161 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+        xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:CustomerPickerViewModel}"
         Title="Seleccionar / Cambiar Cliente"
-        Width="680"
-        SizeToContent="Height"
-        MaxHeight="740"
-        MinHeight="500"
+        Width="712"
+        Height="652"
+        MinWidth="672"
+        MinHeight="592"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource MaterialDesignPaper}"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextElement.Foreground="#0F172A"
         TextElement.FontWeight="Regular"
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        FontFamily="{DynamicResource MaterialDesignFont}">
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        Loaded="Window_Loaded"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
+    <!-- Tarjeta visible 680x620; el margen de 16 reserva el aire de la sombra ambiental. -->
     <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+            <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
+            <converters:InitialsConverter x:Key="InitialsConverter"/>
+            <converters:AreEqualMultiValueConverter x:Key="AreEqualMultiValueConverter"/>
+
+            <DropShadowEffect x:Key="ModalAmbientShadow"
+                              Color="#0F172A"
+                              BlurRadius="24"
+                              Opacity="0.16"
+                              Direction="270"
+                              ShadowDepth="5"/>
+
+            <!-- Inputs: sin subrayado ni hint flotante de MaterialDesign. -->
+            <Style TargetType="TextBox">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+                <Setter Property="CaretBrush" Value="#6D28D9"/>
+                <Setter Property="SelectionBrush" Value="#DDD6FE"/>
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="InputBorderStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1.2"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="#6D28D9"/>
+                        <Setter Property="BorderThickness" Value="2"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="SearchInputBorderStyle" TargetType="Border" BasedOn="{StaticResource InputBorderStyle}">
+                <Setter Property="Height" Value="44"/>
+                <Setter Property="CornerRadius" Value="10"/>
+            </Style>
+
+            <Style x:Key="SegmentButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <!-- Style triggers (pestaña activa) ganan sobre estos estados de hover. -->
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Background" Value="#DDD6FE"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="SearchSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource SegmentButtonStyle}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsSearchTab}" Value="True">
+                        <Setter Property="Background" Value="#6D28D9"/>
+                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="CreateSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource SegmentButtonStyle}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsCreateTab}" Value="True">
+                        <Setter Property="Background" Value="#6D28D9"/>
+                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="HeaderCloseButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="34"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="CloseBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#CBD5E1"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="CloseBorder" Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="ClearSearchButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="26"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="ClearBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="6"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ClearBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="ClearBorder" Property="Background" Value="#CBD5E1"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="FooterSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="MinWidth" Value="112"/>
+                <Setter Property="Padding" Value="20,0"/>
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1.2"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="SecondaryBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <!-- ContentPresenter centrado: evita el recorte vertical de "Cancelar". -->
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#E2E8F0"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#CBD5E1"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="SecondaryBorder" Property="Opacity" Value="0.6"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="FooterPrimaryButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="MinWidth" Value="175"/>
+                <Setter Property="Padding" Value="20,0"/>
+                <Setter Property="Background" Value="#6D28D9"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="PrimaryBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#5B21B6"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#4C1D95"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="QuickCreateButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="Background" Value="#EDE9FE"/>
+                <Setter Property="BorderBrush" Value="#A78BFA"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#4C1D95"/>
+                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="QuickCreateBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="QuickCreateBorder" Property="Background" Value="#DDD6FE"/>
+                                    <Setter TargetName="QuickCreateBorder" Property="BorderBrush" Value="#8B5CF6"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="QuickCreateBorder" Property="Background" Value="#C4B5FD"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="RifPrefixComboBoxStyle" TargetType="ComboBox">
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="ItemContainerStyle">
+                    <Setter.Value>
+                        <Style TargetType="ComboBoxItem">
+                            <Setter Property="Padding" Value="10,7"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#334155"/>
+                            <Setter Property="FontSize" Value="12.5"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter Property="Background" Value="#EDE9FE"/>
+                                    <Setter Property="Foreground" Value="#5B21B6"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="#EDE9FE"/>
+                                    <Setter Property="Foreground" Value="#5B21B6"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <ToggleButton Focusable="False"
+                                              ClickMode="Press"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent"/>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+
+                                <ContentPresenter Margin="12,0,26,0"
+                                                  Content="{TemplateBinding SelectionBoxItem}"
+                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center"
+                                                  IsHitTestVisible="False"/>
+
+                                <Path Data="M 0 0 L 4 4 L 8 0"
+                                      Stroke="#64748B"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0"
+                                      IsHitTestVisible="False"/>
+
+                                <Popup x:Name="PART_Popup"
+                                       IsOpen="{TemplateBinding IsDropDownOpen}"
+                                       Placement="Bottom"
+                                       PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                                       AllowsTransparency="True"
+                                       Focusable="False"
+                                       PopupAnimation="Fade">
+                                    <Border Background="#FFFFFF"
+                                            BorderBrush="#CBD5E1"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Margin="0,4,0,0"
+                                            MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                            MaxHeight="240">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="CustomerListItemStyle" TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="MinHeight" Value="62"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="RowBorder"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#F1F5F9"
+                                    BorderThickness="0,0,0,1"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3.5"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Rectangle x:Name="SelectionBar" Grid.Column="0" Fill="#6D28D9" Visibility="Collapsed"/>
+                                    <ContentPresenter Grid.Column="1" Margin="14,10" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#F8FAFC"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="RowBorder" Property="Background" Value="#F5F3FF"/>
+                                    <Setter TargetName="SelectionBar" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="28">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>   <!-- 1. Header -->
-            <RowDefinition Height="Auto"/>   <!-- 2. Segmented Tab Control -->
-            <RowDefinition Height="*"/>      <!-- 3. Content -->
-            <RowDefinition Height="Auto"/>   <!-- 4. Error Message -->
-            <RowDefinition Height="Auto"/>   <!-- 5. Footer Buttons -->
-        </Grid.RowDefinitions>
+    <Grid Margin="16">
+        <Border Background="#FFFFFF"
+                CornerRadius="16"
+                Effect="{StaticResource ModalAmbientShadow}"
+                IsHitTestVisible="False"/>
 
-        <!-- ══════════════════════════════════════════
-             1. HEADER
-             ══════════════════════════════════════════ -->
-        <Border Grid.Row="0"
-                Background="{DynamicResource MaterialDesignCardBackground}"
-                CornerRadius="10"
-                Padding="16,14"
-                Margin="0,0,0,20"
-                Effect="{DynamicResource MaterialDesignShadowDepth1}">
-            <StackPanel Orientation="Horizontal">
-                <Border Width="46" Height="46" CornerRadius="23"
-                        Background="{DynamicResource PrimaryHueLightBrush}"
-                        Margin="0,0,14,0" VerticalAlignment="Center">
-                    <materialDesign:PackIcon Kind="AccountSearch"
-                                             Width="26" Height="26"
-                                             HorizontalAlignment="Center"
-                                             VerticalAlignment="Center"
-                                             Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                </Border>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Seleccionar / Cambiar Cliente"
-                               Style="{DynamicResource MaterialDesignHeadline6TextBlock}"
-                               FontWeight="Bold"/>
-                    <TextBlock Text="Busque un cliente existente o registre uno nuevo con entradas controladas"
-                               Style="{DynamicResource MaterialDesignCaptionTextBlock}"
-                               Foreground="{DynamicResource MaterialDesignBodyLight}"
-                               Margin="0,2,0,0"/>
-                </StackPanel>
-            </StackPanel>
-        </Border>
-
-        <!-- ══════════════════════════════════════════
-             2. SEGMENTED TAB CONTROL (Pestañas Superiores)
-             ══════════════════════════════════════════ -->
-        <Border Grid.Row="1" Background="#F1F5F9" CornerRadius="8" Padding="4" Margin="0,0,0,18">
+        <Border Background="#FFFFFF"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1"
+                CornerRadius="16">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <!-- Buscar Tab Button -->
-                <Button Grid.Column="0"
-                        Click="SearchTab_Click"
-                        Height="38" Padding="12,0">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#64748B"/>
-                            <Setter Property="BorderThickness" Value="0"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSearchTab}" Value="True">
-                                    <Setter Property="Background" Value="#7C3AED"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                    <Setter Property="FontWeight" Value="Bold"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="Magnify" Width="18" Height="18" VerticalAlignment="Center"/>
-                        <TextBlock Text="Buscar Cliente" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                <!-- ══════════ BANDA 1 · CABECERA ══════════ -->
+                <Border Grid.Row="0"
+                        Background="#F8FAFC"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="0,0,0,1.5"
+                        CornerRadius="16,16,0,0"
+                        Padding="24,16"
+                        PreviewMouseLeftButtonDown="Header_PreviewMouseLeftButtonDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                <!-- Crear Tab Button -->
-                <Button Grid.Column="1"
-                        Click="CreateTab_Click"
-                        Height="38" Padding="12,0">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#64748B"/>
-                            <Setter Property="BorderThickness" Value="0"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsCreateTab}" Value="True">
-                                    <Setter Property="Background" Value="#7C3AED"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                    <Setter Property="FontWeight" Value="Bold"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="AccountPlus" Width="18" Height="18" VerticalAlignment="Center"/>
-                        <TextBlock Text="Nuevo Cliente" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="40"
+                                    Height="40"
+                                    CornerRadius="10"
+                                    Background="#EDE9FE"
+                                    BorderBrush="#DDD6FE"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="AccountSearch"
+                                                         Width="20"
+                                                         Height="20"
+                                                         Foreground="#6D28D9"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Seleccionar / Cambiar Cliente"
+                                           FontSize="19"
+                                           FontWeight="Bold"
+                                           Foreground="#0F172A"/>
+                                <TextBlock Text="Busca un cliente existente o registra uno nuevo para asignar a la operación."
+                                           FontSize="13"
+                                           Foreground="#475569"
+                                           Margin="0,2,0,0"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+                                Style="{StaticResource HeaderCloseButtonStyle}"
+                                Click="Close_Click"
+                                ToolTip="Cerrar"
+                                IsEnabled="{Binding IsCreating, Converter={StaticResource InverseBoolConverter}}"
+                                AutomationProperties.AutomationId="CustomerPicker_CloseButton"
+                                VerticalAlignment="Top">
+                            <materialDesign:PackIcon Kind="Close"
+                                                     Width="16"
+                                                     Height="16"
+                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- ══════════ BANDA 2 · CUERPO ══════════ -->
+                <Grid Grid.Row="1" Margin="24,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Segmented control -->
+                    <Border Grid.Row="0"
+                            Background="#F1F5F9"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="4"
+                            Height="44"
+                            Margin="0,16,0,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource SearchSegmentButtonStyle}"
+                                    Click="SearchTab_Click"
+                                    AutomationProperties.AutomationId="CustomerPicker_SearchTab">
+                                <StackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="Magnify"
+                                                             Width="16"
+                                                             Height="16"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                    <TextBlock Text="Buscar Cliente" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource CreateSegmentButtonStyle}"
+                                    Click="CreateTab_Click"
+                                    AutomationProperties.AutomationId="CustomerPicker_CreateTab">
+                                <StackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="AccountPlus"
+                                                             Width="16"
+                                                             Height="16"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                    <TextBlock Text="Nuevo Cliente" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Contenido de pestañas -->
+                    <Grid Grid.Row="1">
+                        <!-- ── PESTAÑA BUSCAR CLIENTE ── -->
+                        <Grid Visibility="{Binding IsSearchTab, Converter={StaticResource BoolToVis}}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0"
+                                    Style="{StaticResource SearchInputBorderStyle}"
+                                    Margin="0,0,0,12">
+                                <Grid>
+                                    <materialDesign:PackIcon Kind="Magnify"
+                                                             Width="18"
+                                                             Height="18"
+                                                             Foreground="#334155"
+                                                             HorizontalAlignment="Left"
+                                                             VerticalAlignment="Center"
+                                                             Margin="12,0,0,0"
+                                                             IsHitTestVisible="False"/>
+
+                                    <TextBox x:Name="SearchBox"
+                                             Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                             Padding="38,0,34,0"
+                                             FontSize="14"
+                                             AutomationProperties.AutomationId="CustomerPicker_SearchBox"
+                                             PreviewKeyDown="SearchBox_PreviewKeyDown"/>
+
+                                    <TextBlock Text="Buscar por nombre, cédula/RIF o teléfono..."
+                                               FontSize="14"
+                                               Foreground="#475569"
+                                               Margin="38,0,34,0"
+                                               VerticalAlignment="Center"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SearchQuery}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding SearchQuery}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <Button x:Name="ClearSearchButton"
+                                            Style="{StaticResource ClearSearchButtonStyle}"
+                                            Click="ClearSearch_Click"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,8,0"
+                                            ToolTip="Limpiar búsqueda"
+                                            Visibility="{Binding HasSearchQuery, Converter={StaticResource BoolToVis}}"
+                                            AutomationProperties.AutomationId="CustomerPicker_ClearSearch">
+                                        <materialDesign:PackIcon Kind="Close"
+                                                                 Width="14"
+                                                                 Height="14"
+                                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"/>
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <ProgressBar Grid.Row="1"
+                                         Height="2"
+                                         Margin="0,0,0,8"
+                                         IsIndeterminate="True"
+                                         Foreground="#6D28D9"
+                                         Background="#F1F5F9"
+                                         BorderThickness="0"
+                                         Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}"/>
+
+                            <Border Grid.Row="2"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    ClipToBounds="True"
+                                    MinHeight="180">
+                                <Grid>
+                                    <ListBox x:Name="CustomerList"
+                                             ItemsSource="{Binding Customers}"
+                                             SelectedItem="{Binding SelectedCustomer, Mode=TwoWay}"
+                                             ItemContainerStyle="{StaticResource CustomerListItemStyle}"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Padding="0"
+                                             FocusVisualStyle="{x:Null}"
+                                             SelectionMode="Single"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                             VirtualizingStackPanel.IsVirtualizing="True"
+                                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                             AutomationProperties.AutomationId="CustomerPicker_CustomerList"
+                                             MouseDoubleClick="CustomerList_MouseDoubleClick">
+                                        <ListBox.Resources>
+                                            <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                                        </ListBox.Resources>
+
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <Border Grid.Column="0"
+                                                            Width="38"
+                                                            Height="38"
+                                                            CornerRadius="19"
+                                                            VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#E2E8F0"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
+                                                                        <Setter Property="Background" Value="#EDE9FE"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding Name, Converter={StaticResource InitialsConverter}}"
+                                                                   FontSize="13"
+                                                                   FontWeight="Bold"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#334155"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#4C1D95"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+
+                                                    <Grid Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto"/>
+                                                            <RowDefinition Height="Auto"/>
+                                                        </Grid.RowDefinitions>
+
+                                                        <Grid Grid.Row="0">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding Name}"
+                                                                       ToolTip="{Binding Name}"
+                                                                       FontSize="14"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#0F172A"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       TextWrapping="NoWrap"
+                                                                       VerticalAlignment="Center"/>
+
+                                                            <Border Grid.Column="1"
+                                                                    Background="#F1F5F9"
+                                                                    BorderBrush="#CBD5E1"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="6"
+                                                                    Padding="7,2"
+                                                                    Margin="8,0,0,0"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding CedulaOrRif}"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="#334155"
+                                                                           Typography.NumeralAlignment="Tabular"/>
+                                                            </Border>
+
+                                                            <Border Grid.Column="2"
+                                                                    Height="20"
+                                                                    CornerRadius="10"
+                                                                    Background="#DCFCE7"
+                                                                    BorderBrush="#86EFAC"
+                                                                    BorderThickness="1"
+                                                                    Padding="7,0"
+                                                                    Margin="6,0,0,0"
+                                                                    VerticalAlignment="Center">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Value="True">
+                                                                                <DataTrigger.Binding>
+                                                                                    <MultiBinding Converter="{StaticResource AreEqualMultiValueConverter}">
+                                                                                        <Binding Path="Id"/>
+                                                                                        <Binding Path="DataContext.CurrentCustomerId" RelativeSource="{RelativeSource AncestorType={x:Type Window}}"/>
+                                                                                    </MultiBinding>
+                                                                                </DataTrigger.Binding>
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock Text="Actual"
+                                                                           FontSize="10.5"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#15803D"
+                                                                           VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </Grid>
+
+                                                        <TextBlock Grid.Row="1"
+                                                                   Text="{Binding Phone, StringFormat='Tel: {0}'}"
+                                                                   Visibility="{Binding Phone, Converter={StaticResource StringToVisibilityConverter}}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="#475569"
+                                                                   Margin="0,3,0,0"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Row="1"
+                                                                   Text="Sin teléfono registrado"
+                                                                   FontSize="12.5"
+                                                                   Foreground="#64748B"
+                                                                   Margin="0,3,0,0">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Phone}" Value="">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Phone}" Value="{x:Null}">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Grid>
+
+                                                    <materialDesign:PackIcon Grid.Column="2"
+                                                                             Kind="CheckCircle"
+                                                                             Width="20"
+                                                                             Height="20"
+                                                                             Foreground="#6D28D9"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="4,0,0,0">
+                                                        <materialDesign:PackIcon.Style>
+                                                            <Style TargetType="materialDesign:PackIcon">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </materialDesign:PackIcon.Style>
+                                                    </materialDesign:PackIcon>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <!-- Estado vacío inteligente -->
+                                    <Grid Background="#FFFFFF"
+                                          Visibility="{Binding HasNoResults, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    Margin="24">
+                                            <materialDesign:PackIcon Kind="AccountSearch"
+                                                                     Width="40"
+                                                                     Height="40"
+                                                                     Foreground="#64748B"
+                                                                     HorizontalAlignment="Center"/>
+                                            <TextBlock Text="No se encontró ningún cliente"
+                                                       FontSize="15"
+                                                       FontWeight="Bold"
+                                                       Foreground="#0F172A"
+                                                       HorizontalAlignment="Center"
+                                                       Margin="0,10,0,0"/>
+                                            <TextBlock Text="Prueba con otro nombre, cédula/RIF o teléfono."
+                                                       FontSize="12.5"
+                                                       Foreground="#64748B"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0"/>
+                                            <Button Style="{StaticResource QuickCreateButtonStyle}"
+                                                    Click="QuickCreate_Click"
+                                                    HorizontalAlignment="Center"
+                                                    Margin="0,14,0,0"
+                                                    Visibility="{Binding ShowQuickCreate, Converter={StaticResource BoolToVis}}"
+                                                    AutomationProperties.AutomationId="CustomerPicker_QuickCreate">
+                                                <TextBlock Text="{Binding QuickCreateLabel}"
+                                                           MaxWidth="430"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding QuickCreateLabel}"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- ── PESTAÑA NUEVO CLIENTE ── -->
+                        <ScrollViewer Visibility="{Binding IsCreateTab, Converter={StaticResource BoolToVis}}"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="0,0,2,0">
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                            </ScrollViewer.Resources>
+
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Cédula / RIF -->
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Cédula / RIF *"
+                                                   FontSize="12.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#1E293B"
+                                                   Margin="0,0,0,6"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <Border Grid.Column="0" Style="{StaticResource InputBorderStyle}">
+                                                <ComboBox x:Name="PrefixCombo"
+                                                          ItemsSource="{Binding RifPrefixes}"
+                                                          SelectedItem="{Binding RifPrefix, Mode=TwoWay}"
+                                                          Style="{StaticResource RifPrefixComboBoxStyle}"
+                                                          AutomationProperties.AutomationId="CustomerPicker_RifPrefix"/>
+                                            </Border>
+
+                                            <Border Grid.Column="2" Style="{StaticResource InputBorderStyle}">
+                                                <Grid>
+                                                    <TextBox x:Name="CedulaDigitsBox"
+                                                             Text="{Binding CedulaDigits, UpdateSourceTrigger=PropertyChanged}"
+                                                             MaxLength="8"
+                                                             Padding="12,0,34,0"
+                                                             FontSize="13.5"
+                                                             AutomationProperties.AutomationId="CustomerPicker_CedulaDigits"/>
+                                                    <materialDesign:PackIcon Kind="CheckCircle"
+                                                                             Width="18"
+                                                                             Height="18"
+                                                                             Foreground="#059669"
+                                                                             HorizontalAlignment="Right"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="0,0,12,0"
+                                                                             IsHitTestVisible="False"
+                                                                             ToolTip="Formato Cédula/RIF válido"
+                                                                             Visibility="{Binding IsNewCedulaValid, Converter={StaticResource BoolToVis}}"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock FontSize="11"
+                                                   Margin="4,4,0,0"
+                                                   TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="7 u 8 dígitos; el prefijo se elige a la izquierda."/>
+                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CedulaError, Converter={StaticResource StringToVisibilityConverter}}" Value="Visible">
+                                                            <Setter Property="Text" Value="{Binding CedulaError}"/>
+                                                            <Setter Property="Foreground" Value="#DC2626"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+
+                                    <!-- Teléfono -->
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Teléfono (opcional)"
+                                                   FontSize="12.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#1E293B"
+                                                   Margin="0,0,0,6"/>
+                                        <Border Style="{StaticResource InputBorderStyle}">
+                                            <Grid>
+                                                <TextBox x:Name="PhoneBox"
+                                                         Text="{Binding NewPhone, UpdateSourceTrigger=PropertyChanged}"
+                                                         MaxLength="12"
+                                                         Padding="12,0,34,0"
+                                                         FontSize="13.5"
+                                                         AutomationProperties.AutomationId="CustomerPicker_Phone"/>
+                                                <materialDesign:PackIcon Kind="CheckCircle"
+                                                                         Width="18"
+                                                                         Height="18"
+                                                                         Foreground="#059669"
+                                                                         HorizontalAlignment="Right"
+                                                                         VerticalAlignment="Center"
+                                                                         Margin="0,0,12,0"
+                                                                         IsHitTestVisible="False"
+                                                                         ToolTip="Teléfono de 11 dígitos válido"
+                                                                         Visibility="{Binding IsNewPhoneValid, Converter={StaticResource BoolToVis}}"/>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock FontSize="11"
+                                                   Margin="4,4,0,0"
+                                                   TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="Ej: 0412-1234567 (11 dígitos con operadora válida)."/>
+                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PhoneError, Converter={StaticResource StringToVisibilityConverter}}" Value="Visible">
+                                                            <Setter Property="Text" Value="{Binding PhoneError}"/>
+                                                            <Setter Property="Foreground" Value="#DC2626"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Nombre / Razón Social -->
+                                <StackPanel Margin="0,16,0,0">
+                                    <TextBlock Text="Nombre Completo o Razón Social *"
+                                               FontSize="12.5"
+                                               FontWeight="Bold"
+                                               Foreground="#1E293B"
+                                               Margin="0,0,0,6"/>
+                                    <Border Style="{StaticResource InputBorderStyle}">
+                                        <Grid>
+                                            <TextBox x:Name="NameBox"
+                                                     Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}"
+                                                     MaxLength="50"
+                                                     Padding="12,0,66,0"
+                                                     FontSize="13.5"
+                                                     AutomationProperties.AutomationId="CustomerPicker_Name"/>
+                                            <TextBlock HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,12,0"
+                                                       IsHitTestVisible="False"
+                                                       Text="{Binding NewNameLength, StringFormat='{}{0} / 50'}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="FontSize" Value="11"/>
+                                                        <Setter Property="Foreground" Value="#64748B"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsNewNameNearLimit}" Value="True">
+                                                                <Setter Property="Foreground" Value="#D97706"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock FontSize="11"
+                                               Margin="4,4,0,0"
+                                               TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Máximo 50 caracteres para facturas impresas y reportes fiscales."/>
+                                                <Setter Property="Foreground" Value="#64748B"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding NameError, Converter={StaticResource StringToVisibilityConverter}}" Value="Visible">
+                                                        <Setter Property="Text" Value="{Binding NameError}"/>
+                                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- Error de servicio / duplicados: inline, sin MessageBox -->
+                    <Border Grid.Row="2"
+                            Background="#FEF2F2"
+                            BorderBrush="#FECACA"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,8"
+                            Margin="0,10,0,0">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ErrorMessage}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="AlertCircleOutline"
+                                                     Width="16"
+                                                     Height="16"
+                                                     Foreground="#DC2626"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding ErrorMessage}"
+                                       Foreground="#DC2626"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ══════════ BANDA 3 · PIE FIJO ══════════ -->
+                <Border Grid.Row="2"
+                        Background="#F8FAFC"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="0,1.5,0,0"
+                        CornerRadius="0,0,16,16"
+                        Padding="24,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding FooterSummary}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#475569"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,0,16,0"
+                                   ToolTip="{Binding FooterSummary}"/>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Cancelar"
+                                    Style="{StaticResource FooterSecondaryButtonStyle}"
+                                    Click="Cancel_Click"
+                                    IsCancel="True"
+                                    Margin="0,0,10,0"
+                                    IsEnabled="{Binding IsCreating, Converter={StaticResource InverseBoolConverter}}"
+                                    AutomationProperties.AutomationId="CustomerPicker_CancelButton"/>
+
+                            <Button Content="{Binding PrimaryActionLabel}"
+                                    Style="{StaticResource FooterPrimaryButtonStyle}"
+                                    Click="Confirm_Click"
+                                    IsEnabled="{Binding CanExecutePrimaryAction}"
+                                    AutomationProperties.AutomationId="CustomerPicker_PrimaryButton"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
-
-        <!-- ══════════════════════════════════════════
-             3. CONTENT AREA
-             ══════════════════════════════════════════ -->
-        <Grid Grid.Row="2" MinHeight="280">
-
-            <!-- ── SEARCH TAB ── -->
-            <StackPanel Visibility="{Binding IsSearchTab, Converter={StaticResource BoolToVis}}">
-
-                <!-- Search TextBox -->
-                <Grid Margin="0,0,0,10">
-                    <materialDesign:PackIcon Kind="Magnify"
-                                             Width="20" Height="20"
-                                             VerticalAlignment="Center"
-                                             HorizontalAlignment="Left"
-                                             Margin="12,0,0,0"
-                                             Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                             Panel.ZIndex="1"/>
-                    <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                             materialDesign:HintAssist.Hint="Buscar por nombre o cédula/RIF..."
-                             Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             Padding="38,8,12,8" FontSize="13"/>
-                </Grid>
-
-                <!-- Search loading indicator -->
-                <ProgressBar IsIndeterminate="True"
-                             Margin="0,0,0,6"
-                             Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}"/>
-
-                <!-- Customer List Border -->
-                <Border BorderThickness="1"
-                        BorderBrush="{DynamicResource MaterialDesignDivider}"
-                        CornerRadius="8"
-                        MaxHeight="300"
-                        MinHeight="160"
-                        ClipToBounds="True">
-                    <Grid>
-                        <!-- Empty state -->
-                        <TextBlock Text="No se encontraron clientes."
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                   FontSize="13"
-                                   Margin="16"
-                                   Visibility="{Binding HasNoResults, Converter={StaticResource BoolToVis}}"/>
-
-                        <!-- Customer ListBox -->
-                        <ListBox ItemsSource="{Binding Customers}"
-                                 SelectedItem="{Binding SelectedCustomer, Mode=TwoWay}"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                    <Setter Property="Padding" Value="10,8"/>
-                                    <Setter Property="Cursor" Value="Hand"/>
-                                    <Setter Property="BorderThickness" Value="3,0,0,0"/>
-                                    <Setter Property="BorderBrush" Value="Transparent"/>
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="ListBoxItem">
-                                                <Border Background="{TemplateBinding Background}"
-                                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                                        Padding="{TemplateBinding Padding}">
-                                                    <ContentPresenter/>
-                                                </Border>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource MaterialDesignDivider}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource PrimaryHueLightBrush}"/>
-                                            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryHueMidBrush}"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <!-- Avatar icon -->
-                                        <Border Grid.Column="0"
-                                                Width="36" Height="36"
-                                                CornerRadius="18"
-                                                Background="{DynamicResource PrimaryHueLightBrush}"
-                                                Margin="0,0,12,0"
-                                                VerticalAlignment="Center">
-                                            <materialDesign:PackIcon Kind="Account"
-                                                                     Width="20" Height="20"
-                                                                     HorizontalAlignment="Center"
-                                                                     VerticalAlignment="Center"
-                                                                     Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                                        </Border>
-
-                                        <!-- Name + Cedula + Phone -->
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontWeight="Bold"
-                                                           FontSize="14"/>
-                                                <TextBlock Text="{Binding CedulaOrRif, StringFormat=' ({0})'}"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                                           VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding Phone, StringFormat='Tel: {0}'}"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                                       Margin="0,2,0,0"/>
-                                        </StackPanel>
-
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </Grid>
-                </Border>
-            </StackPanel>
-
-            <!-- ── CREATE TAB (Entradas Controladas y Formateo ATM) ── -->
-            <StackPanel Visibility="{Binding IsCreateTab, Converter={StaticResource BoolToVis}}"
-                        Margin="0,4,0,0">
-
-                <!-- Row 1: Cédula/RIF + Phone -->
-                <Grid Margin="0,0,0,16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Cédula / RIF Input Controlado con Testigo Verde (V/E + 7-8 dígitos) -->
-                    <StackPanel Grid.Column="0">
-                        <Grid>
-                            <TextBox Text="{Binding NewCedula, UpdateSourceTrigger=PropertyChanged}"
-                                     materialDesign:HintAssist.Hint="Cédula o RIF *"
-                                     materialDesign:HintAssist.IsFloating="True"
-                                     Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                                     Padding="12,10,34,10"/>
-
-                            <!-- Green Check Witness when format V-12345678 is valid -->
-                            <materialDesign:PackIcon Kind="CheckCircle" Width="18" Height="18"
-                                                     Foreground="#059669" ToolTip="Formato Cédula/RIF válido (V/E + 7-8 dígitos)"
-                                                     HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                     Margin="0,0,10,0"
-                                                     Visibility="{Binding IsNewCedulaValid, Converter={StaticResource BoolToVis}}"/>
-                        </Grid>
-                        <TextBlock Text="Ej: V-12345678 (V/E + 7 u 8 dígitos)" FontSize="11" Foreground="#64748B" Margin="4,3,0,0"/>
-                    </StackPanel>
-
-                    <!-- Phone Input Controlado con Testigo Verde (11 dígitos con operadora) -->
-                    <StackPanel Grid.Column="2">
-                        <Grid>
-                            <TextBox Text="{Binding NewPhone, UpdateSourceTrigger=PropertyChanged}"
-                                     materialDesign:HintAssist.Hint="Teléfono *"
-                                     materialDesign:HintAssist.IsFloating="True"
-                                     Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                                     Padding="12,10,34,10"/>
-
-                            <!-- Green Check Witness when 11 digits + valid operator prefix -->
-                            <materialDesign:PackIcon Kind="CheckCircle" Width="18" Height="18"
-                                                     Foreground="#059669" ToolTip="Teléfono de 11 dígitos válido"
-                                                     HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                     Margin="0,0,10,0"
-                                                     Visibility="{Binding IsNewPhoneValid, Converter={StaticResource BoolToVis}}"/>
-                        </Grid>
-                        <TextBlock Text="Ej: 04121234567 (11 dígitos)" FontSize="11" Foreground="#64748B" Margin="4,3,0,0"/>
-                    </StackPanel>
-                </Grid>
-
-                <!-- Row 2: Full Name / Razón Social con contador en vivo (0/50) -->
-                <StackPanel Margin="0,0,0,16">
-                    <Grid>
-                        <TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}"
-                                 MaxLength="50"
-                                 materialDesign:HintAssist.Hint="Nombre Completo o Razón Social *"
-                                 materialDesign:HintAssist.IsFloating="True"
-                                 Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                                 Padding="12,10,50,10"/>
-
-                        <!-- Dynamic Character Counter (e.g. 0 / 50) -->
-                        <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" FontSize="11">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="#64748B"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsNewNameNearLimit}" Value="True">
-                                            <Setter Property="Foreground" Value="#D97706"/>
-                                            <Setter Property="FontWeight" Value="Bold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                            <Run Text="{Binding NewNameLength, Mode=OneWay}"/>
-                            <Run Text=" / 50"/>
-                        </TextBlock>
-                    </Grid>
-                    <TextBlock Text="Máximo 50 caracteres para facturas impresas y reportes fiscales" FontSize="11" Foreground="#64748B" Margin="4,3,0,0"/>
-                </StackPanel>
-
-
-                <!-- Save button -->
-                <Button Command="{Binding CreateCustomerCommand}"
-                        HorizontalAlignment="Stretch"
-                        Height="44" Padding="16,0"
-                        Style="{DynamicResource MaterialDesignRaisedButton}"
-                        Background="#7C3AED" Foreground="White">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="AccountPlus" Width="18" Height="18" VerticalAlignment="Center"/>
-                        <TextBlock Text="Guardar y Seleccionar Cliente" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
-                    </StackPanel>
-                </Button>
-
-                <!-- Create loading indicator -->
-                <ProgressBar IsIndeterminate="True"
-                             Margin="0,10,0,0"
-                             Visibility="{Binding IsCreating, Converter={StaticResource BoolToVis}}"/>
-            </StackPanel>
-        </Grid>
-
-        <!-- ══════════════════════════════════════════
-             4. ERROR MESSAGE
-             ══════════════════════════════════════════ -->
-        <Border Grid.Row="3"
-                CornerRadius="6"
-                Padding="12,8"
-                Margin="0,12,0,0"
-                Background="#FFEEED">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Visibility" Value="Visible"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ErrorMessage}" Value="">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <StackPanel Orientation="Horizontal">
-                <materialDesign:PackIcon Kind="AlertCircle"
-                                         Width="18" Height="18"
-                                         VerticalAlignment="Center"
-                                         Foreground="#C0392B"
-                                         Margin="0,0,8,0"/>
-                <TextBlock Text="{Binding ErrorMessage}"
-                           Foreground="#C0392B"
-                           FontWeight="SemiBold"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-            </StackPanel>
-        </Border>
-
-        <!-- ══════════════════════════════════════════
-             5. FOOTER BUTTONS
-             ══════════════════════════════════════════ -->
-        <StackPanel Grid.Row="4"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    Margin="0,20,0,0">
-
-            <Button Content="Cancelar"
-                    Click="Cancel_Click"
-                    Style="{DynamicResource MaterialDesignOutlinedButton}"
-                    IsCancel="True"
-                    Margin="0,0,12,0"
-                    Padding="16,10"
-                    TabIndex="10"/>
-
-            <Button x:Name="BtnConfirm"
-                    Click="Confirm_Click"
-                    Style="{DynamicResource MaterialDesignRaisedButton}"
-                    Background="#7C3AED" Foreground="White"
-                    IsEnabled="{Binding CanConfirm}"
-                    IsDefault="True"
-                    Padding="20,10"
-                    MinWidth="180"
-                    TabIndex="11">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="CheckCircle" Width="18" Height="18" VerticalAlignment="Center"/>
-                    <TextBlock Text="Confirmar Cliente" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
-                </StackPanel>
-            </Button>
-        </StackPanel>
     </Grid>
 </Window>
