@@ -1,147 +1,196 @@
-/* ExchangeRatePage */
+/* ExchangeRatePage — aligned with Desktop.Client/Views/ExchangeRateView.xaml */
+
 .xr-container {
-  max-width: 800px;
+  width: 100%;
+  max-width: 1180px;
   margin: 0 auto;
 }
 
-.xr-header {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.xr-mode-pill {
+  font-size: 10.5px;
 }
 
-.xr-subtitle-row {
+/* Alerts keep the WPF amber banner chrome. */
+.xr-banner {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
-}
-
-.xr-subtitle {
-  flex: 1 1 320px;
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.xr-badge {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background-color: var(--bg-hover);
-  color: var(--text-secondary, var(--text-muted));
-  font-size: 0.7rem;
+  padding: 12px 14px;
+  border: 1px solid var(--ent-warning);
+  border-radius: 6px;
+  background: var(--ent-warning-soft);
+  color: var(--ent-warning);
+  font-size: 13px;
   font-weight: 600;
-  white-space: nowrap;
 }
 
-.xr-warning-bordered,
-.xr-read-only-banner {
-  font-size: 0.875rem;
-  border-color: var(--warning);
+.xr-banner svg {
+  flex: 0 0 auto;
 }
 
-.xr-card {
+.xr-banner span {
+  min-width: 0;
+}
+
+.xr-message {
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.xr-single-notice {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px;
+  color: var(--ent-text-soft);
+  font-size: 13px;
+}
+
+.xr-single-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--ent-accent);
+}
+
+.xr-single-notice p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Top card: current rate + manual update side by side. */
+.xr-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 20px;
 }
 
 .xr-current-rate {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .xr-section-label {
-  font-size: 0.72rem;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
+  color: var(--ent-text-faint);
 }
 
 .xr-rate-equation {
-  font-size: clamp(1.5rem, 4vw, 2rem);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.xr-eq-unit {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ent-text-faint);
+}
+
+.xr-eq-value {
+  font-size: 32px;
   font-weight: 700;
-  line-height: 1.2;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
+  line-height: 1.15;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .xr-updated-at {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.8rem;
+  font-size: 12.5px;
+  color: var(--ent-text-muted);
 }
 
 .xr-status-dot {
+  flex: 0 0 auto;
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  flex: 0 0 auto;
 }
 
 .xr-status-dot-ok {
-  background-color: var(--success);
+  background-color: var(--ent-success);
 }
 
 .xr-status-dot-warning {
-  background-color: var(--warning);
+  background-color: var(--ent-warning);
 }
 
 .xr-manual-form {
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding-left: 24px;
+  border-left: 1px solid var(--ent-border-soft);
 }
 
 .xr-manual-controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
 }
 
-.xr-manual-prefix,
-.xr-manual-suffix {
-  color: var(--text-muted);
-  font-size: 0.8rem;
+.xr-rate-frame {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  max-width: 360px;
+  height: 42px;
+  padding: 0 10px;
+  border: 1.2px solid var(--ent-border-strong);
+  border-radius: 8px;
+  background: var(--ent-surface);
+}
+
+.xr-rate-frame:focus-within {
+  border-color: var(--ent-accent);
+  border-width: 2px;
+  padding: 0 9.2px;
+}
+
+.xr-frame-affix {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--ent-text-faint);
   white-space: nowrap;
 }
 
 .xr-rate-input {
-  width: 180px;
-  max-width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ent-text);
+  font-size: 20px;
   font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
 }
 
+.xr-rate-helper {
+  margin: 6px 0 0;
+}
+
+/* History card. */
 .xr-history-card {
-  padding: 0;
-  overflow: hidden;
-}
-
-.xr-history-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.xr-history-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  color: var(--text-primary);
+  flex-direction: column;
 }
 
 .xr-history-count {
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 
@@ -153,61 +202,41 @@
 
 .xr-history-table {
   width: 100%;
-  min-width: 620px;
-}
-
-.xr-history-table th {
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-}
-
-.xr-history-table td {
-  font-size: 0.8rem;
-  color: var(--text-primary);
-  white-space: nowrap;
+  min-width: 640px;
 }
 
 .xr-history-current {
-  background-color: var(--bg-hover);
-}
-
-.xr-rate-cell {
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.xr-variation {
-  font-weight: 600;
+  background: var(--ent-row-selected) !important;
+  box-shadow: inset 3px 0 0 var(--ent-accent);
 }
 
 .xr-variation-positive {
-  color: var(--success);
+  color: var(--ent-success);
 }
 
 .xr-variation-negative {
-  color: var(--danger);
+  color: var(--ent-danger);
 }
 
 .xr-variation-muted,
 .xr-variation-neutral {
-  color: var(--text-muted);
+  color: var(--ent-text-muted);
 }
 
-.xr-status-pill {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 600;
-}
+@media (max-width: 900px) {
+  .xr-card {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
 
-.xr-status-vigente {
-  background-color: rgba(22, 163, 74, 0.12);
-  color: var(--success);
-}
+  .xr-manual-form {
+    padding-left: 0;
+    padding-top: 16px;
+    border-left: 0;
+    border-top: 1px solid var(--ent-border-soft);
+  }
 
-.xr-status-historica {
-  background-color: var(--bg-hover);
-  color: var(--text-muted);
+  .xr-rate-frame {
+    max-width: none;
+  }
 }

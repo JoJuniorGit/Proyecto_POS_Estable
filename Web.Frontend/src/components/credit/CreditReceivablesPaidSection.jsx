@@ -22,7 +22,7 @@ import {
 } from '../../services/creditApi';
 import { saveReceiptBlob } from './receipts';
 import { resolvePaginationState } from '../../services/api';
-import Pagination from '../ui/Pagination';
+import Pagination from '../ui/enterprise/EnterprisePagination';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -85,7 +85,7 @@ function formatDateTime(value) {
   });
 }
 
-export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountChange }) {
+export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountChange, isActive = true }) {
   const { profile, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const primaryLabel = displayCurrencyCode(primaryCurrencyCode) || 'USD';
   const { isDual } = resolveLocalCurrencyProfile(profile);
@@ -259,184 +259,326 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
       setTimelineError(err?.message || 'No se pudo generar la constancia de cancelación.');
     }
   };
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  const emptyTitle = mode === 'invoice'
+    ? 'No hay deudas pagadas para los filtros seleccionados.'
+    : 'No hay abonos registrados para los filtros seleccionados.';
+
+  let tableBody;
+  if (loading) {
+    tableBody = (
+      <div className="ent-loading" role="status">
+        <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+        Cargando historial de deudas pagadas...
+      </div>
+    );
+  } else if (error) {
+    tableBody = (
+      <div className="ent-empty">
+        <span className="ent-empty-icon" aria-hidden="true">
+          <AlertTriangle size={26} />
+        </span>
+        <p className="ent-empty-title">No se pudo cargar el historial de deudas pagadas.</p>
+        <p className="ent-empty-subtitle">{error}</p>
+        <div className="ent-empty-actions">
+          <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={applyFilters}>
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  } else if (items.length === 0) {
+    tableBody = (
+      <div className="ent-empty">
+        <span className="ent-empty-icon" aria-hidden="true">
+          {mode === 'invoice' ? <CheckCircle2 size={26} /> : <FileText size={26} />}
+        </span>
+        <p className="ent-empty-title">{emptyTitle}</p>
+        <p className="ent-empty-subtitle">Ajuste los filtros o limpie la búsqueda para ampliar el historial.</p>
+      </div>
+    );
+  } else if (mode === 'invoice') {
+    tableBody = (
+      <div className="ent-table-scroll cxc-paid-table-scroll">
+        <table className="ent-table ent-table--caps cxc-paid-table">
+          <thead>
+            <tr>
+              <th>DOCUMENTO</th>
+              <th>CLIENTE</th>
+              <th>EMISIÓN / PAGADA</th>
+              <th className="is-center">ABONOS</th>
+              <th className="is-right">TOTAL SALDADO</th>
+              <th className="is-center">ESTADO</th>
+              <th className="is-right">ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row) => (
+              <tr key={row.obligationId}>
+                <td>
+                  <span className="ent-cell-main">{invoiceLabel(row)}</span>
+                  <span className="ent-cell-meta">Venta #{row.saleId}</span>
+                </td>
+                <td>
+                  <div className="credit-paid-customer">
+                    <span className="credit-paid-avatar" aria-hidden="true">{initials(row.customerName)}</span>
+                    <div>
+                      <strong>{row.customerName}</strong>
+                      <span className="credit-paid-sub">{row.customerDocument}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <strong className="credit-paid-paid-date">Pagada: {formatDateVe(row.paidAt)}</strong>
+                  <span className="credit-paid-sub">Emisión: {formatDateVe(row.issuedAt)}</span>
+                </td>
+                <td className="is-center">
+                  <span className="ent-pill is-accent cxc-paid-count-pill">
+                    {row.paymentsCount} {row.paymentsCount === 1 ? 'abono' : 'abonos'}
+                  </span>
+                  <span className="credit-paid-sub">{row.paymentMethodsSummary}</span>
+                </td>
+                <td className="is-right">
+                  <strong className="ent-cell-num cxc-paid-amount">{formatPrimary(row.totalPaidUsd)}</strong>
+                  {isDual && <span className="ent-cell-meta">{formatSecondary(row.totalPaidLocalHistorical)}</span>}
+                </td>
+                <td className="is-center">
+                  <span className="ent-pill is-success cxc-paid-status-pill">● Pagada</span>
+                  <span className="credit-paid-sub">{row.settledOnTime ? 'A tiempo' : 'Tras mora'}</span>
+                </td>
+                <td className="is-right">
+                  <div className="credit-paid-actions">
+                    <button type="button" className="ent-btn ent-btn-primary ent-btn-sm" onClick={() => openTimeline(row)}>
+                      Ver abonos
+                    </button>
+                    <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={() => openTimeline(row)}>
+                      PDF
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  } else {
+    tableBody = (
+      <div className="ent-table-scroll cxc-paid-table-scroll">
+        <table className="ent-table ent-table--caps cxc-paid-table">
+          <thead>
+            <tr>
+              <th>FECHA / CAJERO</th>
+              <th>CLIENTE</th>
+              <th>FACTURA(S)</th>
+              <th>MÉTODO / REF.</th>
+              <th className="is-right">MONTO COBRADO</th>
+              {isDual && <th className="is-right">ACREDITADO</th>}
+              <th className="is-right">ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row) => (
+              <tr key={row.paymentId}>
+                <td>
+                  <strong className="cxc-paid-strong">{formatDateTime(row.paidAt)}</strong>
+                  <span className="credit-paid-sub">{row.cashierName}</span>
+                </td>
+                <td>
+                  <div className="credit-paid-customer">
+                    <span className="credit-paid-avatar" aria-hidden="true">{initials(row.customerName)}</span>
+                    <div>
+                      <strong>{row.customerName}</strong>
+                      <span className="credit-paid-sub">{row.customerDocument}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <strong className="ent-cell-main">{row.invoiceSummary}</strong>
+                  <span className="credit-paid-tag">{row.imputationMode}</span>
+                </td>
+                <td>
+                  <strong className="ent-cell-main">{row.paymentMethodName}</strong>
+                  {row.reference && <span className="credit-paid-sub">Ref: {row.reference}</span>}
+                </td>
+                <td className="is-right">
+                  <strong className="ent-cell-num cxc-paid-amount">
+                    {row.paymentCurrency === 'USD' ? formatPrimary(row.amountPaidInCurrency) : formatSecondary(row.amountPaidInCurrency)}
+                  </strong>
+                  {isDual && <span className="ent-cell-meta">Tasa: {formatNumberEs(row.exchangeRateApplied)}</span>}
+                </td>
+                {isDual && (
+                  <td className="is-right">
+                    <span className="ent-cell-num credit-paid-credited">{formatPrimary(row.amountCreditedUsd)}</span>
+                  </td>
+                )}
+                <td className="is-right">
+                  <div className="credit-paid-actions">
+                    <button type="button" className="ent-btn ent-btn-primary ent-btn-sm" onClick={() => openTimeline(row)}>
+                      Detalle
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
-    <div className="credit-paid">
-      <section className="credit-paid-toolbar">
-        <div className="credit-paid-filters">
-          <div className="credit-paid-search">
-            <Search size={18} />
-            <input
-              type="text"
-              className="input-field"
-              placeholder="Cliente, cédula/RIF, N° factura o referencia..."
-              value={draft.search}
-              onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))}
-              aria-label="Buscar en deudas pagadas"
-            />
-            {draft.search && (
-              <button type="button" className="credit-paid-clear" onClick={() => setDraft((current) => ({ ...current, search: '' }))} aria-label="Limpiar búsqueda">
-                <X size={14} />
-              </button>
+    <div className="credit-paid cxc-paid">
+      <div className="ent-kpi-strip cxc-paid-kpis">
+        <div className="ent-kpi">
+          <span className="ent-kpi-accent is-success" aria-hidden="true" />
+          <div className="ent-kpi-body cxc-kpi-inline">
+            <span className="ent-kpi-label">DEUDAS PAGADAS</span>
+            <span className="ent-kpi-value is-sm">{formatNumberEs(summary.paidDebtsCount || 0, 0)}</span>
+          </div>
+        </div>
+        <div className="ent-kpi">
+          <span className="ent-kpi-accent" aria-hidden="true" />
+          <div className="ent-kpi-body cxc-kpi-inline">
+            <span className="ent-kpi-label">COBRADO REAL ({primaryLabel})</span>
+            <span className="ent-kpi-value is-sm">{formatPrimary(summary.totalCollectedUsd || 0)}</span>
+            {isDual && (
+              <span className="ent-kpi-sub">{formatSecondary(summary.totalCollectedLocalHistorical || 0)} histórico</span>
             )}
           </div>
-
-          <label className="credit-paid-date">
-            <Calendar size={15} />
-            <span>Desde</span>
-            <input type="date" value={draft.from} onChange={(event) => setDraft((current) => ({ ...current, from: event.target.value }))} />
-          </label>
-
-          <label className="credit-paid-date">
-            <Calendar size={15} />
-            <span>Hasta</span>
-            <input type="date" value={draft.to} onChange={(event) => setDraft((current) => ({ ...current, to: event.target.value }))} />
-          </label>
-
-          <select
-            className="form-select credit-paid-method"
-            value={draft.methodId}
-            onChange={(event) => setDraft((current) => ({ ...current, methodId: event.target.value }))}
-            aria-label="Método de pago"
-          >
-            <option value="">Todos los métodos</option>
-            {methods.map((method) => (
-              <option key={method.id} value={method.id}>{method.name}</option>
-            ))}
-          </select>
-
-          <button type="button" className="btn btn-primary" onClick={applyFilters}>Aplicar</button>
-          <button type="button" className="btn btn-outline" onClick={clearFilters}>Limpiar</button>
         </div>
+        <div className="ent-kpi">
+          <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
+          <div className="ent-kpi-body cxc-kpi-inline">
+            <span className="ent-kpi-label">ABONOS REGISTRADOS</span>
+            <span className="ent-kpi-value is-sm">{formatNumberEs(summary.totalPaymentsCount || 0, 0)}</span>
+          </div>
+        </div>
+        <div className="ent-kpi">
+          <span className="ent-kpi-accent cxc-accent-slate" aria-hidden="true" />
+          <div className="ent-kpi-body cxc-kpi-inline">
+            <span className="ent-kpi-label">TIEMPO PROM. DE PAGO</span>
+            <span className="ent-kpi-value is-sm">{formatNumberEs(summary.averageDaysToSettle || 0, 1)} días</span>
+          </div>
+        </div>
+      </div>
 
-        <div className="credit-paid-second-row">
-          <div className="credit-paid-presets">
-            {['Hoy', 'Esta Semana', 'Mes Actual', 'Todo'].map((preset) => (
-              <button key={preset} type="button" className="credit-paid-chip" onClick={() => applyPreset(preset)}>
-                {preset}
+      <section className="ent-table-card cxc-paid-card">
+        <div className="cxc-paid-toolbar">
+          <div className="cxc-paid-quick-row">
+            <div className="cxc-paid-presets" role="group" aria-label="Rangos rápidos">
+              {['Hoy', 'Esta Semana', 'Mes Actual', 'Todo'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="ent-btn ent-btn-secondary ent-btn-sm cxc-paid-chip"
+                  onClick={() => applyPreset(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <div className="cxc-paid-exports" role="group" aria-label="Exportar historial">
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={() => handleExport('csv')}>
+                <Download size={14} aria-hidden="true" /> CSV
               </button>
-            ))}
-            <div className="credit-paid-mode" role="group" aria-label="Vista del historial">
-              <button type="button" className={mode === 'invoice' ? 'is-active' : ''} onClick={() => changeMode('invoice')}>Por factura</button>
-              <button type="button" className={mode === 'payment' ? 'is-active' : ''} onClick={() => changeMode('payment')}>Por abono</button>
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={() => handleExport('xlsx')}>
+                <Download size={14} aria-hidden="true" /> Excel
+              </button>
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={() => handleExport('pdf')}>
+                <FileText size={14} aria-hidden="true" /> PDF
+              </button>
             </div>
           </div>
 
-          <div className="credit-paid-exports">
-            <button type="button" className="credit-paid-export" onClick={() => handleExport('csv')}><Download size={14} /> CSV</button>
-            <button type="button" className="credit-paid-export credit-paid-export--xlsx" onClick={() => handleExport('xlsx')}><Download size={14} /> Excel</button>
-            <button type="button" className="credit-paid-export credit-paid-export--pdf" onClick={() => handleExport('pdf')}><FileText size={14} /> PDF</button>
+          <div className="cxc-paid-filters">
+            <div className="ent-search cxc-paid-search">
+              <Search size={16} className="ent-search-icon" aria-hidden="true" />
+              <input
+                type="text"
+                placeholder="Cliente, cédula/RIF, N° factura o referencia..."
+                value={draft.search}
+                onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))}
+                aria-label="Buscar en deudas pagadas"
+              />
+              {draft.search && (
+                <button
+                  type="button"
+                  className="ent-search-clear"
+                  onClick={() => setDraft((current) => ({ ...current, search: '' }))}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <label className="cxc-paid-field">
+              <Calendar size={15} aria-hidden="true" />
+              <span>Desde</span>
+              <input
+                type="date"
+                className="cxc-paid-date-input"
+                value={draft.from}
+                onChange={(event) => setDraft((current) => ({ ...current, from: event.target.value }))}
+                aria-label="Fecha desde"
+              />
+            </label>
+
+            <label className="cxc-paid-field">
+              <Calendar size={15} aria-hidden="true" />
+              <span>Hasta</span>
+              <input
+                type="date"
+                className="cxc-paid-date-input"
+                value={draft.to}
+                onChange={(event) => setDraft((current) => ({ ...current, to: event.target.value }))}
+                aria-label="Fecha hasta"
+              />
+            </label>
+
+            <select
+              className="ent-select cxc-paid-method"
+              value={draft.methodId}
+              onChange={(event) => setDraft((current) => ({ ...current, methodId: event.target.value }))}
+              aria-label="Método de pago"
+            >
+              <option value="">Todos los métodos</option>
+              {methods.map((method) => (
+                <option key={method.id} value={method.id}>{method.name}</option>
+              ))}
+            </select>
+
+            <div className="ent-tabs cxc-paid-mode" role="group" aria-label="Vista del historial">
+              <button
+                type="button"
+                className={`ent-tab${mode === 'invoice' ? ' is-active' : ''}`}
+                aria-pressed={mode === 'invoice'}
+                onClick={() => changeMode('invoice')}
+              >
+                Por factura
+              </button>
+              <button
+                type="button"
+                className={`ent-tab${mode === 'payment' ? ' is-active' : ''}`}
+                aria-pressed={mode === 'payment'}
+                onClick={() => changeMode('payment')}
+              >
+                Por abono
+              </button>
+            </div>
+
+            <button type="button" className="ent-btn ent-btn-primary" onClick={applyFilters}>Aplicar</button>
+            <button type="button" className="ent-btn ent-btn-secondary" onClick={clearFilters}>Limpiar</button>
           </div>
         </div>
-      </section>
 
-      <section className="credit-paid-kpis">
-        <article className="credit-paid-kpi credit-paid-kpi--green">
-          <span>DEUDAS PAGADAS</span>
-          <strong>{formatNumberEs(summary.paidDebtsCount || 0, 0)}</strong>
-          <small>✓ 100% saldadas</small>
-        </article>
-        <article className="credit-paid-kpi credit-paid-kpi--purple">
-          <span>COBRADO REAL ({primaryLabel})</span>
-          <strong>{formatPrimary(summary.totalCollectedUsd || 0)}</strong>
-          {isDual && <small>{formatSecondary(summary.totalCollectedLocalHistorical || 0)} histórico</small>}
-        </article>
-        <article className="credit-paid-kpi credit-paid-kpi--blue">
-          <span>ABONOS REGISTRADOS</span>
-          <strong>{formatNumberEs(summary.totalPaymentsCount || 0, 0)}</strong>
-          <small>Pagos/cuotas aplicados</small>
-        </article>
-        <article className="credit-paid-kpi credit-paid-kpi--slate">
-          <span>TIEMPO PROM. DE PAGO</span>
-          <strong>{formatNumberEs(summary.averageDaysToSettle || 0, 1)} días</strong>
-          <small>Emisión → cancelación</small>
-        </article>
-      </section>
+        {tableBody}
 
-      <section className="credit-paid-table-card">
-        {loading ? (
-          <div className="credit-paid-state" role="status"><Loader2 size={28} className="animate-spin" /><p>Cargando historial...</p></div>
-        ) : error ? (
-          <div className="credit-paid-state credit-paid-state--error" role="alert"><AlertTriangle size={24} /><p>{error}</p><button type="button" className="btn btn-outline" onClick={applyFilters}>Reintentar</button></div>
-        ) : items.length === 0 ? (
-          <div className="credit-paid-state"><CheckCircle2 size={28} /><p>No hay deudas pagadas para los filtros seleccionados.</p></div>
-        ) : mode === 'invoice' ? (
-          <div className="credit-paid-table-wrap">
-            <table className="credit-paid-table">
-              <thead>
-                <tr>
-                  <th>DOCUMENTO</th>
-                  <th>CLIENTE</th>
-                  <th>EMISIÓN / PAGADA</th>
-                  <th className="text-center">ABONOS</th>
-                  <th className="text-right">TOTAL SALDADO</th>
-                  <th className="text-center">ESTADO</th>
-                  <th className="text-right">ACCIONES</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((row) => (
-                  <tr key={row.obligationId}>
-                    <td><strong>{invoiceLabel(row)}</strong><span className="credit-paid-sub">Venta #{row.saleId}</span></td>
-                    <td>
-                      <div className="credit-paid-customer">
-                        <span className="credit-paid-avatar">{initials(row.customerName)}</span>
-                        <div><strong>{row.customerName}</strong><span>{row.customerDocument}</span></div>
-                      </div>
-                    </td>
-                    <td><strong className="credit-paid-paid-date">Pagada: {formatDateVe(row.paidAt)}</strong><span className="credit-paid-sub">Emisión: {formatDateVe(row.issuedAt)}</span></td>
-                    <td className="text-center"><span className="credit-paid-pill">{row.paymentsCount} {row.paymentsCount === 1 ? 'abono' : 'abonos'}</span><span className="credit-paid-sub">{row.paymentMethodsSummary}</span></td>
-                    <td className="text-right"><strong>{formatPrimary(row.totalPaidUsd)}</strong>{isDual && <span className="credit-paid-sub">{formatSecondary(row.totalPaidLocalHistorical)}</span>}</td>
-                    <td className="text-center"><span className="credit-paid-status">● Pagada</span><span className="credit-paid-sub">{row.settledOnTime ? 'A tiempo' : 'Tras mora'}</span></td>
-                    <td className="text-right">
-                      <div className="credit-paid-actions">
-                        <button type="button" className="credit-paid-soft-btn" onClick={() => openTimeline(row)}>Ver abonos</button>
-                        <button type="button" className="btn btn-outline btn-sm" onClick={() => openTimeline(row)}>PDF</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="credit-paid-table-wrap">
-            <table className="credit-paid-table">
-              <thead>
-                <tr>
-                  <th>FECHA / CAJERO</th>
-                  <th>CLIENTE</th>
-                  <th>FACTURA(S)</th>
-                  <th>MÉTODO / REF.</th>
-                  <th className="text-right">MONTO COBRADO</th>
-                  {isDual && <th className="text-right">ACREDITADO</th>}
-                  <th className="text-right">ACCIONES</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((row) => (
-                  <tr key={row.paymentId}>
-                    <td><strong>{formatDateTime(row.paidAt)}</strong><span className="credit-paid-sub">{row.cashierName}</span></td>
-                    <td>
-                      <div className="credit-paid-customer">
-                        <span className="credit-paid-avatar">{initials(row.customerName)}</span>
-                        <div><strong>{row.customerName}</strong><span>{row.customerDocument}</span></div>
-                      </div>
-                    </td>
-                    <td><strong>{row.invoiceSummary}</strong><span className="credit-paid-tag">{row.imputationMode}</span></td>
-                    <td><strong>{row.paymentMethodName}</strong>{row.reference && <span className="credit-paid-sub">Ref: {row.reference}</span>}</td>
-                    <td className="text-right"><strong>{row.paymentCurrency === 'USD' ? formatPrimary(row.amountPaidInCurrency) : formatSecondary(row.amountPaidInCurrency)}</strong>{isDual && <span className="credit-paid-sub">Tasa: {formatNumberEs(row.exchangeRateApplied)}</span>}</td>
-                    {isDual && <td className="text-right credit-paid-credited">{formatPrimary(row.amountCreditedUsd)}</td>}
-                    <td className="text-right"><button type="button" className="credit-paid-soft-btn" onClick={() => openTimeline(row)}>Detalle</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        <div className="credit-paid-pagination-bar">
+        {isActive && (
           <Pagination
             currentPage={page}
             totalPages={totalPages}
@@ -444,8 +586,9 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
             onPageChange={setPage}
             loading={loading}
             itemLabel={mode === 'invoice' ? 'deudas' : 'abonos'}
+            pageSize={pageSize}
           />
-        </div>
+        )}
       </section>
 
       {timelineOpen && (
@@ -512,7 +655,3 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
     </div>
   );
 }
-
-
-
-

@@ -4,9 +4,14 @@ import TopBar from './TopBar';
 
 const VIEW_TITLES = {
   pos: 'Punto de Venta',
+  pending: 'Pedidos Guardados',
+  pickups: 'Retiros Pendientes',
+  credit: 'Cuentas por Cobrar',
   catalog: 'Catálogo de Productos',
   history: 'Historial de Ventas',
   profitability: 'Rentabilidad',
+  'inventory-health': 'Salud de Inventario',
+  'stock-count': 'Conteo Físico',
   register: 'Caja Registradora',
   closing: 'Cierre Diario',
   settings: 'Configuración',

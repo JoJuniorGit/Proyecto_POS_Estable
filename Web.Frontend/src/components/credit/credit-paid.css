@@ -1,270 +1,176 @@
-/* CxC — Deudas Pagadas (historial realizado). Paleta institucional vía tokens. */
+/* CxC — Deudas Pagadas (historial realizado).
+ * Chrome alineado con CreditReceivablesPaidView.xaml mediante la capa `ent-*`:
+ * tira KPI, tarjeta con banda de filtros pegada a la tabla y paginación integrada.
+ * Las clases `credit-paid-*` se reservan para el contenido de celdas y el drawer.
+ */
 
 .credit-paid {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-height: 0;
 }
 
-.credit-paid-toolbar,
-.credit-paid-table-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+/* ── Tira KPI (4 celdas de la WPF) ─────────────────────────── */
+.cxc-paid-kpis {
+  min-height: 44px;
 }
 
-.credit-paid-toolbar {
+/* ── Tarjeta: filtros + tabla + paginación ─────────────────── */
+.cxc-paid-card {
+  overflow: hidden;
+}
+
+.cxc-paid-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 14px;
+  background: var(--ent-surface);
+  border-bottom: 1px solid var(--ent-border);
 }
 
-.credit-paid-filters {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.credit-paid-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 260px;
-  min-width: 220px;
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-muted);
-}
-
-.credit-paid-search input {
-  flex: 1;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 0.82rem;
-}
-
-.credit-paid-clear {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: flex;
-}
-
-.credit-paid-date {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-  background: var(--bg-surface);
-}
-
-.credit-paid-date input {
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 0.78rem;
-  min-width: 104px;
-}
-
-.credit-paid-method {
-  height: 38px;
-  min-width: 165px;
-  max-width: 210px;
-}
-
-.credit-paid-second-row {
+.cxc-paid-quick-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  border-top: 1px solid var(--border-color);
-  margin-top: 10px;
-  padding-top: 10px;
 }
 
-.credit-paid-presets,
-.credit-paid-exports,
-.credit-paid-mode {
+.cxc-paid-presets,
+.cxc-paid-exports {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.credit-paid-chip,
-.credit-paid-export {
+.cxc-paid-chip {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.cxc-paid-exports .ent-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.cxc-paid-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cxc-paid-search {
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-width: 220px;
+}
+
+.cxc-paid-field {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
+  gap: 7px;
+  height: 42px;
   padding: 0 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-full);
-  background: var(--bg-primary);
-  color: var(--text-muted);
-  font-size: 0.72rem;
+  border: 1.2px solid var(--ent-border-strong);
+  border-radius: var(--ent-radius-control);
+  background: var(--ent-surface);
+  color: var(--ent-text-muted);
+  font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.credit-paid-chip:hover,
-.credit-paid-export:hover {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
-  background: var(--accent-primary-light);
-}
-
-.credit-paid-export--xlsx {
-  color: #047857;
-  border-color: #A7F3D0;
-  background: #ECFDF5;
-}
-
-.credit-paid-export--pdf {
-  color: #B91C1C;
-  border-color: #FECACA;
-  background: #FEF2F2;
-}
-
-.credit-paid-mode {
-  padding: 3px;
-  margin-left: 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-}
-
-.credit-paid-mode button {
-  height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.credit-paid-mode button.is-active {
-  background: var(--accent-primary);
-  color: #FFFFFF;
-}
-
-.credit-paid-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.credit-paid-kpi {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 16px 12px 20px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.credit-paid-kpi::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: var(--accent-primary);
-}
-
-.credit-paid-kpi--green::before { background: #16A34A; }
-.credit-paid-kpi--purple::before { background: #6D28D9; }
-.credit-paid-kpi--blue::before { background: #0284C7; }
-.credit-paid-kpi--slate::before { background: #64748B; }
-
-.credit-paid-kpi span {
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text-muted);
-}
-
-.credit-paid-kpi strong {
-  font-size: 1.35rem;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.credit-paid-kpi small {
-  font-size: 0.7rem;
-  color: var(--text-muted);
-}
-
-.credit-paid-kpi--green small { color: #15803D; }
-
-.credit-paid-table-card {
-  display: flex;
-  flex-direction: column;
-  min-height: 360px;
-  overflow: hidden;
-}
-
-.credit-paid-table-wrap {
-  overflow: auto;
-  flex: 1;
-}
-
-.credit-paid-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.78rem;
-}
-
-.credit-paid-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 10px 12px;
-  background: var(--bg-primary);
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-muted);
-  font-size: 0.66rem;
-  font-weight: 700;
-  text-align: left;
   white-space: nowrap;
 }
 
-.credit-paid-table td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-primary);
-  vertical-align: middle;
+.cxc-paid-date-input {
+  min-width: 0;
+  width: 112px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ent-text);
+  font-size: 12.5px;
 }
 
-.credit-paid-table tbody tr:hover { background: var(--bg-primary); }
-.credit-paid-table .text-right { text-align: right; }
-.credit-paid-table .text-center { text-align: center; }
+.cxc-paid-method {
+  min-width: 170px;
+  max-width: 220px;
+}
 
+.cxc-paid-mode {
+  height: 42px;
+  align-items: center;
+  padding: 4px;
+}
+
+.cxc-paid-mode .ent-tab {
+  height: 32px;
+  font-size: 11.5px;
+}
+
+.cxc-paid-mode .ent-tab.is-active {
+  background: var(--ent-accent);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .cxc-paid-mode .ent-tab.is-active {
+  color: #0F172A;
+}
+
+.cxc-paid-filters > .ent-btn {
+  height: 42px;
+}
+
+/* ── Tabla ─────────────────────────────────────────────────── */
+.cxc-paid-table-scroll {
+  max-height: none;
+}
+
+.cxc-paid-table {
+  min-width: 1100px;
+}
+
+.cxc-paid-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.cxc-paid-count-pill {
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+.cxc-paid-status-pill {
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+.cxc-paid-amount {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cxc-paid-strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Contenido de celdas ──────────────────────────────────── */
 .credit-paid-sub {
   display: block;
   margin-top: 2px;
-  color: var(--text-muted);
-  font-size: 0.68rem;
+  color: var(--ent-text-muted);
+  font-size: 11px;
   font-weight: 400;
 }
 
@@ -272,6 +178,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
 }
 
 .credit-paid-customer > div {
@@ -284,76 +191,96 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ent-text);
 }
 
 .credit-paid-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 30px;
   width: 30px;
   height: 30px;
-  flex: 0 0 30px;
-  border-radius: 50%;
-  background: var(--bg-primary);
-  color: var(--text-muted);
-  font-size: 0.66rem;
-  font-weight: 800;
+  border-radius: 999px;
+  background: var(--ent-surface-soft);
+  color: #334155;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
-.credit-paid-paid-date { color: #15803D; font-size: 0.76rem; }
+:root[data-theme="dark"] .credit-paid-avatar {
+  background: #334155;
+  color: #E2E8F0;
+}
 
-.credit-paid-pill,
-.credit-paid-tag,
-.credit-paid-status {
-  display: inline-block;
-  padding: 3px 8px;
-  border-radius: var(--radius-full);
-  font-size: 0.66rem;
+.credit-paid-paid-date {
+  display: block;
+  color: #15803D;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .credit-paid-paid-date {
+  color: var(--ent-success);
+}
+
+.credit-paid-tag {
+  display: inline-flex;
+  margin-top: 3px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--ent-surface-soft);
+  color: var(--ent-text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.credit-paid-credited {
+  color: #15803D;
   font-weight: 700;
 }
 
-.credit-paid-pill,
-.credit-paid-tag {
-  background: var(--accent-primary-light);
-  color: var(--accent-primary);
+:root[data-theme="dark"] .credit-paid-credited {
+  color: var(--ent-success);
 }
-
-.credit-paid-status {
-  background: #DCFCE7;
-  color: #15803D;
-}
-
-.credit-paid-status.is-partial {
-  background: var(--accent-primary-light);
-  color: var(--accent-primary);
-}
-
-.credit-paid-credited { color: #15803D; font-weight: 700; }
 
 .credit-paid-actions {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
-.credit-paid-soft-btn {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid #DDD6FE;
-  border-radius: 7px;
-  background: #F5F3FF;
-  color: #6D28D9;
-  font-size: 0.7rem;
-  font-weight: 700;
-  cursor: pointer;
+/* Estado del drawer (se conserva el chip de la WPF). */
+.credit-paid-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #15803D;
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
-.credit-paid-soft-btn:hover {
-  background: #6D28D9;
-  border-color: #6D28D9;
-  color: #FFFFFF;
+.credit-paid-status.is-partial {
+  background: var(--ent-accent-soft);
+  color: var(--ent-accent);
 }
 
+:root[data-theme="dark"] .credit-paid-status {
+  background: #064E3B;
+  color: #86EFAC;
+}
+
+:root[data-theme="dark"] .credit-paid-status.is-partial {
+  background: #2E1065;
+  color: #C4B5FD;
+}
+
+/* ── Estados del drawer ────────────────────────────────────── */
 .credit-paid-state {
   flex: 1;
   display: flex;
@@ -362,20 +289,12 @@
   justify-content: center;
   gap: 8px;
   padding: 36px;
-  color: var(--text-muted);
+  color: var(--ent-text-muted);
   text-align: center;
 }
 
-.credit-paid-state--error { color: #B91C1C; }
-
-.credit-paid-pagination-bar {
-  padding: 10px 14px;
-  background: var(--bg-primary);
-  border-top: 1px solid var(--border-color);
-}
-
-.credit-paid-pagination-bar .pagination-container {
-  margin-top: 0;
+.credit-paid-state--error {
+  color: #B91C1C;
 }
 
 .credit-paid-alert {
@@ -383,17 +302,17 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 0.78rem;
+  border-radius: var(--ent-radius-control);
+  font-size: 12px;
 }
 
 .credit-paid-alert--error {
-  background: #FEF2F2;
-  border: 1px solid #FECACA;
+  background: var(--ent-danger-soft);
+  border: 1px solid var(--ent-danger);
   color: #B91C1C;
 }
 
-/* Drawer lateral */
+/* ── Drawer lateral de abonos ──────────────────────────────── */
 .credit-paid-drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -408,8 +327,8 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border-left: 1px solid var(--border-color);
+  background: var(--ent-surface);
+  border-left: 1px solid var(--ent-border);
   box-shadow: -12px 0 30px rgba(15, 23, 42, 0.12);
 }
 
@@ -419,8 +338,8 @@
   justify-content: space-between;
   gap: 10px;
   padding: 16px 20px;
-  background: var(--bg-primary);
-  border-bottom: 1px solid var(--border-color);
+  background: var(--ent-surface-muted);
+  border-bottom: 1px solid var(--ent-border);
 }
 
 .credit-paid-drawer-title {
@@ -436,8 +355,8 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: var(--accent-primary-light);
-  color: var(--accent-primary);
+  background: var(--ent-accent-soft);
+  color: var(--ent-accent);
 }
 
 .credit-paid-drawer-title > div {
@@ -445,8 +364,15 @@
   flex-direction: column;
 }
 
-.credit-paid-drawer-title strong { font-size: 1rem; color: var(--text-primary); }
-.credit-paid-drawer-title span { font-size: 0.72rem; color: var(--text-muted); }
+.credit-paid-drawer-title strong {
+  font-size: 16px;
+  color: var(--ent-text);
+}
+
+.credit-paid-drawer-title span {
+  font-size: 12px;
+  color: var(--ent-text-muted);
+}
 
 .credit-paid-drawer-actions {
   display: flex;
@@ -466,9 +392,9 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 1px;
-  background: var(--border-color);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  background: var(--ent-border);
+  border: 1px solid var(--ent-border);
+  border-radius: var(--ent-radius-card);
   overflow: hidden;
 }
 
@@ -477,22 +403,24 @@
   flex-direction: column;
   gap: 3px;
   padding: 10px 12px;
-  background: var(--bg-primary);
+  background: var(--ent-surface-muted);
 }
 
 .credit-paid-summary-bar span {
-  font-size: 0.62rem;
+  font-size: 9.5px;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--ent-text-muted);
 }
 
 .credit-paid-summary-bar strong {
-  font-size: 0.98rem;
-  color: var(--text-primary);
+  font-size: 15px;
+  color: var(--ent-text);
   font-variant-numeric: tabular-nums;
 }
 
-.credit-paid-summary-bar .is-settled { color: #15803D; }
+.credit-paid-summary-bar .is-settled {
+  color: #15803D;
+}
 
 .credit-paid-timeline {
   list-style: none;
@@ -515,10 +443,12 @@
   top: 18px;
   bottom: -18px;
   width: 2px;
-  background: var(--border-color);
+  background: var(--ent-border-soft);
 }
 
-.credit-paid-timeline li:last-child::before { display: none; }
+.credit-paid-timeline li:last-child::before {
+  display: none;
+}
 
 .credit-paid-timeline-dot {
   position: absolute;
@@ -527,16 +457,18 @@
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #6D28D9;
+  background: var(--ent-accent);
 }
 
-.credit-paid-timeline li.is-final .credit-paid-timeline-dot { background: #16A34A; }
+.credit-paid-timeline li.is-final .credit-paid-timeline-dot {
+  background: #16A34A;
+}
 
 .credit-paid-timeline-card {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--ent-border-soft);
+  border-radius: 10px;
   padding: 10px 12px;
-  background: var(--bg-surface);
+  background: var(--ent-surface);
 }
 
 .credit-paid-timeline-card header {
@@ -547,22 +479,30 @@
   justify-content: space-between;
 }
 
-.credit-paid-timeline-card header strong { font-size: 0.78rem; color: var(--text-primary); }
-.credit-paid-timeline-card header span { font-size: 0.68rem; color: var(--text-muted); }
+.credit-paid-timeline-card header strong {
+  font-size: 12px;
+  color: var(--ent-text);
+}
+
+.credit-paid-timeline-card header span {
+  font-size: 10.5px;
+  color: var(--ent-text-muted);
+}
+
 .credit-paid-timeline-card header em {
   font-style: normal;
-  font-size: 0.62rem;
-  font-weight: 700;
+  font-size: 9.5px;
+  font-weight: 600;
   padding: 2px 6px;
-  border-radius: var(--radius-full);
-  background: var(--accent-primary-light);
-  color: var(--accent-primary);
+  border-radius: 999px;
+  background: var(--ent-accent-soft);
+  color: var(--ent-accent);
 }
 
 .credit-paid-timeline-card p {
   margin: 5px 0 0;
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  font-size: 11px;
+  color: var(--ent-text-muted);
 }
 
 .credit-paid-timeline-money {
@@ -578,18 +518,31 @@
   gap: 2px;
 }
 
-.credit-paid-timeline-money strong { font-size: 0.82rem; color: var(--text-primary); }
-.credit-paid-timeline-money span { font-size: 0.66rem; color: var(--text-muted); }
-.credit-paid-timeline-money .credit-paid-credited { text-align: right; }
-.credit-paid-timeline-money .credit-paid-credited strong { color: #15803D; }
+.credit-paid-timeline-money strong {
+  font-size: 13px;
+  color: var(--ent-text);
+}
+
+.credit-paid-timeline-money span {
+  font-size: 10.5px;
+  color: var(--ent-text-muted);
+}
+
+.credit-paid-timeline-money .credit-paid-credited {
+  text-align: right;
+}
+
+.credit-paid-timeline-money .credit-paid-credited strong {
+  color: #15803D;
+}
 
 .credit-paid-timeline-card footer {
   margin-top: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: var(--bg-primary);
-  font-size: 0.68rem;
-  color: var(--text-muted);
+  background: var(--ent-surface-muted);
+  font-size: 10.5px;
+  color: var(--ent-text-muted);
 }
 
 .credit-paid-drawer-foot {
@@ -598,81 +551,91 @@
   justify-content: space-between;
   gap: 10px;
   padding: 12px 20px;
-  background: var(--bg-primary);
-  border-top: 1px solid var(--border-color);
+  background: var(--ent-surface-muted);
+  border-top: 1px solid var(--ent-border);
+}
+
+.credit-paid-timeline-card header em.credit-paid-void {
+  background: var(--ent-danger-soft);
+  color: #DC2626;
+}
+
+/* ── Subsecciones CxC (Deudas Pendientes / Deudas Pagadas) ── */
+.credit-section-hidden {
+  display: none;
+}
+
+.credit-paid-section {
+  display: block;
+}
+
+/* ── Responsive ────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  .cxc-paid-filters .cxc-paid-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
 }
 
 @media (max-width: 900px) {
-  .credit-paid-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .credit-paid-filters { align-items: stretch; }
-  .credit-paid-search { flex-basis: 100%; }
+  .cxc-paid-quick-row {
+    align-items: flex-start;
+  }
+
+  .cxc-paid-filters {
+    align-items: stretch;
+  }
+
+  .cxc-paid-field,
+  .cxc-paid-method {
+    flex: 1 1 160px;
+    max-width: none;
+  }
+
+  .cxc-paid-mode {
+    flex: 1 1 220px;
+  }
+
+  .cxc-paid-mode .ent-tab {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 @media (max-width: 640px) {
-  .credit-paid-kpis { grid-template-columns: 1fr; }
-  .credit-paid-second-row { align-items: flex-start; }
-  .credit-paid-drawer { width: 100vw; }
-  .credit-paid-summary-bar { grid-template-columns: 1fr; }
-  .credit-paid-table { font-size: 0.72rem; }
-}
+  .cxc-paid-presets,
+  .cxc-paid-exports {
+    width: 100%;
+  }
 
-/* Subsecciones CxC (Deudas Pendientes / Deudas Pagadas) */
-.credit-sections {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-}
+  .cxc-paid-chip,
+  .cxc-paid-exports .ent-btn {
+    flex: 1;
+  }
 
-.credit-section-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  cursor: pointer;
-}
+  .cxc-paid-search,
+  .cxc-paid-field,
+  .cxc-paid-method,
+  .cxc-paid-mode {
+    flex-basis: 100%;
+    width: 100%;
+  }
 
-.credit-section-tab span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  background: var(--border-color);
-  color: var(--text-muted);
-  font-size: 0.66rem;
-  font-weight: 800;
-}
+  .cxc-paid-date-input {
+    flex: 1;
+    width: auto;
+  }
 
-.credit-section-tab:hover { background: var(--bg-surface); }
+  .credit-paid-drawer {
+    width: 100vw;
+  }
 
-.credit-section-tab.is-active {
-  background: var(--accent-primary);
-  color: #FFFFFF;
-}
+  .credit-paid-summary-bar {
+    grid-template-columns: 1fr;
+  }
 
-.credit-section-tab.is-active span {
-  background: rgba(255, 255, 255, 0.22);
-  color: #FFFFFF;
-}
-
-.credit-section-hidden { display: none; }
-.credit-paid-section { display: block; }
-
-.credit-paid-timeline-card header em.credit-paid-void {
-  background: #FEF2F2;
-  color: #DC2626;
+  .credit-paid-drawer-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

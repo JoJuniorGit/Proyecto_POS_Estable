@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
-  ChevronLeft,
-  ChevronRight,
+  Boxes,
   Loader2,
   Percent,
   RefreshCw,
   Tag,
+  Tags,
   X,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import useDebounce from '../hooks/useDebounce';
+import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import { getCategories, toCategoryOptions } from '../services/categoriesApi';
 import {
   applyDeadStockPromotion,
@@ -19,6 +21,7 @@ import {
   getInventoryHealthReport,
 } from '../services/inventoryHealthApi';
 import { formatNumberEs } from '../utils/formatters';
+import { resolveUserFacingError } from '../utils/userFacingError';
 import './InventoryHealthPage.css';
 
 const DEAD_STOCK_OPTIONS = Object.freeze([45, 60, 90]);
@@ -61,295 +64,488 @@ export function rotationBadgeClass(rotationClass) {
   }
 }
 
+/**
+ * `dd/MM/yyyy HH:mm` en hora local, igual que el `GeneratedAtText` del dialogo WPF.
+ * @param {string|Date|null|undefined} value
+ * @returns {string}
+ */
+function formatGeneratedAt(value) {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const pad = (part) => String(part).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * Resumen de filtros aplicados con el mismo formato base que `FilterSummary` del WPF,
+ * ampliado con categoria, busqueda y rotacion cuando el usuario los define.
+ * @param {object} filters
+ * @param {Array<{value:string,label?:string,path?:string}>} categories
+ * @returns {string}
+ */
+function buildFilterSummary(filters = {}, categories = []) {
+  const salesWindowDays = filters.salesWindowDays ?? 90;
+  const deadStockDays = filters.deadStockDays ?? 60;
+  const parts = [`Ventana ${salesWindowDays} dias`, `stock muerto >= ${deadStockDays} dias`];
+
+  if (filters.categoryId) {
+    const match = categories.find((category) => String(category.value) === String(filters.categoryId));
+    parts.push(`categoria: ${match?.path || match?.label || filters.categoryId}`);
+  }
+
+  const searchText = String(filters.searchText ?? '').trim();
+  if (searchText) parts.push(`busqueda: "${searchText}"`);
+
+  if (filters.rotationClass) {
+    const option = ROTATION_CLASS_OPTIONS.find((item) => item.value === filters.rotationClass);
+    if (option) parts.push(`rotacion: ${option.label.toLowerCase()}`);
+  }
+
+  return parts.join(' · ');
+}
+
 export function InventoryHealthDashboard({
   report,
   loading = false,
   error = '',
   filters,
+  appliedFilters = filters,
   onFilterChange,
   onRefresh,
   onOpenPromotion,
   categories = [],
   onPreviousPage,
   onNextPage,
+  onPageChange,
 }) {
+  const [activeTab, setActiveTab] = useState('products');
+
   const summary = report?.summary ?? {};
   const products = report?.products ?? [];
   const categoryRows = report?.categories ?? [];
+  const totalCount = report?.totalCount ?? 0;
   const totalPages = report?.totalPages ?? 0;
   const currentPage = report?.page ?? 1;
+  const pageSize = report?.pageSize ?? filters?.pageSize ?? 20;
+
+  const filterSummary = buildFilterSummary(appliedFilters ?? filters ?? {}, categories);
+  let generatedAtText = '';
+  if (report) {
+    const generatedAt = formatGeneratedAt(report.generatedAtUtc);
+    if (Number(summary.totalProducts) === 0) generatedAtText = 'Sin datos en el periodo';
+    else generatedAtText = generatedAt ? `Actualizado ${generatedAt}` : 'Reporte actualizado';
+  }
+
+  const kpis = [
+    {
+      key: 'high',
+      label: 'ALTA ROTACION',
+      tone: 'is-success',
+      valueTone: 'is-high',
+      value: String(summary.highRotationCount ?? 0),
+      percent: formatHealthPercent(summary.highRotationPercent),
+      percentSmall: false,
+      barTone: 'ih-bar-high',
+      barValue: clampHealthPercent(summary.highRotationPercent),
+    },
+    {
+      key: 'medium',
+      label: 'MEDIA ROTACION',
+      tone: 'is-warning',
+      valueTone: 'is-medium',
+      value: String(summary.mediumRotationCount ?? 0),
+      percent: formatHealthPercent(summary.mediumRotationPercent),
+      percentSmall: false,
+      barTone: 'ih-bar-medium',
+      barValue: clampHealthPercent(summary.mediumRotationPercent),
+    },
+    {
+      key: 'dead',
+      label: 'STOCK MUERTO',
+      tone: 'is-danger',
+      valueTone: 'is-dead',
+      value: String(summary.deadStockCount ?? 0),
+      percent: formatHealthPercent(summary.deadStockPercent),
+      percentSmall: false,
+      barTone: 'ih-bar-dead',
+      barValue: clampHealthPercent(summary.deadStockPercent),
+    },
+    {
+      key: 'capital',
+      label: 'CAPITAL INMOVILIZADO',
+      tone: 'is-danger',
+      valueTone: 'is-dead',
+      value: formatHealthMoney(summary.immobilizedCapitalUsd),
+      percent: `${formatHealthPercent(summary.immobilizedCapitalPercent)} del inventario`,
+      percentSmall: true,
+      barTone: 'ih-bar-capital',
+      barValue: clampHealthPercent(summary.immobilizedCapitalPercent),
+    },
+  ];
+
+  const distributionRows = [
+    { key: 'high', label: 'Alta', value: summary.highRotationPercent, tone: 'high' },
+    { key: 'medium', label: 'Media', value: summary.mediumRotationPercent, tone: 'medium' },
+    { key: 'low', label: 'Baja', value: summary.lowRotationPercent, tone: 'low' },
+    { key: 'dead', label: 'Inmovilizado', value: summary.immobilizedCapitalPercent, tone: 'dead' },
+  ];
+
+  const productsActive = activeTab === 'products';
+
+  // `EnterprisePagination` informa la pagina destino; el fallback mantiene compatibilidad
+  // con consumidores que solo exponen los callbacks anterior/siguiente.
+  const handlePageChange = onPageChange ?? ((page) => {
+    if (page < currentPage) onPreviousPage?.();
+    else if (page > currentPage) onNextPage?.();
+  });
 
   return (
-    <div className="inventory-health-page">
-      <header className="ih-header">
-        <div>
-          <h1 className="page-title ih-title">
-            <BarChart3 size={22} />
-            Salud de inventario
-          </h1>
-          <p className="ih-subtitle">
-            Rotacion comercial, stock muerto y capital inmovilizado. La ventana de ventas y el
-            umbral de estancamiento se calculan en el servidor.
-          </p>
-        </div>
-        <div className="ih-header-actions">
-          <button type="button" className="btn btn-secondary" onClick={onRefresh} disabled={loading}>
-            {loading ? <Loader2 size={16} className="ih-spin" /> : <RefreshCw size={16} />}
-            Actualizar
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onOpenPromotion}
-            disabled={loading || Number(summary.deadStockCount) <= 0}
-            title="Abrir la edicion multiple de precios del Paso 9 con los productos muertos"
-          >
-            <Tag size={16} />
-            Aplicar Promocion / Descuento
-          </button>
-        </div>
-      </header>
+    <div className="ent-page ih-container">
+      <div className="ih-heading-block">
+        <EnterprisePageHeader
+          icon={BarChart3}
+          title="Salud de inventario"
+          subtitle="Rotacion comercial, stock muerto y capital inmovilizado. La ventana de ventas y el umbral de estancamiento se calculan en el servidor."
+          actions={(
+            <>
+              <button
+                type="button"
+                className="ent-btn ent-btn-secondary"
+                onClick={onRefresh}
+                disabled={loading}
+              >
+                {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+                Actualizar
+              </button>
+              <button
+                type="button"
+                className="ent-btn ent-btn-primary"
+                onClick={onOpenPromotion}
+                disabled={loading || Number(summary.deadStockCount) <= 0}
+                title="Abrir la edicion multiple de precios del Paso 9 con los productos muertos"
+              >
+                <Tag size={16} aria-hidden="true" />
+                Aplicar Promocion / Descuento
+              </button>
+            </>
+          )}
+        />
+        <p className="ih-filter-summary-line">{filterSummary}</p>
+      </div>
 
-      <section className="card ih-filters">
-        <div className="ih-filter-row">
-          <label className="ih-field">
-            <span>Categoria</span>
-            <select
-              className="form-select"
-              value={filters.categoryId}
-              onChange={(event) => onFilterChange({ categoryId: event.target.value, page: 1 })}
-            >
-              <option value="">Todas las categorias</option>
-              {categories.map((category) => (
-                <option key={category.value} value={category.value}>
-                  {category.path || category.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="ih-field">
-            <span>Ventana de ventas</span>
-            <select
-              className="form-select"
-              value={filters.salesWindowDays}
-              onChange={(event) => onFilterChange({ salesWindowDays: Number(event.target.value), page: 1 })}
-            >
-              {SALES_WINDOW_OPTIONS.map((days) => (
-                <option key={days} value={days}>{days} dias</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="ih-field">
-            <span>Stock muerto desde</span>
-            <select
-              className="form-select"
-              value={filters.deadStockDays}
-              onChange={(event) => onFilterChange({ deadStockDays: Number(event.target.value), page: 1 })}
-            >
-              {DEAD_STOCK_OPTIONS.map((days) => (
-                <option key={days} value={days}>{days} dias</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="ih-field ih-field-search">
-            <span>Producto o SKU</span>
-            <input
-              className="form-input"
-              value={filters.searchText}
-              placeholder="Buscar..."
-              onChange={(event) => onFilterChange({ searchText: event.target.value, page: 1 })}
-            />
-          </label>
-
-          <label className="ih-field">
-            <span>Rotacion</span>
-            <select
-              className="form-select"
-              value={filters.rotationClass}
-              onChange={(event) => onFilterChange({ rotationClass: event.target.value, page: 1 })}
-            >
-              {ROTATION_CLASS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </section>
-
-      {error && (
-        <div className="ih-alert">
-          <AlertTriangle size={16} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      <section className="ih-kpis">
-        <article className="ih-kpi ih-kpi-high">
-          <span className="ih-kpi-label">ALTA ROTACION</span>
-          <strong>{summary.highRotationCount ?? 0}</strong>
-          <span>{formatHealthPercent(summary.highRotationPercent)}</span>
-          <div className="ih-bar"><i style={{ width: `${clampHealthPercent(summary.highRotationPercent)}%` }} /></div>
-        </article>
-        <article className="ih-kpi ih-kpi-medium">
-          <span className="ih-kpi-label">MEDIA ROTACION</span>
-          <strong>{summary.mediumRotationCount ?? 0}</strong>
-          <span>{formatHealthPercent(summary.mediumRotationPercent)}</span>
-          <div className="ih-bar"><i style={{ width: `${clampHealthPercent(summary.mediumRotationPercent)}%` }} /></div>
-        </article>
-        <article className="ih-kpi ih-kpi-dead">
-          <span className="ih-kpi-label">STOCK MUERTO</span>
-          <strong>{summary.deadStockCount ?? 0}</strong>
-          <span>{formatHealthPercent(summary.deadStockPercent)}</span>
-          <div className="ih-bar"><i style={{ width: `${clampHealthPercent(summary.deadStockPercent)}%` }} /></div>
-        </article>
-        <article className="ih-kpi ih-kpi-capital">
-          <span className="ih-kpi-label">CAPITAL INMOVILIZADO</span>
-          <strong>{formatHealthMoney(summary.immobilizedCapitalUsd)}</strong>
-          <span>{formatHealthPercent(summary.immobilizedCapitalPercent)} del inventario</span>
-          <div className="ih-bar"><i style={{ width: `${clampHealthPercent(summary.immobilizedCapitalPercent)}%` }} /></div>
-        </article>
-      </section>
-
-      <section className="ih-chart-card card">
-        <div className="ih-chart-header">
-          <div>
-            <h2>Distribucion del inventario</h2>
-            <p>{formatNumberEs(Number(summary.totalProducts) || 0, 0)} productos analizados</p>
-          </div>
-          <span>Valor total: {formatHealthMoney(summary.totalInventoryValueUsd)}</span>
-        </div>
-        <div className="ih-chart-rows">
-          {[
-            { label: 'Alta', value: summary.highRotationPercent, tone: 'high' },
-            { label: 'Media', value: summary.mediumRotationPercent, tone: 'medium' },
-            { label: 'Baja', value: summary.lowRotationPercent, tone: 'low' },
-            { label: 'Inmovilizado', value: summary.immobilizedCapitalPercent, tone: 'dead' },
-          ].map((row) => (
-            <div className="ih-chart-row" key={row.label}>
-              <span>{row.label}</span>
-              <div className={`ih-bar ih-bar-${row.tone}`}>
-                <i style={{ width: `${clampHealthPercent(row.value)}%` }} />
-              </div>
-              <strong>{formatHealthPercent(row.value)}</strong>
+      <div className="ih-content-area" aria-busy={loading}>
+        <section className="ent-toolbar-card ih-filters-card">
+          <div className="ih-filters-head">
+            <div>
+              <span className="ih-filters-title">Filtros del reporte</span>
+              <p className="ih-filters-summary">{filterSummary}</p>
             </div>
-          ))}
-        </div>
-      </section>
+            {generatedAtText ? <span className="ih-generated-at">{generatedAtText}</span> : null}
+          </div>
 
-      <section className="card ih-table-card">
-        <div className="ih-table-header">
-          <h2>Productos</h2>
-          <span>{report?.totalCount ?? 0} resultados</span>
-        </div>
-        <div className="ih-table-scroll">
-          <table className="cart-table ih-table">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th>Categoria</th>
-                <th className="ih-right">Stock</th>
-                <th className="ih-right">Valor USD</th>
-                <th className="ih-right">Vendidos</th>
-                <th className="ih-right">Vel./dia</th>
-                <th className="ih-right">Dias inv.</th>
-                <th>Ultima venta</th>
-                <th className="ih-right">Dias sin venta</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product) => (
-                <tr key={product.productId}>
-                  <td>
-                    <strong>{product.name}</strong>
-                    <small>{product.sku}</small>
-                  </td>
-                  <td>{product.categoryName || 'Sin categoria'}</td>
-                  <td className="ih-right">{formatNumberEs(product.stockQuantity, 2)}</td>
-                  <td className="ih-right">{formatHealthMoney(product.inventoryValueUsd)}</td>
-                  <td className="ih-right">{formatNumberEs(product.unitsSold, 1)}</td>
-                  <td className="ih-right">{formatNumberEs(product.salesVelocityPerDay, 3)}</td>
-                  <td className="ih-right">
-                    {product.averageInventoryDays == null ? '—' : formatNumberEs(product.averageInventoryDays, 1)}
-                  </td>
-                  <td>
-                    {product.lastSaleDateUtc
-                      ? new Date(product.lastSaleDateUtc).toLocaleDateString('es-VE')
-                      : '—'}
-                  </td>
-                  <td className="ih-right">{product.daysSinceLastSale}</td>
-                  <td><span className={rotationBadgeClass(product.rotationClass)}>{product.rotationClassLabel}</span></td>
-                </tr>
+          <div className="ih-filter-row">
+            <label className="ih-field">
+              <span className="ent-field-label">Categoria</span>
+              <select
+                className="ent-select"
+                value={filters.categoryId}
+                onChange={(event) => onFilterChange({ categoryId: event.target.value, page: 1 })}
+              >
+                <option value="">Todas las categorias</option>
+                {categories.map((category) => (
+                  <option key={category.value} value={category.value}>
+                    {category.path || category.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ih-field">
+              <span className="ent-field-label">Ventana de ventas</span>
+              <select
+                className="ent-select"
+                value={filters.salesWindowDays}
+                onChange={(event) => onFilterChange({ salesWindowDays: Number(event.target.value), page: 1 })}
+              >
+                {SALES_WINDOW_OPTIONS.map((days) => (
+                  <option key={days} value={days}>{days} dias</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ih-field">
+              <span className="ent-field-label">Stock muerto desde</span>
+              <select
+                className="ent-select"
+                value={filters.deadStockDays}
+                onChange={(event) => onFilterChange({ deadStockDays: Number(event.target.value), page: 1 })}
+              >
+                {DEAD_STOCK_OPTIONS.map((days) => (
+                  <option key={days} value={days}>{days} dias</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ih-field ih-field-search">
+              <span className="ent-field-label">Producto o SKU</span>
+              <input
+                className="ent-input"
+                value={filters.searchText}
+                placeholder="Buscar..."
+                onChange={(event) => onFilterChange({ searchText: event.target.value, page: 1 })}
+              />
+            </label>
+
+            <label className="ih-field">
+              <span className="ent-field-label">Rotacion</span>
+              <select
+                className="ent-select"
+                value={filters.rotationClass}
+                onChange={(event) => onFilterChange({ rotationClass: event.target.value, page: 1 })}
+              >
+                {ROTATION_CLASS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </section>
+
+        {error && (
+          <div className="ih-alert" role="alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <section className="ih-executive">
+          <div className="ih-kpi-grid">
+            {kpis.map((kpi) => (
+              <article className={`ent-kpi-card ih-kpi-card ${kpi.tone}`} key={kpi.key}>
+                <span className="ent-kpi-label">{kpi.label}</span>
+                <div className="ih-kpi-figures">
+                  <strong className={`ent-kpi-value ih-kpi-value ${kpi.valueTone}`}>{kpi.value}</strong>
+                  <span className={`ih-kpi-percent ${kpi.valueTone}${kpi.percentSmall ? ' is-sm' : ''}`}>
+                    {kpi.percent}
+                  </span>
+                </div>
+                <div className={`ih-bar ${kpi.barTone}`}>
+                  <i style={{ width: `${kpi.barValue}%` }} />
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <section className="ent-card ih-distribution-card">
+            <div className="ih-distribution-header">
+              <h2>Distribucion del inventario</h2>
+              <p>{formatNumberEs(Number(summary.totalProducts) || 0, 0)} productos analizados</p>
+            </div>
+            <div className="ih-chart-rows">
+              {distributionRows.map((row) => (
+                <div className={`ih-chart-row is-${row.tone}`} key={row.key}>
+                  <span>{row.label}</span>
+                  <div className={`ih-bar ih-bar-${row.tone}`}>
+                    <i style={{ width: `${clampHealthPercent(row.value)}%` }} />
+                  </div>
+                  <strong>{formatHealthPercent(row.value)}</strong>
+                </div>
               ))}
-            </tbody>
-          </table>
-          {inventoryHealthEmpty(report) && !loading && (
-            <div className="ih-empty">Sin productos para los filtros seleccionados.</div>
+            </div>
+            <div className="ih-distribution-separator" aria-hidden="true" />
+            <div className="ih-distribution-total">
+              Valor total: {formatHealthMoney(summary.totalInventoryValueUsd)}
+            </div>
+          </section>
+        </section>
+
+        <section className="ent-table-card ih-table-card">
+          <div className="ih-table-tabs">
+            <div className="ent-tabs" role="tablist" aria-label="Detalle del reporte">
+              <button
+                type="button"
+                role="tab"
+                id="ih-tab-products"
+                aria-controls="ih-panel-products"
+                aria-selected={productsActive}
+                className={`ent-tab${productsActive ? ' is-active' : ''}`}
+                onClick={() => setActiveTab('products')}
+              >
+                Productos
+                <span className="ent-tab-count">{totalCount}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="ih-tab-categories"
+                aria-controls="ih-panel-categories"
+                aria-selected={!productsActive}
+                className={`ent-tab${productsActive ? '' : ' is-active'}`}
+                onClick={() => setActiveTab('categories')}
+              >
+                Categorias
+                <span className="ent-tab-count">{categoryRows.length}</span>
+              </button>
+            </div>
+            <span className="ih-table-hint">
+              {productsActive ? `${totalCount} resultados` : 'Agregado del universo filtrado'}
+            </span>
+          </div>
+
+          <div
+            id="ih-panel-products"
+            role="tabpanel"
+            aria-labelledby="ih-tab-products"
+            className="ih-table-panel"
+            hidden={!productsActive}
+          >
+            {inventoryHealthEmpty(report) && !loading && !error ? (
+              <div className="ent-empty">
+                <span className="ent-empty-icon" aria-hidden="true">
+                  <Boxes size={26} />
+                </span>
+                <p className="ent-empty-title">Sin productos para los filtros seleccionados</p>
+                <p className="ent-empty-subtitle">
+                  Ajusta la categoria, la ventana de ventas o el umbral de stock muerto, o limpia la
+                  busqueda para ampliar el universo analizado.
+                </p>
+              </div>
+            ) : (
+              <div className="ent-table-scroll">
+                <table className="ent-table ent-table--caps ih-table ih-products-table">
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th>Categoria</th>
+                      <th className="is-right">Stock</th>
+                      <th className="is-right">Valor USD</th>
+                      <th className="is-right">Vendidos</th>
+                      <th className="is-right">Vel./dia</th>
+                      <th className="is-right">Dias inv.</th>
+                      <th>Ultima venta</th>
+                      <th className="is-right">Dias sin venta</th>
+                      <th>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map((product) => (
+                      <tr key={product.productId}>
+                        <td>
+                          <span className="ent-cell-main">{product.name}</span>
+                          <span className="ent-cell-meta">{product.sku}</span>
+                        </td>
+                        <td>{product.categoryName || 'Sin categoria'}</td>
+                        <td className="ent-cell-num">{formatNumberEs(product.stockQuantity, 2)}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(product.inventoryValueUsd)}</td>
+                        <td className="ent-cell-num">{formatNumberEs(product.unitsSold, 1)}</td>
+                        <td className="ent-cell-num">{formatNumberEs(product.salesVelocityPerDay, 3)}</td>
+                        <td className="ent-cell-num">
+                          {product.averageInventoryDays == null ? '—' : formatNumberEs(product.averageInventoryDays, 1)}
+                        </td>
+                        <td>
+                          {product.lastSaleDateUtc
+                            ? new Date(product.lastSaleDateUtc).toLocaleDateString('es-VE')
+                            : '—'}
+                        </td>
+                        <td className="ent-cell-num">{product.daysSinceLastSale}</td>
+                        <td><span className={rotationBadgeClass(product.rotationClass)}>{product.rotationClassLabel}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div
+            id="ih-panel-categories"
+            role="tabpanel"
+            aria-labelledby="ih-tab-categories"
+            className="ih-table-panel"
+            hidden={productsActive}
+          >
+            {categoryRows.length === 0 && !loading && !error ? (
+              <div className="ent-empty">
+                <span className="ent-empty-icon" aria-hidden="true">
+                  <Tags size={26} />
+                </span>
+                <p className="ent-empty-title">Sin categorias para los filtros seleccionados</p>
+                <p className="ent-empty-subtitle">
+                  El reporte no encontro categorias con productos dentro del universo filtrado.
+                </p>
+              </div>
+            ) : (
+              <div className="ent-table-scroll">
+                <table className="ent-table ent-table--caps ih-table ih-categories-table">
+                  <thead>
+                    <tr>
+                      <th>Categoria</th>
+                      <th className="is-right">Productos</th>
+                      <th className="is-right">Stock</th>
+                      <th className="is-right">Valor USD</th>
+                      <th className="is-right">Vendidos</th>
+                      <th className="is-right">Dias inv.</th>
+                      <th className="is-right">Muertos</th>
+                      <th className="is-right">Capital inmov.</th>
+                      <th>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categoryRows.map((category) => (
+                      <tr key={category.categoryId ?? 'none'}>
+                        <td><span className="ent-cell-main">{category.categoryName}</span></td>
+                        <td className="ent-cell-num">{category.productCount}</td>
+                        <td className="ent-cell-num">{formatNumberEs(category.stockQuantity, 2)}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(category.inventoryValueUsd)}</td>
+                        <td className="ent-cell-num">{formatNumberEs(category.unitsSold, 1)}</td>
+                        <td className="ent-cell-num">
+                          {category.averageInventoryDays == null ? '—' : formatNumberEs(category.averageInventoryDays, 1)}
+                        </td>
+                        <td className="ent-cell-num">{category.deadStockCount}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(category.immobilizedCapitalUsd)}</td>
+                        <td><span className={rotationBadgeClass(category.rotationClass)}>{category.rotationClassLabel}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="ih-global-footer">
+          {productsActive ? (
+            <EnterprisePagination
+              currentPage={Math.max(currentPage, 1)}
+              totalPages={Math.max(totalPages, 1)}
+              totalCount={totalCount}
+              onPageChange={handlePageChange}
+              loading={loading}
+              itemLabel="productos"
+              pageSize={pageSize}
+            />
+          ) : (
+            <div className="ent-pagination">
+              <div className="ent-pagination-info">
+                <span className="ent-pagination-count">{categoryRows.length} categorias en el reporte</span>
+                <span className="ent-pagination-page">Agregado del universo filtrado</span>
+              </div>
+            </div>
           )}
         </div>
-        <footer className="ih-pagination">
-          <span>Pagina {currentPage} de {Math.max(totalPages, 1)}</span>
-          <div>
-            <button type="button" className="btn btn-secondary" onClick={onPreviousPage} disabled={currentPage <= 1 || loading}>
-              <ChevronLeft size={16} /> Anterior
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={onNextPage} disabled={currentPage >= totalPages || loading}>
-              Siguiente <ChevronRight size={16} />
-            </button>
+
+        {loading && (
+          <div className="ih-loading-overlay" role="status" aria-live="polite">
+            <div className="ent-loading ih-loading-block">
+              <Loader2 size={22} className="animate-spin" aria-hidden="true" />
+              <span>Calculando rotacion de inventario...</span>
+            </div>
           </div>
-        </footer>
-      </section>
-
-      <section className="card ih-table-card">
-        <div className="ih-table-header">
-          <h2>Categorias</h2>
-          <span>Agregado del universo filtrado</span>
-        </div>
-        <div className="ih-table-scroll">
-          <table className="cart-table ih-table">
-            <thead>
-              <tr>
-                <th>Categoria</th>
-                <th className="ih-right">Productos</th>
-                <th className="ih-right">Stock</th>
-                <th className="ih-right">Valor USD</th>
-                <th className="ih-right">Vendidos</th>
-                <th className="ih-right">Dias inv.</th>
-                <th className="ih-right">Muertos</th>
-                <th className="ih-right">Capital inmov.</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {categoryRows.map((category) => (
-                <tr key={category.categoryId ?? 'none'}>
-                  <td><strong>{category.categoryName}</strong></td>
-                  <td className="ih-right">{category.productCount}</td>
-                  <td className="ih-right">{formatNumberEs(category.stockQuantity, 2)}</td>
-                  <td className="ih-right">{formatHealthMoney(category.inventoryValueUsd)}</td>
-                  <td className="ih-right">{formatNumberEs(category.unitsSold, 1)}</td>
-                  <td className="ih-right">
-                    {category.averageInventoryDays == null ? '—' : formatNumberEs(category.averageInventoryDays, 1)}
-                  </td>
-                  <td className="ih-right">{category.deadStockCount}</td>
-                  <td className="ih-right">{formatHealthMoney(category.immobilizedCapitalUsd)}</td>
-                  <td><span className={rotationBadgeClass(category.rotationClass)}>{category.rotationClassLabel}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {loading && (
-        <div className="ih-loading" role="status">
-          <Loader2 size={22} className="ih-spin" />
-          Calculando rotacion...
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -370,9 +566,9 @@ function PromotionModal({ selection, percentage, onPercentageChange, onClose, on
             <strong>{selection?.totalCount ?? 0}</strong> producto(s) en stock muerto.
           </p>
           <label className="ih-field">
-            <span><Percent size={14} /> Descuento (%)</span>
+            <span className="ent-field-label ih-promotion-label"><Percent size={14} /> Descuento (%)</span>
             <input
-              className="form-input"
+              className="ent-input"
               type="number"
               min="1"
               max="100"
@@ -404,7 +600,7 @@ function PromotionModal({ selection, percentage, onPercentageChange, onClose, on
               onClick={onApply}
               disabled={applying || selection?.truncated || !(Number(percentage) > 0)}
             >
-              {applying ? <Loader2 size={16} className="ih-spin" /> : <Tag size={16} />}
+              {applying ? <Loader2 size={16} className="animate-spin" /> : <Tag size={16} />}
               Aplicar descuento
             </button>
           </div>
@@ -451,7 +647,7 @@ function InventoryHealthPageContent() {
     getCategories(controller.signal)
       .then((data) => setCategories(toCategoryOptions(data)))
       .catch((loadError) => {
-        if (loadError?.name !== 'AbortError') setError(loadError.message);
+        if (loadError?.name !== 'AbortError') setError(resolveUserFacingError(loadError, 'No se pudieron cargar las categorias.'));
       });
     return () => controller.abort();
   }, []);
@@ -463,7 +659,7 @@ function InventoryHealthPageContent() {
       const data = await getInventoryHealthReport(queryFilters, signal);
       setReport(data);
     } catch (loadError) {
-      if (loadError?.name !== 'AbortError') setError(loadError.message || 'No se pudo cargar el reporte.');
+      if (loadError?.name !== 'AbortError') setError(resolveUserFacingError(loadError, 'No se pudo cargar el reporte.'));
     } finally {
       setLoading(false);
     }
@@ -511,8 +707,8 @@ function InventoryHealthPageContent() {
 
   const pageSummary = useMemo(() => {
     if (!report) return '';
-    return `Ventana ${filters.salesWindowDays} dias · stock muerto >= ${filters.deadStockDays} dias`;
-  }, [filters.deadStockDays, filters.salesWindowDays, report]);
+    return `Ventana ${queryFilters.salesWindowDays} dias · stock muerto >= ${queryFilters.deadStockDays} dias`;
+  }, [queryFilters.deadStockDays, queryFilters.salesWindowDays, report]);
 
   return (
     <>
@@ -521,10 +717,12 @@ function InventoryHealthPageContent() {
         loading={loading}
         error={error}
         filters={filters}
+        appliedFilters={queryFilters}
         categories={categories}
         onFilterChange={handleFilterChange}
         onRefresh={() => loadReport()}
         onOpenPromotion={handleOpenPromotion}
+        onPageChange={(page) => handleFilterChange({ page })}
         onPreviousPage={() => handleFilterChange({ page: Math.max(1, filters.page - 1) })}
         onNextPage={() => handleFilterChange({ page: filters.page + 1 })}
       />

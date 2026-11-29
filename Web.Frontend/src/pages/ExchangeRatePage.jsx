@@ -7,8 +7,9 @@ import { normalizeRole } from '../navigation/roleViews';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { formatNumberEs } from '../utils/formatters';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
-import { RefreshCw, Save, Loader2, History } from 'lucide-react';
+import { RefreshCw, Save, Loader2, History, DollarSign, ArrowLeft, AlertTriangle, Lock } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import './ExchangeRatePage.css';
 
 export const HISTORY_LIMIT = 90;
@@ -131,29 +132,38 @@ export function buildHistoryRows(history) {
  */
 export function ExchangeRateHistory({ rows = [], loading = false }) {
   return (
-    <section className="card xr-history-card">
-      <div className="xr-history-header">
-        <span className="xr-history-title">
-          <History size={18} aria-hidden="true" />
-          Historial de Tasas
-        </span>
-        <span className="text-muted xr-history-count">{rows.length} registros</span>
+    <section className="ent-table-card xr-history-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Historial de Tasas</h3>
+          <p>Registro de tasas oficiales sincronizadas o ingresadas manualmente.</p>
+        </div>
+        <span className="ent-pagination-count xr-history-count">{rows.length} registros</span>
       </div>
 
       {loading ? (
-        <div className="p-4 text-center text-muted">Cargando historial...</div>
+        <div className="ent-loading">
+          <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+          Cargando historial...
+        </div>
       ) : rows.length === 0 ? (
-        <div className="p-4 text-center text-muted">No hay registros de cambios de tasa.</div>
+        <div className="ent-empty">
+          <span className="ent-empty-icon" aria-hidden="true">
+            <History size={24} />
+          </span>
+          <p className="ent-empty-title">Sin historial de tasas</p>
+          <p className="ent-empty-subtitle">No hay registros de cambios de tasa.</p>
+        </div>
       ) : (
-        <div className="xr-table-scroll">
-          <table className="cart-table xr-history-table">
+        <div className="ent-table-scroll xr-table-scroll">
+          <table className="ent-table ent-table--caps xr-history-table">
             <thead>
               <tr>
                 <th>FECHA</th>
-                <th className="text-right">TASA</th>
-                <th className="text-right">VARIACIÓN</th>
+                <th className="is-right">TASA</th>
+                <th className="is-right">VARIACIÓN</th>
                 <th>ACTUALIZACIÓN</th>
-                <th>ESTADO</th>
+                <th className="is-center">ESTADO</th>
               </tr>
             </thead>
             <tbody>
@@ -163,13 +173,13 @@ export function ExchangeRateHistory({ rows = [], loading = false }) {
                   className={row.isCurrent ? 'xr-history-current' : undefined}
                 >
                   <td>{row.dateDisplay}</td>
-                  <td className="text-right xr-rate-cell">{row.rateDisplay}</td>
-                  <td className={`text-right xr-variation xr-variation-${row.variationTone}`}>
+                  <td className="ent-cell-num">{row.rateDisplay}</td>
+                  <td className={`ent-cell-num xr-variation xr-variation-${row.variationTone}`}>
                     {row.variationDisplay}
                   </td>
                   <td>{row.updatedAtDisplay}</td>
-                  <td>
-                    <span className={`xr-status-pill ${row.isCurrent ? 'xr-status-vigente' : 'xr-status-historica'}`}>
+                  <td className="is-center">
+                    <span className={`ent-pill ${row.isCurrent ? 'is-success' : ''}`}>
                       {row.statusLabel}
                     </span>
                   </td>
@@ -177,6 +187,16 @@ export function ExchangeRateHistory({ rows = [], loading = false }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {!loading && rows.length > 0 && (
+        <div className="ent-pagination">
+          <div className="ent-pagination-info">
+            <span className="ent-pagination-count">
+              Mostrando <strong>{rows.length}</strong> registros históricos
+            </span>
+          </div>
         </div>
       )}
     </section>
@@ -286,47 +306,64 @@ function ExchangeRatePageContent() {
   // ocultan los controles de tasa actual/manual/sincronización/historial sin tocar el backend.
   if (!isDual) {
     return (
-      <div className="exchange-page xr-container">
-        <h2 className="page-title mb-4">Tasa de Cambio</h2>
-        <div className="alert alert-info mb-3 text-sm" role="status">
-          {`El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en ${localLabel}. No hay sincronización BCV ni carga manual disponibles.`}
+      <div className="ent-page xr-container">
+        <EnterprisePageHeader
+          icon={DollarSign}
+          title="Tasa de Cambio"
+          subtitle="Información del régimen monetario activo."
+        />
+        <div className="ent-card xr-single-notice" role="status">
+          <AlertTriangle size={20} aria-hidden="true" />
+          <p>
+            {`El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en ${localLabel}. No hay sincronización BCV ni carga manual disponibles.`}
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="exchange-page xr-container">
-      <header className="xr-header mb-4">
-        <h2 className="page-title">Tasa de Cambio</h2>
-        <div className="xr-subtitle-row">
-          <p className="xr-subtitle">
-            Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente.
-          </p>
-          <span className="xr-badge">Modo Híbrido</span>
-        </div>
-      </header>
+    <div className="ent-page xr-container">
+      <EnterprisePageHeader
+        icon={DollarSign}
+        title="Tasa de Cambio"
+        subtitle="Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente."
+        titleAdornment={<span className="ent-pill is-accent xr-mode-pill">Modo Híbrido</span>}
+        actions={(
+          <button
+            type="button"
+            className="ent-btn ent-btn-secondary"
+            onClick={() => { window.location.hash = 'pos'; }}
+            title="Volver al Punto de Venta"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            Volver al POS
+          </button>
+        )}
+      />
 
       {isRateOutdated && (
-        <div className="alert alert-warning mb-3 xr-warning-bordered" role="alert">
-          {OUTDATED_NOTICE}
+        <div className="alert alert-warning xr-banner is-warning" role="alert">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>{OUTDATED_NOTICE}</span>
         </div>
       )}
 
       {!canMutate && (
-        <div className="alert alert-warning mb-3 xr-read-only-banner" role="status">
-          {READ_ONLY_NOTICE}
+        <div className="alert alert-warning xr-banner is-warning" role="status">
+          <Lock size={18} aria-hidden="true" />
+          <span>{READ_ONLY_NOTICE}</span>
         </div>
       )}
 
       {message && (
-        <div className={`alert alert-${message.type} mb-4`} role="status">
+        <div className={`alert alert-${message.type} xr-message`} role="status">
           <div>{message.text}</div>
           {canMutate && message.canRetry && (
             <div className="mt-2">
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className="ent-btn ent-btn-secondary ent-btn-sm"
                 onClick={handleSyncBcv}
                 disabled={isSyncing}
               >
@@ -338,18 +375,23 @@ function ExchangeRatePageContent() {
         </div>
       )}
 
-      <div className="card mb-4 xr-card">
+      <div className="ent-card xr-card">
         <div className="xr-current-rate">
           <span className="xr-section-label">TASA VIGENTE</span>
-          <div className="xr-rate-equation">
-            {`1 ${primaryLabel} = ${formatNumberEs(exchangeRate || 0, 4)} ${localLabel}`}
+          <div
+            className="xr-rate-equation"
+            aria-label={`1 ${primaryLabel} = ${formatNumberEs(exchangeRate || 0, 4)} ${localLabel}`}
+          >
+            <span className="xr-eq-unit" aria-hidden="true">1 {primaryLabel} ={' '}</span>
+            <span className="xr-eq-value" aria-hidden="true">{formatNumberEs(exchangeRate || 0, 4)}</span>
+            <span className="xr-eq-unit" aria-hidden="true">{' '}{localLabel}</span>
           </div>
           <div className="xr-updated-at">
             <span
               className={`xr-status-dot ${isRateOutdated ? 'xr-status-dot-warning' : 'xr-status-dot-ok'}`}
               aria-hidden="true"
             />
-            <span className="text-muted">
+            <span>
               {lastUpdatedDisplay ? `Actualizada: ${lastUpdatedDisplay}` : 'Sin actualización registrada'}
             </span>
           </div>
@@ -357,29 +399,32 @@ function ExchangeRatePageContent() {
 
         {canMutate && (
           <form onSubmit={handleSaveManual} className="xr-manual-form">
-            <label className="form-label" htmlFor="xr-new-rate">Nueva tasa del día</label>
+            <label className="ent-field-label" htmlFor="xr-new-rate">Nueva tasa del día</label>
             <div className="xr-manual-controls">
-              <span className="xr-manual-prefix">1 {primaryLabel} =</span>
-              <input
-                id="xr-new-rate"
-                type="number"
-                step="0.01"
-                min="0.01"
-                className="form-input xr-rate-input"
-                value={newRateText}
-                onChange={(e) => setNewRateText(e.target.value)}
-                required
-              />
-              <span className="xr-manual-suffix">{localLabel}</span>
-              <button type="submit" className="btn btn-primary" disabled={isSaving}>
+              <div className="xr-rate-frame">
+                <span className="xr-frame-affix">1 {primaryLabel} =</span>
+                <input
+                  id="xr-new-rate"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  className="xr-rate-input"
+                  value={newRateText}
+                  onChange={(e) => setNewRateText(e.target.value)}
+                  required
+                />
+                <span className="xr-frame-affix">{localLabel}</span>
+              </div>
+              <button type="submit" className="ent-btn ent-btn-primary" disabled={isSaving}>
                 {isSaving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
                 Guardar
               </button>
-              <button type="button" className="btn btn-outline" onClick={handleSyncBcv} disabled={isSyncing}>
+              <button type="button" className="ent-btn ent-btn-secondary" onClick={handleSyncBcv} disabled={isSyncing}>
                 {isSyncing ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={16} />}
                 Sincronizar BCV
               </button>
             </div>
+            <p className="ent-helper xr-rate-helper">Ingrese la tasa oficial del día, por ejemplo 924,36.</p>
           </form>
         )}
       </div>

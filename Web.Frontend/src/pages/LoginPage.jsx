@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { UserCheck, KeyRound, Lock, Eye, EyeOff, Loader2, LogIn, CheckCircle2 } from 'lucide-react';
+import { UserCheck, KeyRound, Eye, EyeOff, Loader2, LogIn, CheckCircle2, Delete } from 'lucide-react';
 import './LoginPage.css';
+
+const MAX_USERNAME_LENGTH = 50;
 
 export default function LoginPage() {
   const { login, changePassword } = useAuth();
@@ -16,6 +18,58 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
+
+  // El teclado en pantalla escribe en el último campo enfocado; por defecto, la contraseña.
+  const [keypadTarget, setKeypadTarget] = useState('password');
+  const cedulaRef = useRef(null);
+  const passwordRef = useRef(null);
+
+  const focusKeypadTarget = (field) => {
+    const input = field === 'cedula' ? cedulaRef.current : passwordRef.current;
+    input?.focus({ preventScroll: true });
+  };
+
+  const handleKeypadDigit = (digit) => {
+    if (loading) return;
+
+    if (keypadTarget === 'cedula') {
+      setCedula((current) => (
+        current.length >= MAX_USERNAME_LENGTH ? current : `${current}${digit}`
+      ));
+    } else {
+      setPassword((current) => `${current}${digit}`);
+    }
+
+    focusKeypadTarget(keypadTarget);
+  };
+
+  const handleKeypadBackspace = () => {
+    if (loading) return;
+
+    if (keypadTarget === 'cedula') {
+      setCedula((current) => current.slice(0, -1));
+    } else {
+      setPassword((current) => current.slice(0, -1));
+    }
+
+    focusKeypadTarget(keypadTarget);
+  };
+
+  const handleKeypadClear = () => {
+    if (loading) return;
+
+    if (keypadTarget === 'cedula') {
+      setCedula('');
+    } else {
+      setPassword('');
+    }
+
+    setError('');
+    focusKeypadTarget(keypadTarget);
+  };
+
+  // Evita que los botones del teclado roben el foco del campo activo.
+  const keepInputFocus = (event) => event.preventDefault();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -95,8 +149,8 @@ export default function LoginPage() {
       <div className="login-container">
         <div className="login-card">
           <div className="login-header">
-            <div className="login-icon password-change-icon">
-              <KeyRound size={32} />
+            <div className="login-icon" aria-hidden="true">
+              <KeyRound size={28} />
             </div>
             <h1 className="login-title">Actualizar Contraseña</h1>
             <p className="login-subtitle">
@@ -105,46 +159,47 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleChangePasswordSubmit} className="login-form">
-            {error && <div className="login-error">{error}</div>}
+            {error && <div className="login-error" role="alert">{error}</div>}
 
-            <div className="login-input-group">
-              <div className="login-input-icon">
-                <Lock size={18} />
+            <div className="login-field">
+              <label className="ent-field-label" htmlFor="login-new-password">Nueva Contraseña</label>
+              <div className="login-password-wrap">
+                <input
+                  id="login-new-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="login-input has-eye"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  disabled={loading}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  onMouseDown={keepInputFocus}
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  aria-pressed={showNewPassword}
+                  title="Mostrar / Ocultar Contraseña"
+                >
+                  {showNewPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
               </div>
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                className="login-input with-icon"
-                placeholder="Nueva Contraseña"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                disabled={loading}
-                autoFocus
-              />
-              <button
-                type="button"
-                className="login-eye-btn"
-                onClick={() => setShowNewPassword(!showNewPassword)}
-                tabIndex={-1}
-              >
-                {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
             </div>
 
-            <div className="login-input-group">
-              <div className="login-input-icon">
-                <Lock size={18} />
-              </div>
+            <div className="login-field">
+              <label className="ent-field-label" htmlFor="login-confirm-password">Confirmar Contraseña</label>
               <input
+                id="login-confirm-password"
                 type={showNewPassword ? 'text' : 'password'}
-                className="login-input with-icon"
-                placeholder="Confirmar Contraseña"
+                className="login-input"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 disabled={loading}
               />
             </div>
 
-            <button type="submit" className="login-btn" disabled={loading}>
+            <button type="submit" className="ent-btn ent-btn-primary login-submit" disabled={loading}>
               {loading ? (
                 <>
                   <Loader2 className="animate-spin" size={20} /> Guardando...
@@ -158,7 +213,7 @@ export default function LoginPage() {
 
             <button
               type="button"
-              className="login-cancel-btn"
+              className="ent-btn ent-btn-secondary login-cancel-btn"
               onClick={() => {
                 setMustChange(false);
                 setPassword('');
@@ -178,61 +233,118 @@ export default function LoginPage() {
     <div className="login-container">
       <div className="login-card">
         <div className="login-header">
-          <div className="login-icon">
-            <UserCheck size={32} />
+          <div className="login-icon" aria-hidden="true">
+            <UserCheck size={28} />
           </div>
-          <h1 className="login-title">Inicio de Sesión POS</h1>
+          <h1 className="login-title">INICIO DE SESIÓN POS</h1>
           <p className="login-subtitle">Ingrese sus credenciales de acceso para continuar</p>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
-          {error && <div className="login-error">{error}</div>}
+          {error && <div className="login-error" role="alert">{error}</div>}
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <UserCheck size={18} />
-            </div>
+          <div className="login-field">
+            <label className="ent-field-label" htmlFor="login-username">Usuario</label>
             <input
+              id="login-username"
+              ref={cedulaRef}
               type="text"
-              className="login-input with-icon"
-              placeholder="Usuario (ej: admin o cajero)"
+              className="login-input"
               value={cedula}
               onChange={(e) => setCedula(e.target.value)}
+              onFocus={() => setKeypadTarget('cedula')}
               disabled={loading}
-              autoFocus
+              maxLength={MAX_USERNAME_LENGTH}
+              autoComplete="username"
             />
           </div>
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <Lock size={18} />
+          <div className="login-field">
+            <label className="ent-field-label" htmlFor="login-password">Contraseña</label>
+            <div className="login-password-wrap">
+              <input
+                id="login-password"
+                ref={passwordRef}
+                type={showPassword ? 'text' : 'password'}
+                className="login-input has-eye"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setKeypadTarget('password')}
+                disabled={loading}
+                autoFocus
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="login-eye-btn"
+                onClick={() => {
+                  setShowPassword(!showPassword);
+                  setKeypadTarget('password');
+                }}
+                onMouseDown={keepInputFocus}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={showPassword}
+                title="Mostrar / Ocultar Contraseña"
+              >
+                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
             </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              className="login-input with-icon"
-              placeholder="Contraseña"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-            />
+          </div>
+
+          <div className="login-keypad" role="group" aria-label="Teclado numérico">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              <button
+                key={digit}
+                type="button"
+                className="login-key"
+                onClick={() => handleKeypadDigit(digit)}
+                onMouseDown={keepInputFocus}
+                disabled={loading}
+                aria-label={`Dígito ${digit}`}
+              >
+                {digit}
+              </button>
+            ))}
             <button
               type="button"
-              className="login-eye-btn"
-              onClick={() => setShowPassword(!showPassword)}
-              tabIndex={-1}
+              className="login-key is-function is-clear"
+              onClick={handleKeypadClear}
+              onMouseDown={keepInputFocus}
+              disabled={loading}
+              aria-label="Limpiar campo activo"
             >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              C
+            </button>
+            <button
+              type="button"
+              className="login-key"
+              onClick={() => handleKeypadDigit('0')}
+              onMouseDown={keepInputFocus}
+              disabled={loading}
+              aria-label="Dígito 0"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              className="login-key is-function"
+              onClick={handleKeypadBackspace}
+              onMouseDown={keepInputFocus}
+              disabled={loading}
+              aria-label="Borrar último dígito"
+            >
+              <Delete size={20} aria-hidden="true" />
             </button>
           </div>
 
-          <button type="submit" className="login-btn" disabled={loading}>
+          <button type="submit" className="ent-btn ent-btn-primary login-submit" disabled={loading}>
             {loading ? (
               <>
                 <Loader2 className="animate-spin" size={20} /> Validando...
               </>
             ) : (
               <>
-                <LogIn size={20} /> INGRESAR
+                <LogIn size={18} /> INGRESAR AL SISTEMA
               </>
             )}
           </button>

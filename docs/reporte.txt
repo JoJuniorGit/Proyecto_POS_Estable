@@ -19778,3 +19778,45 @@ B4. Verificacion visual: capturas WPF del POS y del modal a 100% y 125%
 
 C. COMMITS
 C1. feat(ui): paginacion server-side de listas y dialogos WPF de alto contraste.
+
+================================================================================
+ANEXO CIII - PARIDAD ENTERPRISE DE LAS VISTAS WEB CON LA WPF - 2026-11-29
+================================================================================
+
+A. ALCANCE
+A1. Se creo la capa enterprise web (styles/enterprise.css + EnterprisePageHeader
+    y EnterprisePagination) espejo de Desktop.Client/Styles/
+    EnterpriseTableSystem.xaml: badge 40x40, titulo 22, subtitulo 13.5,
+    toolbar card 12, inputs 42 con foco violeta, tabla 44/56, pie de paginacion
+    integrado, botones, KPI, tabs, chips y estados vacios.
+A2. Se alinearon 11 vistas web: Login, Pedidos Guardados, Retiros Pendientes,
+    Cuentas por Cobrar (pendientes y pagadas), Historial de Ventas, Rentabilidad,
+    Salud de Inventario, Conteo Fisico, Configuracion (moneda, pagos,
+    conectividad y sistema) y Tasa de Cambio. Se preservaron RBAC, paginacion
+    server-side, locks, abonos, modales, exportaciones, tema oscuro y vistas
+    moviles.
+A3. Exclusiones respetadas: POS, Catalogo, Caja y Cierre Diario no se tocaron.
+    La capa web es aditiva (clases ent-* y variables --ent-*) para no alterar su
+    render. Auditoria de diff sin archivos de esas vistas.
+A4. Ajustes posteriores al smoke visual: titulos del TopBar completados, estados
+    vacios ocultos ante error, correccion del hueco de los toolbars de Historial
+    y Salud de Inventario, y traduccion de errores de red ("Failed to fetch").
+A5. Brechas funcionales documentadas, no implementadas: filtros/orden
+    server-side de Retiros, total monetario de periodo en Historial, secciones
+    de Configuracion que requieren backend nuevo (politicas de redondeo,
+    stock negativo, zona horaria, servidor) y rename de metodos de pago.
+
+B. EVIDENCIA
+B1. Web: npm test 852/852; npm run lint 0 warnings/0 errors; npm run build OK
+    (bundle regenerado en Backend.API/wwwroot restaurado a HEAD, no incluido en
+    el work unit).
+B2. Tests enfocados por vista: ExchangeRate 12/12; Historial+Pending 43/43;
+    Retiros/CxC/Conteo 77/77; Rentabilidad/Salud/Configuracion 39/39; util de
+    errores 3/3.
+B3. Smoke visual con Playwright en 1366x900, tema claro y oscuro: Login,
+    Pedidos Guardados, Historial, CxC, Retiros, Conteo, Rentabilidad, Salud,
+    Configuracion y Tasa; se verifico que POS, Catalogo, Caja y Cierre conservan
+    su render previo.
+
+C. COMMITS
+C1. feat(ui): paridad enterprise de las vistas web con la WPF.

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getSalesHistory, getSaleHistoryDetail } from '../services/historyApi';
-import { Search, Filter, Loader2, Calendar, ChevronRight, ChevronDown, RefreshCw, CheckCircle, Clock, XCircle, FileText } from 'lucide-react';
+import { Search, Filter, Loader2, Calendar, ChevronRight, ChevronDown, RefreshCw, CheckCircle, Clock, XCircle, ReceiptText, Eye, X } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { formatNumberEs, formatDate, formatTime, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
@@ -8,7 +8,8 @@ import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
 import { useMediaQuery } from '../utils/useMediaQuery';
-import Pagination from '../components/ui/Pagination';
+import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RoleGuard from '../navigation/RoleGuard';
 import './HistoryPage.css';
 
@@ -138,6 +139,24 @@ function HistoryPageContent() {
     setCurrentPage(1);
   };
 
+  // Equivalente a ClearFiltersCommand de la WPF: limpia búsqueda, filtros secundarios y
+  // vuelve al día en curso antes de recargar (la recarga se fuerza con reloadToken).
+  const handleClearFilters = () => {
+    setSearchTerm('');
+    setDebouncedSearch('');
+    setStartDate(todayIso());
+    setEndDate(todayIso());
+    setCashierFilter('');
+    setHideTestSales(false);
+    setDraftCashierFilter('');
+    setDraftHideTestSales(false);
+    setIsSecondaryFilterOpen(false);
+    setCashierDropdownOpen(false);
+    setCashierActiveIndex(-1);
+    setCurrentPage(1);
+    setReloadToken((t) => t + 1);
+  };
+
   const toggleSecondaryFilters = () => {
     if (isSecondaryFilterOpen) {
       setIsSecondaryFilterOpen(false);
@@ -227,6 +246,9 @@ const handlePageChange = (newPage) => {
   };
 
   const handleToggleKeyDown = (e, id) => {
+    // Con el botón "Ver" dentro de la fila, Enter/Espacio sobre controles interactivos
+    // debe activar solo el control y no la fila contenedora.
+    if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       toggleExpand(id);
@@ -238,76 +260,89 @@ const handlePageChange = (newPage) => {
   const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter, hideTestSales });
 
   return (
-    <div className="history-page">
-      {/* ── Encabezado Principal ── */}
-      <div className="history-header flex-between mb-4">
-        <h2 className="history-header-title page-title flex-align-center gap-2">
-          <FileText size={24} className="color-primary flex-shrink-0" />
-          <span>Historial de Ventas</span>
-        </h2>
-        <div className="history-header-actions flex-align-center gap-2">
+    <div className="ent-page history-page">
+      <EnterprisePageHeader
+        icon={ReceiptText}
+        title="Historial de Ventas"
+        subtitle="Consulta, filtra y audita el detalle de facturas emitidas por período."
+        actions={(
           <button
             type="button"
-            className="btn btn-outline btn-sm flex-align-center gap-2"
+            className="ent-btn ent-btn-secondary"
             onClick={() => setReloadToken((t) => t + 1)}
             disabled={loading}
           >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Actualizar
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            Actualizar
           </button>
-        </div>
-      </div>
+        )}
+      />
 
       {/* ── Filtros de Fecha y Búsqueda ── */}
-      <div className="card mb-4 history-filter-card">
-        <div className="history-filter-row">
-          <div className="history-filter-item history-search-col">
-            <label className="history-filter-label">Buscar (Factura / Cliente / Cajero)</label>
-            <div className="history-input-with-icon">
-              <Search size={16} className="history-input-icon" />
+      <section className="ent-toolbar-card hist-toolbar" aria-label="Filtros del historial">
+        <div className="hist-toolbar-main">
+          <div className="hist-field hist-field-search">
+            <label className="ent-field-label" htmlFor="hist-search">Buscar (Factura / Cliente / Cajero)</label>
+            <div className="ent-search">
+              <Search size={16} className="ent-search-icon" aria-hidden="true" />
               <input
+                id="hist-search"
                 type="text"
-                className="history-filter-input history-search-input"
                 placeholder="N° de factura, cliente o cajero..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
+              {searchTerm ? (
+                <button
+                  type="button"
+                  className="ent-search-clear"
+                  onClick={() => setSearchTerm('')}
+                  title="Limpiar búsqueda"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
           </div>
 
-          <div className="history-filter-item history-date-col">
-            <label className="history-filter-label">Fecha Inicio</label>
+          <div className="hist-field hist-field-date">
+            <label className="ent-field-label" htmlFor="hist-start-date">Fecha Inicio</label>
             <input
+              id="hist-start-date"
               type="date"
-              className="history-filter-input history-date-input"
+              className="ent-input hist-date-input"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
           </div>
 
-          <div className="history-filter-item history-date-col">
-            <label className="history-filter-label">Fecha Fin</label>
+          <div className="hist-field hist-field-date">
+            <label className="ent-field-label" htmlFor="hist-end-date">Fecha Fin</label>
             <input
+              id="hist-end-date"
               type="date"
-              className="history-filter-input history-date-input"
+              className="ent-input hist-date-input"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
             />
           </div>
 
-          <div className="history-filter-btn-group">
-            <button type="button" className="btn btn-primary history-search-btn" onClick={handleSearchClick}>
-              <Search size={16} /> Buscar
+          <div className="hist-toolbar-actions">
+            <button type="button" className="ent-btn ent-btn-primary" onClick={handleSearchClick}>
+              <Search size={16} aria-hidden="true" />
+              Buscar
             </button>
             <button
               type="button"
               ref={funnelButtonRef}
-              className={`btn history-funnel-btn${hasActiveSecondaryFilters ? ' active' : ''}`}
+              className={`ent-btn ent-btn-secondary history-funnel-btn${hasActiveSecondaryFilters ? ' is-active' : ''}`}
               aria-expanded={isSecondaryFilterOpen}
               aria-controls="history-secondary-filters"
               aria-label="Filtros secundarios: cajero y ocultar transacciones de prueba"
               onClick={toggleSecondaryFilters}
             >
-              <Filter size={16} />
+              <Filter size={16} aria-hidden="true" />
               Filtros
               {hasActiveSecondaryFilters && <span className="history-funnel-badge" aria-hidden="true" />}
             </button>
@@ -319,12 +354,13 @@ const handlePageChange = (newPage) => {
           ref={flyoutRef}
           className={`history-filter-row-secondary${isSecondaryFilterOpen ? ' open' : ''}`}
         >
-          <div className="history-filter-item history-cashier-field">
-            <label className="history-filter-label">Cajero (buscador por usuario)</label>
+          <div className="history-cashier-field">
+            <label className="ent-field-label" htmlFor="hist-cashier">Cajero (buscador por usuario)</label>
             <div className="history-cashier-combo">
               <input
+                id="hist-cashier"
                 type="text"
-                className="history-filter-input history-cashier-input"
+                className="ent-input history-cashier-input"
                 placeholder="Buscar por nombre de usuario..."
                 value={draftCashierFilter}
                 onChange={(e) => setDraftCashierFilter(e.target.value)}
@@ -385,33 +421,51 @@ const handlePageChange = (newPage) => {
                 ? `Ocultas por el filtro: ${hiddenCount}`
                 : 'Todas las ventas de la página se muestran'}
             </span>
-            <button type="button" className="btn btn-outline btn-sm" onClick={clearSecondaryFilterDrafts}>
+            <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={clearSecondaryFilterDrafts}>
               Limpiar
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={applySecondaryFilters}>
+            <button type="button" className="ent-btn ent-btn-primary ent-btn-sm" onClick={applySecondaryFilters}>
               Aplicar
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {error && <div className="alert alert-danger mb-4">{error}</div>}
+      {error && <div className="alert alert-danger" role="alert">{error}</div>}
 
       {/* ── Contenido del Historial (Escritorio vs Móvil) ── */}
-      <div className="card padding-none overflow-hidden hist-table-card">
+      {!(error && sales.length === 0) && (
+      <section className="ent-table-card hist-table-card">
         {loading ? (
-          <div className="flex-center hist-state-pad">
-            <Loader2 className="animate-spin mb-2 mx-auto" size={28} />
-            <div>Cargando historial de ventas...</div>
+          <div className="ent-loading" role="status">
+            <Loader2 className="animate-spin" size={18} aria-hidden="true" />
+            Cargando historial de ventas...
           </div>
         ) : sales.length === 0 ? (
-          <div className="text-center hist-state-pad text-muted">
-            <Calendar size={48} className="mx-auto mb-2 opacity-50" />
-            <p>No se encontraron registros de ventas.</p>
+          <div className="ent-empty">
+            <span className="ent-empty-icon" aria-hidden="true">
+              <ReceiptText size={24} />
+            </span>
+            <p className="ent-empty-title">Sin ventas registradas en este período</p>
+            <p className="ent-empty-subtitle">Prueba con otro rango de fechas o limpia los filtros aplicados.</p>
+            <div className="ent-empty-actions">
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
+                Limpiar filtros
+              </button>
+            </div>
           </div>
         ) : visibleSales.length === 0 ? (
-          <div className="text-center hist-state-pad text-muted">
-            <p>Ninguna venta coincide con el filtro aplicado.</p>
+          <div className="ent-empty">
+            <span className="ent-empty-icon" aria-hidden="true">
+              <Filter size={24} />
+            </span>
+            <p className="ent-empty-title">Ninguna venta coincide con el filtro aplicado</p>
+            <p className="ent-empty-subtitle">Ajusta el cajero o desactiva la ocultación de transacciones de prueba.</p>
+            <div className="ent-empty-actions">
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
+                Limpiar filtros
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -591,22 +645,27 @@ const handlePageChange = (newPage) => {
             </div>
             )}
 
-            {/* ── 3B. VISTA ESCRITORIO (TABLA TRADICIONAL) ── */}
+            {/* ── 3B. VISTA ESCRITORIO (TABLA ENTERPRISE) ── */}
             {!isMobile && (
-            <div className="history-desktop-table-view history-table-wrapper">
-              <table className="cart-table history-main-table">
+            <div className="ent-table-scroll hist-table-scroll">
+              <table className="ent-table ent-table--caps hist-main-table">
                 <thead>
                   <tr>
-                    <th className="text-left text-secondary font-semibold text-nowrap">N° Factura</th>
-                    <th className="text-secondary font-semibold text-nowrap">Cliente</th>
-                    <th className="text-secondary font-semibold text-nowrap">Cajero</th>
-                    <th className="text-right text-secondary font-semibold text-nowrap hist-pr-16">Total {localCurrencyLabel}</th>
-                    <th className="text-center text-secondary font-semibold text-nowrap">Estado</th>
+                    <th>N° Factura</th>
+                    <th>Fecha / Hora</th>
+                    <th>Cliente</th>
+                    <th>Cajero</th>
+                    <th className="is-right">{`Total ${localCurrencyLabel}`}</th>
+                    <th className="is-center">Estado</th>
+                    <th className="is-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleSales.map((sale) => {
                     const isExpanded = expandedSaleId === sale.id;
+                    // `dateLocal` es la hora Venezuela que envía el DTO; `date`/`createdAt`
+                    // quedan como respaldo para payloads de legado.
+                    const saleDate = sale.dateLocal || sale.date || sale.createdAt;
 
                     const totalBsS = sale.totalBsS > 0
                       ? sale.totalBsS
@@ -624,69 +683,77 @@ const handlePageChange = (newPage) => {
                     return (
                       <React.Fragment key={sale.id}>
                         <tr
-                          className="cursor-pointer"
+                          className={`is-clickable${isExpanded ? ' is-selected' : ''}`}
                           tabIndex={0}
                           aria-expanded={isExpanded}
                           onClick={() => toggleExpand(sale.id)}
                           onKeyDown={(e) => handleToggleKeyDown(e, sale.id)}
                         >
-                          {/* Ícono + N° de factura como una unidad */}
-                          <td className="text-nowrap">
-                            <div className="d-flex flex-align-center gap-2">
-                              {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                              <span className="font-bold font-mono text-primary">
-                                N° {sale.invoiceNumber ? sale.invoiceNumber.toString().padStart(6, '0') : sale.id}
-                              </span>
-                            </div>
+                          <td>
+                            <span className="hist-invoice">
+                              N° {sale.invoiceNumber ? sale.invoiceNumber.toString().padStart(6, '0') : sale.id}
+                            </span>
                           </td>
 
-                          <td className="text-nowrap hist-truncate-180">
-                            <div
-                              className="font-medium text-truncate hist-truncate-180"
-                              title={customerName}
-                            >
+                          <td>
+                            <span className="hist-date-main">{formatDate(saleDate)}</span>
+                            <span className="hist-date-time">{formatTime(saleDate)}</span>
+                          </td>
+
+                          <td className="hist-customer">
+                            <span className="hist-customer-name" title={customerName}>
                               {customerName}
-                            </div>
-                            <div className="text-xs text-muted">
-                              {sale.customerCedula || 'V-00000000'}
-                            </div>
+                            </span>
+                            <span className="ent-cell-meta">{sale.customerCedula || 'V-00000000'}</span>
                           </td>
 
-                          <td className="text-nowrap">
-                            <span className="font-medium">{sale.cashierName || 'Usuario Desconocido'}</span>
+                          <td>
+                            <span className="hist-cashier">{sale.cashierName || 'Usuario Desconocido'}</span>
                           </td>
 
-                          <td className="text-right text-nowrap hist-pr-16">
-                            <div className="font-mono font-bold text-primary">{formatSecondary(totalBsS)}</div>
+                          <td className="is-right">
+                            <span className="hist-total-main">{formatSecondary(totalBsS)}</span>
                             {isDual && (
-                              <div className="text-xs text-muted">
-                                {formatPrimary(effectiveTotalUsd(sale))}
-                              </div>
+                              <span className="hist-total-secondary">{formatPrimary(effectiveTotalUsd(sale))}</span>
                             )}
                           </td>
 
-                          {/* Etiqueta Visual de Estado */}
-                          <td className="text-center text-nowrap">
+                          <td className="is-center">
                             {isCompleted ? (
-                              <span className="history-status-badge badge-success-subtle">
-                                <CheckCircle size={13} /> Completada
+                              <span className="ent-pill is-success hist-status-pill">
+                                <CheckCircle size={12} aria-hidden="true" /> Completada
                               </span>
                             ) : isCancelled ? (
-                              <span className="history-status-badge badge-danger-subtle">
-                                <XCircle size={13} /> Anulada
+                              <span className="ent-pill is-danger hist-status-pill">
+                                <XCircle size={12} aria-hidden="true" /> Anulada
                               </span>
                             ) : (
-                              <span className="history-status-badge badge-warning-subtle">
-                                <Clock size={13} /> {isOnHold ? 'En Espera' : 'Pendiente'}
+                              <span className="ent-pill is-warning hist-status-pill">
+                                <Clock size={12} aria-hidden="true" /> {isOnHold ? 'En Espera' : 'Pendiente'}
                               </span>
                             )}
+                          </td>
+
+                          <td className="is-right">
+                            <button
+                              type="button"
+                              className="ent-btn ent-btn-secondary hist-row-action"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleExpand(sale.id);
+                              }}
+                              aria-expanded={isExpanded}
+                              title={isExpanded ? 'Cerrar detalle de factura' : 'Abrir detalle de factura'}
+                            >
+                              <Eye size={14} aria-hidden="true" /> Ver
+                            </button>
                           </td>
                         </tr>
 
                         {/* Fila Desplegable de Detalle Escritorio */}
                         {isExpanded && (
-                          <tr className="history-detail-row">
-                            <td colSpan={5} className="history-detail-cell border-top-dashed">
+                          <tr className="hist-detail-row">
+                            <td colSpan={7} className="hist-detail-cell">
                               {detailState?.loading ? (
                                 <div className="flex-center p-3 text-muted">
                                   <Loader2 className="animate-spin mr-2" size={18} /> Cargando detalles de la factura...
@@ -793,18 +860,29 @@ const handlePageChange = (newPage) => {
             )}
           </>
         )}
-      </div>
 
-      {/* ── Controles de Paginación (25 Pedidos por Página) ── */}
-      {totalCount > 0 && (
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalCount={totalCount}
-          onPageChange={handlePageChange}
-          loading={loading}
-          itemLabel="pedidos"
-        />
+        {/*
+          El endpoint /api/sales/history solo devuelve items/totalCount/hasMore: no existe un
+          total monetario del período. Se muestra el conteo del servidor como "Total del
+          período" y NO se suma la página visible, que produciría un total engañoso.
+        */}
+        {totalCount > 0 && (
+          <EnterprisePagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalCount={totalCount}
+            pageSize={PAGE_SIZE}
+            onPageChange={handlePageChange}
+            loading={loading}
+            itemLabel="ventas"
+            leading={(
+              <span className="hist-period-total">
+                Total del período: <strong>{totalCount}</strong> ventas
+              </span>
+            )}
+          />
+        )}
+      </section>
       )}
     </div>
   );

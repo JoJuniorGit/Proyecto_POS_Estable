@@ -4,8 +4,8 @@ export default function PendingOrderLockBadge({ lockInfo }) {
   if (!lockInfo?.isLocked) return null;
 
   return (
-    <span className={`ppo-lock-badge${lockInfo.isMine ? ' ppo-lock-badge--mine' : ''}`}>
-      <Lock size={12} /> {lockInfo.label}
+    <span className={`ent-chip ppo-lock-badge${lockInfo.isMine ? ' ppo-lock-badge--mine' : ' is-warning'}`}>
+      <Lock size={11} aria-hidden="true" /> {lockInfo.label}
     </span>
   );
 }

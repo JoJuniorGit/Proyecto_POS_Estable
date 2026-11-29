@@ -1,11 +1,10 @@
-/* F4-WU2 (Paso 14): ajustes propios de la tarjeta Admin-only de reglas de comisión.
-   La paleta, los formularios y las tablas consumen el sistema set-* de SettingsPage.css,
-   de modo que la tarjeta hereda el tema claro/oscuro sin bordes claros fijos. */
-:root .pmf-table-wrap {
-  border-radius: 12px;
+/* Admin-only payment-method fee rules card. The palette, forms and table chrome come from the
+   shared set-* settings layer and the ent-* enterprise layer, so the card follows both themes. */
+.pmf-table-card {
+  border-radius: var(--ent-radius-card);
 }
 
-:root .pmf-row-actions {
+.pmf-row-actions {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -13,7 +12,7 @@
 }
 
 @media (max-width: 640px) {
-  :root .pmf-table-wrap {
+  .pmf-table-card {
     border-radius: 10px;
   }
 }

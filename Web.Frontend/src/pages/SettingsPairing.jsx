@@ -103,31 +103,31 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
           <QrCode size={18} />
         </span>
         <div className="set-card-heading">
-          <h3 className="set-card-title">Emparejamiento de Dispositivos Móviles / Web</h3>
+          <h3 className="set-card-title">Emparejamiento Móvil / Web</h3>
           <p className="set-card-subtitle">
             Vincule teléfonos, tablets y terminales mediante el código QR o una conexión manual a la red local.
           </p>
         </div>
         <div className="set-card-head-actions">
-          <span className={`set-status-pill ${useHttps ? 'set-status-pill--success' : 'set-status-pill--neutral'}`}>
+          <span className={`ent-pill ${useHttps ? 'is-success' : ''}`}>
             {useHttps ? 'HTTPS activo' : 'Red local'}
           </span>
           <button
             type="button"
-            className="btn btn-outline btn-sm"
+            className="ent-btn ent-btn-secondary ent-btn-icon"
             onClick={loadPairingInfo}
             disabled={loadingPairing}
             title="Recargar datos de red"
+            aria-label="Recargar datos de red"
           >
-            <RefreshCw size={14} className={loadingPairing ? 'animate-spin' : ''} aria-hidden="true" />
-            <span>Actualizar</span>
+            <RefreshCw size={16} className={loadingPairing ? 'animate-spin' : ''} aria-hidden="true" />
           </button>
         </div>
       </header>
 
       {loadingPairing ? (
-        <div className="set-loading">
-          <Loader2 className="animate-spin" size={24} />
+        <div className="ent-loading">
+          <Loader2 className="animate-spin" size={20} aria-hidden="true" />
           <span>Cargando datos de emparejamiento de red...</span>
         </div>
       ) : (
@@ -146,7 +146,7 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
                 <label className="form-label" htmlFor="pairing-interface">Adaptador de Red:</label>
                 <select
                   id="pairing-interface"
-                  className="form-input"
+                  className="ent-select set-control"
                   value={selectedInterface?.ipAddress || ''}
                   onChange={(e) => {
                     const iface = pairingInfo.networkInterfaces.find((i) => i.ipAddress === e.target.value);
@@ -190,7 +190,7 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
                 </div>
                 <button
                   type="button"
-                  className={`btn btn-outline btn-sm set-copy-btn${copiedIp ? ' is-copied' : ''}`}
+                  className={`ent-btn ent-btn-secondary ent-btn-sm set-copy-btn${copiedIp ? ' is-copied' : ''}`}
                   onClick={() => handleCopy(currentIp, 'ip')}
                 >
                   {copiedIp ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
@@ -204,7 +204,7 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
                 <span className="set-info-label">URL Completa para Navegador:</span>
                 <button
                   type="button"
-                  className={`btn btn-primary btn-sm set-copy-btn${copiedUrl ? ' is-copied' : ''}`}
+                  className={`ent-btn ent-btn-primary ent-btn-sm set-copy-btn${copiedUrl ? ' is-copied' : ''}`}
                   onClick={() => handleCopy(fullUrl, 'url')}
                   disabled={!useHttps}
                 >

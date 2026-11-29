@@ -1,4 +1,13 @@
-import { ChevronDown, ChevronRight, CheckCircle, Edit2, LockOpen, ShieldCheck, User } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  CheckCircle,
+  Edit2,
+  LockOpen,
+  Package,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { formatQuantity, effectiveTotalUsd } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -15,17 +24,24 @@ export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isE
   const effectiveRemainingUsd = exchangeRate > 0
     ? Math.round((remainingBsS / exchangeRate) * 100) / 100
     : remainingUsd;
+  const customerName = sale.customerName || sale.customer?.name || 'Consumidor Final';
+  const customerCedula = sale.customerCedula || sale.customer?.cedulaOrRif || 'V-00000000';
 
   return (
-    <div className="pending-mobile-card">
+    <div className="ent-card pending-mobile-card ppo-mobile-card">
       {/* Card Header */}
-      <div className="pending-mobile-card-header">
+      <div className="pending-mobile-card-header ppo-mobile-card-header">
         <div>
-          <div className="font-bold text-base flex-align-center gap-1 cursor-pointer" onClick={() => onToggle(sale.id)}>
-            {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+          <button
+            type="button"
+            className="ppo-mobile-order-toggle"
+            onClick={() => onToggle(sale.id)}
+            aria-expanded={isExpanded}
+          >
+            {isExpanded ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
             Pedido #{sale.id}
-          </div>
-          <div className="text-xs text-muted mt-1">
+          </button>
+          <div className="ent-cell-meta ppo-mobile-date">
             {new Date(sale.date).toLocaleDateString()} {new Date(sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </div>
           <PendingOrderLockBadge lockInfo={lockInfo} />
@@ -33,26 +49,23 @@ export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isE
       </div>
 
       {/* Customer Info Box */}
-      <div className="pending-mobile-card-customer">
+      <div className="pending-mobile-card-customer ppo-mobile-customer">
         <div className="d-flex flex-align-center gap-1 font-bold pending-mobile-card-customer-name overflow-hidden">
-          <User size={15} className="text-muted flex-shrink-0" />
-          <span
-            title={sale.customerName || sale.customer?.name || 'Consumidor Final'}
-            className="text-truncate ppo-maxw100"
-          >
-            {sale.customerName || sale.customer?.name || 'Consumidor Final'}
+          <User size={15} className="text-muted flex-shrink-0" aria-hidden="true" />
+          <span title={customerName} className="text-truncate ppo-maxw100">
+            {customerName}
           </span>
         </div>
         <div className="text-xs text-muted mt-1 ml-4">
-          RIF/Cédula: {sale.customerCedula || sale.customer?.cedulaOrRif || 'V-00000000'}
+          RIF/Cédula: {customerCedula}
         </div>
       </div>
 
       {/* Financial Breakdown Grid */}
-      <div className="pending-mobile-card-summary">
+      <div className="pending-mobile-card-summary ppo-mobile-summary">
         <div>
           <div className="text-xs text-muted mb-1">Total Factura</div>
-          <div className="font-bold amount-bss total-bss-highlight">{formatSecondary(sale.totalBsS)}</div>
+          <div className="font-bold ppo-total-bss">{formatSecondary(sale.totalBsS)}</div>
           {isDual && (
             <div className="text-xs amount-usd">{formatPrimary(effectiveTotalUsd(sale))}</div>
           )}
@@ -71,51 +84,56 @@ export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isE
       </div>
 
       {/* Full-width Touch-friendly Action Buttons */}
-      <div className="pending-mobile-card-actions">
+      <div className="pending-mobile-card-actions ppo-mobile-actions">
         <button
-          className="btn btn-primary w-full flex-align-center justify-center gap-2 ppo-btn-tall"
+          type="button"
+          className="ent-btn ent-btn-primary ppo-btn-full"
           onClick={() => onCheckout(sale)}
           disabled={lockInfo.isLockedByOther}
           title={lockInfo.isLockedByOther ? lockInfo.label : undefined}
         >
-          <CheckCircle size={18} /> Cobrar
+          <CheckCircle size={17} aria-hidden="true" /> Cobrar
         </button>
 
         <div className="d-flex gap-2">
           <button
-            className="btn btn-outline flex-1 flex-align-center justify-center gap-1 ppo-btn-sm38"
+            type="button"
+            className="ent-btn ent-btn-secondary flex-1"
             onClick={() => onEdit(sale)}
             disabled={lockInfo.isLockedByOther}
             title={lockInfo.isLockedByOther ? lockInfo.label : undefined}
           >
-            <Edit2 size={16} /> Editar Pedido
+            <Edit2 size={15} aria-hidden="true" /> Editar Pedido
           </button>
           <button
-            className="btn btn-outline flex-1 flex-align-center justify-center gap-1 ppo-btn-sm38"
+            type="button"
+            className="ent-btn ent-btn-secondary flex-1"
             onClick={() => onToggle(sale.id)}
           >
-            {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Detalle ({sale.items.length})
+            {isExpanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />} Detalle ({sale.items.length})
           </button>
         </div>
 
         {isElevated && lockInfo.isLockedByOther && (
           <button
             type="button"
-            className="btn btn-outline w-full flex-align-center justify-center gap-1 ppo-btn-sm38"
+            className="ent-btn ent-btn-secondary ppo-btn-full"
             onClick={() => onForceRelease(sale)}
             title={`Liberar el bloqueo del pedido #${sale.id}`}
           >
-            <LockOpen size={16} /> Liberar Pedido
+            <LockOpen size={15} aria-hidden="true" /> Liberar Pedido
           </button>
         )}
       </div>
 
       {/* Mobile Collapsible Detail */}
       {isExpanded && (
-        <div className="border-top-dashed pt-3 mt-1 ppo-detail-mobile">
-          <h4 className="ppo-detail-h4-sm">📦 Productos del Pedido</h4>
+        <div className="ppo-mobile-detail">
+          <h4 className="ppo-detail-h4">
+            <Package size={15} aria-hidden="true" /> Productos del Pedido
+          </h4>
           <div className="d-flex flex-column gap-1 ppo-items-list">
-            {sale.items.map(item => (
+            {sale.items.map((item) => (
               <div key={item.id} className="d-flex flex-between align-start border-bottom ppo-item-row">
                 <div className="ppo-item-main">
                   <div><strong>{item.displayProductName || item.productName}</strong></div>
@@ -126,14 +144,14 @@ export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isE
             ))}
           </div>
 
-          <h4 className="ppo-detail-h4-sm flex-align-center ppo-abonos-h4-mobile">
-            <ShieldCheck size={16} className="color-primary" /> Historial de Abonos
+          <h4 className="ppo-detail-h4">
+            <ShieldCheck size={15} aria-hidden="true" /> Historial de Abonos
           </h4>
           {sale.payments.length === 0 ? (
             <p className="text-xs text-muted">Sin abonos previos.</p>
           ) : (
             <div className="d-flex flex-column gap-1">
-              {sale.payments.map(p => (
+              {sale.payments.map((p) => (
                 <div key={p.id} className="d-flex flex-between align-start border-bottom ppo-item-row ppo-payment-row">
                   <div className="ppo-item-main">
                     <span>{p.paymentMethodName}</span>

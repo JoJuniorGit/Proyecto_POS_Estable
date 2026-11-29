@@ -587,7 +587,7 @@
 }
 
 .credit-mobile-list {
-  display: grid;
+  display: none;
   gap: 10px;
 }
 
@@ -611,4 +611,473 @@
   gap: 6px;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* ══════════════════════════════════════════════════════════
+   Paridad Enterprise con CreditReceivablesView.xaml (CxC pendientes).
+   Solo selectores `cxc-*`: la capa `ent-*` compartida queda intacta.
+   ══════════════════════════════════════════════════════════ */
+
+.credit-page .credit-alert-inline {
+  margin-bottom: 0;
+}
+
+/* Header: tabs segmentados inline (activo morado, como la WPF). */
+.cxc-section-tabs {
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.cxc-section-tabs .ent-tab {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.cxc-section-tabs .ent-tab.is-active {
+  background: var(--ent-accent);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+.cxc-section-tabs .ent-tab.is-active .ent-tab-count {
+  background: #FFFFFF;
+  color: var(--ent-accent);
+}
+
+:root[data-theme="dark"] .cxc-section-tabs .ent-tab.is-active {
+  background: var(--ent-accent);
+  color: #0F172A;
+}
+
+:root[data-theme="dark"] .cxc-section-tabs .ent-tab.is-active .ent-tab-count {
+  background: rgba(15, 23, 42, 0.18);
+  color: #0F172A;
+}
+
+.cxc-section-tabs .ent-tab:not(.is-active):hover {
+  background: var(--ent-row-hover);
+}
+
+.cxc-header-actions {
+  align-items: center;
+}
+
+.cxc-rate-chip {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--ent-success-soft);
+  border-color: var(--ent-success);
+  color: var(--ent-success);
+}
+
+.cxc-rate-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.cxc-rate-label,
+.cxc-rate-pair {
+  font-weight: 700;
+}
+
+.cxc-rate-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* KPI strip: celdas en una sola línea como la tira de 44 px de la WPF. */
+.cxc-kpi-strip {
+  min-height: 44px;
+}
+
+.cxc-kpi-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cxc-kpi-inline .ent-kpi-value {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.cxc-kpi-value--danger {
+  color: var(--ent-danger);
+}
+
+.cxc-accent-info {
+  background: #0284C7;
+}
+
+.cxc-accent-slate {
+  background: #64748B;
+}
+
+/* Toolbar: búsqueda 42, combo, toggle de mora y acciones. */
+.cxc-toolbar {
+  gap: 10px;
+}
+
+.cxc-search {
+  flex: 1 1 320px;
+  max-width: 520px;
+}
+
+.cxc-status-select {
+  min-width: 190px;
+  max-width: 240px;
+}
+
+.cxc-overdue-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cxc-overdue-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cxc-overdue-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 14px;
+  border: 1.2px solid var(--ent-border-strong);
+  border-radius: 8px;
+  background: var(--ent-surface);
+  color: var(--ent-text-soft);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.cxc-overdue-pill:hover {
+  background: var(--ent-surface-soft);
+}
+
+.cxc-overdue-input:checked + .cxc-overdue-pill {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+.cxc-overdue-input:focus-visible + .cxc-overdue-pill {
+  outline: 2px solid var(--ent-accent);
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .cxc-overdue-input:checked + .cxc-overdue-pill {
+  background: #450A0A;
+  border-color: #B91C1C;
+  color: #FCA5A5;
+}
+
+.cxc-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cxc-toolbar-actions .ent-btn {
+  height: 42px;
+}
+
+/* Tabla de cartera: columnas DOCUMENTO → ACCIONES como la WPF. */
+.cxc-table-card {
+  overflow: hidden;
+}
+
+.cxc-table {
+  min-width: 1040px;
+}
+
+.cxc-doc-main {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cxc-customer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cxc-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--ent-surface-soft);
+  color: #334155;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="dark"] .cxc-avatar {
+  background: #334155;
+  color: #E2E8F0;
+}
+
+.cxc-customer-body {
+  min-width: 0;
+}
+
+.cxc-customer-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cxc-due {
+  display: block;
+  font-weight: 600;
+  color: var(--ent-text);
+}
+
+.cxc-due.is-overdue {
+  color: var(--ent-danger);
+}
+
+.cxc-total-original {
+  display: block;
+  color: var(--ent-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.cxc-progress {
+  width: 96px;
+  height: 4px;
+  margin: 4px 0 0 auto;
+  border-radius: 2px;
+  background: var(--ent-border-soft);
+  overflow: hidden;
+}
+
+.cxc-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ent-accent);
+}
+
+.cxc-balance {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cxc-balance.is-overdue {
+  color: var(--ent-danger);
+}
+
+/* Pills de estado con la paleta exacta de la WPF. */
+.cxc-status {
+  padding: 3px 9px;
+  border-width: 1px;
+  border-radius: 999px;
+  font-size: 10.5px;
+}
+
+.cxc-status--vigente {
+  background: #DBEAFE;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+
+.cxc-status--parcial {
+  background: #F5F3FF;
+  border-color: #DDD6FE;
+  color: #6D28D9;
+}
+
+.cxc-status--mora {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #DC2626;
+}
+
+.cxc-status--pagada {
+  background: #DCFCE7;
+  border-color: #86EFAC;
+  color: #15803D;
+}
+
+.cxc-status--anulada {
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+  color: #64748B;
+  text-decoration: none;
+}
+
+:root[data-theme="dark"] .cxc-status--vigente {
+  background: #172554;
+  border-color: #1D4ED8;
+  color: #93C5FD;
+}
+
+:root[data-theme="dark"] .cxc-status--parcial {
+  background: #2E1065;
+  border-color: #6D28D9;
+  color: #C4B5FD;
+}
+
+:root[data-theme="dark"] .cxc-status--mora {
+  background: #450A0A;
+  border-color: #B91C1C;
+  color: #FCA5A5;
+}
+
+:root[data-theme="dark"] .cxc-status--pagada {
+  background: #064E3B;
+  border-color: #16A34A;
+  color: #86EFAC;
+}
+
+:root[data-theme="dark"] .cxc-status--anulada {
+  background: #1E293B;
+  border-color: #475569;
+  color: #94A3B8;
+}
+
+.cxc-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.cxc-danger-btn {
+  color: #B91C1C;
+}
+
+.cxc-danger-btn:hover:not(:disabled) {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #991B1B;
+}
+
+:root[data-theme="dark"] .cxc-danger-btn {
+  color: #FCA5A5;
+}
+
+:root[data-theme="dark"] .cxc-danger-btn:hover:not(:disabled) {
+  background: #450A0A;
+  border-color: #B91C1C;
+  color: #FECACA;
+}
+
+/* Móvil: tarjetas de cartera. */
+.cxc-mobile-list {
+  padding: 12px;
+}
+
+.cxc-mobile-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cxc-mobile-actions {
+  justify-content: flex-start;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1024px) {
+  .cxc-toolbar-actions {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .cxc-page {
+    gap: 12px;
+  }
+
+  .cxc-section-tabs {
+    width: 100%;
+  }
+
+  .cxc-page .ent-page-title-adornment {
+    flex: 1 1 100%;
+    display: flex;
+  }
+
+  .cxc-section-tabs .ent-tab {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .cxc-toolbar {
+    align-items: stretch;
+  }
+
+  .cxc-search,
+  .cxc-status-select {
+    flex-basis: 100%;
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .cxc-overdue-pill {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cxc-overdue-toggle {
+    width: 100%;
+  }
+
+  .cxc-toolbar-actions {
+    width: 100%;
+  }
+
+  .cxc-toolbar-actions .ent-btn {
+    flex: 1;
+  }
+
+  .cxc-table-scroll {
+    display: none;
+  }
+
+  .cxc-mobile-list {
+    display: grid;
+  }
+
+  .cxc-row-actions {
+    flex-wrap: wrap;
+  }
+
+  .cxc-status {
+    align-self: flex-start;
+  }
 }

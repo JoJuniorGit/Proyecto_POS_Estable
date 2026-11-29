@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CreditCard, Plus, Loader2, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, CreditCard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { createPaymentMethod, updatePaymentMethod, deletePaymentMethod } from '../services/paymentApi';
 import { PAYMENT_METHOD_FEE_TYPE } from '../services/profitabilityApi';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
@@ -53,6 +53,10 @@ export function buildPaymentMethodCommission({
   };
 }
 
+function currencyPillClass(currency) {
+  return currency === 'USD' ? 'ent-pill' : 'ent-pill is-accent';
+}
+
 export default function SettingsPaymentMethods({ methods, setMethods, setMessage, loadMethods, loadingMethods }) {
   const { profile } = useMonetaryProfile();
   const localCurrency = profile?.mode === 'Dual'
@@ -68,6 +72,8 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
   const [newMethodFixedAmount, setNewMethodFixedAmount] = useState('');
   const [newMethodFeeCurrency, setNewMethodFeeCurrency] = useState('USD');
   const [methodToDelete, setMethodToDelete] = useState(null);
+  const [reorderingId, setReorderingId] = useState(null);
+  const nameInputRef = useRef(null);
 
   const handleToggleCash = async (method) => {
     const updated = { ...method, isCash: !method.isCash };
@@ -103,6 +109,41 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
       console.error('[SettingsPage] Error actualizando método:', err);
       setMessage({ type: 'danger', text: err?.message || 'Error al actualizar configuración de referencia.' });
       loadMethods();
+    }
+  };
+
+  /**
+   * Reorders a method using the existing PUT contract (DisplayOrder is part of the update DTO).
+   * Every row whose order changed is persisted, so legacy rows that shared DisplayOrder 0 are
+   * normalized on the first move and a reload keeps the exact order the user just saw.
+   */
+  const handleMoveMethod = async (method, direction) => {
+    const index = methods.findIndex((m) => m.id === method.id);
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || targetIndex < 0 || targetIndex >= methods.length || reorderingId !== null) return;
+
+    const previous = methods;
+    const reordered = [...methods];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const previousOrders = new Map(previous.map((item) => [item.id, Number(item.displayOrder) || 0]));
+    const normalized = reordered.map((item, order) => ({ ...item, displayOrder: order }));
+    const changed = normalized.filter((item) => previousOrders.get(item.id) !== item.displayOrder);
+
+    setMethods(normalized);
+    setReorderingId(method.id);
+    try {
+      for (const item of changed) {
+        await updatePaymentMethod(item.id, item);
+      }
+      setMessage({ type: 'success', text: 'Orden de métodos de pago actualizado correctamente.' });
+    } catch (err) {
+      console.error('[SettingsPage] Error reordenando métodos de pago:', err);
+      setMethods(previous);
+      setMessage({ type: 'danger', text: err?.message || 'Error al reordenar los métodos de pago.' });
+      loadMethods();
+    } finally {
+      setReorderingId(null);
     }
   };
 
@@ -167,11 +208,16 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
     }
 
     try {
+      const nextDisplayOrder = methods.reduce(
+        (max, method) => Math.max(max, Number(method.displayOrder) || 0),
+        0
+      ) + 1;
       const dto = {
         name: newMethodName.trim(),
         isActive: true,
         isCash: newMethodIsCash,
         requiresReference: newMethodRequiresRef,
+        displayOrder: nextDisplayOrder,
         commission,
       };
       await createPaymentMethod(dto);
@@ -192,6 +238,36 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
     }
   };
 
+  const focusCreateForm = () => {
+    nameInputRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    nameInputRef.current?.focus();
+  };
+
+  const renderOrderButtons = (method, index) => (
+    <div className="set-order-group">
+      <button
+        type="button"
+        className="ent-btn-icon set-order-btn"
+        onClick={() => handleMoveMethod(method, 'up')}
+        disabled={index === 0 || reorderingId !== null || loadingMethods}
+        title="Subir posición"
+        aria-label={`Subir posición de ${method.name}`}
+      >
+        <ArrowUp size={15} />
+      </button>
+      <button
+        type="button"
+        className="ent-btn-icon set-order-btn"
+        onClick={() => handleMoveMethod(method, 'down')}
+        disabled={index === methods.length - 1 || reorderingId !== null || loadingMethods}
+        title="Bajar posición"
+        aria-label={`Bajar posición de ${method.name}`}
+      >
+        <ArrowDown size={15} />
+      </button>
+    </div>
+  );
+
   return (
     <section className="set-card">
       <header className="set-card-head">
@@ -199,49 +275,76 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
           <CreditCard size={18} />
         </span>
         <div className="set-card-heading">
-          <h3 className="set-card-title">Métodos de Pago Habilitados</h3>
+          <h3 className="set-card-title">Métodos de Pago Aceptados</h3>
           <p className="set-card-subtitle">
-            Administre los medios de cobro disponibles, su tipo y los requerimientos operativos del POS.
+            Configure la lista de métodos de pago y reordénelos según la prioridad en el Punto de Venta (POS).
           </p>
         </div>
         <div className="set-card-head-actions">
-          <span className="set-status-pill set-status-pill--neutral">
+          <span className="ent-pill">
             {methods.length} {methods.length === 1 ? 'método' : 'métodos'}
           </span>
+          <button
+            type="button"
+            className="ent-btn ent-btn-primary"
+            onClick={focusCreateForm}
+            disabled={loadingMethods}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Nuevo Método
+          </button>
+          <button
+            type="button"
+            className="ent-btn ent-btn-secondary ent-btn-icon"
+            onClick={loadMethods}
+            disabled={loadingMethods}
+            title="Recargar lista"
+            aria-label="Recargar lista de métodos de pago"
+          >
+            <RefreshCw size={16} className={loadingMethods ? 'animate-spin' : ''} aria-hidden="true" />
+          </button>
         </div>
       </header>
 
       {loadingMethods ? (
-        <div className="set-loading">
-          <Loader2 className="animate-spin" size={24} />
+        <div className="ent-loading">
+          <Loader2 className="animate-spin" size={20} aria-hidden="true" />
           <span>Cargando métodos de pago...</span>
         </div>
       ) : (
         <>
           <div className="settings-mobile-cards-view set-mobile-list">
-            {methods.map((m) => (
-              <div key={m.id} className="settings-method-card set-method-card">
+            {methods.length === 0 ? (
+              <div className="ent-empty">
+                <span className="ent-empty-icon" aria-hidden="true">
+                  <CreditCard size={24} />
+                </span>
+                <p className="ent-empty-title">Sin métodos de pago</p>
+                <p className="ent-empty-subtitle">Agregue el primer medio de cobro para habilitarlo en el POS.</p>
+              </div>
+            ) : methods.map((method, index) => (
+              <article key={method.id} className="settings-method-card set-method-card">
                 <div className="set-method-card-head">
                   <div className="set-method-name">
-                    <span className="set-method-name-text">{m.name}</span>
-                    <span className="set-chip set-chip--neutral set-chip--static">{m.currency || 'Bs.S'}</span>
+                    <span className="set-method-name-text">{method.name}</span>
+                    <span className={currencyPillClass(method.currency)}>{method.currency || 'Bs.S'}</span>
                   </div>
                   <div className="set-method-actions">
                     <button
                       type="button"
-                      className={`set-chip set-chip--button ${m.isActive ? 'set-chip--success' : 'set-chip--danger'}`}
-                      onClick={() => handleToggleActive(m)}
+                      className={`ent-pill set-pill-button ${method.isActive ? 'is-success' : 'is-danger'}`}
+                      onClick={() => handleToggleActive(method)}
                       title="Alternar estado activo"
-                      aria-label={`Alternar estado activo para ${m.name}`}
+                      aria-label={`Alternar estado activo para ${method.name}`}
                     >
-                      {m.isActive ? 'Activo' : 'Inactivo'}
+                      {method.isActive ? 'Activo' : 'Inactivo'}
                     </button>
                     <button
                       type="button"
-                      className="set-icon-btn set-icon-btn--danger"
-                      onClick={() => handleDeleteMethod(m)}
+                      className="ent-btn-icon set-icon-danger"
+                      onClick={() => handleDeleteMethod(method)}
                       title="Eliminar método de pago"
-                      aria-label={`Eliminar método ${m.name}`}
+                      aria-label={`Eliminar método ${method.name}`}
                     >
                       <Trash2 size={15} />
                     </button>
@@ -249,98 +352,121 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                 </div>
 
                 <div className="set-method-card-meta">
-                  <span className="set-method-meta-label">Tipo:</span>
+                  <span className="set-method-meta-label">Tipo</span>
                   <button
                     type="button"
-                    className={`set-chip set-chip--button ${m.isCash ? 'set-chip--success' : 'set-chip--accent'}`}
-                    onClick={() => handleToggleCash(m)}
-                    title="Clic para cambiar entre Físico y Digital"
-                    aria-label={`Cambiar tipo de ${m.name}. Actualmente ${m.isCash ? 'Físico' : 'Digital'}`}
+                    className={`ent-pill set-pill-button ${method.isCash ? 'is-success' : ''}`}
+                    onClick={() => handleToggleCash(method)}
+                    title="Clic para alternar entre Efectivo y Digital"
+                    aria-label={`Cambiar tipo de ${method.name}. Actualmente ${method.isCash ? 'EFECTIVO' : 'DIGITAL'}`}
                   >
-                    {m.isCash ? 'Físico' : 'Digital'}
+                    {method.isCash ? 'EFECTIVO' : 'DIGITAL'}
                   </button>
-                  <span className="set-method-meta-label">Requiere Ref.:</span>
+                  <span className="set-method-meta-label">Requiere Ref.</span>
                   <button
                     type="button"
-                    className={`set-chip set-chip--button ${m.requiresReference ? 'set-chip--accent' : 'set-chip--neutral'}`}
-                    onClick={() => handleToggleRef(m)}
+                    className={`ent-pill set-pill-button ${method.requiresReference ? 'is-accent' : ''}`}
+                    onClick={() => handleToggleRef(method)}
                     title="Alternar requerimiento de referencia"
-                    aria-label={`Alternar requerimiento de referencia para ${m.name}`}
+                    aria-label={`Alternar requerimiento de referencia para ${method.name}`}
                   >
-                    {m.requiresReference ? 'Sí' : 'No'}
+                    {method.requiresReference ? 'Sí' : 'No'}
                   </button>
+                  {renderOrderButtons(method, index)}
                 </div>
-              </div>
+              </article>
             ))}
           </div>
 
-          <div className="settings-desktop-table-view set-table-wrap">
-            <table className="set-table set-table--payments">
-              <thead>
-                <tr>
-                  <th>Nombre</th>
-                  <th>Tipo</th>
-                  <th>Moneda</th>
-                  <th>Requiere Referencia</th>
-                  <th>Estado</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {methods.map((m) => (
-                  <tr key={m.id}>
-                    <td className="font-medium">{m.name}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`set-chip set-chip--button ${m.isCash ? 'set-chip--success' : 'set-chip--accent'}`}
-                        onClick={() => handleToggleCash(m)}
-                        title="Clic para cambiar entre Físico y Digital"
-                        aria-label={`Cambiar tipo de método ${m.name}. Actualmente ${m.isCash ? 'Físico' : 'Digital'}`}
-                      >
-                        {m.isCash ? 'Físico' : 'Digital'}
-                      </button>
-                    </td>
-                    <td>
-                      <span className="set-chip set-chip--neutral set-chip--static">{m.currency || 'Bs.S'}</span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`set-chip set-chip--button ${m.requiresReference ? 'set-chip--accent' : 'set-chip--neutral'}`}
-                        onClick={() => handleToggleRef(m)}
-                        title="Alternar requerimiento de referencia"
-                        aria-label={`Alternar requerimiento de referencia para ${m.name}`}
-                      >
-                        {m.requiresReference ? 'Sí' : 'No'}
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`set-chip set-chip--button ${m.isActive ? 'set-chip--success' : 'set-chip--danger'}`}
-                        onClick={() => handleToggleActive(m)}
-                        title="Alternar activación en POS"
-                        aria-label={`Alternar activación para ${m.name}`}
-                      >
-                        {m.isActive ? 'Activo' : 'Inactivo'}
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="set-icon-btn set-icon-btn--danger"
-                        onClick={() => handleDeleteMethod(m)}
-                        title="Eliminar método de pago"
-                        aria-label={`Eliminar método ${m.name}`}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="settings-desktop-table-view">
+            <div className="ent-table-card">
+              <div className="ent-table-scroll">
+                <table className="ent-table ent-table--caps set-table--payments">
+                  <thead>
+                    <tr>
+                      <th className="is-center">Orden</th>
+                      <th>Nombre del Método</th>
+                      <th>Tipo</th>
+                      <th>Moneda</th>
+                      <th>Requiere Referencia</th>
+                      <th>Estado Activo</th>
+                      <th className="is-center">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {methods.length === 0 ? (
+                      <tr className="ent-empty-row">
+                        <td colSpan={7} className="ent-empty-cell">
+                          <div className="ent-empty">
+                            <span className="ent-empty-icon" aria-hidden="true">
+                              <CreditCard size={24} />
+                            </span>
+                            <p className="ent-empty-title">Sin métodos de pago</p>
+                            <p className="ent-empty-subtitle">
+                              Agregue el primer medio de cobro para habilitarlo en el POS.
+                            </p>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : methods.map((method, index) => (
+                      <tr key={method.id} className={method.isActive ? undefined : 'set-row-inactive'}>
+                        <td className="is-center">{renderOrderButtons(method, index)}</td>
+                        <td className="ent-cell-main">{method.name}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.isCash ? 'is-success' : ''}`}
+                            onClick={() => handleToggleCash(method)}
+                            title="Clic para alternar entre Efectivo y Digital"
+                            aria-label={`Cambiar tipo de método ${method.name}. Actualmente ${method.isCash ? 'EFECTIVO' : 'DIGITAL'}`}
+                          >
+                            {method.isCash ? 'EFECTIVO' : 'DIGITAL'}
+                          </button>
+                        </td>
+                        <td>
+                          <span className={currencyPillClass(method.currency)}>{method.currency || 'Bs.S'}</span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.requiresReference ? 'is-accent' : ''}`}
+                            onClick={() => handleToggleRef(method)}
+                            title="Alternar requerimiento de referencia"
+                            aria-label={`Alternar requerimiento de referencia para ${method.name}`}
+                          >
+                            {method.requiresReference ? 'Sí' : 'No'}
+                          </button>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.isActive ? 'is-success' : 'is-danger'}`}
+                            onClick={() => handleToggleActive(method)}
+                            title="Alternar activación en POS"
+                            aria-label={`Alternar activación para ${method.name}`}
+                          >
+                            {method.isActive ? 'Activo' : 'Inactivo'}
+                          </button>
+                        </td>
+                        <td className="is-center">
+                          <div className="set-row-actions">
+                            <button
+                              type="button"
+                              className="ent-btn-icon set-icon-danger"
+                              onClick={() => handleDeleteMethod(method)}
+                              title="Eliminar método de pago"
+                              aria-label={`Eliminar método ${method.name}`}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -368,7 +494,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
             <label className="form-label" htmlFor="pm-new-fee-type">Tipo de comisión</label>
             <select
               id="pm-new-fee-type"
-              className="form-input"
+              className="ent-select set-control"
               value={newMethodFeeType}
               onChange={(e) => setNewMethodFeeType(Number(e.target.value))}
               disabled={newMethodIsCash}
@@ -383,7 +509,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
             <input
               id="pm-new-percentage"
               type="number"
-              className="form-input"
+              className="ent-input set-control"
               min="0"
               max="100"
               step="0.01"
@@ -398,7 +524,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
             <input
               id="pm-new-fixed"
               type="number"
-              className="form-input"
+              className="ent-input set-control"
               min="0"
               step="0.01"
               placeholder="0.00"
@@ -411,7 +537,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
             <label className="form-label" htmlFor="pm-new-currency">Moneda de la comisión</label>
             <select
               id="pm-new-currency"
-              className="form-input"
+              className="ent-select set-control"
               value={newMethodFeeCurrency}
               onChange={(e) => setNewMethodFeeCurrency(e.target.value)}
               disabled={newMethodIsCash}
@@ -428,8 +554,9 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
             <label className="form-label" htmlFor="pm-new-name">Nombre del Método</label>
             <input
               id="pm-new-name"
+              ref={nameInputRef}
               type="text"
-              className="form-input"
+              className="ent-input set-control"
               placeholder="Ej. Pago Móvil Banesco"
               value={newMethodName}
               onChange={(e) => setNewMethodName(e.target.value)}
@@ -462,7 +589,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
               <span>Req. Referencia</span>
             </label>
           </div>
-          <button type="submit" className="btn btn-primary set-submit">
+          <button type="submit" className="ent-btn ent-btn-primary set-submit">
             <Plus size={16} /> Agregar
           </button>
         </div>
