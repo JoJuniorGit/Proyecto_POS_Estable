@@ -1,7 +1,6 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Desktop.Client.Services;
@@ -63,7 +62,7 @@ public partial class PendingPickupsView : UserControl
         {
             // Keep CLIENTE column filling available width without horizontal scrollbars.
             grid.Columns[2].Width = new DataGridLength(
-                Math.Max(220d, e.NewSize.Width - 135d - 140d - 155d - 150d - 130d - 175d - 12d),
+                Math.Max(220d, e.NewSize.Width - 135d - 140d - 155d - 150d - 130d - 90d - 12d),
                 DataGridLengthUnitType.Pixel);
         }
     }
@@ -75,7 +74,7 @@ public partial class PendingPickupsView : UserControl
             return;
         }
 
-        // Action buttons (👁, Entregar, ⋯) own their clicks; ⋯ never opens the drawer.
+        // The eye button owns its click; clicking the row keeps opening the same detail drawer.
         if (FindAncestor<Button>(source) is not null)
         {
             return;
@@ -89,17 +88,6 @@ public partial class PendingPickupsView : UserControl
         if (DataContext is PendingPickupsViewModel vm)
         {
             vm.OpenDetailCommand.Execute(pickup);
-        }
-    }
-
-    private void MoreActionsButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { ContextMenu: not null } button)
-        {
-            button.ContextMenu.PlacementTarget = button;
-            button.ContextMenu.Placement = PlacementMode.Bottom;
-            button.ContextMenu.IsOpen = true;
-            e.Handled = true;
         }
     }
 

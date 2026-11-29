@@ -20,14 +20,13 @@ import {
   ChevronRight,
   ChevronDown,
   Eye,
-  EyeOff,
-  Package,
   Printer,
   X,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import OrderDetailModal from '../components/shared/OrderDetailModal';
+import { useTopbarConfig } from '../context/TopbarContext';
 import PartialDeliveryModal from '../components/pending/PartialDeliveryModal';
 import { computeProgress } from '../utils/deliveryProgress';
 import useDebounce from '../hooks/useDebounce';
@@ -372,6 +371,13 @@ function PendingPickupsPageContent() {
     setSelectedPickup(pickup);
   };
 
+  // Every custody operation now starts from the detail view; close it before opening the
+  // dispatch modal so only one modal owns the focus and Escape handling at a time.
+  const handleDetailDelivery = (pickup, shouldPrefillPending = false) => {
+    setExpandedSaleId(null);
+    handleConfirmPickupClick(pickup, shouldPrefillPending);
+  };
+
   const handlePartialDelivery = async ({ saleId, items, notes, idempotencyKey }) => {
     const receipt = await deliverPartialPickup(saleId, items, notes, idempotencyKey);
     const invoiceNumber = receipt.invoiceNumber || saleId;
@@ -469,6 +475,36 @@ function PendingPickupsPageContent() {
   const hasActiveSearch = Boolean(searchQuery.trim());
   const hasActiveStatusFilter = Boolean(statusFilter);
   const canClearFilters = hasActiveSearch || hasActiveStatusFilter || Boolean(sortOrder);
+
+  const detailPickupIndex = expandedSaleId == null ? -1 : pickups.findIndex((p) => p.saleId === expandedSaleId);
+  const detailPickup = detailPickupIndex >= 0 ? pickups[detailPickupIndex] : null;
+  const detailPickupModel = detailPickup
+    ? {
+        title: getInvoiceLabel(detailPickup),
+        subtitle: `Pagado: ${formatPickupDate(detailPickup.date)} · ${formatPickupTime(detailPickup.date)}`,
+        statusLabel: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'Parcial' : 'Sin retirar',
+        statusTone: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'warning' : 'info',
+        customerName: detailPickup.customerName || 'Consumidor Final',
+        customerDocument: detailPickup.customerCedula || null,
+        operatorLabel: 'Cajero',
+        operatorName: detailPickup.cashierName || 'Usuario Desconocido',
+        items: (detailPickup.items || []).map((item, idx) => ({
+          id: item.id ?? idx,
+          productName: item.productName,
+          quantity: item.quantity,
+          deliveredQuantity: item.deliveredQuantity ?? 0,
+          pendingQuantity: item.pendingQuantity ?? 0,
+          unitPriceLocal: item.unitPriceBsS,
+          subtotalLocal: item.subtotalBsS,
+        })),
+        showDeliveryProgress: true,
+        rateLabel: 'Tasa aplicada',
+        rateValue: detailPickup.appliedRate || 0,
+        primaryTotal: effectiveTotalUsd(detailPickup),
+        localTotal: detailPickup.totalBsS || 0,
+        primaryTotalLabel: 'Total Factura',
+      }
+    : null;
 
   const loadingBlock = (
     <div className="ent-loading" role="status">
@@ -599,11 +635,9 @@ function PendingPickupsPageContent() {
           <table className="ent-table ent-table--caps ppk-table">
             <thead>
               <tr>
-                <th>N° Factura</th>
-                <th>Fecha Pago</th>
+                <th>Pedido / Fecha</th>
                 <th>Cliente</th>
                 <th className="is-center">Pendiente</th>
-                <th className="is-right">Valor</th>
                 <th className="is-center">Estado</th>
                 <th className="is-right">Acciones</th>
               </tr>
@@ -613,7 +647,6 @@ function PendingPickupsPageContent() {
                 const isExpanded = expandedSaleId === pickup.saleId;
                 const isPartial = pickup.deliveryStatus === 'PartiallyDelivered';
                 const metrics = getPickupProgressMetrics(pickup);
-                const pendingValue = getPendingValue(pickup);
                 const customerName = pickup.customerName || 'Consumidor Final';
 
                 return (
@@ -631,14 +664,11 @@ function PendingPickupsPageContent() {
                             <span className="ppk-invoice-id" title={getInvoiceTitle(pickup)}>
                               {getInvoiceLabel(pickup)}
                             </span>
-                            <span className="ent-cell-meta">{getCustodyAgeLabel(pickup.date)}</span>
+                            <span className="ent-cell-meta">
+                              {formatPickupDate(pickup.date)} · {formatPickupTime(pickup.date)} · {getCustodyAgeLabel(pickup.date)}
+                            </span>
                           </div>
                         </div>
-                      </td>
-
-                      <td>
-                        <span className="ppk-date-main">{formatPickupDate(pickup.date)}</span>
-                        <span className="ent-cell-meta">{formatPickupTime(pickup.date)}</span>
                       </td>
 
                       <td>
@@ -678,18 +708,6 @@ function PendingPickupsPageContent() {
                         </div>
                       </td>
 
-                      <td className="ent-cell-num">
-                        <span
-                          className="ppk-value-local"
-                          title={`Valor pendiente en ${localLabel}${isDual ? ` y ${primaryLabel}` : ''}`}
-                        >
-                          {formatSecondary(pendingValue.local)}
-                        </span>
-                        {isDual && (
-                          <span className="ppk-value-primary">{formatPrimary(pendingValue.primary)}</span>
-                        )}
-                      </td>
-
                       <td className="is-center">
                         <span className={`ppk-status-pill${isPartial ? ' is-partial' : ''}`}>
                           <span className="ppk-status-dot" aria-hidden="true" />
@@ -702,65 +720,16 @@ function PendingPickupsPageContent() {
                           <button
                             type="button"
                             className={`ent-btn-icon ppk-eye-btn${isExpanded ? ' is-open' : ''}`}
-                            onClick={() => toggleExpand(pickup.saleId)}
-                            title={isExpanded ? 'Ocultar productos del pedido' : 'Ver productos del pedido'}
-                            aria-label={isExpanded ? 'Ocultar productos del pedido' : 'Ver productos del pedido'}
+                            title="Ver detalle"
+                            aria-label={`Ver detalle del retiro #${pickup.saleId}`}
                             aria-expanded={isExpanded}
+                            onClick={() => setExpandedSaleId(pickup.saleId)}
                           >
-                            {isExpanded ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            className="ent-btn ent-btn-primary ent-btn-sm"
-                            onClick={() => handleConfirmPickupClick(pickup)}
-                          >
-                            <PackageCheck size={14} aria-hidden="true" /> Confirmar Retiro
-                          </button>
-
-                          <button
-                            type="button"
-                            className="ent-btn ent-btn-secondary ent-btn-sm"
-                            onClick={() => handleConfirmPickupClick(pickup, true)}
-                          >
-                            <CheckCircle size={14} aria-hidden="true" /> Retiro Completo
+                            <Eye size={16} aria-hidden="true" />
                           </button>
                         </div>
                       </td>
                     </tr>
-
-                    {isExpanded && (
-                      <tr className="ppk-detail-row">
-                        <td colSpan="7" className="ppk-detail-cell">
-                          <div className="ppk-detail-wrap">
-                            <h4 className="ppk-detail-h4">
-                              <Package size={15} aria-hidden="true" />
-                              Productos del Pedido a Entregar ({pickup.items?.length || 0})
-                            </h4>
-                            <table className="ppk-detail-table">
-                              <thead>
-                                <tr>
-                                  <th>Producto</th>
-                                  <th className="is-right">Cant.</th>
-                                  <th className="is-right">P. Unit {localLabel}</th>
-                                  <th className="is-right">Subtotal {localLabel}</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {(pickup.items || []).map((item, idx) => (
-                                  <tr key={`${item.productName}-${item.quantity}-${idx}`}>
-                                    <td className="ppk-item-name">{item.productName}</td>
-                                    <td className="is-right ppk-detail-num">{formatQuantity(item.quantity)}</td>
-                                    <td className="is-right ppk-detail-num">{formatSecondary(item.unitPriceBsS)}</td>
-                                    <td className="is-right ppk-detail-num ppk-detail-strong">{formatSecondary(item.subtotalBsS)}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                   </Fragment>
                 );
               })}
@@ -772,25 +741,25 @@ function PendingPickupsPageContent() {
     );
   }
 
+  useTopbarConfig(() => ({
+    icon: PackageCheck,
+    title: 'Retiros Pendientes',
+    subtitle: 'Mercancía pagada al 100% pendiente de entrega física al cliente.',
+    actions: (
+      <button
+        type="button"
+        className="ent-btn ent-btn-secondary ent-btn-sm"
+        onClick={loadPickups}
+        disabled={loading}
+      >
+        <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
+        Refrescar
+      </button>
+    ),
+  }), [loadPickups, loading]);
+
   return (
     <div className="ent-page pending-orders-container ppk-container">
-      <EnterprisePageHeader
-        icon={PackageCheck}
-        title="Retiros Pendientes (Mercancía en Custodia)"
-        subtitle="Mercancía pagada al 100% pendiente de entrega física al cliente."
-        actions={(
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary"
-            onClick={loadPickups}
-            disabled={loading}
-          >
-            <RefreshCw size={16} className={loading ? 'spin' : ''} aria-hidden="true" />
-            Refrescar
-          </button>
-        )}
-      />
-
       <div className="ent-kpi-strip ppk-kpi-strip">
         <div className="ent-kpi">
           <span className="ent-kpi-accent" aria-hidden="true" />
@@ -971,55 +940,15 @@ function PendingPickupsPageContent() {
                         </div>
                       </div>
 
-                      <div className="pending-mobile-card-actions">
+                      <div className="pending-mobile-card-actions d-flex gap-2 align-center">
                         <button
                           type="button"
-                          className="btn btn-outline flex-1 flex-align-center justify-center gap-1 ppk-confirm-btn-mobile"
-                          onClick={() => handleConfirmPickupClick(pickup)}
+                          className="ent-btn ent-btn-secondary flex-1"
+                          onClick={() => setExpandedSaleId(pickup.saleId)}
                         >
-                          <PackageCheck size={18} aria-hidden="true" /> Confirmar Retiro
-                        </button>
-
-                        <button
-                          type="button"
-                          className="btn btn-outline flex-1 flex-align-center justify-center gap-1 w-full ppk-confirm-btn-mobile"
-                          onClick={() => handleConfirmPickupClick(pickup, true)}
-                        >
-                          <PackageCheck size={18} aria-hidden="true" /> Retiro Completo
-                        </button>
-
-                        <button
-                          type="button"
-                          className="btn btn-outline flex-1 flex-align-center justify-center gap-1 w-full ppk-toggle-btn"
-                          onClick={() => toggleExpand(pickup.saleId)}
-                        >
-                          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Detalle ({pickup.items?.length || 0} productos)
+                          <Eye size={17} aria-hidden="true" /> Ver detalle
                         </button>
                       </div>
-
-                      {isExpanded && (
-                        <div className="ppk-border-top-dashed pt-3 mt-1 ppk-detail-mobile">
-                          <h4 className="ppk-detail-h4-mobile">📦 Productos del Pedido</h4>
-                          <div className="d-flex flex-column ppk-items-col">
-                            {(pickup.items || []).map((item, idx) => (
-                              <div
-                                key={`${item.productName}-${item.quantity}-${idx}`}
-                                className="flex-between align-start ppk-item-row ppk-border-bottom"
-                              >
-                                <div className="ppk-item-main">
-                                  <div><strong>{item.productName}</strong></div>
-                                  <div className="text-xs text-muted">
-                                    {formatQuantity(item.quantity)} unds x {formatSecondary(item.unitPriceBsS)}
-                                  </div>
-                                </div>
-                                <div className="font-bold font-mono text-right text-nowrap flex-shrink-0">
-                                  {formatSecondary(item.subtotalBsS)}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -1047,6 +976,42 @@ function PendingPickupsPageContent() {
           onRejected={handleRejectedPartialDelivery}
         />
       )}
+
+      <OrderDetailModal
+        isOpen={Boolean(detailPickupModel)}
+        onClose={() => setExpandedSaleId(null)}
+        detail={detailPickupModel}
+        canGoPrevious={detailPickupIndex > 0}
+        canGoNext={detailPickupIndex >= 0 && detailPickupIndex < pickups.length - 1}
+        onPrevious={() => {
+          if (detailPickupIndex > 0) {
+            setExpandedSaleId(pickups[detailPickupIndex - 1].saleId);
+          }
+        }}
+        onNext={() => {
+          if (detailPickupIndex >= 0 && detailPickupIndex < pickups.length - 1) {
+            setExpandedSaleId(pickups[detailPickupIndex + 1].saleId);
+          }
+        }}
+        footerActions={detailPickup ? (
+          <>
+            <button
+              type="button"
+              className="ent-btn ent-btn-secondary"
+              onClick={() => handleDetailDelivery(detailPickup)}
+            >
+              <PackageCheck size={15} aria-hidden="true" /> Entrega Parcial
+            </button>
+            <button
+              type="button"
+              className="ent-btn ent-btn-primary"
+              onClick={() => handleDetailDelivery(detailPickup, true)}
+            >
+              <CheckCircle size={15} aria-hidden="true" /> Retiro Completo (100%)
+            </button>
+          </>
+        ) : null}
+      />
     </div>
   );
 }

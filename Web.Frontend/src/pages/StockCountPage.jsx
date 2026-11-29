@@ -33,7 +33,7 @@ import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
 import RoleGuard from '../navigation/RoleGuard';
 import BarcodeScannerModal from '../components/pos/BarcodeScannerModal';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import { useTopbarConfig } from '../context/TopbarContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import ProductPickerModal from '../components/stockcount/ProductPickerModal';
 import { formatDate, formatQuantity, formatTime, formatUSD } from '../utils/formatters';
@@ -573,26 +573,36 @@ function StockCountPageContent() {
     </div>
   ) : null;
 
+  useTopbarConfig(() => {
+    if (selectedSessionId) {
+      return {
+        icon: ClipboardList,
+        title: 'Conteo Físico',
+        subtitle: 'Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión.',
+      };
+    }
+
+    return {
+      icon: ClipboardList,
+      title: 'Conteo Físico',
+      subtitle: 'Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión.',
+      actions: (
+        <button
+          type="button"
+          className="ent-btn ent-btn-secondary ent-btn-sm"
+          onClick={() => loadSessions(statusFilter)}
+          disabled={sessionsLoading}
+        >
+          <RefreshCw size={15} className={sessionsLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+        </button>
+      ),
+    };
+  }, [selectedSessionId, sessionsLoading, statusFilter, loadSessions]);
+
   return (
     <div className="ent-page sc-page">
       {!selectedSessionId ? (
         <>
-          <EnterprisePageHeader
-            icon={ClipboardList}
-            title="Conteo Físico"
-            subtitle="Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión."
-            actions={(
-              <button
-                type="button"
-                className="ent-btn ent-btn-secondary"
-                onClick={() => loadSessions(statusFilter)}
-                disabled={sessionsLoading}
-              >
-                <RefreshCw size={16} className={sessionsLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
-              </button>
-            )}
-          />
-
           {sessionsErrorBlock}
 
           {isElevated && isCreateOpen && (

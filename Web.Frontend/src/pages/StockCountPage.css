@@ -8,6 +8,13 @@
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.sc-page .ent-table-card {
+  flex: 1;
+  min-height: 0;
 }
 
 /* ── Detail header ──────────────────────────────────────────── */

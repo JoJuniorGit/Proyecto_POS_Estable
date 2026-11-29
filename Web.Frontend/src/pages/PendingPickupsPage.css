@@ -4,7 +4,21 @@
  * mobile card view and the partial-delivery modal keep their existing structure.
  */
 
-/* ── KPI accents ─────────────────────────────────────────────── */
+/* ── KPI accents & compact density ──────────────────────────── */
+:root .ppk-container {
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+:root .ppk-kpi-strip {
+  margin-bottom: 0;
+}
+
+:root .ppk-kpi-strip .ent-kpi {
+  padding: 0.55rem 0.85rem;
+}
+
 :root .ppk-kpi-accent.is-info {
   background: #0284C7;
 }
@@ -61,6 +75,8 @@
 
 /* ── Table card ─────────────────────────────────────────────── */
 :root .ppk-table-card {
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 

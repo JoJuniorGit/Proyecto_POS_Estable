@@ -7,11 +7,12 @@ import CheckoutModal from '../components/checkout/CheckoutModal';
 import EditSaleModal from '../components/pos/EditSaleModal';
 import SuccessScreen from '../components/checkout/SuccessScreen';
 import Modal from '../components/ui/Modal';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import PendingOrderDesktopRow from '../components/pending/PendingOrderDesktopRow';
 import PendingOrderMobileCard from '../components/pending/PendingOrderMobileCard';
-import { formatNumberEs, effectiveTotalUsd } from '../utils/formatters';
+import OrderDetailModal from '../components/shared/OrderDetailModal';
+import { effectiveTotalUsd } from '../utils/formatters';
+import { useTopbarConfig } from '../context/TopbarContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
@@ -59,7 +60,7 @@ function PendingOrdersPageContent() {
 
   const { exchangeRate } = useExchangeRate();
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
-  const { isDual, primaryLabel, localLabel } = resolvePendingOrdersCurrencyLabels(monetaryProfile);
+  const { isDual, localLabel } = resolvePendingOrdersCurrencyLabels(monetaryProfile);
   const { user } = useAuth();
   const currentUserId = user?.id;
   const normalizedRole = normalizeRole(user?.role);
@@ -70,6 +71,7 @@ function PendingOrdersPageContent() {
   // Modals state
   const [selectedSaleForCheckout, setSelectedSaleForCheckout] = useState(null);
   const [selectedSaleForEdit, setSelectedSaleForEdit] = useState(null);
+  const [detailSaleId, setDetailSaleId] = useState(null);
 
   const pageSize = 25;
   const isMobile = useMediaQuery('(max-width: 768px)');
@@ -153,8 +155,37 @@ function PendingOrdersPageContent() {
 
   const toggleExpand = (id) => {
     setSelectedSaleId(id);
-    setExpandedSaleId(prev => prev === id ? null : id);
+    setDetailSaleId(id);
   };
+
+  const detailSaleIndex = detailSaleId == null ? -1 : sales.findIndex((s) => s.id === detailSaleId);
+  const detailSale = detailSaleIndex >= 0 ? sales[detailSaleIndex] : null;
+  const detailModalModel = detailSale
+    ? {
+        title: `Pedido #${detailSale.id}`,
+        subtitle: `Guardado: ${new Date(detailSale.date).toLocaleDateString()} · ${new Date(detailSale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        statusLabel: 'En espera',
+        statusTone: 'info',
+        customerName: detailSale.customerName || detailSale.customer?.name || 'Consumidor Final',
+        customerDocument: detailSale.customerCedula || detailSale.customer?.cedulaOrRif || null,
+        operatorLabel: 'Atendido por',
+        operatorName: detailSale.cashierName || 'Usuario Desconocido',
+        items: (detailSale.items || []).map((item, idx) => ({
+          id: item.id ?? idx,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPriceLocal: item.unitPriceBsS,
+          unitPricePrimary: item.unitPrice,
+          subtotalLocal: item.subtotalBsS,
+          subtotalPrimary: item.subtotal,
+        })),
+        rateLabel: 'Tasa vigente',
+        rateValue: detailSale.appliedRate || exchangeRate,
+        primaryTotal: effectiveTotalUsd(detailSale),
+        localTotal: detailSale.totalBsS || 0,
+        primaryTotalLabel: 'Total Pedido',
+      }
+    : null;
 
   const releaseActiveLock = useCallback(() => controller.releaseActive(), [controller]);
 
@@ -294,7 +325,7 @@ function PendingOrdersPageContent() {
               <tr>
                 <th>Pedido / Fecha</th>
                 <th>Cliente</th>
-                <th className="is-right">Total Factura</th>
+                <th className="is-right">Total</th>
                 <th className="is-right">Acciones</th>
               </tr>
             </thead>
@@ -303,8 +334,8 @@ function PendingOrdersPageContent() {
                 <PendingOrderDesktopRow
                   key={sale.id}
                   sale={sale}
-                  isExpanded={expandedSaleId === sale.id}
-                  isSelected={selectedSaleId === sale.id}
+                  isExpanded={false}
+                  isSelected={selectedSaleId === sale.id || detailSaleId === sale.id}
                   lockInfo={getLockInfo(sale, currentUserId)}
                   isElevated={isElevated}
                   onToggle={toggleExpand}
@@ -322,86 +353,88 @@ function PendingOrdersPageContent() {
     );
   }
 
-  return (
-    <div className="ent-page pending-orders-container ppo-container">
-      <EnterprisePageHeader
-        icon={Clock}
-        title="Pedidos Guardados"
-        subtitle={`Pedidos en espera listos para revisar, editar o cobrar en caja. Gestiona abonos en ${localLabel} protegidos contra devaluación.`}
-        actions={(
-          <div className="ent-page-actions ppo-header-actions">
-            {selectedSale ? (
-              <button
-                type="button"
-                className={`ent-btn ent-btn-secondary ppo-annul-btn${canCancelSelectedSale && !selectedSaleLockedByOther ? ' is-armed' : ''}`}
-                onClick={() => setShowConfirmCancel(true)}
-                disabled={!canCancelSelectedSale || isDeleting || selectedSaleLockedByOther}
-                title={selectedSaleLockedByOther ? selectedSaleLockInfo.label : (hasPayments ? 'No se puede anular un pedido con abonos acumulados' : `Anular pedido #${selectedSale.id}`)}
-              >
-                <Trash2 size={16} aria-hidden="true" /> Anular Pedido #{selectedSale.id}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ent-btn ent-btn-secondary ppo-annul-btn"
-                disabled={true}
-                title="Seleccione un pedido en la lista para anularlo"
-              >
-                <Trash2 size={16} aria-hidden="true" /> Anular Pedido
-              </button>
-            )}
-
-            <button type="button" className="ent-btn ent-btn-secondary" onClick={loadPendingData} disabled={loading}>
-              <RefreshCw size={16} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
-            </button>
-          </div>
+  useTopbarConfig(() => ({
+    icon: Clock,
+    title: 'Pedidos Guardados',
+    subtitle: `Pedidos en espera listos para revisar, editar o cobrar en caja. Gestiona abonos en ${localLabel} protegidos contra devaluación.`,
+    actions: (
+      <div className="ent-page-actions ppo-header-actions">
+        {selectedSale ? (
+          <button
+            type="button"
+            className={`ent-btn ent-btn-secondary ent-btn-sm ppo-annul-btn${canCancelSelectedSale && !selectedSaleLockedByOther ? ' is-armed' : ''}`}
+            onClick={() => setShowConfirmCancel(true)}
+            disabled={!canCancelSelectedSale || isDeleting || selectedSaleLockedByOther}
+            title={selectedSaleLockedByOther ? selectedSaleLockInfo.label : (hasPayments ? 'No se puede anular un pedido con abonos acumulados' : `Anular pedido #${selectedSale.id}`)}
+          >
+            <Trash2 size={15} aria-hidden="true" /> Anular Pedido #{selectedSale.id}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ent-btn ent-btn-secondary ent-btn-sm ppo-annul-btn"
+            disabled={true}
+            title="Seleccione un pedido en la lista para anularlo"
+          >
+            <Trash2 size={15} aria-hidden="true" /> Anular Pedido
+          </button>
         )}
-      />
 
-      {/* Toolbar: search + wait count + page total + BCV rate */}
-      <div className="ent-toolbar-card ppo-toolbar">
-        <div className="ent-search ppo-search">
-          <Search size={16} className="ent-search-icon" aria-hidden="true" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por cliente, cédula/RIF o N° de pedido..."
-            aria-label="Buscar pedidos"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="ent-search-clear"
-              onClick={clearSearch}
-              title="Limpiar búsqueda"
-              aria-label="Limpiar búsqueda"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+        <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadPendingData} disabled={loading}>
+          <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+        </button>
+      </div>
+    ),
+  }), [
+    localLabel,
+    selectedSale,
+    canCancelSelectedSale,
+    selectedSaleLockedByOther,
+    isDeleting,
+    selectedSaleLockInfo?.label,
+    hasPayments,
+    loadPendingData,
+    loading,
+  ]);
 
-        <span className="ent-pill is-accent ppo-count-pill">
-          En espera: <strong>{totalCount}</strong>
-        </span>
-
-        <span className="ent-pill ppo-page-total-pill">
-          <span className="ppo-page-total-label">Total de esta página:</span>
-          <strong className="ppo-page-total-value">{formatSecondary(pageTotalLocal)}</strong>
-          {isDual && <span className="ppo-page-total-secondary">{formatPrimary(pageTotalPrimary)}</span>}
-        </span>
-
-        {isDual && (
-          <span className="ent-chip is-success ppo-bcv-chip">
-            <span className="ppo-bcv-dot" aria-hidden="true" />
-            Tasa BCV del Día:
-            <strong className="ppo-bcv-value">{formatNumberEs(exchangeRate)}</strong>
-            <span className="ppo-bcv-pair">{localLabel}/{primaryLabel}</span>
-          </span>
+  const toolbarContent = (
+    <>
+      <div className="ent-search ppo-search">
+        <Search size={16} className="ent-search-icon" aria-hidden="true" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Buscar por cliente, cédula/RIF o N° de pedido..."
+          aria-label="Buscar pedidos"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            className="ent-search-clear"
+            onClick={clearSearch}
+            title="Limpiar búsqueda"
+            aria-label="Limpiar búsqueda"
+          >
+            <X size={15} />
+          </button>
         )}
       </div>
 
+      <span className="ent-pill is-accent ppo-count-pill">
+        En espera: <strong>{totalCount}</strong>
+      </span>
+
+      <span className="ent-pill ppo-page-total-pill">
+        <span className="ppo-page-total-label">Total de esta página:</span>
+        <strong className="ppo-page-total-value">{formatSecondary(pageTotalLocal)}</strong>
+        {isDual && <span className="ppo-page-total-secondary">{formatPrimary(pageTotalPrimary)}</span>}
+      </span>
+    </>
+  );
+
+  return (
+    <div className="ent-page pending-orders-container ppo-container">
       {error && (
         <div className="alert-box danger-alert" role="alert">
           {error}
@@ -410,6 +443,7 @@ function PendingOrdersPageContent() {
 
       {isMobile ? (
         <>
+          <div className="ent-toolbar-card ppo-toolbar">{toolbarContent}</div>
           {showInitialLoading && <div className="ent-card">{loadingBlock}</div>}
           {showEmptyState && <div className="ent-card">{emptyBlock}</div>}
           {!showInitialLoading && !showEmptyState && (
@@ -438,6 +472,7 @@ function PendingOrdersPageContent() {
         </>
       ) : (
         <section className="ent-table-card ppo-table-card">
+          <div className="ppo-table-toolbar">{toolbarContent}</div>
           {desktopBody}
         </section>
       )}
@@ -563,6 +598,28 @@ function PendingOrdersPageContent() {
           </div>
         </Modal>
       )}
+
+      <OrderDetailModal
+        isOpen={Boolean(detailModalModel)}
+        onClose={() => setDetailSaleId(null)}
+        detail={detailModalModel}
+        canGoPrevious={detailSaleIndex > 0}
+        canGoNext={detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1}
+        onPrevious={() => {
+          if (detailSaleIndex > 0) {
+            const prevSale = sales[detailSaleIndex - 1];
+            setSelectedSaleId(prevSale.id);
+            setDetailSaleId(prevSale.id);
+          }
+        }}
+        onNext={() => {
+          if (detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1) {
+            const nextSale = sales[detailSaleIndex + 1];
+            setSelectedSaleId(nextSale.id);
+            setDetailSaleId(nextSale.id);
+          }
+        }}
+      />
     </div>
   );
 }

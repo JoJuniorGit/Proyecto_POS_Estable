@@ -1,0 +1,96 @@
+.ent-row-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ent-row-menu-trigger {
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.ent-row-menu-trigger.is-open {
+  background: #EDE9FE;
+  border-color: #6D28D9;
+  color: #6D28D9;
+}
+
+.ent-row-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 210px;
+  padding: 5px;
+  background: var(--bg-surface, #FFFFFF);
+  border: 1px solid var(--border, #CBD5E1);
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  text-align: left;
+}
+
+.ent-row-menu[hidden] {
+  display: none;
+}
+
+.ent-row-menu--right {
+  right: 0;
+}
+
+.ent-row-menu--left {
+  left: 0;
+}
+
+.ent-row-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--bg-hover, #F1F5F9);
+}
+
+.ent-row-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary, #1E293B);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ent-row-menu-item:hover:not(:disabled),
+.ent-row-menu-item:focus-visible:not(:disabled) {
+  background: #F5F3FF;
+  color: #6D28D9;
+  outline: none;
+}
+
+.ent-row-menu-item.is-danger {
+  color: var(--danger, #DC2626);
+}
+
+.ent-row-menu-item.is-danger:hover:not(:disabled),
+.ent-row-menu-item.is-danger:focus-visible:not(:disabled) {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.ent-row-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ent-row-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}

@@ -74,9 +74,15 @@ public class FullStackCustodyDeliveryTests : IClassFixture<FullStackFixture>
             TestHelper.EnsureLoggedInWithCredentials(window, _fixture.AdminUsername, _fixture.AdminPassword);
             NavigateToView(window, "Nav_BtnPendingPickups", findTimeout);
 
+            // La fila sólo expone "Ver detalle"; las acciones de retiro viven en el drawer.
+            var viewDetailButton = WaitForEnabledButton(window, "PendingPickups_ViewButton", findTimeout)
+                ?? throw new InvalidOperationException(
+                    $"La fila del apartado no expuso la acción 'Ver detalle'. {DescribeUi(window)}");
+            viewDetailButton.Invoke();
+
             var confirmButton = WaitForEnabledButton(window, "PendingPickups_ConfirmButton", findTimeout)
                 ?? throw new InvalidOperationException(
-                    $"La fila del apartado no expuso el botón de retiro. {DescribeUi(window)}");
+                    $"El detalle del apartado no expuso el botón de retiro. {DescribeUi(window)}");
             confirmButton.Invoke();
 
             var quantityInput = WaitForElement(window, "PartialDelivery_QuantityInput", findTimeout)?.AsTextBox()

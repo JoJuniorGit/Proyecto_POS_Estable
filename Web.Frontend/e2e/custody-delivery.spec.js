@@ -70,6 +70,13 @@ async function navigateToPendingPickups(page) {
   }
 }
 
+async function openPickupDetail(page, saleId = 301) {
+  await page.getByRole('button', { name: `Ver detalle del retiro #${saleId}` }).click();
+  const detail = page.locator('.odm-modal');
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
 test.describe('Partial custody delivery', () => {
   test.beforeEach(async ({ page }) => {
     await loginAsAdmin(page);
@@ -96,7 +103,8 @@ test.describe('Partial custody delivery', () => {
     });
 
     await navigateToPendingPickups(page);
-    await page.getByRole('button', { name: 'Retiro Completo' }).click();
+    const detail = await openPickupDetail(page);
+    await detail.getByRole('button', { name: 'Retiro Completo (100%)' }).click();
 
     const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
     await expect(modal).toBeVisible();
@@ -142,7 +150,8 @@ test.describe('Partial custody delivery', () => {
     await expect(page.getByText('Entrega Parcial', { exact: true })).toBeVisible();
     await expect(page.locator('.ppk-progress-label')).toHaveText('Retirado: 3/8 artículos');
 
-    await page.getByRole('button', { name: 'Confirmar Retiro' }).click();
+    const detail = await openPickupDetail(page);
+    await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
     const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
     await expect(modal).toBeVisible();
 
@@ -194,7 +203,8 @@ test.describe('Partial custody delivery', () => {
 
     await navigateToPendingPickups(page);
     await expect(page.getByRole('heading', { name: /Retiros Pendientes/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirmar Retiro' }).click();
+    const detail = await openPickupDetail(page);
+    await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
 
     const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
     const quantities = modal.getByLabel('Cantidad a retirar hoy');

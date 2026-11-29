@@ -34,24 +34,22 @@ describe('CreditReceivablesPage real mount [T5]', () => {
     currentRole = 'Cashier';
   });
 
-  it('1. renders for a Cashier with header, metrics and server-side filters', () => {
+  it('1. renders for a Cashier with metrics and server-side filters (title/rate live in TopBar)', () => {
     const html = renderPage();
 
-    assert.match(html, /Cuentas por Cobrar \(CxC\)/);
     assert.match(html, /Cartera abierta/);
     assert.match(html, /En mora \(fuera de gracia\)/);
-    assert.match(html, /Tasa del día/);
     assert.match(html, /Solo en mora/);
     assert.match(html, /Buscar por cliente, cédula\/RIF o factura/);
-    assert.match(html, /Deudas Pendientes/);
-    assert.match(html, /Deudas Pagadas/);
+    assert.doesNotMatch(html, /Tasa del día/);
   });
 
-  it('2. renders for an Admin with the return action available', () => {
+  it('2. renders for an Admin with the metrics and filters intact', () => {
     currentRole = 'Admin';
     const html = renderPage();
 
-    assert.match(html, /Cuentas por Cobrar \(CxC\)/);
+    assert.match(html, /Cartera abierta/);
+    assert.match(html, /Obligaciones/);
   });
 
   it('3. denies the view for a Driver (AccessDenied instead of the carte)', () => {

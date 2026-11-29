@@ -19830,3 +19830,41 @@ B3. Smoke visual con Playwright en 1366x900, tema claro y oscuro: Pedidos
 
 C. COMMITS
 C1. feat(ui): paridad enterprise de las vistas web con la WPF.
+
+================================================================================
+ANEXO CIV - TOPBAR UNICA WEB, CxC ENTERPRISE Y ACCIONES DE RETIROS EN EL DETALLE - 2026-11-29
+================================================================================
+
+A. ALCANCE
+A1. Web: TopBar unica con slots (icono, titulo, subtitulo/tooltip, tabs y
+    acciones) mediante TopbarProvider/useTopbarConfig; se elimino el ThemeToggle
+    duplicado del Sidebar y se compacto la densidad vertical. Migraron Pedidos
+    Guardados, Retiros Pendientes, Cuentas por Cobrar, Historial de Ventas y
+    Conteo Fisico.
+A2. Retiros Pendientes (WPF y Web): la fila expone una sola accion, "Ver
+    detalle", con icono de ojo. Las operaciones de custodia viven en el detalle:
+    WPF conserva Entrega Parcial, Entregar Todo (100%) y Copiar telefono; Web
+    agrega Entrega Parcial y Retiro Completo (100%) en el pie del detalle, con
+    columnas ENTREG./PEND. por producto y validacion al refrescar el pedido.
+A3. Cuentas por Cobrar: detalle de pedido en WPF con el drawer compartido
+    (navegacion anterior/siguiente, cancelacion y carga asincrona) y rediseno
+    enterprise del modal de abono/estado de cuenta web, con totales y moneda
+    consistentes con el perfil activo.
+A4. Pedidos Guardados, Historial de Ventas y Conteo Fisico: toolbars y
+    buscadores fusionados con la tarjeta de tabla, KPIs compactos y estados
+    vacios alineados a la capa enterprise.
+A5. Specs de custodia web/WPF actualizadas y tests de la accion unica de fila y
+    de las acciones del detalle.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
+B2. Web: npm test 856/856; npm run lint 0 warnings/0 errors.
+B3. .NET: 4664 superadas; 62 fallos ambientales del carril PostgreSQL real
+    (TEST_POSTGRES_CONNECTION no configurado), 0 fallos ajenos al cambio.
+B4. Tests WPF enfocados (PendingPickupsActions, PendingPickupsViewModel y
+    OrderDetailSlideOverControl): 42/42.
+B5. Bundle web regenerado e incluido en Backend.API/wwwroot (index.html y
+    assets con hash nuevo).
+
+C. COMMITS
+C1. feat(ui): topbar unica web, CxC enterprise y retiros en el detalle.

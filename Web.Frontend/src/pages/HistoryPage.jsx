@@ -8,7 +8,7 @@ import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
 import { useMediaQuery } from '../utils/useMediaQuery';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import { useTopbarConfig } from '../context/TopbarContext';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RoleGuard from '../navigation/RoleGuard';
 import './HistoryPage.css';
@@ -269,24 +269,25 @@ const handlePageChange = (newPage) => {
     { local: 0, primary: 0 },
   );
 
+  useTopbarConfig(() => ({
+    icon: ReceiptText,
+    title: 'Historial de Ventas',
+    subtitle: 'Consulta, filtra y audita el detalle de facturas emitidas por período.',
+    actions: (
+      <button
+        type="button"
+        className="ent-btn ent-btn-secondary ent-btn-sm"
+        onClick={() => setReloadToken((t) => t + 1)}
+        disabled={loading}
+      >
+        <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+        Actualizar
+      </button>
+    ),
+  }), [loading]);
+
   return (
     <div className="ent-page history-page">
-      <EnterprisePageHeader
-        icon={ReceiptText}
-        title="Historial de Ventas"
-        subtitle="Consulta, filtra y audita el detalle de facturas emitidas por período."
-        actions={(
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary"
-            onClick={() => setReloadToken((t) => t + 1)}
-            disabled={loading}
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-            Actualizar
-          </button>
-        )}
-      />
 
       {/* ── Filtros de Fecha y Búsqueda ── */}
       <section className="ent-toolbar-card hist-toolbar" aria-label="Filtros del historial">

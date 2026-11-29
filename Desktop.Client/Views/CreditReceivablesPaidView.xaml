@@ -379,6 +379,11 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0">
+                                        <Button Content="Ver detalle"
+                                                Command="{Binding DataContext.OpenOrderDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                Height="30" Padding="10,0" Margin="0,0,6,0" ToolTip="Ver detalle del pedido"/>
                                         <Button Content="Ver abonos"
                                                 Command="{Binding DataContext.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"

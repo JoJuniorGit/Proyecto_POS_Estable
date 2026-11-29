@@ -115,7 +115,7 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
 
     assert.match(html, /Monto del abono \(USD\)/);
     assert.match(html, /Equivalente COP/);
-    assert.match(html, /Tasa del día: COP/);
+    assert.match(html, /Tasa del día: 1 USD = 4\.000,00 COP/);
     assert.match(html, /Saldo resultante del cliente/);
   });
 
@@ -136,32 +136,33 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
     assert.doesNotMatch(html, /\$/);
   });
 
-  it('4. CreditReceivablesPage in Dual USD/COP labels the primary debt and the local rate', () => {
+  it('4. CreditReceivablesPage in Dual USD/COP labels the primary debt and hides duplicate rate chip', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage();
 
-    assert.match(html, /deuda denominada en USD/);
-    assert.match(html, /Tasa del día/);
-    assert.match(html, /COP por USD/);
-    assert.doesNotMatch(html, /Bs\.S por USD/);
+    assert.match(html, /\$ 0,00/);
+    assert.match(html, /COP 0,00/);
+    assert.doesNotMatch(html, /Tasa del día/);
+    assert.doesNotMatch(html, /Bs\.S/);
   });
 
-  it('5. CreditReceivablesPage in Single COP shows only COP and hides the rate metric', () => {
+  it('5. CreditReceivablesPage in Single COP shows only COP and hides USD/rate', () => {
     useProfile(SINGLE_COP);
     const html = renderPage();
 
-    assert.match(html, /deuda denominada en COP/);
+    assert.match(html, /COP 0,00/);
     assert.doesNotMatch(html, /Tasa del día/);
     assert.doesNotMatch(html, /Bs\.S/);
     assert.doesNotMatch(html, /USD/);
+    assert.doesNotMatch(html, /\$/);
   });
 
-  it('6. CreditReceivablesPage in Dual USD/VES keeps the Bs.S and USD labels', () => {
+  it('6. CreditReceivablesPage in Dual USD/VES keeps the Bs.S and USD labels without duplicate rate chip', () => {
     useProfile(DUAL_USD_VES);
     const html = renderPage();
 
-    assert.match(html, /deuda denominada en USD/);
-    assert.match(html, /Bs\.S por USD/);
-    assert.match(html, /Tasa del día/);
+    assert.match(html, /\$ 0,00/);
+    assert.match(html, /Bs\.S 0,00/);
+    assert.doesNotMatch(html, /Tasa del día/);
   });
 });

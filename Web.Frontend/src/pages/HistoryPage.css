@@ -2,6 +2,8 @@
 
 .history-page {
   width: 100%;
+  flex: 1;
+  min-height: 0;
 }
 
 /* ── Toolbar de filtros ─────────────────────────────────────── */
@@ -225,11 +227,16 @@
 .hist-table-card {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .hist-table-scroll {
+  flex: 1;
+  min-height: 0;
   max-width: 100%;
   overflow-x: auto;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 

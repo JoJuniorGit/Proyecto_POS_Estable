@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Core.DTOs;
+using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -26,6 +29,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     private readonly UserSession? _userSession;
     private int _loadGeneration;
     private int? _reloadPage;
+    private CancellationTokenSource? _orderDetailCts;
+    private CreditReceivableClientItemDto? _orderDetailReceivable;
 
     public CreditReceivablesViewModel(
         ISalesService salesService,
@@ -78,6 +83,28 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     [ObservableProperty] private string? _successMessage;
     [ObservableProperty] private string? _errorMessage;
     [ObservableProperty] private CreditReceivableClientItemDto? _selectedReceivable;
+    [ObservableProperty] private bool _isOrderDetailOpen;
+    [ObservableProperty] private OrderDetailDrawerModel? _orderDetailModel;
+
+    public bool CanGoPreviousOrderDetail
+    {
+        get
+        {
+            if (_orderDetailReceivable is null) return false;
+            var index = Receivables.IndexOf(_orderDetailReceivable);
+            return index > 0;
+        }
+    }
+
+    public bool CanGoNextOrderDetail
+    {
+        get
+        {
+            if (_orderDetailReceivable is null) return false;
+            var index = Receivables.IndexOf(_orderDetailReceivable);
+            return index >= 0 && index < Receivables.Count - 1;
+        }
+    }
 
     public bool CanManageCreditReturns => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
 
@@ -471,8 +498,134 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    [RelayCommand]
+    public async Task OpenOrderDetailAsync(object? item)
+    {
+        SaleHistoryDto placeholderSale;
+        int saleId;
+
+        if (item is CreditReceivableClientItemDto receivable)
+        {
+            saleId = receivable.SaleId;
+            _orderDetailReceivable = receivable;
+            placeholderSale = new SaleHistoryDto
+            {
+                Id = receivable.SaleId,
+                InvoiceNumber = receivable.InvoiceNumber,
+                Date = receivable.IssuedAtUtc,
+                CustomerName = receivable.CustomerName,
+                CustomerCedula = receivable.CustomerCedulaOrRif,
+                TotalUSD = receivable.OriginalUSD,
+                TotalBsS = receivable.OriginalBsS,
+                AppliedRate = receivable.HistoricalRate,
+                Status = "Completed"
+            };
+        }
+        else if (item is PaidReceivableClientItemDto paid)
+        {
+            saleId = paid.SaleId;
+            _orderDetailReceivable = null;
+            placeholderSale = new SaleHistoryDto
+            {
+                Id = paid.SaleId,
+                InvoiceNumber = paid.InvoiceNumber,
+                Date = paid.IssuedAt,
+                CustomerName = paid.CustomerName,
+                CustomerCedula = paid.CustomerDocument,
+                TotalUSD = paid.OriginalAmountUsd,
+                TotalBsS = paid.TotalPaidLocalHistorical,
+                Status = "Completed"
+            };
+        }
+        else
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
+        OnPropertyChanged(nameof(CanGoNextOrderDetail));
+
+        _orderDetailCts?.Cancel();
+        _orderDetailCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _orderDetailCts = cts;
+
+        IsOrderDetailOpen = true;
+        OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+            placeholderSale,
+            isLoading: true,
+            loadingMessage: "Obteniendo datos...");
+
+        try
+        {
+            var detail = await _salesService.GetSaleHistoryDetailAsync(saleId, cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+
+            OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+                detail,
+                detail.Items,
+                detail.Payments,
+                detail.AppliedRate,
+                detail.EffectiveTotalUSD,
+                detail.TotalBsS);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested)
+            {
+                OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+                    placeholderSale,
+                    isLoading: false,
+                    errorMessage: $"Error al cargar detalle del pedido: {ex.Message}");
+            }
+        }
+    }
+
+    [RelayCommand]
+    public void CloseOrderDetail()
+    {
+        _orderDetailCts?.Cancel();
+        IsOrderDetailOpen = false;
+        OrderDetailModel = null;
+        _orderDetailReceivable = null;
+        OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
+        OnPropertyChanged(nameof(CanGoNextOrderDetail));
+    }
+
+    [RelayCommand]
+    public async Task PreviousOrderDetailAsync()
+    {
+        if (!CanGoPreviousOrderDetail || _orderDetailReceivable is null) return;
+        var index = Receivables.IndexOf(_orderDetailReceivable);
+        if (index > 0)
+        {
+            var target = Receivables[index - 1];
+            SelectedReceivable = target;
+            await OpenOrderDetailAsync(target);
+        }
+    }
+
+    [RelayCommand]
+    public async Task NextOrderDetailAsync()
+    {
+        if (!CanGoNextOrderDetail || _orderDetailReceivable is null) return;
+        var index = Receivables.IndexOf(_orderDetailReceivable);
+        if (index >= 0 && index < Receivables.Count - 1)
+        {
+            var target = Receivables[index + 1];
+            SelectedReceivable = target;
+            await OpenOrderDetailAsync(target);
+        }
+    }
+
     public void Dispose()
     {
+        _orderDetailCts?.Cancel();
+        _orderDetailCts?.Dispose();
         MonetaryProfilePresenter.Instance.PropertyChanged -= OnMonetaryProfileChanged;
     }
 }

@@ -1,0 +1,250 @@
+import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, ReceiptText, X } from 'lucide-react';
+import Modal from '../ui/Modal';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { displayCurrencyCode } from '../../utils/monetaryProfile';
+import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
+import { formatNumberEs, formatQuantity } from '../../utils/formatters';
+import './OrderDetailModal.css';
+
+/**
+ * Modal centrado de detalle de pedido (plantilla unificada con WPF OrderDetailSlideOverControl).
+ * Reutilizado en Pedidos Guardados, Retiros Pendientes y Cuentas por Cobrar.
+ */
+export default function OrderDetailModal({
+  isOpen,
+  onClose,
+  detail,
+  onPrevious,
+  onNext,
+  canGoPrevious = false,
+  canGoNext = false,
+  footerActions = null,
+}) {
+  const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const local = resolveLocalCurrencyProfile(profile);
+  const { isDual } = local;
+  const primaryCode = displayCurrencyCode(profile.primaryCurrencyCode) || 'USD';
+  const localLabel = local.label || 'Bs.S';
+
+  if (!isOpen || !detail) {
+    return null;
+  }
+
+  const items = Array.isArray(detail.items) ? detail.items : [];
+  const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
+  const showNav = Boolean(onPrevious || onNext);
+  const showDeliveryProgress = Boolean(detail.showDeliveryProgress);
+  const statusTone = detail.statusTone || 'info';
+
+  const resolveUnitPrice = (item) => {
+    if (isDual) {
+      if (Number.isFinite(Number(item.unitPriceLocal)) && Number(item.unitPriceLocal) > 0) {
+        return formatSecondary(item.unitPriceLocal);
+      }
+      if (Number.isFinite(Number(item.unitPricePrimary)) && Number(detail.rateValue) > 0) {
+        return formatSecondary(Number(item.unitPricePrimary) * Number(detail.rateValue));
+      }
+      return formatSecondary(0);
+    }
+    return formatPrimary(item.unitPricePrimary ?? item.unitPriceLocal ?? 0);
+  };
+
+  const resolveSubtotal = (item) => {
+    if (isDual) {
+      if (Number.isFinite(Number(item.subtotalLocal)) && Number(item.subtotalLocal) > 0) {
+        return formatSecondary(item.subtotalLocal);
+      }
+      if (Number.isFinite(Number(item.subtotalPrimary)) && Number(detail.rateValue) > 0) {
+        return formatSecondary(Number(item.subtotalPrimary) * Number(detail.rateValue));
+      }
+      const qty = Number(item.quantity) || 0;
+      const unitLocal = Number(item.unitPriceLocal) || ((Number(item.unitPricePrimary) || 0) * (Number(detail.rateValue) || 0));
+      return formatSecondary(qty * unitLocal);
+    }
+    return formatPrimary(item.subtotalPrimary ?? item.subtotalLocal ?? 0);
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="660px"
+      hideHeader
+      className="odm-modal"
+    >
+      {/* Header Band */}
+      <div className="odm-header">
+        <div className="odm-header-left">
+          <span className="odm-badge-icon" aria-hidden="true">
+            <ReceiptText size={20} />
+          </span>
+          <div className="odm-title-block">
+            <div className="odm-title-row">
+              <h2 className="odm-title">{detail.title}</h2>
+              {detail.statusLabel && (
+                <span className={`odm-status-pill is-${statusTone}`}>
+                  {statusTone === 'success' && <CheckCircle2 size={13} aria-hidden="true" />}
+                  {detail.statusLabel}
+                </span>
+              )}
+            </div>
+            {detail.subtitle && <p className="odm-subtitle">{detail.subtitle}</p>}
+          </div>
+        </div>
+
+        <div className="odm-header-controls">
+          {showNav && (
+            <>
+              <button
+                type="button"
+                className="odm-icon-btn"
+                onClick={onPrevious}
+                disabled={!canGoPrevious}
+                aria-label="Pedido anterior"
+                title="Anterior"
+              >
+                <ChevronLeft size={17} />
+              </button>
+              <button
+                type="button"
+                className="odm-icon-btn"
+                onClick={onNext}
+                disabled={!canGoNext}
+                aria-label="Pedido siguiente"
+                title="Siguiente"
+              >
+                <ChevronRight size={17} />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="odm-icon-btn"
+            onClick={onClose}
+            aria-label="Cerrar detalle"
+            title="Cerrar (Esc)"
+          >
+            <X size={17} />
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="odm-body">
+        <div className="odm-context-card">
+          <div className="odm-context-col">
+            <span className="odm-context-label">CLIENTE</span>
+            <span className="odm-context-value" title={detail.customerName || 'Consumidor Final'}>
+              {detail.customerName || 'Consumidor Final'}
+            </span>
+            {detail.customerDocument && (
+              <span className="odm-context-sub">{detail.customerDocument}</span>
+            )}
+          </div>
+          <div className="odm-context-col">
+            <span className="odm-context-label">{detail.operatorLabel || 'Cajero'}</span>
+            <span className="odm-context-value" title={detail.operatorName || 'Usuario Desconocido'}>
+              {detail.operatorName || 'Usuario Desconocido'}
+            </span>
+          </div>
+        </div>
+
+        <div className="odm-section-head">
+          <h3 className="odm-section-title">Artículos</h3>
+          <span className="odm-items-pill">{itemCountLabel}</span>
+        </div>
+
+        {detail.isLoading ? (
+          <div className="odm-state-box" role="status">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+            <span>{detail.loadingMessage || 'Obteniendo datos...'}</span>
+          </div>
+        ) : detail.errorMessage ? (
+          <div className="odm-state-box is-error" role="alert">
+            <span>{detail.errorMessage}</span>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="odm-state-box">
+            <span>Este pedido no registra artículos visibles.</span>
+          </div>
+        ) : (
+          <div className="odm-table-wrap">
+            <table className="odm-table">
+              <thead>
+                <tr>
+                  <th>PRODUCTO</th>
+                  <th className="is-center">CANT.</th>
+                  {showDeliveryProgress && <th className="is-center">ENTREG.</th>}
+                  {showDeliveryProgress && <th className="is-center">PEND.</th>}
+                  <th className="is-right">P. UNIT.</th>
+                  <th className="is-right">SUBTOTAL</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item, idx) => {
+                  const pendingQuantity = Number(item.pendingQuantity) || 0;
+
+                  return (
+                    <tr key={item.id ?? `${item.productName}-${idx}`}>
+                      <td className="odm-item-name">{item.productName}</td>
+                      <td className="is-center odm-num">{formatQuantity(item.quantity)}</td>
+                      {showDeliveryProgress && (
+                        <td className="is-center odm-num">{formatQuantity(item.deliveredQuantity ?? 0)}</td>
+                      )}
+                      {showDeliveryProgress && (
+                        <td
+                          className={`is-center odm-num ${pendingQuantity > 0 ? 'odm-num-pending' : 'odm-num-complete'}`}
+                        >
+                          {formatQuantity(pendingQuantity)}
+                        </td>
+                      )}
+                      <td className="is-right odm-num odm-num-muted">{resolveUnitPrice(item)}</td>
+                      <td className="is-right odm-num odm-num-strong">{resolveSubtotal(item)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Footer Band */}
+      <div className="odm-footer">
+        {isDual && (
+          <>
+            {Number(detail.rateValue) > 0 && (
+              <div className="odm-summary-row">
+                <span className="odm-summary-label">{detail.rateLabel || 'Tasa aplicada'}</span>
+                <span className="odm-summary-value">
+                  {`1 ${primaryCode} = ${formatNumberEs(detail.rateValue)} ${localLabel}`}
+                </span>
+              </div>
+            )}
+            <div className="odm-summary-row">
+              <span className="odm-summary-label">{detail.secondaryTotalLabel || 'Total equivalente'}</span>
+              <span className="odm-summary-value">{formatPrimary(detail.primaryTotal || 0)}</span>
+            </div>
+            <div className="odm-divider" />
+          </>
+        )}
+
+        <div className="odm-total-row">
+          <span className="odm-total-label">{detail.primaryTotalLabel || 'Total Factura'}</span>
+          <span className="odm-total-value">
+            {isDual
+              ? formatSecondary(detail.localTotal || 0)
+              : formatPrimary(detail.primaryTotal || detail.localTotal || 0)}
+          </span>
+        </div>
+
+        <div className="odm-footer-actions">
+          <button type="button" className="ent-btn ent-btn-secondary" onClick={onClose}>
+            Cerrar (Esc)
+          </button>
+          {footerActions && <div className="odm-footer-primary-actions">{footerActions}</div>}
+        </div>
+      </div>
+    </Modal>
+  );
+}

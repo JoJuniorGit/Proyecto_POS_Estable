@@ -110,4 +110,21 @@ describe('TopBar monetary profile labels [8.211-T4b2b1]', () => {
     assert.match(html, /Tasa no actualizada en más de 24 horas/);
     assert.match(html, /Tasa desactualizada \(&gt;24h\)/);
   });
+
+  it('5. Renders subtitle tooltip, tabs and actions slots', () => {
+    setProfile(dualUsdVes);
+    const html = renderTopBar({
+      title: 'Cuentas por Cobrar',
+      subtitle: 'Cartera de ventas a crédito.',
+      tabs: <button type="button">Deudas Pendientes (1)</button>,
+      actions: <button type="button">Actualizar</button>,
+    });
+
+    assert.match(html, /Cuentas por Cobrar/);
+    assert.match(html, /topbar-help-tooltip/);
+    assert.match(html, /Cartera de ventas a crédito\./);
+    assert.match(html, /Deudas Pendientes \(1\)/);
+    assert.match(html, /Actualizar/);
+    assert.match(html, /1 USD = 3\.600,00 Bs\.S/);
+  });
 });

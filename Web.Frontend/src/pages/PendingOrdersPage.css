@@ -54,7 +54,32 @@
   color: #fecaca;
 }
 
-/* ── Toolbar card ───────────────────────────────────────────── */
+/* ── Toolbar card & integrated table toolbar ────────────────── */
+:root .ppo-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+:root .ppo-table-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:root .ppo-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ent-border, #CBD5E1);
+  background: var(--ent-surface, #FFFFFF);
+}
+
 :root .ppo-toolbar {
   gap: 10px;
 }
@@ -459,7 +484,7 @@
 
 @media (max-width: 768px) {
   :root .pending-orders-container {
-    padding: 12px;
+    padding: 0;
   }
 
   :root .ppo-header-actions {

@@ -85,7 +85,12 @@ function formatDateTime(value) {
   });
 }
 
-export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountChange, isActive = true }) {
+export default function CreditReceivablesPaidSection({
+  refreshKey = 0,
+  onCountChange,
+  isActive = true,
+  onViewOrderDetail,
+}) {
   const { profile, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const primaryLabel = displayCurrencyCode(primaryCurrencyCode) || 'USD';
   const { isDual } = resolveLocalCurrencyProfile(profile);
@@ -305,9 +310,8 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
         <table className="ent-table ent-table--caps cxc-paid-table">
           <thead>
             <tr>
-              <th>DOCUMENTO</th>
+              <th>Pedido / Fecha</th>
               <th>CLIENTE</th>
-              <th>EMISIÓN / PAGADA</th>
               <th className="is-center">ABONOS</th>
               <th className="is-right">TOTAL SALDADO</th>
               <th className="is-center">ESTADO</th>
@@ -319,7 +323,8 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
               <tr key={row.obligationId}>
                 <td>
                   <span className="ent-cell-main">{invoiceLabel(row)}</span>
-                  <span className="ent-cell-meta">Venta #{row.saleId}</span>
+                  <span className="ent-cell-meta">Venta #{row.saleId} · Emisión: {formatDateVe(row.issuedAt)}</span>
+                  <span className="ent-cell-meta credit-paid-paid-date">Pagada: {formatDateVe(row.paidAt)}</span>
                 </td>
                 <td>
                   <div className="credit-paid-customer">
@@ -329,10 +334,6 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
                       <span className="credit-paid-sub">{row.customerDocument}</span>
                     </div>
                   </div>
-                </td>
-                <td>
-                  <strong className="credit-paid-paid-date">Pagada: {formatDateVe(row.paidAt)}</strong>
-                  <span className="credit-paid-sub">Emisión: {formatDateVe(row.issuedAt)}</span>
                 </td>
                 <td className="is-center">
                   <span className="ent-pill is-accent cxc-paid-count-pill">
@@ -350,6 +351,15 @@ export default function CreditReceivablesPaidSection({ refreshKey = 0, onCountCh
                 </td>
                 <td className="is-right">
                   <div className="credit-paid-actions">
+                    {onViewOrderDetail && (
+                      <button
+                        type="button"
+                        className="ent-btn ent-btn-secondary ent-btn-sm"
+                        onClick={() => onViewOrderDetail(row)}
+                      >
+                        Ver detalle
+                      </button>
+                    )}
                     <button type="button" className="ent-btn ent-btn-primary ent-btn-sm" onClick={() => openTimeline(row)}>
                       Ver abonos
                     </button>

@@ -12,6 +12,7 @@ import { formatQuantity, effectiveTotalUsd } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import PendingOrderLockBadge from './PendingOrderLockBadge';
+import RowActionsMenu from '../shared/RowActionsMenu';
 
 export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isElevated, exchangeRate, onToggle, onCheckout, onEdit, onForceRelease }) {
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
@@ -85,45 +86,46 @@ export default function PendingOrderMobileCard({ sale, isExpanded, lockInfo, isE
 
       {/* Full-width Touch-friendly Action Buttons */}
       <div className="pending-mobile-card-actions ppo-mobile-actions">
-        <button
-          type="button"
-          className="ent-btn ent-btn-primary ppo-btn-full"
-          onClick={() => onCheckout(sale)}
-          disabled={lockInfo.isLockedByOther}
-          title={lockInfo.isLockedByOther ? lockInfo.label : undefined}
-        >
-          <CheckCircle size={17} aria-hidden="true" /> Cobrar
-        </button>
-
-        <div className="d-flex gap-2">
+        <div className="d-flex gap-2 align-center">
           <button
             type="button"
-            className="ent-btn ent-btn-secondary flex-1"
-            onClick={() => onEdit(sale)}
+            className="ent-btn ent-btn-primary flex-1"
+            onClick={() => onCheckout(sale)}
             disabled={lockInfo.isLockedByOther}
             title={lockInfo.isLockedByOther ? lockInfo.label : undefined}
           >
-            <Edit2 size={15} aria-hidden="true" /> Editar Pedido
+            <CheckCircle size={17} aria-hidden="true" /> Cobrar
           </button>
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary flex-1"
-            onClick={() => onToggle(sale.id)}
-          >
-            {isExpanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />} Detalle ({sale.items.length})
-          </button>
-        </div>
 
-        {isElevated && lockInfo.isLockedByOther && (
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary ppo-btn-full"
-            onClick={() => onForceRelease(sale)}
-            title={`Liberar el bloqueo del pedido #${sale.id}`}
-          >
-            <LockOpen size={15} aria-hidden="true" /> Liberar Pedido
-          </button>
-        )}
+          <RowActionsMenu
+            buttonLabel={`Más opciones para pedido #${sale.id}`}
+            buttonClassName="ent-btn ent-btn-secondary"
+            items={[
+              {
+                key: 'toggle',
+                label: isExpanded ? `Ocultar detalle (${sale.items.length})` : `Ver detalle (${sale.items.length})`,
+                icon: isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />,
+                onClick: () => onToggle(sale.id),
+              },
+              {
+                key: 'edit',
+                label: 'Editar Pedido',
+                icon: <Edit2 size={15} />,
+                disabled: lockInfo.isLockedByOther,
+                title: lockInfo.isLockedByOther ? lockInfo.label : undefined,
+                onClick: () => onEdit(sale),
+              },
+              {
+                key: 'release',
+                label: 'Liberar Pedido',
+                icon: <LockOpen size={15} />,
+                hidden: !(isElevated && lockInfo.isLockedByOther),
+                title: `Liberar el bloqueo del pedido #${sale.id}`,
+                onClick: () => onForceRelease(sale),
+              },
+            ]}
+          />
+        </div>
       </div>
 
       {/* Mobile Collapsible Detail */}

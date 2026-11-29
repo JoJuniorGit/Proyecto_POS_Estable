@@ -2,7 +2,16 @@ import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { registerOpenModal } from '../../utils/modalRegistry';
 
-export default function Modal({ isOpen, onClose, title, children, maxWidth = '500px', overflowVisible = false }) {
+export default function Modal({
+  isOpen,
+  onClose,
+  title,
+  children,
+  maxWidth = '500px',
+  overflowVisible = false,
+  hideHeader = false,
+  className = '',
+}) {
   const modalRef = useRef(null);
   const titleId = useId();
 
@@ -74,16 +83,18 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = '50
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="modal-container card"
+        className={`modal-container card${className ? ` ${className}` : ''}`}
         style={{ maxWidth, overflow: overflowVisible ? 'visible' : 'auto' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
-          <h3 id={titleId} className="modal-title">{title}</h3>
-          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
-            <X size={18} />
-          </button>
-        </div>
+        {!hideHeader && (
+          <div className="modal-header">
+            <h3 id={titleId} className="modal-title">{title}</h3>
+            <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
+        )}
         <div className="modal-body">
           {children}
         </div>

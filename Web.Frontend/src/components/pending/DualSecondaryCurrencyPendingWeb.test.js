@@ -174,13 +174,14 @@ describe('8.211-T4b2b2b — pending currency labels', () => {
     assert.doesNotMatch(html, /\$/);
   });
 
-  it('6. PendingOrdersPage in Dual USD/COP labels the BCV badge with the local pair', () => {
+  it('6. PendingOrdersPage in Dual USD/COP shows local and primary page totals without duplicate BCV badge', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage(<PendingOrdersPage />);
 
-    assert.match(html, /Tasa BCV del Día/);
-    assert.match(html, /COP\/USD/);
-    assert.match(html, /abonos en COP/);
+    assert.doesNotMatch(html, /Tasa BCV del Día/);
+    assert.match(html, /Total de esta página:/);
+    assert.match(html, /COP 0,00/);
+    assert.match(html, /\$ 0,00/);
   });
 
   it('7. PendingOrdersPage in Single COP hides the rate badge and USD labels', () => {
@@ -190,7 +191,7 @@ describe('8.211-T4b2b2b — pending currency labels', () => {
     assert.doesNotMatch(html, /Tasa BCV del Día/);
     assert.doesNotMatch(html, /USD/);
     assert.doesNotMatch(html, /\$/);
-    assert.match(html, /abonos en COP/);
+    assert.match(html, /COP 0,00/);
   });
 
   it('8. pickups page renders under both profiles without legacy Bs.S labels', () => {

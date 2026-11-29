@@ -8,6 +8,7 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:views="clr-namespace:Desktop.Client.Views"
+             xmlns:shared="clr-namespace:Desktop.Client.Views.Shared"
              mc:Ignorable="d"
              d:DesignHeight="820" d:DesignWidth="1280"
              TextElement.Foreground="{DynamicResource MaterialDesignBody}"
@@ -966,6 +967,23 @@
                                                 <ContextMenu Style="{StaticResource CxcContextMenuStyle}"
                                                              DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
                                                              Placement="Bottom">
+                                                    <MenuItem Command="{Binding PlacementTarget.Tag.OpenOrderDetailCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                              CommandParameter="{Binding}"
+                                                              AutomationProperties.AutomationId="CreditReceivables_ViewOrderDetail">
+                                                        <MenuItem.Style>
+                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuItemStyle}"/>
+                                                        </MenuItem.Style>
+                                                        <MenuItem.Header>
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <materialDesign:PackIcon Kind="ReceiptTextOutline" Width="16" Height="16"
+                                                                                         VerticalAlignment="Center"
+                                                                                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                <TextBlock Text="Ver detalle del pedido" Margin="9,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                            </StackPanel>
+                                                        </MenuItem.Header>
+                                                    </MenuItem>
                                                     <MenuItem Command="{Binding PlacementTarget.Tag.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                               CommandParameter="{Binding}"
                                                               AutomationProperties.AutomationId="CreditReceivables_ViewStatement">
@@ -1402,6 +1420,26 @@
                 </Grid>
             </Border>
         </Grid>
+
+        <!-- SLIDE-OVER COMPARTIDO: DETALLE DEL PEDIDO (mismo componente que Historial de Ventas) -->
+        <shared:OrderDetailSlideOverControl
+            Grid.RowSpan="3"
+            Panel.ZIndex="60"
+            IsOpen="{Binding IsOrderDetailOpen}"
+            Model="{Binding OrderDetailModel}"
+            CloseCommand="{Binding CloseOrderDetailCommand}"
+            PreviousCommand="{Binding PreviousOrderDetailCommand}"
+            NextCommand="{Binding NextOrderDetailCommand}"
+            CanGoPrevious="{Binding CanGoPreviousOrderDetail}"
+            CanGoNext="{Binding CanGoNextOrderDetail}">
+            <shared:OrderDetailSlideOverControl.FooterActions>
+                <Button Content="Cerrar (Esc)"
+                        Command="{Binding CloseOrderDetailCommand}"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                        Height="32" Padding="14,0"
+                        HorizontalAlignment="Right"/>
+            </shared:OrderDetailSlideOverControl.FooterActions>
+        </shared:OrderDetailSlideOverControl>
     </Grid>
 </UserControl>
 

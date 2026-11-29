@@ -1,36 +1,87 @@
-import { Menu, AlertTriangle } from 'lucide-react';
+import { Menu, AlertTriangle, Info } from 'lucide-react';
 import ThemeToggle from '../ui/ThemeToggle';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { displayCurrencyCode, MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 
-export default function TopBar({ title, exchangeRate, isRateOutdated, onMenuClick }) {
+export default function TopBar({
+  title,
+  subtitle = '',
+  icon: Icon = null,
+  tabs = null,
+  actions = null,
+  exchangeRate,
+  isRateOutdated,
+  onMenuClick,
+}) {
   // 8.211-T4b2b1 (S9): la tasa del día es USD -> moneda local. En Dual se rotula con la
   // secundaria del perfil; en Single no existe una tasa de conversión que mostrar.
-  const { mode, secondaryCurrencySymbol } = useMonetaryProfile();
+  const { mode, primaryCurrencyCode, secondaryCurrencySymbol } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
+  const primaryCode = displayCurrencyCode(primaryCurrencyCode) || 'USD';
+  const rateEquivalence = exchangeRate > 0
+    ? `1 ${primaryCode} = ${formatNumberEs(exchangeRate)} ${secondaryCurrencySymbol}`
+    : '';
+  const rateTitle = isRateOutdated
+    ? `${rateEquivalence ? `${rateEquivalence} · ` : ''}Tasa no actualizada en más de 24 horas. Se recomienda sincronizar o ingresar la tasa oficial.`
+    : rateEquivalence;
 
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <button className="menu-btn" onClick={onMenuClick} aria-label="Abrir menú">
+        <button type="button" className="menu-btn" onClick={onMenuClick} aria-label="Abrir menú">
           <Menu size={20} />
         </button>
+
+        {Icon && (
+          <span className="topbar-icon-badge" aria-hidden="true">
+            <Icon size={16} />
+          </span>
+        )}
+
         <h1 className="topbar-title">{title}</h1>
+
+        {subtitle && (
+          <span className="topbar-help-wrap">
+            <button
+              type="button"
+              className="topbar-help-btn"
+              title={subtitle}
+              aria-label={subtitle}
+            >
+              <Info size={14} aria-hidden="true" />
+            </button>
+            <span className="topbar-help-tooltip" role="tooltip">
+              {subtitle}
+            </span>
+          </span>
+        )}
+
+        {tabs && (
+          <>
+            <span className="topbar-divider" aria-hidden="true" />
+            <div className="topbar-tabs">{tabs}</div>
+          </>
+        )}
       </div>
 
       <div className="topbar-right">
+        {actions && (
+          <>
+            <div className="topbar-actions">{actions}</div>
+            <span className="topbar-divider" aria-hidden="true" />
+          </>
+        )}
+
         {isDual && exchangeRate > 0 && (
           <div
             className={`topbar-rate ${isRateOutdated ? 'rate-outdated' : ''}`}
-            title={isRateOutdated ? 'Tasa no actualizada en más de 24 horas. Se recomienda sincronizar o ingresar la tasa oficial.' : undefined}
+            title={rateTitle || undefined}
           >
             Tasa: {secondaryCurrencySymbol} {formatNumberEs(exchangeRate)}
             {isRateOutdated && (
               <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">
-                <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">
                 <AlertTriangle size={13} />
-              </span>
               </span>
             )}
           </div>

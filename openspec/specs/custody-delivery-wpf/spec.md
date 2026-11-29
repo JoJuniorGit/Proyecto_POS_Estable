@@ -6,9 +6,22 @@ WPF dispatch experience for partial deliveries: clamped quantity modal, partial 
 
 ## Requirements
 
+### Requirement: Detail-only Actions
+
+The pending withdrawals grid MUST expose a single row action, "Ver detalle", rendered as an eye icon. Partial delivery, full delivery (`Entregar Todo (100%)`) and phone copy MUST be available from the detail drawer.
+
+#### Scenario: Row exposes only detail
+- GIVEN a pending withdrawal row
+- THEN its only action is "Ver detalle" with an eye icon
+- AND no delivery action is available directly in the row
+
+#### Scenario: Drawer exposes every custody action
+- GIVEN the pending withdrawal detail drawer is open
+- THEN "Entrega Parcial", "Entregar Todo (100%)" and "Copiar teléfono" are available
+
 ### Requirement: Dispatch Dialog
 
-On "Confirmar Retiro / Entregar", the Desktop client MUST open a modal dispatch view listing every item of the sale with product name, pending quantity, and a numeric input for the quantity to deliver today, plus an optional notes field. The input MUST NOT allow entering a quantity greater than the pending quantity (typed, pasted, or via spinner), MUST accept the product's decimal precision, and MUST reject negative values. The confirm action MUST stay disabled until at least one input is greater than zero, and MUST show per-line validation feedback on invalid values. Cancel MUST send no request.
+From the pending withdrawal detail drawer, the "Entrega Parcial" action MUST open a modal dispatch view listing every item of the sale with product name, pending quantity, and a numeric input for the quantity to deliver today, plus an optional notes field. The input MUST NOT allow entering a quantity greater than the pending quantity (typed, pasted, or via spinner), MUST accept the product's decimal precision, and MUST reject negative values. The confirm action MUST stay disabled until at least one input is greater than zero, and MUST show per-line validation feedback on invalid values. Cancel MUST send no request. "Entregar Todo (100%)" MUST open the same dialog prefilled with every pending quantity.
 
 #### Scenario: Input capped at pending
 - GIVEN an item with pending 3

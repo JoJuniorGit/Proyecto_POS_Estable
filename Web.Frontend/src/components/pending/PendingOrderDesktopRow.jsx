@@ -15,6 +15,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import PendingOrderLockBadge from './PendingOrderLockBadge';
+import RowActionsMenu from '../shared/RowActionsMenu';
 
 /**
  * Iniciales del cliente para el avatar de la fila (equivalente a `InitialsConverter` de la WPF).
@@ -100,17 +101,6 @@ export default function PendingOrderDesktopRow({
           <div className="ppo-row-actions">
             <button
               type="button"
-              className={`ent-btn-icon ppo-eye-btn${isExpanded ? ' is-open' : ''}`}
-              onClick={() => onToggle(sale.id)}
-              title={isExpanded ? 'Ocultar productos del pedido' : 'Ver productos del pedido'}
-              aria-label={isExpanded ? 'Ocultar productos del pedido' : 'Ver productos del pedido'}
-              aria-expanded={isExpanded}
-            >
-              {isExpanded ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-            </button>
-
-            <button
-              type="button"
               className="ent-btn ent-btn-primary ent-btn-sm"
               onClick={() => onCheckout(sale)}
               disabled={lockInfo.isLockedByOther}
@@ -119,38 +109,44 @@ export default function PendingOrderDesktopRow({
               <CheckCircle size={14} aria-hidden="true" /> Cobrar
             </button>
 
-            <button
-              type="button"
-              className="ent-btn ent-btn-secondary ent-btn-sm"
-              onClick={() => onEdit(sale)}
-              disabled={lockInfo.isLockedByOther}
-              title={lockInfo.isLockedByOther ? lockInfo.label : undefined}
-            >
-              <Edit2 size={14} aria-hidden="true" /> Editar
-            </button>
-
-            {!hasPayments && (
-              <button
-                type="button"
-                className="ent-btn ent-btn-secondary ent-btn-sm ppo-danger-btn-sm"
-                onClick={() => onCancel?.(sale)}
-                disabled={lockInfo.isLockedByOther}
-                title={lockInfo.isLockedByOther ? lockInfo.label : `Anular pedido #${sale.id}`}
-              >
-                <Ban size={14} aria-hidden="true" /> Anular
-              </button>
-            )}
-
-            {isElevated && lockInfo.isLockedByOther && (
-              <button
-                type="button"
-                className="ent-btn ent-btn-secondary ent-btn-sm"
-                onClick={() => onForceRelease(sale)}
-                title={`Liberar el bloqueo del pedido #${sale.id}`}
-              >
-                <LockOpen size={14} aria-hidden="true" /> Liberar
-              </button>
-            )}
+            <RowActionsMenu
+              buttonLabel={`Más opciones para pedido #${sale.id}`}
+              items={[
+                {
+                  key: 'toggle',
+                  label: isExpanded ? 'Ocultar productos' : 'Ver productos',
+                  icon: isExpanded ? <EyeOff size={15} /> : <Eye size={15} />,
+                  onClick: () => onToggle(sale.id),
+                },
+                {
+                  key: 'edit',
+                  label: 'Editar pedido',
+                  icon: <Edit2 size={15} />,
+                  disabled: lockInfo.isLockedByOther,
+                  title: lockInfo.isLockedByOther ? lockInfo.label : undefined,
+                  onClick: () => onEdit(sale),
+                },
+                {
+                  key: 'release',
+                  label: 'Liberar bloqueo',
+                  icon: <LockOpen size={15} />,
+                  hidden: !(isElevated && lockInfo.isLockedByOther),
+                  title: `Liberar el bloqueo del pedido #${sale.id}`,
+                  onClick: () => onForceRelease(sale),
+                },
+                {
+                  key: 'cancel',
+                  label: 'Anular pedido',
+                  icon: <Ban size={15} />,
+                  danger: true,
+                  dividerBefore: true,
+                  hidden: hasPayments || !onCancel,
+                  disabled: lockInfo.isLockedByOther,
+                  title: lockInfo.isLockedByOther ? lockInfo.label : `Anular pedido #${sale.id}`,
+                  onClick: () => onCancel?.(sale),
+                },
+              ]}
+            />
           </div>
         </td>
       </tr>

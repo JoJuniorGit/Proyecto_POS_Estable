@@ -9,10 +9,13 @@ import {
   getCreditReceivables,
   getCreditSaleReceipt,
 } from '../services/creditApi';
+import { getSaleHistoryDetail } from '../services/historyApi';
 import { resolvePaginationState } from '../services/api';
 import Modal from '../components/ui/Modal';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import RowActionsMenu from '../components/shared/RowActionsMenu';
+import OrderDetailModal from '../components/shared/OrderDetailModal';
+import { useTopbarConfig } from '../context/TopbarContext';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
 import CreditReturnModal from '../components/credit/CreditReturnModal';
@@ -39,6 +42,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Eye,
   FileText,
   HandCoins,
   Loader2,
@@ -121,7 +125,7 @@ export default function CreditReceivablesPage() {
 function CreditReceivablesPageContent() {
   const { user } = useAuth();
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
-  const { isDual, primaryLabel, localLabel } = resolveCreditReceivablesCurrencyLabels(monetaryProfile);
+  const { isDual, primaryLabel } = resolveCreditReceivablesCurrencyLabels(monetaryProfile);
   const normalizedRole = normalizeRole(user?.role);
   const isElevated = normalizedRole === 'Admin' || normalizedRole === 'Manager';
 
@@ -167,6 +171,71 @@ function CreditReceivablesPageContent() {
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [orderDetail, setOrderDetail] = useState(null);
+  const orderDetailRequestRef = useRef(0);
+
+  const openOrderDetail = useCallback(async (row, sourceType = 'pending') => {
+    if (!row?.saleId) return;
+    const reqId = ++orderDetailRequestRef.current;
+    const isPaid = sourceType === 'paid';
+    const docLabel = row.invoiceNumber ? `Factura N° ${String(row.invoiceNumber).padStart(6, '0')}` : `Venta #${row.saleId}`;
+    const issuedDate = isPaid ? row.issuedAt : row.issuedAtUtc;
+    const placeholderPrimary = isPaid ? (row.originalAmountUsd ?? 0) : (row.originalUSD ?? 0);
+    const placeholderLocal = isPaid ? (row.totalPaidLocalHistorical ?? 0) : (row.originalBsS ?? 0);
+    const placeholderRate = isPaid ? 0 : (row.historicalRate ?? 0);
+
+    setOrderDetail({
+      saleId: row.saleId,
+      receivableId: isPaid ? null : row.receivableId,
+      title: docLabel,
+      subtitle: issuedDate ? `Emitida: ${formatDateVe(issuedDate)}` : undefined,
+      statusLabel: isPaid ? 'Pagada' : receivableStatusDisplay(row),
+      statusTone: isPaid ? 'success' : receivableStatusTone(row),
+      customerName: row.customerName || 'Consumidor Final',
+      customerDocument: (isPaid ? row.customerDocument : row.customerCedulaOrRif) || null,
+      operatorLabel: 'Cajero',
+      operatorName: 'Cargando...',
+      items: [],
+      isLoading: true,
+      loadingMessage: 'Obteniendo datos...',
+      errorMessage: null,
+      rateLabel: 'Tasa aplicada',
+      rateValue: placeholderRate,
+      primaryTotal: placeholderPrimary,
+      localTotal: placeholderLocal,
+      primaryTotalLabel: 'Total Factura',
+    });
+
+    try {
+      const detail = await getSaleHistoryDetail(row.saleId);
+      if (reqId !== orderDetailRequestRef.current) return;
+      setOrderDetail((prev) => {
+        if (!prev || prev.saleId !== row.saleId) return prev;
+        return {
+          ...prev,
+          subtitle: detail?.date ? `Emitida: ${formatDateVe(detail.date)}` : prev.subtitle,
+          operatorName: detail?.cashierName || 'Usuario Desconocido',
+          items: (detail?.items || []).map((item, idx) => ({
+            id: item.id ?? idx,
+            productName: item.productName,
+            quantity: item.quantity,
+            unitPriceLocal: item.unitPriceBsS,
+            unitPricePrimary: item.unitPriceUSD,
+            subtotalLocal: item.subtotalBsS,
+            subtotalPrimary: item.subtotalUSD,
+          })),
+          rateValue: detail?.appliedRate ?? prev.rateValue,
+          primaryTotal: detail?.effectiveTotalUSD ?? prev.primaryTotal,
+          localTotal: detail?.totalBsS ?? prev.localTotal,
+          isLoading: false,
+          errorMessage: null,
+        };
+      });
+    } catch {
+      if (reqId !== orderDetailRequestRef.current) return;
+      setOrderDetail((prev) => (prev ? { ...prev, isLoading: false, errorMessage: 'No se pudo cargar el detalle del pedido.' } : prev));
+    }
+  }, []);
 
   const loadList = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -364,9 +433,8 @@ function CreditReceivablesPageContent() {
         <table className="ent-table ent-table--caps cxc-table">
           <thead>
             <tr>
-              <th>DOCUMENTO</th>
+              <th>Pedido / Fecha</th>
               <th>CLIENTE</th>
-              <th>VENCIMIENTO</th>
               <th className="is-right">TOTAL</th>
               <th className="is-right">DEUDA</th>
               <th className="is-center">ESTADO</th>
@@ -382,7 +450,10 @@ function CreditReceivablesPageContent() {
                 <tr key={row.receivableId}>
                   <td>
                     <span className="cxc-doc-main">{invoiceLabel(row)}</span>
-                    <span className="ent-cell-meta">Venta #{row.saleId}</span>
+                    <span className="ent-cell-meta">Venta #{row.saleId} · Emisión: {formatDateVe(row.issuedAtUtc)}</span>
+                    <span className={`ent-cell-meta cxc-due${row.isOverdue ? ' is-overdue' : ''}`}>
+                      Vence: {formatDateVe(row.dueDateUtc)}
+                    </span>
                   </td>
                   <td>
                     <div className="cxc-customer">
@@ -392,10 +463,6 @@ function CreditReceivablesPageContent() {
                         <span className="ent-cell-meta">{row.customerCedulaOrRif || '—'}</span>
                       </div>
                     </div>
-                  </td>
-                  <td>
-                    <span className={`cxc-due${row.isOverdue ? ' is-overdue' : ''}`}>{formatDateVe(row.dueDateUtc)}</span>
-                    <span className="ent-cell-meta">Emisión: {formatDateVe(row.issuedAtUtc)}</span>
                   </td>
                   <td className="is-right">
                     <span className="cxc-total-original">{formatPrimary(originalUSD)}</span>
@@ -431,47 +498,50 @@ function CreditReceivablesPageContent() {
                       >
                         <Wallet size={14} aria-hidden="true" /> Cobrar
                       </button>
-                      <button
-                        type="button"
-                        className="ent-btn ent-btn-secondary ent-btn-sm"
-                        onClick={() => setStatementRow(row)}
-                        title="Ver estado de cuenta del cliente"
-                      >
-                        <FileText size={14} aria-hidden="true" /> Estado
-                      </button>
-                      <button
-                        type="button"
-                        className="ent-btn ent-btn-icon"
-                        onClick={() => handleDownloadCreditSaleReceipt(row)}
-                        disabled={isDownloading}
-                        title="Descargar comprobante de venta a crédito"
-                        aria-label="Descargar comprobante de venta a crédito"
-                      >
-                        <Download size={14} aria-hidden="true" />
-                      </button>
-                      {isElevated && (
-                        <button
-                          type="button"
-                          className="ent-btn ent-btn-icon"
-                          onClick={() => setReturnRow(row)}
-                          disabled={!canReturnReceivable(row)}
-                          title="Registrar devolución total o parcial"
-                          aria-label="Registrar devolución total o parcial"
-                        >
-                          <Undo2 size={14} aria-hidden="true" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="ent-btn ent-btn-secondary ent-btn-sm cxc-danger-btn"
-                        onClick={() => { setCancelReason(''); setCancelRow(row); }}
-                        disabled={!isReceivableCancelable(row)}
-                        title={isReceivableCancelable(row)
-                          ? 'Anular la venta sin abonos (restituye stock y cupo)'
-                          : 'La anulación simple solo procede cuando la obligación no tiene abonos'}
-                      >
-                        <Trash2 size={14} aria-hidden="true" /> Anular
-                      </button>
+                      <RowActionsMenu
+                        buttonLabel={`Más opciones para ${invoiceLabel(row)}`}
+                        items={[
+                          {
+                            key: 'detail',
+                            label: 'Ver detalle del pedido',
+                            icon: <Eye size={15} />,
+                            onClick: () => openOrderDetail(row, 'pending'),
+                          },
+                          {
+                            key: 'statement',
+                            label: 'Ver estado de cuenta',
+                            icon: <FileText size={15} />,
+                            onClick: () => setStatementRow(row),
+                          },
+                          {
+                            key: 'receipt',
+                            label: 'Descargar comprobante',
+                            icon: <Download size={15} />,
+                            disabled: isDownloading,
+                            onClick: () => handleDownloadCreditSaleReceipt(row),
+                          },
+                          {
+                            key: 'return',
+                            label: 'Registrar devolución',
+                            icon: <Undo2 size={15} />,
+                            hidden: !isElevated,
+                            disabled: !canReturnReceivable(row),
+                            onClick: () => setReturnRow(row),
+                          },
+                          {
+                            key: 'cancel',
+                            label: 'Anular venta',
+                            icon: <Trash2 size={15} />,
+                            danger: true,
+                            dividerBefore: true,
+                            disabled: !isReceivableCancelable(row),
+                            title: isReceivableCancelable(row)
+                              ? 'Anular la venta sin abonos (restituye stock y cupo)'
+                              : 'La anulación simple solo procede cuando la obligación no tiene abonos',
+                            onClick: () => { setCancelReason(''); setCancelRow(row); },
+                          },
+                        ]}
+                      />
                     </div>
                   </td>
                 </tr>
@@ -516,25 +586,54 @@ function CreditReceivablesPageContent() {
               <div className="cxc-row-actions cxc-mobile-actions">
                 <button
                   type="button"
-                  className="ent-btn ent-btn-primary ent-btn-sm"
+                  className="ent-btn ent-btn-primary ent-btn-sm flex-1"
                   onClick={() => setPaymentRow(row)}
                   disabled={!isReceivableOpen(row)}
                 >
                   <Wallet size={14} aria-hidden="true" /> Cobrar
                 </button>
-                <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={() => setStatementRow(row)}>
-                  <FileText size={14} aria-hidden="true" /> Estado
-                </button>
-                <button
-                  type="button"
-                  className="ent-btn ent-btn-icon"
-                  onClick={() => handleDownloadCreditSaleReceipt(row)}
-                  disabled={isDownloading}
-                  title="Descargar comprobante de venta a crédito"
-                  aria-label="Descargar comprobante de venta a crédito"
-                >
-                  <Download size={14} aria-hidden="true" />
-                </button>
+                <RowActionsMenu
+                  buttonLabel={`Más opciones para ${invoiceLabel(row)}`}
+                  buttonClassName="ent-btn ent-btn-secondary"
+                  items={[
+                    {
+                      key: 'detail',
+                      label: 'Ver detalle del pedido',
+                      icon: <Eye size={15} />,
+                      onClick: () => openOrderDetail(row, 'pending'),
+                    },
+                    {
+                      key: 'statement',
+                      label: 'Ver estado de cuenta',
+                      icon: <FileText size={15} />,
+                      onClick: () => setStatementRow(row),
+                    },
+                    {
+                      key: 'receipt',
+                      label: 'Descargar comprobante',
+                      icon: <Download size={15} />,
+                      disabled: isDownloading,
+                      onClick: () => handleDownloadCreditSaleReceipt(row),
+                    },
+                    {
+                      key: 'return',
+                      label: 'Registrar devolución',
+                      icon: <Undo2 size={15} />,
+                      hidden: !isElevated,
+                      disabled: !canReturnReceivable(row),
+                      onClick: () => setReturnRow(row),
+                    },
+                    {
+                      key: 'cancel',
+                      label: 'Anular venta',
+                      icon: <Trash2 size={15} />,
+                      danger: true,
+                      dividerBefore: true,
+                      disabled: !isReceivableCancelable(row),
+                      onClick: () => { setCancelReason(''); setCancelRow(row); },
+                    },
+                  ]}
+                />
               </div>
             </article>
           );
@@ -567,53 +666,41 @@ function CreditReceivablesPageContent() {
     pendingBody = pendingTable;
   }
 
+  useTopbarConfig(() => ({
+    icon: HandCoins,
+    title: 'Cuentas por Cobrar',
+    subtitle: `Cartera de ventas a crédito con deuda denominada en ${primaryLabel}: abonos FIFO o por factura, anulación sin pagos, devoluciones con reembolso y comprobantes.`,
+    tabs: (
+      <span className="ent-tabs cxc-section-tabs" role="tablist" aria-label="Secciones de cuentas por cobrar">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'pending'}
+          className={`ent-tab cxc-section-tab${activeSection === 'pending' ? ' is-active' : ''}`}
+          onClick={() => setActiveSection('pending')}
+        >
+          Deudas Pendientes <span className="ent-tab-count">{totals.openCount}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'paid'}
+          className={`ent-tab cxc-section-tab${activeSection === 'paid' ? ' is-active' : ''}`}
+          onClick={() => setActiveSection('paid')}
+        >
+          Deudas Pagadas <span className="ent-tab-count">{paidCount}</span>
+        </button>
+      </span>
+    ),
+    actions: (
+      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList} disabled={isLoading}>
+        <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+      </button>
+    ),
+  }), [primaryLabel, activeSection, totals.openCount, paidCount, loadList, isLoading]);
+
   return (
     <div className="ent-page pending-orders-container credit-page cxc-page">
-      <EnterprisePageHeader
-        icon={HandCoins}
-        badgeSize="sm"
-        titleSize="sm"
-        title="Cuentas por Cobrar (CxC)"
-        subtitle={`Cartera de ventas a crédito con deuda denominada en ${primaryLabel}: abonos FIFO o por factura, anulación sin pagos, devoluciones con reembolso y comprobantes.`}
-        titleAdornment={(
-          <span className="ent-tabs cxc-section-tabs" role="tablist" aria-label="Secciones de cuentas por cobrar">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeSection === 'pending'}
-              className={`ent-tab cxc-section-tab${activeSection === 'pending' ? ' is-active' : ''}`}
-              onClick={() => setActiveSection('pending')}
-            >
-              Deudas Pendientes <span className="ent-tab-count">{totals.openCount}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeSection === 'paid'}
-              className={`ent-tab cxc-section-tab${activeSection === 'paid' ? ' is-active' : ''}`}
-              onClick={() => setActiveSection('paid')}
-            >
-              Deudas Pagadas <span className="ent-tab-count">{paidCount}</span>
-            </button>
-          </span>
-        )}
-        actions={(
-          <div className="ent-page-actions cxc-header-actions">
-            {isDual && (
-              <span className="ent-chip is-success cxc-rate-chip" title="Tasa BCV del día">
-                <span className="cxc-rate-dot" aria-hidden="true" />
-                <span className="cxc-rate-label">Tasa del día</span>
-                <strong className="cxc-rate-value">{formatNumberEs(totals.todayRate || 0)}</strong>
-                <span className="cxc-rate-pair">{localLabel} por {primaryLabel}</span>
-              </span>
-            )}
-            <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList} disabled={isLoading}>
-              <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
-            </button>
-          </div>
-        )}
-      />
-
       {activeSection === 'pending' && (
         <>
           {/* Tira KPI compacta: cartera abierta, vencido y obligaciones (WPF CxcKpiStrip). */}
@@ -650,64 +737,6 @@ function CreditReceivablesPageContent() {
                 <span className="ent-kpi-value is-sm">{totals.openCount}</span>
                 <span className="ent-kpi-sub">{totals.openCount === 1 ? 'abierta' : 'abiertas'}</span>
               </div>
-            </div>
-          </div>
-
-          {/* Toolbar server-side: búsqueda, estado, mora y acciones. */}
-          <div className="ent-toolbar-card cxc-toolbar">
-            <div className="ent-search cxc-search">
-              <Search size={16} className="ent-search-icon" aria-hidden="true" />
-              <input
-                id="credit-search-input"
-                type="text"
-                placeholder="Buscar por cliente, cédula/RIF o factura..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Buscar en la cartera de cuentas por cobrar"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="ent-search-clear"
-                  onClick={handleClearSearch}
-                  title="Limpiar búsqueda"
-                  aria-label="Limpiar búsqueda"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            <select
-              id="credit-status-filter"
-              className="ent-select cxc-status-select"
-              value={status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              aria-label="Estado de la obligación"
-            >
-              {RECEIVABLE_STATUS_OPTIONS.map((option) => (
-                <option key={option} value={option}>{option === 'Todas las pendientes' ? 'Todas las pendientes' : option}</option>
-              ))}
-            </select>
-
-            <label className="cxc-overdue-toggle" htmlFor="credit-overdue-filter">
-              <input
-                id="credit-overdue-filter"
-                type="checkbox"
-                className="cxc-overdue-input"
-                checked={overdueOnly}
-                onChange={(e) => handleOverdueChange(e.target.checked)}
-              />
-              <span className="cxc-overdue-pill">Solo en mora</span>
-            </label>
-
-            <div className="cxc-toolbar-actions">
-              <button type="button" className="ent-btn ent-btn-primary" onClick={handleApplyFilters}>
-                Aplicar
-              </button>
-              <button type="button" className="ent-btn ent-btn-secondary" onClick={handleCancelFilters}>
-                Limpiar
-              </button>
             </div>
           </div>
 
@@ -753,6 +782,64 @@ function CreditReceivablesPageContent() {
           )}
 
           <section className="ent-table-card cxc-table-card">
+            {/* Toolbar server-side integrada en la cabecera de la tarjeta de tabla. */}
+            <div className="cxc-table-toolbar cxc-toolbar">
+              <div className="ent-search cxc-search">
+                <Search size={16} className="ent-search-icon" aria-hidden="true" />
+                <input
+                  id="credit-search-input"
+                  type="text"
+                  placeholder="Buscar por cliente, cédula/RIF o factura..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Buscar en la cartera de cuentas por cobrar"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="ent-search-clear"
+                    onClick={handleClearSearch}
+                    title="Limpiar búsqueda"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                id="credit-status-filter"
+                className="ent-select cxc-status-select"
+                value={status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                aria-label="Estado de la obligación"
+              >
+                {RECEIVABLE_STATUS_OPTIONS.map((option) => (
+                  <option key={option} value={option}>{option === 'Todas las pendientes' ? 'Todas las pendientes' : option}</option>
+                ))}
+              </select>
+
+              <label className="cxc-overdue-toggle" htmlFor="credit-overdue-filter">
+                <input
+                  id="credit-overdue-filter"
+                  type="checkbox"
+                  className="cxc-overdue-input"
+                  checked={overdueOnly}
+                  onChange={(e) => handleOverdueChange(e.target.checked)}
+                />
+                <span className="cxc-overdue-pill">Solo en mora</span>
+              </label>
+
+              <div className="cxc-toolbar-actions">
+                <button type="button" className="ent-btn ent-btn-primary" onClick={handleApplyFilters}>
+                  Aplicar
+                </button>
+                <button type="button" className="ent-btn ent-btn-secondary" onClick={handleCancelFilters}>
+                  Limpiar
+                </button>
+              </div>
+            </div>
+
             {pendingBody}
             <EnterprisePagination
               currentPage={currentPage}
@@ -771,6 +858,7 @@ function CreditReceivablesPageContent() {
               onClose={() => setPaymentRow(null)}
               customerId={paymentRow.customerId}
               customerName={paymentRow.customerName}
+              customerDocument={paymentRow.customerCedulaOrRif}
               todayRate={totals.todayRate}
               onSuccess={handlePaymentSuccess}
             />
@@ -844,8 +932,37 @@ function CreditReceivablesPageContent() {
           refreshKey={paidRefreshKey}
           onCountChange={setPaidCount}
           isActive={activeSection === 'paid'}
+          onViewOrderDetail={(row) => openOrderDetail(row, 'paid')}
         />
       </div>
+
+      <OrderDetailModal
+        isOpen={Boolean(orderDetail)}
+        onClose={() => {
+          orderDetailRequestRef.current += 1;
+          setOrderDetail(null);
+        }}
+        detail={orderDetail}
+        canGoPrevious={
+          orderDetail?.receivableId != null
+          && items.findIndex((r) => r.receivableId === orderDetail.receivableId) > 0
+        }
+        canGoNext={
+          orderDetail?.receivableId != null
+          && (() => {
+            const idx = items.findIndex((r) => r.receivableId === orderDetail.receivableId);
+            return idx >= 0 && idx < items.length - 1;
+          })()
+        }
+        onPrevious={() => {
+          const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
+          if (idx > 0) openOrderDetail(items[idx - 1], 'pending');
+        }}
+        onNext={() => {
+          const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
+          if (idx >= 0 && idx < items.length - 1) openOrderDetail(items[idx + 1], 'pending');
+        }}
+      />
     </div>
   );
 }
