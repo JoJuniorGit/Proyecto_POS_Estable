@@ -54,6 +54,8 @@ public partial class CategoryOption : ObservableObject
             .ToList();
 
     partial void OnIsSelectedChanged(bool value) => SelectionChanged?.Invoke(this);
+
+    public override string ToString() => Path;
 }
 
 /// <summary>
