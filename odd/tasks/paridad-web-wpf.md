@@ -27,7 +27,7 @@ S7. Verificación: `npm test` 100 %, `npm run lint` sin errores nuevos, `npm run
 | T1 | S3 | inline | hecho | `src/styles/enterprise.css`, `components/ui/enterprise/EnterprisePageHeader.jsx`, `EnterprisePagination.jsx`, `index.css`; 6 tests |
 | T2 | S1,S4,S5 | delegado | hecho | `LoginPage.jsx/.css` (tarjeta clara 420, etiquetas, inputs 44, teclado 4×3) |
 | T3 | S1,S4,S5 | delegado | hecho | `PendingOrdersPage.jsx/.css`, `components/pending/*` (header, toolbar, tabla 44/60, footer, empty) |
-| T4 | S1,S4,S5 | delegado | hecho | `PendingPickupsPage.jsx/.css` (KPI strip 4 celdas, tabla 7 columnas, footer, empty) |
+| T4 | S1,S4,S5 | delegado | hecho | `PendingPickupsPage.jsx/.css` (KPI strip con conteos de servidor, tabs de estado, orden server-side, tabla 7 columnas, footer, empty) |
 | T5 | S1,S4,S5 | delegado | hecho | `CreditReceivablesPage.jsx`, `components/credit/*` (header 34/19 + tabs inline, KPI strip, tabla TOTAL+progreso, footer) |
 | T6 | S1,S4,S5 | delegado | hecho | `HistoryPage.jsx/.css` (Fecha/Hora, Ver, footer con período, empty) |
 | T7 | S1,S4,S5 | delegado | hecho | `ProfitabilityPage.jsx/.css` (badge circular, KPI tintados, grid 4, tablas, alertas) |
@@ -56,3 +56,6 @@ L7: T7/T8/T10 hechos. Rentabilidad con badge circular, KPI tintados, grid 4 colu
 L8: Ajustes tras smoke visual con Playwright (login claro/oscuro, pending, history, credit, pickups, stock-count, profitability, inventory-health, settings, exchange y verificación de POS/Catálogo/Caja sin cambios): (a) títulos del TopBar completados para pending/pickups/credit/health/stock-count; (b) los estados vacíos ya no se muestran junto al alerta de error en pending, pickups, historial, CxC, conteo y salud; (c) fix del hueco superior en los toolbars de Historial y Salud (flex wrap con línea fantasma) usando nowrap en desktop; (d) errores de red "Failed to fetch" traducidos vía `utils/userFacingError.js` en CxC, conteo, rentabilidad y salud; (e) `itemLabel` del historial corregido a "ventas". Tests 852/852; lint 0/0; build OK.
 
 L9: Verificación final y cierre. `npm test` 852/852; `npm run lint` 0 warnings/0 errors; `npm run build` OK (el bundle regenerado en `Backend.API/wwwroot` no se incluye en el work unit; se restauró a HEAD); auditoría de diff sin archivos de POS, Catálogo, Caja ni Cierre Diario. Brechas funcionales documentadas: filtros/orden de Retiros, total monetario de período en Historial, secciones de Configuración dependientes de backend, keypad de Login sin test automatizado (no hay DOM testing en el runner).
+
+L10: T4 ampliado para cerrar la brecha funcional: filtros de estado (Todas/No retirado/Parcial) y orden (Mas reciente/Mas antiguo/Mas unidades pendientes) server-side usando status/sort ya soportados por pendingPickupApi, con reset a pagina 1, conteos desde 
+otPickedCount/partialCount y accion Limpiar filtros. Tests 15/15 enfocados; suite completa 852/852; lint 0/0; smoke visual OK.

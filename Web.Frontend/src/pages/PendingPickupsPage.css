@@ -35,6 +35,30 @@
   font-size: 12px;
 }
 
+/* S2: estado y orden se resuelven en el servidor sobre todo el dataset. */
+:root .ppk-status-tabs {
+  flex: 0 0 auto;
+}
+
+:root .ppk-sort-select {
+  flex: 0 0 auto;
+  min-width: 210px;
+}
+
+/* Marca las celdas KPI que siguen calculándose con la página visible. */
+:root .ppk-kpi-scope {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--ent-border-soft);
+  border-radius: 999px;
+  background: var(--ent-surface-soft);
+  color: var(--ent-text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
 /* ── Table card ─────────────────────────────────────────────── */
 :root .ppk-table-card {
   overflow: hidden;
@@ -708,6 +732,21 @@
     width: 100%;
     justify-content: center;
     margin-left: 0;
+  }
+
+  :root .ppk-status-tabs {
+    width: 100%;
+  }
+
+  :root .ppk-status-tabs .ent-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  :root .ppk-sort-select {
+    width: 100%;
+    min-width: 0;
   }
 
   :root .ppk-mobile-list {

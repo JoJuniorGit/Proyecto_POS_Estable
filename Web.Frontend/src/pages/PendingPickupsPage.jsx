@@ -34,6 +34,20 @@ import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import './PendingPickupsPage.css';
 
+/** S2: accepted values mirror `ApplyPendingPickupStatusFilter` in SalesHistoryService. */
+const STATUS_FILTER_OPTIONS = [
+  { value: '', label: 'Todas' },
+  { value: 'NotPickedUp', label: 'No retirado' },
+  { value: 'Partial', label: 'Parcial' },
+];
+
+/** S2: accepted values mirror `ApplyPendingPickupSort` in SalesHistoryService. */
+const SORT_OPTIONS = [
+  { value: '', label: 'Más reciente' },
+  { value: 'OldestFirst', label: 'Más antiguo' },
+  { value: 'MostPendingUnits', label: 'Más unidades pendientes' },
+];
+
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para retiros pendientes. En `Single`
  * sólo existe la primaria; la línea USD duplicada se oculta.
@@ -238,6 +252,10 @@ function PendingPickupsPageContent() {
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState('');
+  // Search-filtered chip counts come from the response headers; null until the first page loads.
+  const [statusCounts, setStatusCounts] = useState(null);
   const requestIdRef = useRef(0);
   const debouncedSearch = useDebounce(searchQuery, 300);
 
@@ -252,12 +270,24 @@ function PendingPickupsPageContent() {
     setLoading(true);
     setError(null);
     try {
-      const { items, totalCount: total } = await getPendingPickupsPage({
+      const {
+        items,
+        totalCount: total,
+        notPickedCount,
+        partialCount,
+      } = await getPendingPickupsPage({
         limit: PAGE_SIZE,
         offset: (currentPage - 1) * PAGE_SIZE,
         search: appliedSearch,
+        status: statusFilter,
+        sort: sortOrder,
       });
       if (requestId !== requestIdRef.current) return null;
+
+      setStatusCounts({
+        notPicked: Math.max(0, Number(notPickedCount) || 0),
+        partial: Math.max(0, Number(partialCount) || 0),
+      });
 
       const pagination = resolvePaginationState(total, currentPage, PAGE_SIZE);
       setTotalCount(pagination.totalCount);
@@ -283,12 +313,27 @@ function PendingPickupsPageContent() {
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [currentPage, appliedSearch]);
+  }, [currentPage, appliedSearch, statusFilter, sortOrder]);
 
   const handlePageChange = useCallback((page) => {
     setExpandedSaleId(null);
     setCurrentPage(page);
   }, []);
+
+  // S2: status/sort run server-side, so any change restarts at page 1.
+  const handleStatusFilterChange = useCallback((value) => {
+    if (value === statusFilter) return;
+    setExpandedSaleId(null);
+    setStatusFilter(value);
+    setCurrentPage(1);
+  }, [statusFilter]);
+
+  const handleSortChange = useCallback((value) => {
+    if (value === sortOrder) return;
+    setExpandedSaleId(null);
+    setSortOrder(value);
+    setCurrentPage(1);
+  }, [sortOrder]);
 
   useEffect(() => {
     // Wait for the debounced search to be applied to page 1 before requesting.
@@ -308,6 +353,16 @@ function PendingPickupsPageContent() {
 
   const clearSearch = () => {
     setSearchQuery('');
+  };
+
+  // Empty-state action: restore the unfiltered first page in one state batch.
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setAppliedSearch('');
+    setStatusFilter('');
+    setSortOrder('');
+    setExpandedSaleId(null);
+    setCurrentPage(1);
   };
 
   const handleConfirmPickupClick = (pickup, shouldPrefillPending = false) => {
@@ -360,7 +415,8 @@ function PendingPickupsPageContent() {
     }
   };
 
-  // KPIs de la página actual, equivalentes a los cuatro indicadores de la vista WPF.
+  // KPIs de la página actual; sólo los conteos de custodia y parciales se reemplazan por
+  // los totales server-side (search-only) cuando la primera página ya respondió.
   const kpiSummary = useMemo(() => {
     const customerKeys = new Set();
     let unitsToDeliver = 0;
@@ -396,7 +452,23 @@ function PendingPickupsPageContent() {
     };
   }, [pickups]);
 
+  const hasServerCounts = statusCounts !== null;
+  const allStatusCount = (statusCounts?.notPicked ?? 0) + (statusCounts?.partial ?? 0);
+  const statusTabCounts = {
+    '': allStatusCount,
+    NotPickedUp: statusCounts?.notPicked ?? 0,
+    Partial: statusCounts?.partial ?? 0,
+  };
+  const activeCustodyCount = hasServerCounts
+    ? statusCounts.notPicked + statusCounts.partial
+    : kpiSummary.activeCustody;
+  const partialPickupsCount = hasServerCounts
+    ? statusCounts.partial
+    : kpiSummary.partialPickups;
+
   const hasActiveSearch = Boolean(searchQuery.trim());
+  const hasActiveStatusFilter = Boolean(statusFilter);
+  const canClearFilters = hasActiveSearch || hasActiveStatusFilter || Boolean(sortOrder);
 
   const loadingBlock = (
     <div className="ent-loading" role="status">
@@ -411,17 +483,23 @@ function PendingPickupsPageContent() {
         <PackageCheck size={26} />
       </span>
       <p className="ent-empty-title">
-        {hasActiveSearch ? 'Sin resultados para tu búsqueda' : 'No hay mercancía pendiente por retirar'}
+        {hasActiveSearch
+          ? 'Sin resultados para tu búsqueda'
+          : hasActiveStatusFilter
+            ? 'Sin resultados con los filtros seleccionados'
+            : 'No hay mercancía pendiente por retirar'}
       </p>
       <p className="ent-empty-subtitle">
         {hasActiveSearch
           ? 'No se encontraron pedidos que coincidan con la búsqueda.'
-          : 'Todos los apartados pagados han sido entregados a sus respectivos clientes.'}
+          : hasActiveStatusFilter
+            ? 'Prueba con otro estado o limpia los filtros para ver todos los retiros.'
+            : 'Todos los apartados pagados han sido entregados a sus respectivos clientes.'}
       </p>
       <div className="ent-empty-actions">
-        {hasActiveSearch ? (
-          <button type="button" className="ent-btn ent-btn-secondary" onClick={clearSearch}>
-            <X size={14} aria-hidden="true" /> Limpiar búsqueda
+        {canClearFilters ? (
+          <button type="button" className="ent-btn ent-btn-secondary" onClick={handleClearFilters}>
+            <X size={14} aria-hidden="true" /> Limpiar filtros
           </button>
         ) : (
           <button
@@ -449,9 +527,8 @@ function PendingPickupsPageContent() {
     />
   );
 
-  // Los filtros de estado y el orden se omiten a propósito: la lista es server-side (25/página),
-  // así que filtrar/ordenar en cliente solo afectaría la página visible. El endpoint ya acepta
-  // `status`/`sort` para un work unit posterior.
+  // S2: status and sort travel to the server so the whole custody dataset is filtered/sorted,
+  // not only the 25 rows of the current page.
   const toolbarContent = (
     <>
       <div className="ent-search ppk-search">
@@ -475,6 +552,34 @@ function PendingPickupsPageContent() {
           </button>
         )}
       </div>
+
+      <div className="ent-tabs ppk-status-tabs" role="group" aria-label="Filtrar retiros por estado">
+        {STATUS_FILTER_OPTIONS.map((option) => (
+          <button
+            key={option.value || 'all'}
+            type="button"
+            className={`ent-tab${statusFilter === option.value ? ' is-active' : ''}`}
+            aria-pressed={statusFilter === option.value}
+            onClick={() => handleStatusFilterChange(option.value)}
+          >
+            {option.label}
+            <span className="ent-tab-count">{statusTabCounts[option.value]}</span>
+          </button>
+        ))}
+      </div>
+
+      <select
+        className="ent-select ppk-sort-select"
+        value={sortOrder}
+        onChange={(event) => handleSortChange(event.target.value)}
+        aria-label="Ordenar retiros"
+      >
+        {SORT_OPTIONS.map((option) => (
+          <option key={option.value || 'newest'} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
 
       <span className="ent-chip is-accent ppk-results-chip">
         Resultados: {totalCount} {totalCount === 1 ? 'Pedido' : 'Pedidos'}
@@ -691,11 +796,11 @@ function PendingPickupsPageContent() {
           <span className="ent-kpi-accent" aria-hidden="true" />
           <div className="ent-kpi-body">
             <span className="ent-kpi-label">Custodias activas</span>
-            <span className="ent-kpi-value is-sm">{kpiSummary.activeCustody}</span>
+            <span className="ent-kpi-value is-sm">{activeCustodyCount}</span>
             <span className="ent-kpi-sub">
               {kpiSummary.distinctCustomers === 1
-                ? '1 cliente con retiros abiertos'
-                : `${kpiSummary.distinctCustomers} clientes con retiros abiertos`}
+                ? '1 cliente en esta página'
+                : `${kpiSummary.distinctCustomers} clientes en esta página`}
             </span>
           </div>
         </div>
@@ -703,7 +808,10 @@ function PendingPickupsPageContent() {
         <div className="ent-kpi">
           <span className="ent-kpi-accent is-warning" aria-hidden="true" />
           <div className="ent-kpi-body">
-            <span className="ent-kpi-label">Unidades por entregar</span>
+            <span className="ent-kpi-label">
+              Unidades por entregar
+              <span className="ppk-kpi-scope">Página actual</span>
+            </span>
             <span className="ent-kpi-value is-sm">{formatQuantity(kpiSummary.unitsToDeliver)} uds.</span>
             <span className="ent-kpi-sub">
               {kpiSummary.pendingLines === 1
@@ -718,10 +826,10 @@ function PendingPickupsPageContent() {
           <div className="ent-kpi-body">
             <span className="ent-kpi-label">Retiros parciales</span>
             <span className="ent-kpi-value is-sm">
-              {kpiSummary.partialPickups === 0 ? '0 parciales' : kpiSummary.partialPickups}
+              {partialPickupsCount === 0 ? '0 parciales' : partialPickupsCount}
             </span>
             <span className="ent-kpi-sub">
-              {kpiSummary.partialPickups === 0
+              {partialPickupsCount === 0
                 ? 'Sin entregas parciales registradas'
                 : 'Facturas con retiro parcial en curso'}
             </span>
@@ -731,7 +839,10 @@ function PendingPickupsPageContent() {
         <div className="ent-kpi">
           <span className="ent-kpi-accent is-success" aria-hidden="true" />
           <div className="ent-kpi-body">
-            <span className="ent-kpi-label">Valor en custodia</span>
+            <span className="ent-kpi-label">
+              Valor en custodia
+              <span className="ppk-kpi-scope">Página actual</span>
+            </span>
             <span
               className="ent-kpi-value is-sm"
               title={`Valor pendiente en ${localLabel}${isDual ? ` y ${primaryLabel}` : ''}`}
