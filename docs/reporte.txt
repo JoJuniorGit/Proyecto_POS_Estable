@@ -19762,6 +19762,10 @@ A5. EditSaleDialog: rediseno de alto contraste (cabecera contextual, buscador
     con popup, tabla adaptativa, stepper editable con QuantityInputBehavior,
     resumen Nuevo Total/Abonado/Saldo Restante, pie fijo y Ctrl+Enter/Esc).
 
+A7. Catalogo (InventoryView): header con badge/titulo/subtitulo y hamburguesa,
+    toolbar estandar, busqueda 340 con clear, combos #94A3B8, tabla con
+    cabeceras 44/filas 56, empty state data-driven y footer fusionado.
+
 B. EVIDENCIA
 B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errors.
 B2. Web: npm test 843/843; npm run build OK.

@@ -13,7 +13,11 @@
              d:DesignHeight="700" d:DesignWidth="900">
 
     <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/Desktop.Client;component/Styles/EnterpriseTableSystem.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <helpers:BindingProxy x:Key="Proxy" Data="{Binding}" />
         <Style x:Key="LocalExpectedAutomationStyle" TargetType="TextBlock">
             <Style.Triggers>
@@ -99,12 +103,14 @@
             <Setter Property="Padding" Value="12,10"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
         </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
         <!-- Scroll general de la sección: la lista de movimientos ya no scrollea dentro de la
              grilla; el encabezado, KPIs, pestañas, tarjetas y filas comparten un único scroll. -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="MainScrollViewer"
+                      VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       HorizontalContentAlignment="Stretch"
                       Focusable="False">
@@ -964,6 +970,7 @@
 
                         <controls:PerformantDataGrid Grid.Row="1" ItemsSource="{Binding OrderedTransactions}"
                                   AutomationProperties.AutomationId="CashDrawer_MovementsGrid"
+                                  PreviewMouseWheel="MovementsGrid_PreviewMouseWheel"
                                   AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
                                   SelectionUnit="FullRow" SelectionMode="Single"
                                   HeadersVisibility="Column"
@@ -1136,41 +1143,108 @@
                                        Foreground="#94A3B8" Margin="0,6,0,0"/>
                         </StackPanel>
 
-                        <!-- Paginador integrado en la base de la tarjeta (25 movimientos por pagina). -->
-                        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"
-                                CornerRadius="0,0,12,12" Padding="16,10">
+                        <!-- Paginador avanzado integrado en la base de la tarjeta (25 movimientos por pagina). -->
+                        <Border Grid.Row="2"
+                                Background="#F1F5F9"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="0,1.5,0,0"
+                                CornerRadius="0,0,12,12"
+                                Padding="20,12"
+                                AutomationProperties.AutomationId="CashDrawer_Pagination">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock Grid.Column="0" Text="{Binding PaginationSummary}"
-                                           VerticalAlignment="Center" FontSize="12" Foreground="#64748B"/>
+                                <TextBlock Grid.Column="0" Style="{StaticResource EnterprisePaginationCountTextStyle}">
+                                    <Run Text="Mostrando "/>
+                                    <Run Text="{Binding VisibleCount, Mode=OneWay}" FontWeight="Bold"/>
+                                    <Run Text=" de "/>
+                                    <Run Text="{Binding TotalCount, Mode=OneWay}" FontWeight="Bold"/>
+                                    <Run Text=" movimientos · Página "/>
+                                    <Run Text="{Binding CurrentPage, Mode=OneWay}" FontWeight="Bold"/>
+                                    <Run Text=" de "/>
+                                    <Run Text="{Binding TotalPages, Mode=OneWay}" FontWeight="Bold"/>
+                                </TextBlock>
 
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Command="{Binding PreviousPageCommand}"
-                                            AutomationProperties.AutomationId="CashDrawer_PreviousPageButton"
-                                            Style="{DynamicResource MaterialDesignOutlinedButton}"
-                                            Height="32" Padding="10,0" Margin="0,0,6,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Anterior" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                        </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Command="{Binding FirstPageCommand}"
+                                            IsEnabled="{Binding CanGoFirst}"
+                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                            Margin="0,0,4,0" ToolTip="Primera Página">
+                                        <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
                                     </Button>
 
-                                    <TextBlock Text="{Binding CurrentPageDisplay}"
-                                               VerticalAlignment="Center" FontSize="12" FontWeight="Bold"
-                                               Margin="8,0" Foreground="#334155"/>
+                                    <Button Command="{Binding PreviousPageCommand}"
+                                            IsEnabled="{Binding CanGoPrevious}"
+                                            AutomationProperties.AutomationId="CashDrawer_PreviousPageButton"
+                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                            Margin="0,0,6,0" ToolTip="Página Anterior">
+                                        <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
+                                    </Button>
+
+                                    <ItemsControl ItemsSource="{Binding PageNumbers}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding PageNumber}"
+                                                        Content="{Binding PageNumber}"
+                                                        MinWidth="34" Padding="6,0" Margin="2,0">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource EnterprisePagerNumberButtonStyle}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Background" Value="#6D28D9"/>
+                                                                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                    <Setter Property="FontWeight" Value="Bold"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
 
                                     <Button Command="{Binding NextPageCommand}"
+                                            IsEnabled="{Binding CanGoNext}"
                                             AutomationProperties.AutomationId="CashDrawer_NextPageButton"
-                                            Style="{DynamicResource MaterialDesignOutlinedButton}"
-                                            Height="32" Padding="10,0" Margin="6,0,0,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="Siguiente" VerticalAlignment="Center" Margin="0,0,2,0"/>
-                                            <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16" VerticalAlignment="Center"/>
-                                        </StackPanel>
+                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                            Margin="6,0,4,0" ToolTip="Página Siguiente">
+                                        <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
+                                    </Button>
+
+                                    <Button Command="{Binding LastPageCommand}"
+                                            IsEnabled="{Binding CanGoLast}"
+                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                            Margin="0,0,10,0" ToolTip="Última Página">
+                                        <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
+                                    </Button>
+
+                                    <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,10,0"/>
+
+                                    <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
+                                               Margin="0,0,6,0" Foreground="#334155"/>
+                                    <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="CashDrawer_TargetPage"
+                                             Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                             Width="50" Height="30" Margin="0,0,6,0">
+                                        <TextBox.InputBindings>
+                                            <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
+                                        </TextBox.InputBindings>
+                                    </TextBox>
+                                    <Button Command="{Binding SubmitGoToPageCommand}"
+                                            Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                            ToolTip="Ir a la página especificada">
+                                        <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
                                     </Button>
                                 </StackPanel>
                             </Grid>

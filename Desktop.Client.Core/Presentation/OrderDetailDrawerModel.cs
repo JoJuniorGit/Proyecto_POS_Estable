@@ -56,6 +56,9 @@ public sealed class OrderDetailDrawerModel
     public bool ShowPaymentsSection { get; init; }
 
     public bool IsDualCurrency { get; init; }
+    public bool ShowRateRow { get; init; } = true;
+    public string? SummaryLabel { get; init; }
+    public string? SummaryValue { get; init; }
     public string RateLabel { get; init; } = "Tasa aplicada";
     public string RateFormatted { get; init; } = string.Empty;
     public string SecondaryTotalLabel { get; init; } = "Total equivalente";
@@ -73,6 +76,7 @@ public sealed class OrderDetailDrawerModel
     public bool HasItems => Items.Count > 0;
     public bool HasPayments => Payments.Count > 0;
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+    public bool HasSummary => !string.IsNullOrWhiteSpace(SummaryLabel);
 }
 
 /// <summary>
@@ -164,6 +168,39 @@ public static class OrderDetailProjection
             SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(sale.EffectiveTotalUSD),
             PrimaryTotalLabel = "Total estimado",
             PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(sale.TotalBsS)
+        };
+    }
+
+    public static OrderDetailDrawerModel FromPendingPickup(PendingPickupClientDto pickup)
+    {
+        ArgumentNullException.ThrowIfNull(pickup);
+
+        return new OrderDetailDrawerModel
+        {
+            Title = pickup.InvoiceNumber.HasValue
+                ? $"Factura N° {FormatInvoiceNumber(pickup.InvoiceNumber)}"
+                : $"Pedido #{pickup.SaleId}",
+            Subtitle = $"Pagado: {pickup.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
+            StatusLabel = pickup.DetailStatusLabel,
+            StatusTone = pickup.IsPartiallyDelivered
+                ? OrderDetailStatusTone.Info
+                : OrderDetailStatusTone.Warning,
+            CustomerName = FirstNonEmpty(pickup.CustomerName, "Consumidor Final"),
+            CustomerDocument = string.IsNullOrWhiteSpace(pickup.CustomerCedula)
+                ? null
+                : pickup.CustomerCedula.Trim(),
+            OperatorLabel = "TELÉFONO",
+            OperatorName = pickup.CustomerPhoneDisplay,
+            ShowPaymentsSection = false,
+            IsDualCurrency = !CurrencyDisplay.IsSingle,
+            ShowRateRow = false,
+            SummaryLabel = "Pendiente por entregar",
+            SummaryValue = pickup.PendingItemsCompactLabel,
+            RateFormatted = string.Empty,
+            SecondaryTotalLabel = "Total equivalente",
+            SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(pickup.PendingValueUSD),
+            PrimaryTotalLabel = "Valor en Custodia",
+            PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(pickup.PendingValueBsS)
         };
     }
 

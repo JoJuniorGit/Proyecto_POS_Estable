@@ -6,12 +6,12 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
         xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
+        xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         Title="Editar Productos del Pedido"
-        Width="780" MinWidth="720" MaxHeight="760"
-        SizeToContent="Height"
+        MinWidth="900" MinHeight="640"
         WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize"
+        ResizeMode="CanResize"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -26,6 +26,10 @@
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
+        <converters:LocalAmountConverter x:Key="LocalAmountConverter"/>
+        <converters:PrimaryAmountConverter x:Key="PrimaryAmountConverter"/>
+        <converters:DualOnlyVisibilityConverter x:Key="DualOnlyVisibilityConverter"/>
 
         <DropShadowEffect x:Key="EditCardShadow" Color="#0F172A" BlurRadius="26"
                           Opacity="0.16" ShadowDepth="2" Direction="270"/>
@@ -106,8 +110,9 @@
         </Style>
 
         <Style x:Key="EditThinScrollBarStyle" TargetType="ScrollBar">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="MinWidth" Value="8"/>
+            <Setter Property="Margin" Value="0,4,2,4"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -265,8 +270,10 @@
                         <Border x:Name="SecondaryBorder" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}"
                                 CornerRadius="8">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -292,8 +299,10 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="PrimaryBorder" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
                                 CornerRadius="8">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -343,10 +352,10 @@
                                        Foreground="#0F172A" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"/>
                             <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
-                                    CornerRadius="999" Padding="10,2" Margin="10,0,0,0"
+                                    Height="22" CornerRadius="11" Padding="10,0" Margin="10,0,0,0"
                                     VerticalAlignment="Center">
                                 <TextBlock Text="En espera" FontSize="11.5" FontWeight="Bold"
-                                           Foreground="#4C1D95"/>
+                                           Foreground="#4C1D95" VerticalAlignment="Center"/>
                             </Border>
                         </StackPanel>
                         <TextBlock Text="{Binding Subheader}" FontSize="12.5" FontWeight="SemiBold"
@@ -364,13 +373,11 @@
             </Border>
 
             <!-- CUERPO -->
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-            <Grid Margin="24,16,24,0">
+            <Grid Grid.Row="1" Margin="24,16,24,16">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <!-- BANDA 2A: BUSCADOR -->
@@ -385,46 +392,58 @@
                                FontSize="12" Foreground="#475569" VerticalAlignment="Center"/>
                 </Grid>
 
-                <Border x:Name="SearchFrame" Grid.Row="1" Style="{StaticResource EditSearchFrameStyle}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
-                                                 Foreground="#334155" VerticalAlignment="Center"
-                                                 Margin="12,0,4,0"/>
-                        <Grid Grid.Column="1">
-                            <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     AutomationProperties.AutomationId="EditSale_SearchInput"
-                                     BorderThickness="0" Background="Transparent"
-                                     VerticalContentAlignment="Center" FontSize="14"
-                                     Foreground="#0F172A" Padding="6,0,4,0"/>
-                            <TextBlock Text="Buscar producto por nombre o código (SKU)..."
-                                       IsHitTestVisible="False" FontSize="14" Foreground="#475569"
-                                       VerticalAlignment="Center" Margin="6,0,0,0">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SearchText}" Value="">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding SearchText}" Value="{x:Null}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                <StackPanel Grid.Row="1">
+                    <Border x:Name="SearchFrame" Style="{StaticResource EditSearchFrameStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                     Foreground="#334155" VerticalAlignment="Center"
+                                                     Margin="12,0,4,0"/>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="SearchTextBox"
+                                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="EditSale_SearchInput"
+                                         BorderThickness="0" Background="Transparent"
+                                         FocusVisualStyle="{x:Null}"
+                                         materialDesign:TextFieldAssist.DecorationVisibility="Collapsed"
+                                         materialDesign:TextFieldAssist.UnderlineBrush="Transparent"
+                                         PreviewKeyDown="SearchTextBox_PreviewKeyDown"
+                                         VerticalContentAlignment="Center" FontSize="14"
+                                         Foreground="#0F172A" Padding="6,0,4,0"/>
+                                <TextBlock Text="Buscar producto por nombre o código (SKU)..."
+                                           IsHitTestVisible="False" FontSize="14" Foreground="#475569"
+                                           VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SearchText}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding SearchText}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <Button Grid.Column="2" Content="×" Command="{Binding ClearSearchCommand}"
+                                    Style="{StaticResource EditClearButtonStyle}"
+                                    Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}}"
+                                    ToolTip="Limpiar búsqueda" Margin="0,0,6,0"/>
                         </Grid>
-                        <Button Grid.Column="2" Content="×" Command="{Binding ClearSearchCommand}"
-                                Style="{StaticResource EditClearButtonStyle}"
-                                Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}}"
-                                ToolTip="Limpiar búsqueda" Margin="0,0,6,0"/>
-                    </Grid>
-                </Border>
+                    </Border>
+                    <TextBlock Text="{Binding SearchNotFoundMessage}"
+                               FontSize="12" FontWeight="SemiBold" Foreground="#B91C1C"
+                               Margin="4,6,0,0"
+                               AutomationProperties.AutomationId="EditSale_SearchNotFound"
+                               Visibility="{Binding HasSearchNotFound, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
 
                 <Popup IsOpen="{Binding IsSuggestionsOpen}" StaysOpen="False"
                        PlacementTarget="{Binding ElementName=SearchFrame}" Placement="Bottom"
@@ -433,24 +452,41 @@
                             CornerRadius="10" Effect="{StaticResource EditPopupShadow}"
                             Width="{Binding ElementName=SearchFrame, Path=ActualWidth}"
                             MaxHeight="260">
-                        <ListBox ItemsSource="{Binding Suggestions}"
+                        <ListBox x:Name="LstSuggestions"
+                                 ItemsSource="{Binding Suggestions}"
                                  SelectedItem="{Binding SelectedSuggestion}"
-                                 SelectionChanged="LstSuggestions_SelectionChanged"
+                                 PreviewMouseLeftButtonUp="LstSuggestions_PreviewMouseLeftButtonUp"
                                  BorderThickness="0" Background="Transparent"
                                  ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem"
-                                       BasedOn="{StaticResource MaterialDesignListBoxItem}">
+                                <Style TargetType="ListBoxItem">
                                     <Setter Property="Padding" Value="0"/>
                                     <Setter Property="Height" Value="52"/>
+                                    <Setter Property="Background" Value="Transparent"/>
                                     <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#F5F3FF"/>
-                                        </Trigger>
-                                    </Style.Triggers>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="ItemBorder"
+                                                        Background="{TemplateBinding Background}"
+                                                        SnapsToDevicePixels="True">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                      VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ItemBorder" Property="Background" Value="#F5F3FF"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="ItemBorder" Property="Background" Value="#EDE9FE"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
@@ -470,8 +506,8 @@
                                                 <TextBlock Text="{Binding SKU, StringFormat='SKU: {0}'}"
                                                            FontSize="11.5" Foreground="#475569"
                                                            VerticalAlignment="Center"/>
-                                                <Border CornerRadius="999"
-                                                        Padding="6,1" Margin="8,0,0,0"
+                                                <Border Height="20" CornerRadius="10"
+                                                        Padding="8,0" Margin="8,0,0,0"
                                                         VerticalAlignment="Center">
                                                     <Border.Style>
                                                         <Style TargetType="Border">
@@ -529,7 +565,7 @@
                                                        HorizontalAlignment="Right" FontSize="11"
                                                        Foreground="#475569" Typography.NumeralAlignment="Tabular"
                                                        Margin="0,2,0,0"/>
-                                            <Border Background="#EDE9FE" CornerRadius="999" Padding="8,2"
+                                            <Border Background="#EDE9FE" Height="22" CornerRadius="11" Padding="9,0"
                                                     HorizontalAlignment="Right" Margin="0,4,0,0">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
@@ -554,11 +590,12 @@
                 </Popup>
 
                 <!-- BANDA 2B: TABLA DE PRODUCTOS -->
-                <Border Grid.Row="2" Margin="0,16,0,0" Background="#FFFFFF" BorderBrush="#CBD5E1"
-                        BorderThickness="1" CornerRadius="12" MinHeight="130" MaxHeight="280"
+                <Border Grid.Row="2" Margin="0,14,0,0" Background="#FFFFFF" BorderBrush="#CBD5E1"
+                        BorderThickness="1" CornerRadius="12" MinHeight="200"
                         ClipToBounds="True">
                     <Grid>
-                        <DataGrid ItemsSource="{Binding Items}" AutoGenerateColumns="False"
+                        <DataGrid x:Name="ItemsDataGrid"
+                                  ItemsSource="{Binding Items}" AutoGenerateColumns="False"
                                   CanUserAddRows="False" CanUserDeleteRows="False"
                                   CanUserReorderColumns="False" CanUserResizeRows="False"
                                   CanUserSortColumns="False" SelectionMode="Single"
@@ -586,13 +623,29 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding ProductName}"/>
                                                 <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="StackPanel">
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding DisplaySubtitle}" Value=""/>
+                                                                        <Condition Binding="{Binding IsNew}" Value="False"/>
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </StackPanel.Style>
                                                     <TextBlock Text="{Binding DisplaySubtitle}" FontSize="12"
-                                                               Foreground="#475569" VerticalAlignment="Center"/>
-                                                    <Border Background="#EDE9FE" CornerRadius="999"
-                                                            Padding="6,1" Margin="8,0,0,0"
+                                                               Foreground="#475569" VerticalAlignment="Center"
+                                                               Visibility="{Binding DisplaySubtitle, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                                    <Border Background="#EDE9FE" Height="20" CornerRadius="10"
+                                                            Padding="8,0" Margin="8,0,0,0"
+                                                            VerticalAlignment="Center"
                                                             Visibility="{Binding IsNew, Converter={StaticResource BooleanToVisibilityConverter}}">
                                                         <TextBlock Text="Nuevo" FontSize="10.5"
-                                                                   FontWeight="Bold" Foreground="#5B21B6"/>
+                                                                   FontWeight="Bold" Foreground="#5B21B6"
+                                                                   VerticalAlignment="Center"/>
                                                     </Border>
                                                 </StackPanel>
                                             </StackPanel>
@@ -600,7 +653,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="CANT." Width="136"
+                                <DataGridTemplateColumn Header="CANT." Width="148"
                                                         HeaderStyle="{StaticResource EditCenterHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -631,7 +684,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="P. UNIT." Width="128"
+                                <DataGridTemplateColumn Header="P. UNIT." Width="155"
                                                         HeaderStyle="{StaticResource EditRightHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -645,7 +698,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="SUBTOTAL" Width="136"
+                                <DataGridTemplateColumn Header="SUBTOTAL" Width="165"
                                                         HeaderStyle="{StaticResource EditRightHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -665,7 +718,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="ACCIÓN" Width="64"
+                                <DataGridTemplateColumn Header="ACCIÓN" Width="76"
                                                         HeaderStyle="{StaticResource EditCenterHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -710,7 +763,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="NUEVO TOTAL" FontSize="11.5" FontWeight="Bold"
                                            Foreground="#475569" VerticalAlignment="Center"/>
-                                <Border CornerRadius="999" Padding="8,1"
+                                <Border Height="22" CornerRadius="11" Padding="9,0"
                                         Margin="8,0,0,0" VerticalAlignment="Center"
                                         Visibility="{Binding HasTotalDelta, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <Border.Style>
@@ -786,7 +839,7 @@
 
                         <Rectangle Grid.Column="3" Fill="#CBD5E1"/>
 
-                        <Border Grid.Column="4" Padding="16,14">
+                        <Border Grid.Column="4" Padding="16,14" Margin="0" CornerRadius="0,11,11,0">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="#F5F3FF"/>
@@ -846,7 +899,6 @@
                     </Grid>
                 </Border>
             </Grid>
-            </ScrollViewer>
 
             <!-- BANDA 3: PIE FIJO -->
             <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0"
@@ -863,10 +915,12 @@
                                        FontWeight="SemiBold" Foreground="#334155"
                                        VerticalAlignment="Center"/>
                             <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
-                                    CornerRadius="999" Padding="10,2" Margin="10,0,0,0"
+                                    Height="22" CornerRadius="11" Padding="10,0" Margin="10,0,0,0"
+                                    VerticalAlignment="Center"
                                     Visibility="{Binding IsDirty, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <TextBlock Text="Cambios sin guardar" FontSize="11.5"
-                                           FontWeight="Bold" Foreground="#4C1D95"/>
+                                           FontWeight="Bold" Foreground="#4C1D95"
+                                           VerticalAlignment="Center"/>
                             </Border>
                         </StackPanel>
                         <TextBlock Text="{Binding ValidationMessage}" FontSize="12"
@@ -878,12 +932,16 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="Cancelar" Command="{Binding CloseCommand}"
                                 Style="{StaticResource EditSecondaryButtonStyle}"
+                                MinWidth="112" Height="42" Padding="22,0"
+                                HorizontalContentAlignment="Center"
                                 Margin="0,0,10,0"/>
                         <Button Command="{Binding SaveCommand}"
-                                Style="{StaticResource EditPrimaryButtonStyle}">
+                                Style="{StaticResource EditPrimaryButtonStyle}"
+                                MinWidth="185" Height="42" Padding="22,0"
+                                HorizontalContentAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ContentSave" Width="17" Height="17"
-                                                         VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                         VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <TextBlock Text="Guardar Cambios" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>

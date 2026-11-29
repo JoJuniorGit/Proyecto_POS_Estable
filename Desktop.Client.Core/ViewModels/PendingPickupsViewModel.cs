@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Core.Common;
+using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -37,6 +39,18 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     [ObservableProperty]
     private PickupSortOption _selectedSortOption;
 
+    [ObservableProperty]
+    private bool _isDetailOpen;
+
+    [ObservableProperty]
+    private PendingPickupClientDto? _detailPickup;
+
+    [ObservableProperty]
+    private OrderDetailDrawerModel? _detailModel;
+
+    [ObservableProperty]
+    private bool _isPhoneCopied;
+
     public event Action<string>? RequestClipboardCopy;
 
     private const int SearchDebounceMilliseconds = 300;
@@ -45,6 +59,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private int? _reloadPage;
     private bool _suppressFilterReload;
     private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _copyFeedbackCts;
     private int _allMatchCount;
     private int _notPickedUpMatchCount;
     private int _partialMatchCount;
@@ -98,6 +113,10 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         : $"{DistinctCustomersCount} clientes con retiros abiertos";
 
     public decimal UnitsToDeliver => Pickups.Sum(p => p.PendingUnits);
+
+    public string UnitsToDeliverDisplay => $"{UnitsToDeliver.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
+
+    public bool IsDualCurrency => !CurrencyDisplay.IsSingle;
 
     public string UnitsToDeliverSubtitle
     {
@@ -156,7 +175,9 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         OnPropertyChanged(nameof(DistinctCustomersCount));
         OnPropertyChanged(nameof(ActiveCustodySubtitle));
         OnPropertyChanged(nameof(UnitsToDeliver));
+        OnPropertyChanged(nameof(UnitsToDeliverDisplay));
         OnPropertyChanged(nameof(UnitsToDeliverSubtitle));
+        OnPropertyChanged(nameof(IsDualCurrency));
         OnPropertyChanged(nameof(PartialPickupsCount));
         OnPropertyChanged(nameof(PartialPickupsValue));
         OnPropertyChanged(nameof(PartialPickupsSubtitle));
@@ -208,6 +229,180 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     {
         NotifyPresentationChanged();
         NotifyPaginationBusyChanged();
+        NotifyDetailNavigation();
+    }
+
+    partial void OnDetailPickupChanged(PendingPickupClientDto? value)
+    {
+        DetailModel = value is null ? null : OrderDetailProjection.FromPendingPickup(value);
+        CancelCopyFeedback();
+        IsPhoneCopied = false;
+        NotifyDetailNavigation();
+    }
+
+    private (int Index, PendingPickupClientDto? Previous, PendingPickupClientDto? Next) ResolveDetailNeighbors()
+    {
+        if (DetailPickup is null || FilteredPickups.Count == 0)
+        {
+            return (-1, null, null);
+        }
+
+        int index = -1;
+        for (int i = 0; i < FilteredPickups.Count; i++)
+        {
+            if (FilteredPickups[i].SaleId == DetailPickup.SaleId)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            return (-1, null, null);
+        }
+
+        var prev = index > 0 ? FilteredPickups[index - 1] : null;
+        var next = index + 1 < FilteredPickups.Count ? FilteredPickups[index + 1] : null;
+        return (index, prev, next);
+    }
+
+    public bool CanGoPreviousDetail => ResolveDetailNeighbors().Previous is not null;
+
+    public bool CanGoNextDetail => ResolveDetailNeighbors().Next is not null;
+
+    private bool CanActOnDetail => DetailPickup is not null && !IsLoading;
+
+    private bool CanCopyDetailPhone => DetailPickup?.HasCustomerPhone == true;
+
+    private void NotifyDetailNavigation()
+    {
+        OnPropertyChanged(nameof(CanGoPreviousDetail));
+        OnPropertyChanged(nameof(CanGoNextDetail));
+        PreviousDetailCommand.NotifyCanExecuteChanged();
+        NextDetailCommand.NotifyCanExecuteChanged();
+        DetailPartialDeliveryCommand.NotifyCanExecuteChanged();
+        DetailDeliverAllCommand.NotifyCanExecuteChanged();
+        CopyDetailPhoneCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ReconcileDetailAfterReload()
+    {
+        if (!IsDetailOpen || DetailPickup is null)
+        {
+            return;
+        }
+
+        var refreshed = FilteredPickups.FirstOrDefault(p => p.SaleId == DetailPickup.SaleId);
+        if (refreshed is null)
+        {
+            CloseDetail();
+            return;
+        }
+
+        SelectedCustody = refreshed;
+        DetailPickup = refreshed;
+    }
+
+    [RelayCommand]
+    private void OpenDetail(PendingPickupClientDto? pickup)
+    {
+        if (pickup is null) return;
+        SelectedCustody = pickup;
+        DetailPickup = pickup;
+        IsDetailOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        IsDetailOpen = false;
+        DetailPickup = null;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoPreviousDetail))]
+    private void PreviousDetail()
+    {
+        var (_, previous, _) = ResolveDetailNeighbors();
+        if (previous is not null)
+        {
+            SelectedCustody = previous;
+            DetailPickup = previous;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoNextDetail))]
+    private void NextDetail()
+    {
+        var (_, _, next) = ResolveDetailNeighbors();
+        if (next is not null)
+        {
+            SelectedCustody = next;
+            DetailPickup = next;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnDetail))]
+    private async Task DetailPartialDeliveryAsync()
+    {
+        if (DetailPickup is null) return;
+        await ConfirmPickupAsync(DetailPickup);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnDetail))]
+    private async Task DetailDeliverAllAsync()
+    {
+        if (DetailPickup is null) return;
+        await DeliverAllAsync(DetailPickup);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCopyDetailPhone))]
+    private void CopyDetailPhone()
+    {
+        var phone = DetailPickup?.CustomerPhone;
+        if (string.IsNullOrWhiteSpace(phone)) return;
+
+        RequestClipboardCopy?.Invoke(phone.Trim());
+        TriggerCopyFeedback();
+    }
+
+    [RelayCommand]
+    private void CopyPickupPhone(PendingPickupClientDto? pickup)
+    {
+        var phone = pickup?.CustomerPhone;
+        if (!string.IsNullOrWhiteSpace(phone))
+        {
+            RequestClipboardCopy?.Invoke(phone.Trim());
+        }
+    }
+
+    private void TriggerCopyFeedback()
+    {
+        CancelCopyFeedback();
+        var cts = new CancellationTokenSource();
+        _copyFeedbackCts = cts;
+        IsPhoneCopied = true;
+        _ = ResetCopyFeedbackAsync(cts.Token);
+    }
+
+    private async Task ResetCopyFeedbackAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(2000, token);
+            if (!token.IsCancellationRequested)
+            {
+                IsPhoneCopied = false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void CancelCopyFeedback()
+    {
+        CancelSearchSource(Interlocked.Exchange(ref _copyFeedbackCts, null));
     }
 
     [RelayCommand]
@@ -327,6 +522,8 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             ? FilteredPickups.FirstOrDefault(p => p.SaleId == selectedSaleId.Value)
                 ?? FilteredPickups.FirstOrDefault()
             : FilteredPickups.FirstOrDefault();
+
+        ReconcileDetailAfterReload();
     }
 
     private string? BuildSearchFilter() =>
@@ -527,6 +724,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             {
             }
 
+            CancelCopyFeedback();
             Pickups.Clear();
             FilteredPickups.Clear();
         }

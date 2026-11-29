@@ -188,16 +188,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Column: Items & Search -->
-            <Border Grid.Column="0" 
-                    Background="#FFFFFF" 
-                    BorderBrush="#E2E8F0" 
-                    BorderThickness="1" 
-                    CornerRadius="10" 
-                    Margin="12,12,6,12" 
-                    Padding="14">
-                <Border.Effect>
-                    <DropShadowEffect Color="#64748B" BlurRadius="8" Direction="270" ShadowDepth="1" Opacity="0.06"/>
-                </Border.Effect>
+            <Border Grid.Column="0" Style="{StaticResource EnterpriseTableCardStyle}" Margin="12,12,6,12" Padding="14">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -206,12 +197,7 @@
 
                 <!-- Header: Search -->
                 <Grid Margin="0,0,0,10">
-                    <Border Background="#F1F5F9"
-                            BorderBrush="#E2E8F0"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Height="46"
-                            Padding="12,0">
+                    <Border Style="{StaticResource EnterpriseSearchFrameStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -219,45 +205,56 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <materialDesign:PackIcon Grid.Column="0" 
-                                                     Kind="Magnify" 
-                                                     Width="20" Height="20" 
-                                                     Foreground="#64748B" 
-                                                     VerticalAlignment="Center" 
-                                                     Margin="0,0,8,0"/>
+                            <materialDesign:PackIcon Grid.Column="0"
+                                                     Kind="Magnify"
+                                                     Width="16" Height="16"
+                                                     Foreground="#334155"
+                                                     VerticalAlignment="Center"
+                                                     Margin="12,0,4,0"/>
 
-                            <TextBox Grid.Column="1"
-                                     x:Name="SearchInput"
-                                     AutomationProperties.AutomationId="Pos_SearchInput"
-                                     Tag="PosSearchBox"
-                                     materialDesign:HintAssist.Hint="Ingrese el producto deseado o escanee código"
-                                     materialDesign:HintAssist.Foreground="#64748B"
-                                     materialDesign:TextFieldAssist.HasClearButton="True"
-                                     materialDesign:TextFieldAssist.UnderlineBrush="Transparent"
-                                     BorderThickness="0"
-                                     Background="Transparent"
-                                     VerticalContentAlignment="Center"
-                                     FontSize="14"
-                                     Foreground="#1E293B"
-                                     Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-                                <i:Interaction.Behaviors>
-                                    <behaviors:SearchKeyboardBehavior TargetListBox="{Binding ElementName=SuggestionsList}"
-                                                                      EnterCommand="{Binding AddSelectedSuggestionCommand}" />
-                                </i:Interaction.Behaviors>
-                                <i:Interaction.Triggers>
-                                    <i:EventTrigger EventName="GotFocus">
-                                        <i:InvokeCommandAction Command="{Binding SearchGotFocusCommand}" />
-                                    </i:EventTrigger>
-                                </i:Interaction.Triggers>
-                            </TextBox>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="SearchInput"
+                                         AutomationProperties.AutomationId="Pos_SearchInput"
+                                         Tag="PosSearchBox"
+                                         Style="{StaticResource EnterpriseSearchTextBoxStyle}"
+                                         Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                    <i:Interaction.Behaviors>
+                                        <behaviors:SearchKeyboardBehavior TargetListBox="{Binding ElementName=SuggestionsList}"
+                                                                          EnterCommand="{Binding AddSelectedSuggestionCommand}" />
+                                    </i:Interaction.Behaviors>
+                                    <i:Interaction.Triggers>
+                                        <i:EventTrigger EventName="GotFocus">
+                                            <i:InvokeCommandAction Command="{Binding SearchGotFocusCommand}" />
+                                        </i:EventTrigger>
+                                    </i:Interaction.Triggers>
+                                </TextBox>
+                                <TextBlock Text="Ingrese el producto deseado o escanee código"
+                                           IsHitTestVisible="False"
+                                           FontSize="13.5" Foreground="#475569"
+                                           VerticalAlignment="Center" Margin="10,0,0,0"
+                                           TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SearchText}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding SearchText}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
 
-                            <materialDesign:PackIcon Grid.Column="2" 
-                                                     Kind="BarcodeScan" 
-                                                     Width="20" Height="20" 
-                                                     Foreground="#94A3B8" 
-                                                     VerticalAlignment="Center" 
-                                                     Margin="8,0,0,0"
-                                                     ToolTip="Listo para lector de código de barras"/>
+                            <Button Grid.Column="2" Content="×"
+                                    Command="{Binding ClearSearchCommand}"
+                                    Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                    Width="28" Height="28" Margin="4,0,4,0"
+                                    Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}}"
+                                    ToolTip="Limpiar búsqueda"/>
                         </Grid>
                     </Border>
 
@@ -366,12 +363,19 @@
                     <StackPanel VerticalAlignment="Center" 
                                 HorizontalAlignment="Center"
                                 Visibility="{Binding Cart.IsEmpty, Converter={StaticResource BoolToVis}}">
-                        <materialDesign:PackIcon Kind="CartOff" Width="64" Height="64" Foreground="Gray" HorizontalAlignment="Center" Margin="0,0,0,10"/>
-                        <TextBlock Text="Carrito vacío" Style="{DynamicResource MaterialDesignHeadline5TextBlock}" Foreground="Gray" HorizontalAlignment="Center"/>
-                        <Button Content="Buscar producto (F2)" 
+                        <materialDesign:PackIcon Kind="CartOff" Width="48" Height="48"
+                                                 Foreground="#64748B" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Carrito vacío"
+                                   Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                                   Margin="0,12,0,0"/>
+                        <TextBlock Text="Escanea un código o busca un producto para comenzar."
+                                   Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"
+                                   Margin="0,4,0,0"/>
+                        <Button Content="Buscar producto (F2)"
                                 Click="FocusSearch_Click"
-                                Style="{DynamicResource MaterialDesignFlatButton}" 
-                                Margin="0,10,0,0"/> 
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="32" Padding="14,0"
+                                HorizontalAlignment="Center" Margin="0,12,0,0"/>
                     </StackPanel>
 
                     <!-- Order Table -->
@@ -383,6 +387,12 @@
                               CanUserAddRows="False"
                               GridLinesVisibility="Horizontal"
                               HeadersVisibility="Column"
+                              ColumnHeaderHeight="44"
+                              RowHeight="56"
+                              HorizontalGridLinesBrush="#E2E8F0"
+                              ColumnHeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}"
+                              RowStyle="{StaticResource EnterpriseTableRowStyle}"
+                              CellStyle="{StaticResource EnterpriseTableCellStyle}"
                               VirtualizingStackPanel.IsVirtualizing="True"
                               VirtualizingStackPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel"
@@ -413,7 +423,7 @@
                         </DataGrid.Style>
 
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Producto" Width="3*" MinWidth="100">
+                            <DataGridTemplateColumn Header="PRODUCTO" Width="3*" MinWidth="100">
                                 <DataGridTemplateColumn.HeaderTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
@@ -443,16 +453,14 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             
-                            <DataGridTemplateColumn Header="Cant." Width="*" MinWidth="104">
+                            <DataGridTemplateColumn Header="CANT." Width="*" MinWidth="104">
                                 <DataGridTemplateColumn.HeaderTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.HeaderTemplate>
                                 <DataGridTemplateColumn.HeaderStyle>
-                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-                                        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-                                    </Style>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
                                 </DataGridTemplateColumn.HeaderStyle>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -520,16 +528,14 @@
                                 </DataGridTemplateColumn.CellEditingTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Precio" IsReadOnly="True" Width="2*" MinWidth="90">
+                            <DataGridTemplateColumn Header="PRECIO" IsReadOnly="True" Width="2*" MinWidth="90">
                                 <DataGridTemplateColumn.HeaderTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.HeaderTemplate>
                                 <DataGridTemplateColumn.HeaderStyle>
-                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-                                        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-                                    </Style>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
                                 </DataGridTemplateColumn.HeaderStyle>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -546,16 +552,14 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Total" IsReadOnly="True" Width="2*" MinWidth="90">
+                            <DataGridTemplateColumn Header="TOTAL" IsReadOnly="True" Width="2*" MinWidth="90">
                                 <DataGridTemplateColumn.HeaderTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.HeaderTemplate>
                                 <DataGridTemplateColumn.HeaderStyle>
-                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-                                        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-                                    </Style>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
                                 </DataGridTemplateColumn.HeaderStyle>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -617,9 +621,6 @@
                     CornerRadius="10" 
                     Margin="6,12,12,12" 
                     Padding="18">
-                <Border.Effect>
-                    <DropShadowEffect Color="#64748B" BlurRadius="8" Direction="270" ShadowDepth="1" Opacity="0.06"/>
-                </Border.Effect>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>

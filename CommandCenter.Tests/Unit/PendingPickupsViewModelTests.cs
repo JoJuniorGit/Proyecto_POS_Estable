@@ -1029,4 +1029,115 @@ public class PendingPickupsViewModelTests
         SaleId = saleId,
         DeliveryStatus = deliveryStatus
     };
+
+    [Fact]
+    public async Task SlideOver_OpenNavigateCopyAndAutoCloseOnFullDelivery_WorksEndToEnd()
+    {
+        var first = CreatePickup(41, totalUnits: 2m);
+        var second = CreatePickup(42, totalUnits: 1m);
+        second.CustomerPhone = "0416-2582616";
+
+        _salesServiceMock
+            .SetupSequence(s => s.GetPendingPickupsPagedAsync(25, 0, null, null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto> { first, second }, 2, 2, 0))
+            .ReturnsAsync((new List<PendingPickupClientDto> { first }, 1, 1, 0));
+
+        _dialogServiceMock
+            .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
+            .ReturnsAsync((PendingPickupClientDto p) => CreateDialogResult(
+                new PartialDeliveryItemRequestDto { SaleItemId = p.Items[0].SaleItemId, Quantity = p.Items[0].PendingQuantity }));
+        _dialogServiceMock.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+
+        _salesServiceMock
+            .Setup(s => s.DeliverPartialAsync(
+                42,
+                It.IsAny<IReadOnlyList<PartialDeliveryItemRequestDto>>(),
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateReceipt(42, "Delivered"));
+
+        var vm = CreateViewModel();
+        string? copied = null;
+        vm.RequestClipboardCopy += phone => copied = phone;
+
+        await vm.EnsureLoadedAsync();
+
+        vm.OpenDetailCommand.Execute(first);
+        Assert.True(vm.IsDetailOpen);
+        Assert.False(vm.CanGoPreviousDetail);
+        Assert.True(vm.CanGoNextDetail);
+
+        vm.NextDetailCommand.Execute(null);
+        Assert.True(vm.IsDetailOpen);
+        Assert.Equal(42, vm.DetailPickup?.SaleId);
+        Assert.True(vm.CanGoPreviousDetail);
+        Assert.False(vm.CanGoNextDetail);
+        Assert.Equal("1 producto · 1 unidad", vm.DetailModel?.SummaryValue);
+
+        vm.CopyDetailPhoneCommand.Execute(null);
+        Assert.Equal("0416-2582616", copied);
+        Assert.True(vm.IsPhoneCopied);
+
+        await vm.DetailDeliverAllCommand.ExecuteAsync(null);
+        Assert.False(vm.IsDetailOpen);
+        Assert.Null(vm.DetailPickup);
+        Assert.Single(vm.FilteredPickups);
+    }
+
+    [Fact]
+    public async Task RowDeliverAction_OpensSlideOverWithoutMutatingInventory_AndOverflowActionsKeepDrawerClosed()
+    {
+        var pickup = CreatePickup(55, totalUnits: 2m);
+        pickup.CustomerPhone = "0414-0001122";
+
+        SetupPage(new List<PendingPickupClientDto> { pickup }, 1, notPickedUpCount: 1);
+
+        _dialogServiceMock
+            .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
+            .ReturnsAsync((PendingPickupClientDto p) => CreateDialogResult(
+                new PartialDeliveryItemRequestDto { SaleItemId = p.Items[0].SaleItemId, Quantity = p.Items[0].PendingQuantity }));
+        _dialogServiceMock.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+        _salesServiceMock
+            .Setup(s => s.DeliverPartialAsync(
+                55,
+                It.IsAny<IReadOnlyList<PartialDeliveryItemRequestDto>>(),
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateReceipt(55, "Delivered"));
+
+        var vm = CreateViewModel();
+        string? copied = null;
+        vm.RequestClipboardCopy += phone => copied = phone;
+        await vm.EnsureLoadedAsync();
+
+        // 1. Entregar (OpenDetailCommand) opens Slide-Over without mutating inventory
+        vm.OpenDetailCommand.Execute(pickup);
+        Assert.True(vm.IsDetailOpen);
+        Assert.Equal(55, vm.DetailPickup?.SaleId);
+        _salesServiceMock.Verify(s => s.DeliverPartialAsync(
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyList<PartialDeliveryItemRequestDto>>(),
+            It.IsAny<string?>(),
+            It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+        // 2. Overflow (⋯) actions keep IsDetailOpen unchanged (false)
+        vm.CloseDetailCommand.Execute(null);
+        Assert.False(vm.IsDetailOpen);
+
+        vm.CopyPickupPhoneCommand.Execute(pickup);
+        Assert.Equal("0414-0001122", copied);
+        Assert.False(vm.IsDetailOpen);
+
+        await vm.DeliverAllCommand.ExecuteAsync(pickup);
+        Assert.False(vm.IsDetailOpen);
+        _salesServiceMock.Verify(s => s.DeliverPartialAsync(
+            55,
+            It.Is<IReadOnlyList<PartialDeliveryItemRequestDto>>(items => items.Count == 1 && items[0].Quantity == 2m),
+            It.IsAny<string?>(),
+            It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

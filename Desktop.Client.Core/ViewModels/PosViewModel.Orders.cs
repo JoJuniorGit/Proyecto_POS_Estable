@@ -12,6 +12,9 @@ namespace Desktop.Client.ViewModels;
 public partial class PosViewModel
 {
     [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    [RelayCommand]
     private async Task ChangeCustomerAsync()
     {
         if (Cart.CurrentSale == null) return;

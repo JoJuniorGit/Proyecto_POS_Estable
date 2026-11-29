@@ -1,6 +1,10 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 
 namespace Desktop.Client.Views;
@@ -51,6 +55,67 @@ public partial class PendingPickupsView : UserControl
 
         _vm.RequestClipboardCopy -= OnRequestClipboardCopy;
         _vm = null;
+    }
+
+    private void PickupsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is DataGrid grid && grid.Columns.Count >= 7)
+        {
+            // Keep CLIENTE column filling available width without horizontal scrollbars.
+            grid.Columns[2].Width = new DataGridLength(
+                Math.Max(220d, e.NewSize.Width - 135d - 140d - 155d - 150d - 130d - 175d - 12d),
+                DataGridLengthUnitType.Pixel);
+        }
+    }
+
+    private void PickupsGrid_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject source)
+        {
+            return;
+        }
+
+        // Action buttons (👁, Entregar, ⋯) own their clicks; ⋯ never opens the drawer.
+        if (FindAncestor<Button>(source) is not null)
+        {
+            return;
+        }
+
+        if (FindAncestor<DataGridRow>(source) is not { Item: PendingPickupClientDto pickup })
+        {
+            return;
+        }
+
+        if (DataContext is PendingPickupsViewModel vm)
+        {
+            vm.OpenDetailCommand.Execute(pickup);
+        }
+    }
+
+    private void MoreActionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: not null } button)
+        {
+            button.ContextMenu.PlacementTarget = button;
+            button.ContextMenu.Placement = PlacementMode.Bottom;
+            button.ContextMenu.IsOpen = true;
+            e.Handled = true;
+        }
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T match)
+            {
+                return match;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return null;
     }
 
     private void OnRequestClipboardCopy(string text)

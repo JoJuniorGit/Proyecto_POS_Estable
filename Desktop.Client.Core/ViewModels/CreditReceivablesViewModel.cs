@@ -61,6 +61,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     [NotifyPropertyChangedFor(nameof(HasOverdueAlert))]
     [NotifyPropertyChangedFor(nameof(OverdueAlertMessage))]
     [NotifyPropertyChangedFor(nameof(OverdueNote))]
+    [NotifyPropertyChangedFor(nameof(OverdueCompactNote))]
     [NotifyPropertyChangedFor(nameof(OpenCountSubtitle))]
     private decimal _totalOverdueUSD;
 
@@ -71,6 +72,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TodayRateDisplay))]
+    [NotifyPropertyChangedFor(nameof(TodayRateShortDisplay))]
     private decimal _todayRate;
 
     [ObservableProperty] private string? _successMessage;
@@ -85,7 +87,9 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     public decimal TotalOpenLocal => Receivables.Sum(item => item.BalanceTodayBsS);
     public string TotalOpenLocalDisplay => CurrencyDisplay.FormatSecondary(TotalOpenLocal);
     public string TodayRateDisplay => CurrencyDisplay.Number(TodayRate, 4);
+    public string TodayRateShortDisplay => CurrencyDisplay.Number(TodayRate, 2);
     public string OverdueNote => HasOverdueAlert ? "Requiere seguimiento" : "Sin mora activa";
+    public string OverdueCompactNote => HasOverdueAlert ? "Con mora" : "Sin mora";
 
     public string OpenCountSubtitle
     {
@@ -141,6 +145,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     private void OnMonetaryProfileChanged(object? sender, PropertyChangedEventArgs e)
     {
         OnPropertyChanged(nameof(TodayRateDisplay));
+        OnPropertyChanged(nameof(TodayRateShortDisplay));
         OnPropertyChanged(nameof(TotalOpenLocalDisplay));
     }
 
@@ -152,6 +157,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         OnPropertyChanged(nameof(OpenCountSubtitle));
         OnPropertyChanged(nameof(HeaderSubtitle));
         OnPropertyChanged(nameof(OverdueNote));
+        OnPropertyChanged(nameof(OverdueCompactNote));
     }
 
     public Task EnsureLoadedAsync() => LoadPageAsync(CurrentPage);

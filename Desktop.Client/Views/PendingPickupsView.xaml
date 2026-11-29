@@ -4,10 +4,10 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
-             xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:conv="clr-namespace:Desktop.Client.Converters"
+             xmlns:shared="clr-namespace:Desktop.Client.Views.Shared"
              mc:Ignorable="d"
              Background="#F8FAFC"
              UseLayoutRounding="True"
@@ -19,416 +19,49 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="SettingsStyles.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/Desktop.Client;component/Styles/EnterpriseTableSystem.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
             <helpers:BindingProxy x:Key="Proxy" Data="{Binding}"/>
             <conv:InitialsConverter x:Key="InitialsConverter"/>
+            <conv:LocalAmountConverter x:Key="LocalAmountConverter"/>
+            <conv:PrimaryAmountConverter x:Key="PrimaryAmountConverter"/>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
-            <!-- S2: single minimal card shadow (0.03) shared by the four KPI cards. -->
-            <DropShadowEffect x:Key="PickupKpiShadow"
-                              Color="#0F172A"
-                              BlurRadius="12"
-                              Opacity="0.03"
-                              Direction="270"
-                              ShadowDepth="2"/>
+            <Style TargetType="ScrollBar" BasedOn="{StaticResource EnterpriseThinScrollBarStyle}"/>
 
-            <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
-
-            <!-- KPI strip -->
-            <Style x:Key="PickupKpiCardStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="12"/>
-                <Setter Property="Effect" Value="{StaticResource PickupKpiShadow}"/>
-            </Style>
-
-            <Style x:Key="PickupKpiLabelStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="10.5"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#64748B"/>
-            </Style>
-
-            <Style x:Key="PickupKpiValueStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="22"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#0F172A"/>
-                <Setter Property="Margin" Value="0,3,0,0"/>
-            </Style>
-
-            <Style x:Key="PickupKpiSubtitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Foreground" Value="#64748B"/>
-                <Setter Property="Margin" Value="0,2,0,0"/>
-                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            </Style>
-
-            <!-- Toolbar search frame -->
-            <Style x:Key="PickupSearchFrameStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#94A3B8"/>
-                <Setter Property="BorderThickness" Value="1.2"/>
-                <Setter Property="CornerRadius" Value="8"/>
-                <Setter Property="Height" Value="42"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                        <Setter Property="BorderBrush" Value="#6D28D9"/>
-                        <Setter Property="BorderThickness" Value="2"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupClearButtonStyle" TargetType="Button"
-                   BasedOn="{StaticResource SettingsBareButtonStyle}">
-                <Setter Property="Foreground" Value="#475569"/>
-                <Setter Property="FontSize" Value="18"/>
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Foreground" Value="#0F172A"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <!-- Segmented status filter pill -->
-            <Style x:Key="PickupFilterPillStyle" TargetType="Button">
-                <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="Foreground" Value="#334155"/>
-                <Setter Property="BorderThickness" Value="0"/>
+            <!-- Segmented filter pill -->
+            <Style x:Key="PickupSegmentedPillStyle" TargetType="Button"
+                   BasedOn="{StaticResource EnterpriseSegmentedTabStyle}">
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="12,0"/>
-                <Setter Property="FontSize" Value="11.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="PillBorder"
-                                    Background="{TemplateBinding Background}"
-                                    CornerRadius="6"
-                                    Padding="{TemplateBinding Padding}"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="PillBorder" Property="Background" Value="#EDE9FE"/>
-                                </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="PillBorder" Property="Background" Value="#DDD6FE"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- Left tray item -->
-            <Style x:Key="PickupListItemStyle" TargetType="ListBoxItem">
-                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                <Setter Property="VerticalContentAlignment" Value="Top"/>
-                <Setter Property="Padding" Value="14,12"/>
-                <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="ItemRoot"
-                                    Background="Transparent"
-                                    BorderBrush="#F1F5F9"
-                                    BorderThickness="0,0,0,1"
-                                    SnapsToDevicePixels="True">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="3"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border x:Name="SelectionBar" Grid.Column="0"
-                                            Background="#6D28D9" Visibility="Collapsed"/>
-                                    <ContentPresenter Grid.Column="1"
-                                                      Margin="{TemplateBinding Padding}"
-                                                      HorizontalAlignment="Stretch"/>
-                                </Grid>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="ItemRoot" Property="Background" Value="#F8FAFC"/>
-                                </Trigger>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="ItemRoot" Property="Background" Value="#F5F3FF"/>
-                                    <Setter TargetName="SelectionBar" Property="Visibility" Value="Visible"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- Well-proportioned status pill (no deformed ovals) -->
-            <Style x:Key="PickupStatusPillStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FEF3C7"/>
-                <Setter Property="CornerRadius" Value="999"/>
-                <Setter Property="Padding" Value="8,2"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
-                        <Setter Property="Background" Value="#DBEAFE"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupStatusTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="10.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Foreground" Value="#B45309"/>
-                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
-                        <Setter Property="Foreground" Value="#1D4ED8"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <!-- Detail header status pill: larger, bordered and high contrast. -->
-            <Style x:Key="PickupDetailStatusPillStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FEF3C7"/>
-                <Setter Property="BorderBrush" Value="#F59E0B"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="999"/>
-                <Setter Property="Padding" Value="12,4"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
-                        <Setter Property="Background" Value="#DBEAFE"/>
-                        <Setter Property="BorderBrush" Value="#3B82F6"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupDetailStatusTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12.5"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#92400E"/>
-                <Setter Property="VerticalAlignment" Value="Center"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
-                        <Setter Property="Foreground" Value="#1D4ED8"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupVolumePillStyle" TargetType="Border">
-                <Setter Property="Background" Value="#F1F5F9"/>
-                <Setter Property="CornerRadius" Value="999"/>
-                <Setter Property="Padding" Value="8,2"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasLargePendingVolume}" Value="True">
-                        <Setter Property="Background" Value="#FFFBEB"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupVolumeTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="10.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Foreground" Value="#334155"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasLargePendingVolume}" Value="True">
-                        <Setter Property="Foreground" Value="#B45309"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupMetaTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Foreground" Value="#64748B"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsStale}" Value="True">
-                        <Setter Property="Foreground" Value="#B45309"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <!-- Delivery progress bars -->
-            <Style x:Key="PickupMiniProgressBarStyle" TargetType="ProgressBar">
-                <Setter Property="Height" Value="4"/>
-                <Setter Property="MinHeight" Value="4"/>
-                <Setter Property="Background" Value="#E2E8F0"/>
-                <Setter Property="Foreground" Value="#16A34A"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ProgressBar">
-                            <Grid SnapsToDevicePixels="True">
-                                <Border x:Name="PART_Track"
-                                        Background="{TemplateBinding Background}"
-                                        CornerRadius="2"/>
-                                <Border x:Name="PART_Indicator"
-                                        Background="{TemplateBinding Foreground}"
-                                        CornerRadius="2"
-                                        HorizontalAlignment="Left"/>
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <Style x:Key="DispatchProgressBarStyle" TargetType="ProgressBar">
-                <Setter Property="Height" Value="8"/>
-                <Setter Property="MinHeight" Value="8"/>
-                <Setter Property="Background" Value="#E2E8F0"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#16A34A"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ProgressBar">
-                            <Grid SnapsToDevicePixels="True">
-                                <Border x:Name="PART_Track"
-                                        Background="{TemplateBinding Background}"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="4"/>
-                                <Border x:Name="PART_Indicator"
-                                        Background="{TemplateBinding Foreground}"
-                                        CornerRadius="3"
-                                        Height="6"
-                                        VerticalAlignment="Center"
-                                        HorizontalAlignment="Left"/>
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- Product custody grid -->
-            <Style x:Key="PickupColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource SettingsTableHeaderStyle}">
-                <Setter Property="Height" Value="42"/>
-                <Setter Property="Background" Value="#F1F5F9"/>
-                <Setter Property="Foreground" Value="#1E293B"/>
                 <Setter Property="FontSize" Value="12"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Padding" Value="12,0"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="BorderThickness" Value="0,1.5,0,1.5"/>
-                <Setter Property="HorizontalContentAlignment" Value="Left"/>
             </Style>
 
-            <Style x:Key="PickupColumnHeaderCenterStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource PickupColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Center"/>
-                <Setter Property="Padding" Value="6,0"/>
-            </Style>
-
-            <Style x:Key="PickupColumnHeaderRightStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource PickupColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Right"/>
-            </Style>
-
-            <Style x:Key="PickupRowStyle" TargetType="DataGridRow"
-                   BasedOn="{StaticResource SettingsTableRowStyle}">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="Transparent"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Background" Value="#F8FAFC"/>
-                    </Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="#F8FAFC"/>
-                        <Setter Property="Foreground" Value="#0F172A"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="PickupCellStyle" TargetType="DataGridCell"
-                   BasedOn="{StaticResource SettingsTableCellStyle}">
+            <!-- Compact context menu matching Pedidos Guardados (sin sombras pesadas) -->
+            <Style x:Key="PickupMenuItemStyle" TargetType="MenuItem">
                 <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            </Style>
-
-            <!-- Customer data chips -->
-            <Style x:Key="PickupChipStyle" TargetType="Border">
-                <Setter Property="Background" Value="#F1F5F9"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="6"/>
-                <Setter Property="Padding" Value="10,4"/>
-            </Style>
-
-            <Style x:Key="PickupCopyButtonStyle" TargetType="Button">
-                <Setter Property="Width" Value="34"/>
-                <Setter Property="Height" Value="34"/>
-                <Setter Property="Padding" Value="0"/>
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#94A3B8"/>
-                <Setter Property="BorderThickness" Value="1.2"/>
                 <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="10,0"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Template">
                     <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="CopyBorder"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="8"
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border x:Name="MenuItemBorder" Background="{TemplateBinding Background}"
+                                    CornerRadius="6" Padding="{TemplateBinding Padding}"
                                     SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="CopyBorder" Property="Background" Value="#EDE9FE"/>
-                                    <Setter TargetName="CopyBorder" Property="BorderBrush" Value="#DDD6FE"/>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="MenuItemBorder" Property="Background" Value="#F5F3FF"/>
                                     <Setter Property="Foreground" Value="#6D28D9"/>
                                 </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="CopyBorder" Property="Background" Value="#DDD6FE"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <Style x:Key="PickupDetailSecondaryButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#94A3B8"/>
-                <Setter Property="BorderThickness" Value="1.2"/>
-                <Setter Property="Foreground" Value="#1E293B"/>
-                <Setter Property="Height" Value="40"/>
-                <Setter Property="Padding" Value="14,0"/>
-                <Setter Property="FontSize" Value="13.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="SecondaryBorder"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="8"
-                                    Padding="{TemplateBinding Padding}"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#E2E8F0"/>
-                                </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="SecondaryBorder" Property="Opacity" Value="0.6"/>
+                                    <Setter TargetName="MenuItemBorder" Property="Opacity" Value="0.45"/>
                                     <Setter Property="Cursor" Value="Arrow"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -436,523 +69,505 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+
+            <Style x:Key="PickupContextMenuStyle" TargetType="ContextMenu">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="4"/>
+                <Setter Property="MinWidth" Value="190"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="10" Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <StackPanel IsItemsHost="True"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="PickupContextSeparatorStyle" TargetType="Separator">
+                <Setter Property="Height" Value="1"/>
+                <Setter Property="Margin" Value="6,4"/>
+                <Setter Property="Background" Value="#F1F5F9"/>
+            </Style>
+
+            <Style x:Key="DrawerCaptionStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="10.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Margin="24,20,24,16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Grid>
+        <Grid Margin="24,20,24,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-        <!-- ── S1: Unified header ── -->
-        <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Width="42" Height="42" CornerRadius="10" Background="#EDE9FE"
-                        VerticalAlignment="Center">
-                    <materialDesign:PackIcon Kind="PackageVariantClosedCheck"
-                                             Width="22" Height="22"
-                                             Foreground="#6D28D9"
-                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="Retiros Pendientes (Mercancía en Custodia)"
-                               FontSize="22" FontWeight="Bold" Foreground="#0F172A"
-                               TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="Mercancía pagada al 100% pendiente de entrega física al cliente."
-                               FontSize="13" Foreground="#64748B" Margin="0,3,0,0"
-                               TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Command="{Binding RefreshCommand}"
-                        AutomationProperties.AutomationId="PendingPickups_RefreshButton"
-                        Style="{StaticResource SettingsSecondaryButtonStyle}"
-                        Height="38" Padding="14,0" Margin="0,0,8,0"
-                        materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsLoading}"
-                        materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                        materialDesign:ButtonProgressAssist.Value="-1">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="Refresh" Width="16" Height="16" VerticalAlignment="Center"/>
-                        <TextBlock Text="Refrescar" FontWeight="SemiBold" FontSize="12" Margin="6,0,0,0"/>
-                    </StackPanel>
-                </Button>
-                <Button Style="{StaticResource SidebarMenuButtonStyle}"
-                        Width="38" Height="38" VerticalAlignment="Center"/>
-            </StackPanel>
-        </Grid>
-
-        <!-- ── S2: Four operational KPIs ── -->
-        <Grid Grid.Row="1" Margin="0,12,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0" Style="{StaticResource PickupKpiCardStyle}" Margin="0,0,12,0">
-                <Grid>
-                    <Border Width="4" Background="#6D28D9" CornerRadius="12,0,0,12"
-                            HorizontalAlignment="Left"/>
-                    <StackPanel Margin="16,12,14,12">
-                        <TextBlock Text="CUSTODIAS ACTIVAS" Style="{StaticResource PickupKpiLabelStyle}"/>
-                        <TextBlock Text="{Binding ActiveCustodyCount}" Style="{StaticResource PickupKpiValueStyle}"/>
-                        <TextBlock Text="{Binding ActiveCustodySubtitle}" Style="{StaticResource PickupKpiSubtitleStyle}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="1" Style="{StaticResource PickupKpiCardStyle}" Margin="0,0,12,0">
-                <Grid>
-                    <Border Width="4" Background="#D97706" CornerRadius="12,0,0,12"
-                            HorizontalAlignment="Left"/>
-                    <StackPanel Margin="16,12,14,12">
-                        <TextBlock Text="UNIDADES POR ENTREGAR" Style="{StaticResource PickupKpiLabelStyle}"/>
-                        <TextBlock Text="{Binding UnitsToDeliver, StringFormat='{}{0:0.###} uds.'}"
-                                   Style="{StaticResource PickupKpiValueStyle}"
-                                   Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="{Binding UnitsToDeliverSubtitle}" Style="{StaticResource PickupKpiSubtitleStyle}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="2" Style="{StaticResource PickupKpiCardStyle}" Margin="0,0,12,0">
-                <Grid>
-                    <Border Width="4" Background="#0284C7" CornerRadius="12,0,0,12"
-                            HorizontalAlignment="Left"/>
-                    <StackPanel Margin="16,12,14,12">
-                        <TextBlock Text="RETIROS PARCIALES" Style="{StaticResource PickupKpiLabelStyle}"/>
-                        <TextBlock Text="{Binding PartialPickupsValue}">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource PickupKpiValueStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding PartialPickupsCount}" Value="0">
-                                            <Setter Property="Foreground" Value="#64748B"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock Text="{Binding PartialPickupsSubtitle}" Style="{StaticResource PickupKpiSubtitleStyle}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="3" Style="{StaticResource PickupKpiCardStyle}">
-                <Grid>
-                    <Border Width="4" Background="#16A34A" CornerRadius="12,0,0,12"
-                            HorizontalAlignment="Left"/>
-                    <StackPanel Margin="16,12,14,12">
-                        <TextBlock Text="VALOR EN CUSTODIA" Style="{StaticResource PickupKpiLabelStyle}"/>
-                        <TextBlock Text="{Binding CustodyValueBsS, Converter={StaticResource LocalAmountConverter}}"
-                                   FontSize="20" FontWeight="Bold" Foreground="#0F172A"
-                                   Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"
-                                   TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding CustodyValueUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                                   FontSize="11" Foreground="#64748B" Margin="0,2,0,0"
-                                   Typography.NumeralAlignment="Tabular"
-                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </Grid>
-
-        <!-- ── S3: Search + segmented status filter + sort ── -->
-        <Border Grid.Row="2"
-                Background="#FFFFFF"
-                BorderBrush="#CBD5E1"
-                BorderThickness="1.2"
-                CornerRadius="12"
-                Padding="16,10"
-                Margin="0,0,0,12">
-            <Grid>
+            <!-- 1. CABECERA ESTÁNDAR -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0"
-                        Style="{StaticResource PickupSearchFrameStyle}"
-                        MinWidth="400"
-                        HorizontalAlignment="Stretch"
-                        Margin="0,0,12,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <materialDesign:PackIcon Grid.Column="0" Kind="Magnify"
-                                                 Width="16" Height="16" Foreground="#334155"
-                                                 VerticalAlignment="Center" Margin="12,0,4,0"/>
-                        <Grid Grid.Column="1">
-                            <TextBox AutomationProperties.AutomationId="PendingPickups_SearchInput"
-                                     Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource SettingsTextBoxStyle}"
-                                     Height="Auto" Padding="10,0,4,0"
-                                     FontSize="14" Foreground="#0F172A"/>
-                            <TextBlock Text="Buscar por N° factura, cliente, cédula/RIF o producto..."
-                                       IsHitTestVisible="False"
-                                       FontSize="13.5" Foreground="#475569"
-                                       VerticalAlignment="Center" Margin="10,0,0,0"
-                                       TextTrimming="CharacterEllipsis">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SearchQuery}" Value="">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding SearchQuery}" Value="{x:Null}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Grid>
-                        <Button Grid.Column="2" Content="×"
-                                Command="{Binding ClearSearchCommand}"
-                                Style="{StaticResource PickupClearButtonStyle}"
-                                Width="28" Height="28" Margin="0,0,4,0"
-                                Visibility="{Binding SearchQuery, Converter={StaticResource StringToVisibilityConverter}}"
-                                ToolTip="Limpiar búsqueda"/>
-                    </Grid>
-                </Border>
-
-                <Border Grid.Column="1"
-                        Background="#F1F5F9"
-                        CornerRadius="8"
-                        Padding="3"
-                        VerticalAlignment="Center"
-                        Margin="0,0,12,0">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="{Binding AllFilterLabel}"
-                                Command="{Binding SetStatusFilterCommand}"
-                                CommandParameter="{x:Static vm:PickupStatusFilter.All}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PickupFilterPillStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedStatusFilter}"
-                                                     Value="{x:Static vm:PickupStatusFilter.All}">
-                                            <Setter Property="Background" Value="#FFFFFF"/>
-                                            <Setter Property="Foreground" Value="#5B21B6"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                        <Button Content="{Binding NotPickedUpFilterLabel}"
-                                Command="{Binding SetStatusFilterCommand}"
-                                CommandParameter="{x:Static vm:PickupStatusFilter.NotPickedUp}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PickupFilterPillStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedStatusFilter}"
-                                                     Value="{x:Static vm:PickupStatusFilter.NotPickedUp}">
-                                            <Setter Property="Background" Value="#FFFFFF"/>
-                                            <Setter Property="Foreground" Value="#5B21B6"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                        <Button Content="{Binding PartialFilterLabel}"
-                                Command="{Binding SetStatusFilterCommand}"
-                                CommandParameter="{x:Static vm:PickupStatusFilter.Partial}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PickupFilterPillStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedStatusFilter}"
-                                                     Value="{x:Static vm:PickupStatusFilter.Partial}">
-                                            <Setter Property="Background" Value="#FFFFFF"/>
-                                            <Setter Property="Foreground" Value="#5B21B6"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </StackPanel>
-                </Border>
-
-                <Border Grid.Column="2"
-                        Style="{StaticResource SettingsFieldFrameStyle}"
-                        BorderBrush="#94A3B8"
-                        BorderThickness="1.2"
-                        Height="42" MinHeight="42" MinWidth="185"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center">
-                    <ComboBox AutomationProperties.AutomationId="PendingPickups_SortSelector"
-                              Style="{StaticResource SettingsComboBoxStyle}"
-                              Height="40"
-                              Foreground="#334155"
-                              FontWeight="SemiBold"
-                              ItemsSource="{Binding SortOptions}"
-                              SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center"
-                                           Foreground="#334155" FontWeight="SemiBold"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </Border>
-            </Grid>
-        </Border>
-
-        <!-- Success banner above the workspace -->
-        <Border Grid.Row="3"
-                Visibility="{Binding SuccessMessage, Converter={StaticResource StringToVisibilityConverter}}"
-                Background="#DCFCE7"
-                BorderBrush="#86EFAC"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="14,8"
-                Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal">
-                <materialDesign:PackIcon Kind="CheckCircleOutline" Width="18" Height="18"
-                                         Foreground="#166534" VerticalAlignment="Center"/>
-                <TextBlock Text="{Binding SuccessMessage}"
-                           Foreground="#166534" FontWeight="SemiBold" FontSize="12"
-                           Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-            </StackPanel>
-        </Border>
-
-        <!-- ── S4-S8: Master-detail dispatch workspace ── -->
-        <Grid Grid.Row="4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="3.8*" MinWidth="360"/>
-                <ColumnDefinition Width="14"/>
-                <ColumnDefinition Width="6.2*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- ── Left: custody tray ── -->
-            <Border Grid.Column="0"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    ClipToBounds="True">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="44"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <Border Grid.Row="0"
-                            Background="#F8FAFC"
-                            BorderBrush="#E2E8F0"
-                            BorderThickness="0,0,0,1"
-                            CornerRadius="12,12,0,0"
-                            Padding="16,0">
-                        <Grid>
-                            <TextBlock Text="Facturas en custodia"
-                                       FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                       VerticalAlignment="Center"/>
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Center"
-                                    Background="#F1F5F9" CornerRadius="999" Padding="8,2">
-                                <TextBlock Text="{Binding VisiblePickupCountLabel}"
-                                           FontSize="11" FontWeight="SemiBold" Foreground="#475569"/>
-                            </Border>
-                        </Grid>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource EnterpriseViewBadgeStyle}">
+                        <materialDesign:PackIcon Kind="PackageVariantClosed" Width="21" Height="21"
+                                                 Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
+                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Retiros Pendientes (Mercancía en Custodia)"
+                                   Style="{StaticResource EnterpriseViewTitleStyle}"/>
+                        <TextBlock Text="Mercancía pagada al 100% pendiente de entrega física al cliente."
+                                   Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
+                    </StackPanel>
+                </StackPanel>
 
-                    <Grid Grid.Row="1">
-                        <ListBox AutomationProperties.AutomationId="PendingPickups_List"
-                                 ItemsSource="{Binding FilteredPickups}"
-                                 SelectedItem="{Binding SelectedCustody, Mode=TwoWay}"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 ItemContainerStyle="{StaticResource PickupListItemStyle}"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ScrollViewer.IsDeferredScrollingEnabled="False"
-                                 VirtualizingStackPanel.IsVirtualizing="True"
-                                 VirtualizingStackPanel.VirtualizationMode="Recycling"
-                                 VirtualizingPanel.ScrollUnit="Pixel">
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <VirtualizingStackPanel/>
-                                </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel>
-                                        <!-- Row 1: invoice badge · status pill · main amount -->
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Background="#EDE9FE"
-                                                    CornerRadius="6" Padding="8,2"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding InvoiceBadge}"
-                                                           Foreground="#5B21B6" FontWeight="SemiBold"
-                                                           FontSize="11"/>
-                                            </Border>
-                                            <Border Grid.Column="1" Margin="8,0,0,0"
-                                                    Style="{StaticResource PickupStatusPillStyle}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Style="{StaticResource PickupStatusTextStyle}">
-                                                    <Run Text="● "/><Run Text="{Binding ShortStatusLabel, Mode=OneWay}"/>
-                                                </TextBlock>
-                                            </Border>
-                                            <TextBlock Grid.Column="2"
-                                                       Text="{Binding TotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       HorizontalAlignment="Right"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="13" FontWeight="Bold"
-                                                       Foreground="#0F172A"
-                                                       Typography.NumeralAlignment="Tabular"/>
-                                        </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Command="{Binding RefreshCommand}"
+                            AutomationProperties.AutomationId="PendingPickups_RefreshButton"
+                            Style="{StaticResource EnterpriseHeaderActionButtonStyle}"
+                            Margin="0,0,8,0"
+                            materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsLoading}"
+                            materialDesign:ButtonProgressAssist.IsIndeterminate="True"
+                            materialDesign:ButtonProgressAssist.Value="-1">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="Refresh" Width="16" Height="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="Refrescar" FontWeight="SemiBold" FontSize="13" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource EnterpriseHeaderMenuButtonStyle}"
+                            AutomationProperties.AutomationId="Shell_OpenMenuButton"
+                            Width="38" Height="38" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
 
-                                        <!-- Row 2: customer name · cedula/RIF -->
-                                        <Grid Margin="0,6,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0"
-                                                       Text="{Binding CustomerName}"
-                                                       FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding CustomerName}"/>
-                                            <TextBlock Grid.Column="1"
-                                                       Text="{Binding CustomerCedula}"
-                                                       FontSize="11.5" Foreground="#64748B"
-                                                       Margin="10,0,0,0"
-                                                       VerticalAlignment="Center"/>
-                                        </Grid>
+            <!-- 2. TIRA KPI COMPACTA UNIFICADA (~60px) -->
+            <Border Grid.Row="1"
+                    Background="#FFFFFF"
+                    BorderBrush="#CBD5E1"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="0,8"
+                    Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-                                        <!-- Row 3: volume pill · date/age · USD equivalent -->
-                                        <Grid Margin="0,6,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
-                                                    Style="{StaticResource PickupVolumePillStyle}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding PendingUnitsLabel}"
-                                                           Style="{StaticResource PickupVolumeTextStyle}"/>
-                                            </Border>
-                                            <TextBlock Grid.Column="1" Margin="8,0,0,0"
-                                                       Style="{StaticResource PickupMetaTextStyle}"
-                                                       VerticalAlignment="Center">
-                                                <Run Text="{Binding DateDisplay, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding AgeLabel, Mode=OneWay}"/>
-                                            </TextBlock>
-                                            <TextBlock Grid.Column="2"
-                                                       Text="{Binding EffectiveTotalUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                       FontSize="11" Foreground="#64748B"
-                                                       Typography.NumeralAlignment="Tabular"
-                                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                                        </Grid>
-
-                                        <!-- Row 4: delivered/total mini progress -->
-                                        <ProgressBar Margin="0,8,0,0"
-                                                     Minimum="0" Maximum="100"
-                                                     Value="{Binding ProgressPercent, Mode=OneWay}"
-                                                     Style="{StaticResource PickupMiniProgressBarStyle}"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- S7: left empty state -->
-                        <Border Background="#FFFFFF"
-                                Visibility="{Binding IsListEmpty, Converter={StaticResource BoolToVis}}">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        MaxWidth="290" Margin="20">
-                                <materialDesign:PackIcon Kind="PackageVariantClosed"
-                                                         Width="46" Height="46" Foreground="#CBD5E1"
-                                                         HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding EmptyStateTitle}"
-                                           FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"
-                                           HorizontalAlignment="Center" TextAlignment="Center"
-                                           Margin="0,10,0,0"/>
-                                <TextBlock Text="{Binding EmptyStateDescription}"
-                                           FontSize="12" Foreground="#64748B"
-                                           HorizontalAlignment="Center" TextAlignment="Center"
-                                           TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                <Button Content="Limpiar filtros"
-                                        Command="{Binding ClearFiltersCommand}"
-                                        Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                        Height="32" Padding="14,0"
-                                        HorizontalAlignment="Center" Margin="0,14,0,0"
-                                        Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"/>
+                    <!-- KPI 1: CUSTODIAS ACTIVAS -->
+                    <Grid Grid.Column="0" Margin="14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#6D28D9" CornerRadius="2"/>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="CUSTODIAS ACTIVAS" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding ActiveCustodyCount}"
+                                           FontSize="18" FontWeight="Bold" Foreground="#0F172A"
+                                           VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+                                <TextBlock Text="{Binding ActiveCustodySubtitle}"
+                                           FontSize="11.5" Foreground="#64748B" Margin="8,0,0,2"
+                                           VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
-                        </Border>
+                        </StackPanel>
                     </Grid>
 
+                    <Border Grid.Column="1" Background="#E2E8F0"/>
+
+                    <!-- KPI 2: UNIDADES POR ENTREGAR -->
+                    <Grid Grid.Column="2" Margin="14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#D97706" CornerRadius="2"/>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="UNIDADES POR ENTREGAR" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding UnitsToDeliverDisplay}"
+                                           FontSize="18" FontWeight="Bold" Foreground="#0F172A"
+                                           VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+                                <TextBlock Text="{Binding UnitsToDeliverSubtitle}"
+                                           FontSize="11.5" Foreground="#64748B" Margin="8,0,0,2"
+                                           VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Column="3" Background="#E2E8F0"/>
+
+                    <!-- KPI 3: RETIROS PARCIALES -->
+                    <Grid Grid.Column="4" Margin="14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#0284C7" CornerRadius="2"/>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="RETIROS PARCIALES" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding PartialPickupsValue}"
+                                           FontSize="18" FontWeight="Bold" Foreground="#0F172A"
+                                           VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+                                <TextBlock Text="{Binding PartialPickupsSubtitle}"
+                                           FontSize="11.5" Foreground="#64748B" Margin="8,0,0,2"
+                                           VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Column="5" Background="#E2E8F0"/>
+
+                    <!-- KPI 4: VALOR EN CUSTODIA -->
+                    <Grid Grid.Column="6" Margin="14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#16A34A" CornerRadius="2"/>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="VALOR EN CUSTODIA" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding CustodyValueBsS, Converter={StaticResource LocalAmountConverter}}"
+                                           FontSize="18" FontWeight="Bold" Foreground="#0F172A"
+                                           VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+                                <TextBlock Text="{Binding CustodyValueUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#475569"
+                                           Margin="8,0,0,2" VerticalAlignment="Bottom"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Visibility="{Binding IsDualCurrency, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
             </Border>
 
-            <!-- ── Right: active dispatch panel ── -->
-            <Border Grid.Column="2"
-                    Background="#FFFFFF"
-                    BorderBrush="#CBD5E1"
-                    BorderThickness="1.2"
-                    CornerRadius="12"
-                    ClipToBounds="True">
+            <!-- 3. TARJETA ÚNICA FULL-WIDTH (3 bandas pegadas sin huecos) -->
+            <Border Grid.Row="2" Style="{StaticResource EnterpriseTableCardStyle}">
                 <Grid>
-                    <!-- Detail content: hidden when no invoice is selected -->
-                    <Grid>
-                        <Grid.Style>
-                            <Style TargetType="Grid">
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding SelectedCustody}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Grid.Style>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                        <Grid DataContext="{Binding SelectedCustody}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                    <!-- BANDA 1: Búsqueda + Segmented Control + Orden -->
+                    <Border Grid.Row="0"
+                            Background="#FFFFFF"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="0,0,0,1"
+                            Padding="14,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="340"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                            <!-- S6: dispatch header -->
-                            <Border Grid.Row="0"
-                                    Background="#F1F5F9"
-                                    BorderBrush="#CBD5E1"
-                                    BorderThickness="0,0,0,1.5"
-                                    CornerRadius="12,12,0,0"
-                                    Padding="22,18">
-                                <StackPanel>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
+                            <!-- Buscador estándar -->
+                            <Border Grid.Column="0"
+                                    Style="{StaticResource EnterpriseSearchFrameStyle}"
+                                    Height="38" MinWidth="340" Margin="0,0,12,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                             Foreground="#334155" VerticalAlignment="Center"
+                                                             Margin="10,0,4,0"/>
+                                    <Grid Grid.Column="1">
+                                        <TextBox AutomationProperties.AutomationId="PendingPickups_SearchInput"
+                                                 Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource EnterpriseSearchTextBoxStyle}"
+                                                 FontSize="13.5" Padding="6,0,4,0"/>
+                                        <TextBlock Text="Buscar por N° factura, cliente, cédula/RIF o producto..."
+                                                   IsHitTestVisible="False" FontSize="13.5" Foreground="#64748B"
+                                                   VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SearchQuery}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <Button Grid.Column="2" Content="×"
+                                            Command="{Binding ClearSearchCommand}"
+                                            Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                            Width="32" Height="32" Margin="0,0,2,0"
+                                            ToolTip="Limpiar búsqueda">
+                                        <Button.Resources>
+                                            <Style TargetType="Button" BasedOn="{StaticResource EnterpriseSearchClearButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SearchQuery}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Resources>
+                                    </Button>
+                                </Grid>
+                            </Border>
 
-                                        <WrapPanel Grid.Column="0" Orientation="Horizontal"
-                                                   VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding InvoiceDisplay}"
-                                                       FontSize="20" FontWeight="Bold" Foreground="#0F172A"
-                                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                            <Border Style="{StaticResource PickupDetailStatusPillStyle}"
-                                                    Margin="0,0,8,0" VerticalAlignment="Center">
+                            <!-- Segmented Control compacto -->
+                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="8"
+                                    Height="38" Padding="3" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="{Binding AllFilterLabel}"
+                                            Command="{Binding SetStatusFilterCommand}"
+                                            CommandParameter="{x:Static vm:PickupStatusFilter.All}"
+                                            AutomationProperties.AutomationId="PendingPickups_FilterAll">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PickupSegmentedPillStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedStatusFilter}" Value="{x:Static vm:PickupStatusFilter.All}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="{Binding NotPickedUpFilterLabel}"
+                                            Command="{Binding SetStatusFilterCommand}"
+                                            CommandParameter="{x:Static vm:PickupStatusFilter.NotPickedUp}"
+                                            AutomationProperties.AutomationId="PendingPickups_FilterNotPickedUp">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PickupSegmentedPillStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedStatusFilter}" Value="{x:Static vm:PickupStatusFilter.NotPickedUp}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="{Binding PartialFilterLabel}"
+                                            Command="{Binding SetStatusFilterCommand}"
+                                            CommandParameter="{x:Static vm:PickupStatusFilter.Partial}"
+                                            AutomationProperties.AutomationId="PendingPickups_FilterPartial">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PickupSegmentedPillStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedStatusFilter}" Value="{x:Static vm:PickupStatusFilter.Partial}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Selector de orden -->
+                            <ComboBox Grid.Column="2"
+                                      ItemsSource="{Binding SortOptions}"
+                                      SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}"
+                                      DisplayMemberPath="Label"
+                                      Style="{StaticResource EnterpriseComboBoxStyle}"
+                                      Height="38" MinWidth="210"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.AutomationId="PendingPickups_SortSelector"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- BANDA 2: Tabla Virtualizada Full-Width -->
+                    <Grid Grid.Row="1">
+                        <DataGrid x:Name="PickupsGrid"
+                                  ItemsSource="{Binding FilteredPickups}"
+                                  SelectedItem="{Binding SelectedCustody, Mode=TwoWay}"
+                                  AutoGenerateColumns="False"
+                                  IsReadOnly="True"
+                                  CanUserAddRows="False"
+                                  CanUserDeleteRows="False"
+                                  CanUserReorderColumns="False"
+                                  CanUserResizeRows="False"
+                                  SelectionMode="Single"
+                                  SelectionUnit="FullRow"
+                                  HeadersVisibility="Column"
+                                  GridLinesVisibility="Horizontal"
+                                  HorizontalGridLinesBrush="#F1F5F9"
+                                  Background="#FFFFFF"
+                                  BorderThickness="0"
+                                  RowHeight="60"
+                                  ColumnHeaderHeight="42"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto"
+                                  VirtualizingStackPanel.IsVirtualizing="True"
+                                  VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.IsDeferredScrollingEnabled="False"
+                                  ColumnHeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}"
+                                  RowStyle="{StaticResource EnterpriseTableRowStyle}"
+                                  CellStyle="{StaticResource EnterpriseTableCellStyle}"
+                                  SizeChanged="PickupsGrid_SizeChanged"
+                                  PreviewMouseLeftButtonUp="PickupsGrid_PreviewMouseLeftButtonUp"
+                                  AutomationProperties.AutomationId="PendingPickups_Grid">
+                            <DataGrid.Columns>
+                                <!-- 1. N° FACTURA -->
+                                <DataGridTemplateColumn Header="N° FACTURA" Width="135" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                                <TextBlock Text="{Binding ShortInvoiceLabel}"
+                                                           FontSize="14" FontWeight="Bold" Foreground="#0F172A"
+                                                           Typography.NumeralAlignment="Tabular"/>
+                                                <TextBlock Text="{Binding AgeLabel}"
+                                                           FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- 2. FECHA PAGO -->
+                                <DataGridTemplateColumn Header="FECHA PAGO" Width="140" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                                <TextBlock Text="{Binding DateShortDisplay}"
+                                                           FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           Typography.NumeralAlignment="Tabular"/>
+                                                <TextBlock Text="{Binding TimeShortDisplay}"
+                                                           FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- 3. CLIENTE -->
+                                <DataGridTemplateColumn Header="CLIENTE" Width="*" MinWidth="220" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid VerticalAlignment="Center" Margin="4,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Width="32" Height="32" CornerRadius="16"
+                                                        Background="#EDE9FE" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding CustomerName, Converter={StaticResource InitialsConverter}}"
+                                                               FontSize="11.5" FontWeight="Bold" Foreground="#6D28D9"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding CustomerName}"
+                                                               ToolTip="{Binding CustomerName}"
+                                                               FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding CustomerMetaLabel}"
+                                                               FontSize="12" Foreground="#475569" Margin="0,1,0,0"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- 4. PENDIENTE -->
+                                <DataGridTemplateColumn Header="PENDIENTE" Width="155" IsReadOnly="True"
+                                                        HeaderStyle="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding PendingRatioLabel}"
+                                                           FontSize="13" FontWeight="Bold"
+                                                           HorizontalAlignment="Center"
+                                                           Typography.NumeralAlignment="Tabular">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#92400E"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <ProgressBar Width="110" Height="5" Margin="0,5,0,0"
+                                                             Minimum="0" Maximum="100"
+                                                             Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                             Background="#E2E8F0" Foreground="#6D28D9"
+                                                             BorderThickness="0"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- 5. VALOR -->
+                                <DataGridTemplateColumn Header="VALOR" Width="150" IsReadOnly="True"
+                                                        HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding PendingValueBsS, Converter={StaticResource LocalAmountConverter}}"
+                                                           FontSize="14" FontWeight="Bold" Foreground="#0F172A"
+                                                           HorizontalAlignment="Right"
+                                                           Typography.NumeralAlignment="Tabular"/>
+                                                <TextBlock Text="{Binding PendingValueUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                                           FontSize="12" FontWeight="SemiBold" Foreground="#475569"
+                                                           HorizontalAlignment="Right" Margin="0,2,0,0"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           Visibility="{Binding Data.IsDualCurrency, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- 6. ESTADO -->
+                                <DataGridTemplateColumn Header="ESTADO" Width="130" IsReadOnly="True"
+                                                        HeaderStyle="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Height="24" CornerRadius="12" Padding="10,0"
+                                                    BorderThickness="1"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#FEF3C7"/>
+                                                        <Setter Property="BorderBrush" Value="#F59E0B"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
+                                                                <Setter Property="Background" Value="#DBEAFE"/>
+                                                                <Setter Property="BorderBrush" Value="#3B82F6"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Ellipse Width="6" Height="6" Margin="0,0,6,0">
+                                                    <Ellipse Width="6" Height="6" VerticalAlignment="Center" Margin="0,0,6,0">
                                                         <Ellipse.Style>
                                                             <Style TargetType="Ellipse">
                                                                 <Setter Property="Fill" Value="#D97706"/>
@@ -964,454 +579,468 @@
                                                             </Style>
                                                         </Ellipse.Style>
                                                     </Ellipse>
-                                                    <TextBlock Text="{Binding DetailStatusLabel}"
-                                                               Style="{StaticResource PickupDetailStatusTextStyle}"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <Border Background="#E2E8F0"
-                                                    BorderBrush="#CBD5E1"
-                                                    BorderThickness="1"
-                                                    CornerRadius="6"
-                                                    Padding="10,4"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock FontSize="12.5" FontWeight="SemiBold" Foreground="#1E293B">
-                                                    <Run Text="Pagado: "/><Run Text="{Binding PaymentDateDisplay, Mode=OneWay}"/>
-                                                </TextBlock>
-                                            </Border>
-                                        </WrapPanel>
-
-                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right"
-                                                    VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding TotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       FontSize="20" FontWeight="Bold" Foreground="#0F172A"
-                                                       HorizontalAlignment="Right"
-                                                       Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding EffectiveTotalUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                                                       FontSize="13.5" FontWeight="SemiBold" Foreground="#475569"
-                                                       HorizontalAlignment="Right" Margin="0,2,0,0"
-                                                       Typography.NumeralAlignment="Tabular"
-                                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <!-- Compact customer card -->
-                                    <Border Background="#FFFFFF"
-                                            BorderBrush="#CBD5E1"
-                                            BorderThickness="1"
-                                            CornerRadius="10"
-                                            Padding="14,12"
-                                            Margin="0,12,0,0">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-
-                                            <Border Grid.Column="0" Width="38" Height="38"
-                                                    CornerRadius="19" Background="#EDE9FE"
-                                                    BorderBrush="#C4B5FD" BorderThickness="1"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerName, Converter={StaticResource InitialsConverter}}"
-                                                           FontSize="13" FontWeight="Bold" Foreground="#4C1D95"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-
-                                            <StackPanel Grid.Column="1" Margin="10,0,0,0"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerName}"
-                                                           FontSize="14.5" FontWeight="Bold" Foreground="#0F172A"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding CustomerName}"/>
-                                                <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                                    <Border Style="{StaticResource PickupChipStyle}"
-                                                            Margin="0,0,6,4">
-                                                        <TextBlock FontSize="13">
-                                                            <Run Text="Cédula/RIF: " Foreground="#475569"/><Run Text="{Binding CustomerCedula, Mode=OneWay}"
-                                                                                                                                   FontWeight="Bold" Foreground="#0F172A"/>
-                                                        </TextBlock>
-                                                    </Border>
-                                                    <Border Style="{StaticResource PickupChipStyle}" Margin="0,0,0,4">
-                                                        <TextBlock FontSize="13">
-                                                            <Run Text="Teléfono: " Foreground="#475569"/><Run Text="{Binding CustomerPhoneDisplay, Mode=OneWay}"
-                                                                                                                                FontWeight="Bold" Foreground="#0F172A"/>
-                                                        </TextBlock>
-                                                    </Border>
-                                                </WrapPanel>
-                                            </StackPanel>
-
-                                            <Button Grid.Column="2"
-                                                    Style="{StaticResource PickupCopyButtonStyle}"
-                                                    AutomationProperties.AutomationId="PendingPickups_CopyPhoneButton"
-                                                    ToolTip="Copiar teléfono"
-                                                    Margin="8,0,0,0"
-                                                    VerticalAlignment="Center"
-                                                    Visibility="{Binding HasCustomerPhone, Converter={StaticResource BoolToVis}}"
-                                                    Command="{Binding Data.CopyCustomerPhoneCommand, Source={StaticResource Proxy}}">
-                                                <materialDesign:PackIcon Kind="ContentCopy" Width="16" Height="16"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Delivery progress -->
-                                    <StackPanel Margin="0,12,0,0">
-                                        <Grid>
-                                            <TextBlock Text="Progreso de entrega"
-                                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"
-                                                       VerticalAlignment="Center"/>
-                                            <TextBlock Text="{Binding DeliveryProgressLabel}"
-                                                       FontSize="13" FontWeight="Bold" Foreground="#0F172A"
-                                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                        </Grid>
-                                        <ProgressBar Margin="0,5,0,0"
-                                                     Minimum="0" Maximum="100"
-                                                     Value="{Binding ProgressPercent, Mode=OneWay}"
-                                                     Style="{StaticResource DispatchProgressBarStyle}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- S7: product custody grid -->
-                            <DataGrid Grid.Row="1"
-                                      ItemsSource="{Binding Items}"
-                                      AutoGenerateColumns="False"
-                                      IsReadOnly="True"
-                                      CanUserAddRows="False"
-                                      CanUserDeleteRows="False"
-                                      CanUserReorderColumns="False"
-                                      CanUserResizeColumns="False"
-                                      CanUserResizeRows="False"
-                                      CanUserSortColumns="False"
-                                      SelectionMode="Single"
-                                      SelectionUnit="FullRow"
-                                      HeadersVisibility="Column"
-                                      GridLinesVisibility="Horizontal"
-                                      HorizontalGridLinesBrush="#E2E8F0"
-                                      VerticalGridLinesBrush="Transparent"
-                                      RowHeight="56"
-                                      BorderThickness="0"
-                                      Background="#FFFFFF"
-                                      ColumnHeaderStyle="{StaticResource PickupColumnHeaderStyle}"
-                                      RowStyle="{StaticResource PickupRowStyle}"
-                                      CellStyle="{StaticResource PickupCellStyle}"
-                                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                      ScrollViewer.IsDeferredScrollingEnabled="False"
-                                      VirtualizingStackPanel.IsVirtualizing="True"
-                                      VirtualizingStackPanel.VirtualizationMode="Recycling"
-                                      VirtualizingPanel.ScrollUnit="Pixel">
-                                <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="PRODUCTO" Width="*" MinWidth="200">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding ProductName}"
-                                                           FontSize="14" FontWeight="Bold" Foreground="#0F172A"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding ProductName}"
-                                                           VerticalAlignment="Center"
-                                                           Margin="12,0"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-
-                                    <DataGridTemplateColumn Header="COMPRADO" Width="85" MinWidth="85"
-                                                            HeaderStyle="{StaticResource PickupColumnHeaderCenterStyle}">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding Quantity, StringFormat='{}{0:0.###}'}"
-                                                           FontSize="13.5" FontWeight="SemiBold" Foreground="#1E293B"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-
-                                    <DataGridTemplateColumn Header="ENTREGADO" Width="90" MinWidth="90"
-                                                            HeaderStyle="{StaticResource PickupColumnHeaderCenterStyle}">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding DeliveredQuantity, StringFormat='{}{0:0.###}'}"
-                                                           FontSize="13.5"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#15803D"/>
-                                                            <Setter Property="FontWeight" Value="Bold"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding DeliveredQuantity}" Value="0">
-                                                                    <Setter Property="Foreground" Value="#475569"/>
-                                                                    <Setter Property="FontWeight" Value="SemiBold"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-
-                                    <DataGridTemplateColumn Header="PENDIENTE" Width="95" MinWidth="95"
-                                                            HeaderStyle="{StaticResource PickupColumnHeaderCenterStyle}">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                        MinWidth="38" Height="28"
-                                                        CornerRadius="999" Padding="10,0"
-                                                        BorderThickness="1">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="#FEF3C7"/>
-                                                            <Setter Property="BorderBrush" Value="#F59E0B"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding PendingQuantity}" Value="0">
-                                                                    <Setter Property="Background" Value="#DCFCE7"/>
-                                                                    <Setter Property="BorderBrush" Value="#86EFAC"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock FontSize="13.5" FontWeight="Bold"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding ShortStatusLabel}"
+                                                               FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock">
                                                                 <Setter Property="Foreground" Value="#92400E"/>
-                                                                <Setter Property="Text"
-                                                                        Value="{Binding PendingQuantity, StringFormat='{}{0:0.###}'}"/>
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding PendingQuantity}" Value="0">
-                                                                        <Setter Property="Text" Value="✓"/>
-                                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                                    <DataTrigger Binding="{Binding IsPartiallyDelivered}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#1D4ED8"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
                                                         </TextBlock.Style>
                                                     </TextBlock>
-                                                </Border>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
 
-                                    <DataGridTemplateColumn Header="P. UNIT." Width="115" MinWidth="115"
-                                                            HeaderStyle="{StaticResource PickupColumnHeaderRightStyle}">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding UnitPriceBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                           FontSize="13.5" FontWeight="SemiBold" Foreground="#334155"
-                                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular"
-                                                           Margin="0,0,12,0"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
+                                <!-- 7. ACCIONES -->
+                                <DataGridTemplateColumn Header="ACCIONES" Width="175" IsReadOnly="True"
+                                                        HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <Button Command="{Binding Data.OpenDetailCommand, Source={StaticResource Proxy}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="PendingPickups_ViewButton"
+                                                        Style="{StaticResource EnterpriseIconButtonStyle}"
+                                                        ToolTip="Ver detalle del pedido"
+                                                        Margin="0,0,6,0">
+                                                    <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
+                                                </Button>
+                                                <Button Content="Entregar"
+                                                        Command="{Binding Data.OpenDetailCommand, Source={StaticResource Proxy}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="PendingPickups_RowDeliverButton"
+                                                        Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                                        Height="32" Padding="12,0" FontSize="12.5" FontWeight="SemiBold"
+                                                        Margin="0,0,6,0"/>
+                                                <Button x:Name="MoreActionsButton"
+                                                        Content="⋯"
+                                                        AutomationProperties.AutomationId="PendingPickups_MoreActions"
+                                                        Tag="{Binding Data, Source={StaticResource Proxy}}"
+                                                        Style="{StaticResource EnterpriseMoreButtonStyle}"
+                                                        ToolTip="Más opciones"
+                                                        Click="MoreActionsButton_Click">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu Style="{StaticResource PickupContextMenuStyle}"
+                                                                     Placement="Bottom"
+                                                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                            <MenuItem Command="{Binding PlacementTarget.Tag.ConfirmPickupCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding}"
+                                                                      Style="{StaticResource PickupMenuItemStyle}"
+                                                                      AutomationProperties.AutomationId="PendingPickups_MenuPartial">
+                                                                <MenuItem.Header>
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <materialDesign:PackIcon Kind="PackageDown" Width="15" Height="15"
+                                                                                                 VerticalAlignment="Center"
+                                                                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                        <TextBlock Text="Entrega Parcial" Margin="8,0,0,0"
+                                                                                   VerticalAlignment="Center"
+                                                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                    </StackPanel>
+                                                                </MenuItem.Header>
+                                                            </MenuItem>
+                                                            <MenuItem Command="{Binding PlacementTarget.Tag.DeliverAllCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding}"
+                                                                      Style="{StaticResource PickupMenuItemStyle}"
+                                                                      AutomationProperties.AutomationId="PendingPickups_MenuDeliverAll">
+                                                                <MenuItem.Header>
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <materialDesign:PackIcon Kind="CheckAll" Width="15" Height="15"
+                                                                                                 VerticalAlignment="Center"
+                                                                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                        <TextBlock Text="Entregar Todo (100%)" Margin="8,0,0,0"
+                                                                                   VerticalAlignment="Center"
+                                                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                    </StackPanel>
+                                                                </MenuItem.Header>
+                                                            </MenuItem>
+                                                            <Separator Style="{StaticResource PickupContextSeparatorStyle}"/>
+                                                            <MenuItem Command="{Binding PlacementTarget.Tag.CopyPickupPhoneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding}"
+                                                                      IsEnabled="{Binding HasCustomerPhone}"
+                                                                      Style="{StaticResource PickupMenuItemStyle}"
+                                                                      AutomationProperties.AutomationId="PendingPickups_MenuCopyPhone">
+                                                                <MenuItem.Header>
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <materialDesign:PackIcon Kind="ContentCopy" Width="15" Height="15"
+                                                                                                 VerticalAlignment="Center"
+                                                                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                        <TextBlock Text="Copiar teléfono" Margin="8,0,0,0"
+                                                                                   VerticalAlignment="Center"
+                                                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                    </StackPanel>
+                                                                </MenuItem.Header>
+                                                            </MenuItem>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                </Button>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
 
-                                    <DataGridTemplateColumn Header="SUBTOTAL" Width="125" MinWidth="125"
-                                                            HeaderStyle="{StaticResource PickupColumnHeaderRightStyle}">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding SubtotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                           FontSize="14" FontWeight="Bold" Foreground="#0F172A"
-                                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular"
-                                                           Margin="0,0,12,0"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                </DataGrid.Columns>
-                            </DataGrid>
-
-                            <!-- S8: fixed dispatch footer -->
-                            <Border Grid.Row="2"
-                                    Background="#F1F5F9"
-                                    BorderBrush="#CBD5E1"
-                                    BorderThickness="0,1.5,0,0"
-                                    CornerRadius="0,0,12,12"
-                                    Padding="22,14">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <TextBlock Grid.Column="0"
-                                               Text="{Binding DispatchSummaryLabel}"
-                                               FontSize="13.5" FontWeight="SemiBold" Foreground="#1E293B"
-                                               VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"/>
-
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal"
-                                                VerticalAlignment="Center">
-                                        <Button Content="Entrega Parcial"
-                                                Command="{Binding Data.ConfirmPickupCommand, Source={StaticResource Proxy}}"
-                                                CommandParameter="{Binding}"
-                                                AutomationProperties.AutomationId="PendingPickups_ConfirmButton"
-                                                Style="{StaticResource PickupDetailSecondaryButtonStyle}"
-                                                Margin="0,0,10,0"
-                                                ToolTip="Abre el diálogo para ajustar cantidades y registrar una entrega parcial de esta factura."/>
-                                        <Button Content="Entregar Todo (100%)"
-                                                Command="{Binding Data.DeliverAllCommand, Source={StaticResource Proxy}}"
-                                                CommandParameter="{Binding}"
-                                                AutomationProperties.AutomationId="PendingPickups_DeliverAllButton"
-                                                Style="{StaticResource SettingsPrimaryButtonStyle}"
-                                                Height="40" Padding="16,0" FontSize="13.5"
-                                                ToolTip="Precarga el 100% de las unidades pendientes y abre la confirmación para registrar la entrega completa."/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                        <!-- Loading overlay -->
+                        <Grid Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"
+                              Background="#70FFFFFF">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ProgressBar Style="{DynamicResource MaterialDesignCircularProgressBar}"
+                                             Foreground="#6D28D9" IsIndeterminate="True"
+                                             Width="44" Height="44"/>
+                                <TextBlock Text="Cargando retiros..." Foreground="#475569"
+                                           FontWeight="SemiBold" Margin="0,12,0,0" FontSize="13"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
                         </Grid>
-                    </Grid>
 
-                    <!-- S7: right empty state -->
-                    <Grid>
-                        <Grid.Style>
-                            <Style TargetType="Grid">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding SelectedCustody}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Grid.Style>
+                        <!-- Empty state: strictly Collapsed when Count > 0 -->
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                                    MaxWidth="300">
-                            <materialDesign:PackIcon Kind="PackageVariantClosed"
-                                                     Width="48" Height="48" Foreground="#CBD5E1"
-                                                     HorizontalAlignment="Center"/>
-                            <TextBlock Text="Sin factura seleccionada"
-                                       FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"
-                                       HorizontalAlignment="Center" Margin="0,10,0,0"/>
-                            <TextBlock Text="Selecciona una factura en custodia para ver el detalle de despacho."
-                                       FontSize="12" Foreground="#64748B"
-                                       HorizontalAlignment="Center" TextAlignment="Center"
-                                       TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    Visibility="{Binding IsListEmpty, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="PendingPickups_EmptyState">
+                            <Border Width="56" Height="56" CornerRadius="28" Background="#F1F5F9"
+                                    HorizontalAlignment="Center">
+                                <materialDesign:PackIcon Kind="PackageVariantClosed" Width="28" Height="28"
+                                                         Foreground="#94A3B8"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="{Binding EmptyStateTitle}"
+                                       Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                                       Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding EmptyStateDescription}"
+                                       Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"
+                                       Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            <Button Content="Limpiar filtros"
+                                    Command="{Binding ClearFiltersCommand}"
+                                    Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                    Margin="0,14,0,0" HorizontalAlignment="Center"
+                                    Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
                     </Grid>
+
+                    <!-- BANDA 3: PIE DE PAGINACIÓN INTEGRADO -->
+                    <Border Grid.Row="2"
+                            Background="#F1F5F9"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="0,1.5,0,0"
+                            CornerRadius="0,0,12,12"
+                            Padding="20,12"
+                            AutomationProperties.AutomationId="PendingPickups_Pagination">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0" Style="{StaticResource EnterprisePaginationCountTextStyle}">
+                                <Run Text="Mostrando "/>
+                                <Run Text="{Binding VisibleCount, Mode=OneWay}" FontWeight="Bold"/>
+                                <Run Text=" de "/>
+                                <Run Text="{Binding TotalCount, Mode=OneWay}" FontWeight="Bold"/>
+                                <Run Text=" retiros · Página "/>
+                                <Run Text="{Binding CurrentPage, Mode=OneWay}" FontWeight="Bold"/>
+                                <Run Text=" de "/>
+                                <Run Text="{Binding TotalPages, Mode=OneWay}" FontWeight="Bold"/>
+                            </TextBlock>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Command="{Binding FirstPageCommand}"
+                                        IsEnabled="{Binding CanGoFirst}"
+                                        Style="{StaticResource EnterprisePagerButtonStyle}"
+                                        Margin="0,0,4,0" ToolTip="Primera Página">
+                                    <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
+                                </Button>
+                                <Button Command="{Binding PreviousPageCommand}"
+                                        IsEnabled="{Binding CanGoPrevious}"
+                                        Style="{StaticResource EnterprisePagerButtonStyle}"
+                                        Margin="0,0,6,0" ToolTip="Página Anterior">
+                                    <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
+                                </Button>
+
+                                <ItemsControl ItemsSource="{Binding PageNumbers}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding PageNumber}"
+                                                    Content="{Binding PageNumber}"
+                                                    MinWidth="34" Padding="6,0" Margin="2,0">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource EnterprisePagerNumberButtonStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Background" Value="#6D28D9"/>
+                                                                <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Button Command="{Binding NextPageCommand}"
+                                        IsEnabled="{Binding CanGoNext}"
+                                        Style="{StaticResource EnterprisePagerButtonStyle}"
+                                        Margin="6,0,4,0" ToolTip="Página Siguiente">
+                                    <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
+                                </Button>
+                                <Button Command="{Binding LastPageCommand}"
+                                        IsEnabled="{Binding CanGoLast}"
+                                        Style="{StaticResource EnterprisePagerButtonStyle}"
+                                        Margin="0,0,10,0" ToolTip="Última Página">
+                                    <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
+                                </Button>
+
+                                <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,10,0"/>
+
+                                <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
+                                           Margin="0,0,6,0" Foreground="#334155"/>
+                                <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="PendingPickups_TargetPage"
+                                         Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                         Width="50" Height="30" Margin="0,0,6,0">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <Button Command="{Binding SubmitGoToPageCommand}"
+                                        Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                        ToolTip="Ir a la página especificada">
+                                    <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
-
-            <!-- Loading overlay over the workspace -->
-            <Grid Grid.ColumnSpan="3"
-                  Background="#CCFFFFFF"
-                  IsHitTestVisible="False"
-                  Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <ProgressBar Style="{DynamicResource MaterialDesignCircularProgressBar}"
-                                 Foreground="#6D28D9" IsIndeterminate="True"
-                                 Width="44" Height="44"/>
-                    <TextBlock Text="Cargando retiros pendientes..."
-                               Margin="0,12,0,0"
-                               FontSize="13" FontWeight="SemiBold"
-                               Foreground="#475569"
-                               HorizontalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
         </Grid>
 
-        <!-- BARRA DE PAGINACIÓN AVANZADA (espejo del catálogo) -->
-        <Border Grid.Row="5"
-                Margin="0,12,0,0"
-                Padding="8,4"
-                Background="#FFFFFF"
-                BorderBrush="#E2E8F0"
-                BorderThickness="1"
-                CornerRadius="8"
-                AutomationProperties.AutomationId="PendingPickups_Pagination">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock Text="{Binding PageSummary}" VerticalAlignment="Center"
-                           FontSize="12" FontWeight="SemiBold" Margin="0,0,14,0" Foreground="#475569"/>
+        <!-- 4. SLIDE-OVER DE RETIRO (Reutilizando OrderDetailSlideOverControl) -->
+        <shared:OrderDetailSlideOverControl
+            Panel.ZIndex="50"
+            DrawerWidth="580"
+            IsOpen="{Binding IsDetailOpen}"
+            Model="{Binding DetailModel}"
+            CloseCommand="{Binding CloseDetailCommand}"
+            PreviousCommand="{Binding PreviousDetailCommand}"
+            NextCommand="{Binding NextDetailCommand}"
+            CanGoPrevious="{Binding CanGoPreviousDetail}"
+            CanGoNext="{Binding CanGoNextDetail}">
+            <shared:OrderDetailSlideOverControl.OperatorActionContent>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Copiado"
+                               FontSize="11" FontWeight="SemiBold" Foreground="#15803D"
+                               VerticalAlignment="Center" Margin="0,0,6,0"
+                               Visibility="{Binding IsPhoneCopied, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.AutomationId="PendingPickups_CopyPhoneFeedback"/>
+                    <Button Command="{Binding CopyDetailPhoneCommand}"
+                            Style="{StaticResource EnterpriseIconButtonStyle}"
+                            Width="28" Height="28"
+                            ToolTip="Copiar teléfono"
+                            AutomationProperties.AutomationId="PendingPickups_CopyPhoneButton">
+                        <materialDesign:PackIcon Kind="ContentCopy" Width="14" Height="14"/>
+                    </Button>
+                </StackPanel>
+            </shared:OrderDetailSlideOverControl.OperatorActionContent>
 
-                <Button Command="{Binding FirstPageCommand}"
-                        IsEnabled="{Binding CanGoFirst}"
-                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                        Height="32" Width="36" Padding="0" Margin="0,0,4,0"
-                        ToolTip="Primera Página">
-                    <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
-                </Button>
-
-                <Button Command="{Binding PreviousPageCommand}"
-                        IsEnabled="{Binding CanGoPrevious}"
-                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                        Height="32" Width="36" Padding="0" Margin="0,0,6,0"
-                        ToolTip="Página Anterior">
-                    <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
-                </Button>
-
-                <ItemsControl ItemsSource="{Binding PageNumbers}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding PageNumber}"
-                                    Content="{Binding PageNumber}"
-                                    Height="32" MinWidth="34" Padding="6,0" Margin="2,0">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignFlatButton}">
-                                        <Setter Property="FontWeight" Value="SemiBold"/>
-                                        <Setter Property="Foreground" Value="#475569"/>
-                                        <Setter Property="BorderThickness" Value="0"/>
-                                        <Setter Property="Background" Value="Transparent"/>
-                                        <Setter Property="materialDesign:ButtonAssist.CornerRadius" Value="6"/>
+            <shared:OrderDetailSlideOverControl.BodyContent>
+                <StackPanel>
+                    <!-- Barra de progreso de entrega -->
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Progreso de entrega" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="#475569" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding DetailPickup.DeliveryProgressLabel}"
+                                           FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular"/>
+                            </Grid>
+                            <ProgressBar Height="8" Minimum="0" Maximum="100"
+                                         Value="{Binding DetailPickup.ProgressPercent, Mode=OneWay}"
+                                         Background="#E2E8F0" BorderThickness="0">
+                                <ProgressBar.Style>
+                                    <Style TargetType="ProgressBar">
+                                        <Setter Property="Foreground" Value="#6D28D9"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                <Setter Property="Background" Value="#5E35B1"/>
-                                                <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            <DataTrigger Binding="{Binding DetailPickup.IsPartiallyDelivered}" Value="True">
+                                                <Setter Property="Foreground" Value="#16A34A"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </Button.Style>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                                </ProgressBar.Style>
+                            </ProgressBar>
+                        </StackPanel>
+                    </Border>
 
-                <Button Command="{Binding NextPageCommand}"
-                        IsEnabled="{Binding CanGoNext}"
-                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                        Height="32" Width="36" Padding="0" Margin="6,0,4,0"
-                        ToolTip="Página Siguiente">
-                    <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
-                </Button>
+                    <!-- Artículos en custodia -->
+                    <Grid Margin="0,0,0,8">
+                        <TextBlock Text="Artículos en custodia" FontSize="13" FontWeight="Bold"
+                                   Foreground="#0F172A" VerticalAlignment="Center"/>
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Background="#F1F5F9" CornerRadius="999" Padding="8,2">
+                            <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#475569">
+                                <Run Text="{Binding DetailPickup.Items.Count, Mode=OneWay}"/>
+                                <Run Text=" ítems"/>
+                            </TextBlock>
+                        </Border>
+                    </Grid>
 
-                <Button Command="{Binding LastPageCommand}"
-                        IsEnabled="{Binding CanGoLast}"
-                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                        Height="32" Width="36" Padding="0" Margin="0,0,14,0"
-                        ToolTip="Última Página">
-                    <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
-                </Button>
+                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" ClipToBounds="True">
+                        <StackPanel>
+                            <Border Background="#F8FAFC" Padding="12,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="54"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="112"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="PRODUCTO" Style="{StaticResource DrawerCaptionStyle}"/>
+                                    <TextBlock Grid.Column="1" Text="COMP." Style="{StaticResource DrawerCaptionStyle}" TextAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="ENTREG." Style="{StaticResource DrawerCaptionStyle}" TextAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" Text="PEND." Style="{StaticResource DrawerCaptionStyle}" TextAlignment="Center"/>
+                                    <TextBlock Grid.Column="4" Text="SUBTOTAL" Style="{StaticResource DrawerCaptionStyle}" TextAlignment="Right"/>
+                                </Grid>
+                            </Border>
 
-                <Rectangle Width="1" Height="22" Fill="#E2E8F0" Margin="0,0,14,0"/>
+                            <ItemsControl ItemsSource="{Binding DetailPickup.Items, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="12,9">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="54"/>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="112"/>
+                                                </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0" Foreground="#64748B"/>
-                    <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.AutomationId="PendingPickups_TargetPage"
-                             Width="48" Height="30"
-                             FontSize="12" FontWeight="Bold"
-                             HorizontalContentAlignment="Center"
-                             VerticalContentAlignment="Center"
-                             Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             Padding="2,0" Margin="0,0,6,0">
-                        <TextBox.InputBindings>
-                            <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
-                        </TextBox.InputBindings>
-                    </TextBox>
-                    <Button Command="{Binding SubmitGoToPageCommand}"
-                            Style="{DynamicResource MaterialDesignRaisedButton}"
-                            Background="#5E35B1"
-                            BorderBrush="#5E35B1"
-                            Foreground="#FFFFFF"
-                            Height="30" Width="36" Padding="0"
-                            ToolTip="Ir a la página especificada">
-                        <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
-                    </Button>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding ProductName}"
+                                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           TextWrapping="Wrap" VerticalAlignment="Center"
+                                                           Margin="0,0,8,0"/>
+
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding QuantityFormatted}"
+                                                           FontSize="11.5" Foreground="#475569"
+                                                           TextAlignment="Center" VerticalAlignment="Center"
+                                                           Typography.NumeralAlignment="Tabular"/>
+
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{Binding DeliveredQuantityFormatted}"
+                                                           FontSize="11.5"
+                                                           TextAlignment="Center" VerticalAlignment="Center"
+                                                           Typography.NumeralAlignment="Tabular">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#475569"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasDeliveredQuantity}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                                    <Setter Property="FontWeight" Value="Bold"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <Grid Grid.Column="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                                                            CornerRadius="10" Padding="8,2"
+                                                            Visibility="{Binding HasPendingQuantity, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="{Binding PendingQuantityFormatted}"
+                                                                   FontSize="11" FontWeight="Bold" Foreground="#92400E"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </Border>
+                                                    <materialDesign:PackIcon Kind="CheckCircle" Width="16" Height="16"
+                                                                             Foreground="#16A34A"
+                                                                             HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <materialDesign:PackIcon.Style>
+                                                            <Style TargetType="materialDesign:PackIcon">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasPendingQuantity}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </materialDesign:PackIcon.Style>
+                                                    </materialDesign:PackIcon>
+                                                </Grid>
+
+                                                <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SubtotalFormatted}"
+                                                               FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                                               TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                                    <TextBlock Text="{Binding UnitPriceHintFormatted}"
+                                                               FontSize="11" Foreground="#64748B"
+                                                               TextAlignment="Right" Margin="0,1,0,0"
+                                                               Typography.NumeralAlignment="Tabular"
+                                                               Visibility="{Binding ShowUnitPriceHint, Converter={StaticResource BoolToVis}}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-            </StackPanel>
-        </Border>
+            </shared:OrderDetailSlideOverControl.BodyContent>
+
+            <shared:OrderDetailSlideOverControl.FooterActions>
+                <Grid HorizontalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="Cerrar (Esc)"
+                            Command="{Binding CloseDetailCommand}"
+                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                            Height="38" Padding="12,0"
+                            Foreground="#475569" BorderBrush="#CBD5E1"
+                            HorizontalAlignment="Left"
+                            AutomationProperties.AutomationId="PendingPickups_DetailCloseButton"/>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Entrega Parcial"
+                                Command="{Binding DetailPartialDeliveryCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="38" Padding="14,0" Margin="0,0,8,0"
+                                AutomationProperties.AutomationId="PendingPickups_ConfirmButton"/>
+                        <Button Content="Entregar Todo (100%)"
+                                Command="{Binding DetailDeliverAllCommand}"
+                                Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                Height="38" Padding="16,0"
+                                AutomationProperties.AutomationId="PendingPickups_DeliverAllButton"/>
+                    </StackPanel>
+                </Grid>
+            </shared:OrderDetailSlideOverControl.FooterActions>
+        </shared:OrderDetailSlideOverControl>
     </Grid>
 </UserControl>

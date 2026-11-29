@@ -557,8 +557,21 @@
                         </controls:PerformantDataGrid.Columns>
                     </controls:PerformantDataGrid>
 
-                    <Border Grid.Row="0" Background="#FFFFFF"
-                            Visibility="{Binding Sales, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+                    <Border Grid.Row="0" Background="#FFFFFF" IsHitTestVisible="False">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding Sales.Count}" Value="0"/>
+                                            <Condition Binding="{Binding IsLoading}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380">
                             <materialDesign:PackIcon Kind="ReceiptText" Width="42" Height="42"
                                                      Foreground="#64748B" HorizontalAlignment="Center"/>

@@ -22,120 +22,187 @@
 
             <Style x:Key="PaidCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
 
-            <Style x:Key="PaidKpiCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseKpiCardStyle}"/>
+            <Style x:Key="PaidColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
 
-            <Style x:Key="PaidKpiAccentStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseKpiAccentStyle}"/>
+            <Style x:Key="PaidRightColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
 
-            <Style x:Key="PaidColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
-
-            <Style x:Key="PaidRightColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
-
-            <Style x:Key="PaidCenterColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
+            <Style x:Key="PaidCenterColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
 
             <Style x:Key="PaidRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
             <Style x:Key="PaidCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}"/>
 
-            <Style x:Key="PaidSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSegmentedTabStyle}"><Setter Property="Height" Value="34"/><Setter Property="Padding" Value="14,0"/></Style>
+            <Style x:Key="PaidSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSegmentedTabStyle}"><Setter Property="Height" Value="28"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="11.5"/></Style>
 
-            <Style x:Key="PaidChipButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSecondaryButtonStyle}"><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="11.5"/></Style>
+            <Style x:Key="PaidChipButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSecondaryButtonStyle}"><Setter Property="Height" Value="28"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="11.5"/></Style>
 
-            <Style x:Key="PaidSoftPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"><Setter Property="Height" Value="34"/><Setter Property="Padding" Value="14,0"/></Style>
+            <Style x:Key="PaidSoftPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="10,0"/><Setter Property="FontSize" Value="11.5"/></Style>
 
             <Style x:Key="PaidInputFrameStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseSearchFrameStyle}"/>
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+    <!-- Tarjeta única: banda de búsqueda/filtros pegada a las columnas + tabla + paginación -->
+    <Border x:Name="PaidTableCard" Style="{StaticResource PaidCardStyle}" ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <!-- FILTROS -->
-        <Border Grid.Row="0" Style="{StaticResource PaidCardStyle}" Padding="14,12" Margin="0,0,0,12">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
+            <!-- Banda superior interna -->
+            <Border x:Name="PaidSearchBand"
+                    Grid.Row="0"
+                    Background="#FFFFFF"
+                    BorderBrush="#CBD5E1"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="11,11,0,0"
+                    Padding="12,8">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                    <Border Grid.Column="0" Style="{StaticResource PaidInputFrameStyle}" Margin="0,0,10,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <materialDesign:PackIcon Kind="Magnify" Grid.Column="0" Width="17" Height="17"
-                                                     Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,2,0"/>
-                            <TextBox Grid.Column="1"
-                                     AutomationProperties.AutomationId="CreditReceivablesPaid_Search"
-                                     Text="{Binding PaidSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     BorderThickness="0" Background="Transparent"
-                                     VerticalContentAlignment="Center" FontSize="12" Foreground="#0F172A"
-                                     Padding="6,0,4,0"/>
-                            <Button Grid.Column="2" Content="×"
-                                    Command="{Binding ClearPaidSearchCommand}"
-                                    Style="{StaticResource SettingsBareButtonStyle}"
-                                    Width="24" Height="24" Margin="0,0,4,0"
-                                    FontSize="15" Foreground="#475569"/>
-                        </Grid>
-                    </Border>
+                    <!-- Accesos rápidos y exportación -->
+                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="1" Width="150" Style="{StaticResource PaidInputFrameStyle}" Margin="0,0,10,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Desde" FontSize="10.5" Foreground="#475569"
-                                       VerticalAlignment="Center" Margin="10,0,0,0"/>
-                            <DatePicker Grid.Column="1" Height="34" BorderThickness="0" Background="Transparent"
-                                        AutomationProperties.AutomationId="CreditReceivablesPaid_From"
-                                        SelectedDate="{Binding PaidFrom, Mode=TwoWay}"
-                                        VerticalContentAlignment="Center"/>
-                        </Grid>
-                    </Border>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Hoy" Command="{Binding SetPaidPresetCommand}" CommandParameter="Hoy"
+                                    Style="{StaticResource PaidChipButtonStyle}" Margin="0,0,4,0"/>
+                            <Button Content="Esta Semana" Command="{Binding SetPaidPresetCommand}" CommandParameter="Semana"
+                                    Style="{StaticResource PaidChipButtonStyle}" Margin="0,0,4,0"/>
+                            <Button Content="Mes Actual" Command="{Binding SetPaidPresetCommand}" CommandParameter="Mes"
+                                    Style="{StaticResource PaidChipButtonStyle}" Margin="0,0,4,0"/>
+                            <Button Content="Todo" Command="{Binding SetPaidPresetCommand}" CommandParameter="Todo"
+                                    Style="{StaticResource PaidChipButtonStyle}"/>
+                        </StackPanel>
 
-                    <Border Grid.Column="2" Width="150" Style="{StaticResource PaidInputFrameStyle}" Margin="0,0,10,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Hasta" FontSize="10.5" Foreground="#475569"
-                                       VerticalAlignment="Center" Margin="10,0,0,0"/>
-                            <DatePicker Grid.Column="1" Height="34" BorderThickness="0" Background="Transparent"
-                                        AutomationProperties.AutomationId="CreditReceivablesPaid_To"
-                                        SelectedDate="{Binding PaidTo, Mode=TwoWay}"
-                                        VerticalContentAlignment="Center"/>
-                        </Grid>
-                    </Border>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="CSV" Command="{Binding ExportPaidCommand}" CommandParameter="csv"
+                                    Style="{StaticResource PaidChipButtonStyle}" Margin="0,0,4,0"
+                                    ToolTip="Exportar CSV del historial filtrado"/>
+                            <Button Content="Excel" Command="{Binding ExportPaidCommand}" CommandParameter="xlsx"
+                                    Style="{StaticResource PaidChipButtonStyle}" Margin="0,0,4,0"
+                                    ToolTip="Exportar Excel del historial filtrado"/>
+                            <Button Content="PDF" Command="{Binding ExportPaidCommand}" CommandParameter="pdf"
+                                    Style="{StaticResource PaidChipButtonStyle}"
+                                    ToolTip="Exportar PDF del historial filtrado"/>
+                        </StackPanel>
+                    </Grid>
 
-                    <Border Grid.Column="3" Width="190" Style="{StaticResource PaidInputFrameStyle}" Margin="0,0,10,0">
-                        <Grid>
+                    <!-- Filtros principales en una sola línea -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource PaidInputFrameStyle}"
+                                Height="36" MinWidth="200" Margin="0,0,8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                         Foreground="#334155" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                                <Grid Grid.Column="1">
+                                    <TextBox
+                                             AutomationProperties.AutomationId="CreditReceivablesPaid_Search"
+                                             Text="{Binding PaidSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             BorderThickness="0" Background="Transparent"
+                                             VerticalContentAlignment="Center" FontSize="13" Foreground="#0F172A"
+                                             Padding="6,0,4,0"/>
+                                    <TextBlock Text="Cliente, cédula/RIF o factura..."
+                                               IsHitTestVisible="False" FontSize="13" Foreground="#475569"
+                                               VerticalAlignment="Center" Margin="6,0,0,0"
+                                               TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PaidSearchQuery}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding PaidSearchQuery}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <Button Grid.Column="2" Content="×"
+                                        Command="{Binding ClearPaidSearchCommand}"
+                                        Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                        Width="26" Height="26" Margin="0,0,2,0"
+                                        Visibility="{Binding PaidSearchQuery, Converter={StaticResource StringToVisibilityConverter}}"
+                                        ToolTip="Limpiar búsqueda"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="1" Width="148" Style="{StaticResource PaidInputFrameStyle}"
+                                Height="36" Margin="0,0,8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Desde" FontSize="10.5" Foreground="#475569"
+                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <DatePicker Grid.Column="1" Height="32" BorderThickness="0" Background="Transparent"
+                                            AutomationProperties.AutomationId="CreditReceivablesPaid_From"
+                                            SelectedDate="{Binding PaidFrom, Mode=TwoWay}"
+                                            FontSize="12" VerticalContentAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2" Width="148" Style="{StaticResource PaidInputFrameStyle}"
+                                Height="36" Margin="0,0,8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Hasta" FontSize="10.5" Foreground="#475569"
+                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <DatePicker Grid.Column="1" Height="32" BorderThickness="0" Background="Transparent"
+                                            AutomationProperties.AutomationId="CreditReceivablesPaid_To"
+                                            SelectedDate="{Binding PaidTo, Mode=TwoWay}"
+                                            FontSize="12" VerticalContentAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Column="3" Width="160" Margin="0,0,8,0">
                             <ComboBox ItemsSource="{Binding PaidMethods}"
                                       SelectedItem="{Binding SelectedPaidMethod, Mode=TwoWay}"
                                       DisplayMemberPath="Name"
                                       AutomationProperties.AutomationId="CreditReceivablesPaid_Method"
-                                      BorderThickness="0" Background="Transparent"
-                                      Height="34" Padding="10,0"
-                                      VerticalContentAlignment="Center"/>
+                                      Style="{StaticResource EnterpriseComboBoxStyle}"
+                                      Height="36" FontSize="12.5" Padding="8,0,28,0"
+                                      VerticalAlignment="Center"/>
                             <TextBlock Text="Método de pago" IsHitTestVisible="False"
                                        FontSize="12" Foreground="#94A3B8"
-                                       VerticalAlignment="Center" Margin="12,0,0,0">
+                                       VerticalAlignment="Center" Margin="10,0,0,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -148,491 +215,397 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                    </Border>
 
+                        <Border Grid.Column="4" Background="#F1F5F9" CornerRadius="8"
+                                Height="34" Padding="3" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Por factura"
+                                        AutomationProperties.AutomationId="CreditReceivablesPaid_InvoiceMode"
+                                        Command="{Binding SetPaidViewModeCommand}" CommandParameter="invoice">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PaidSegmentButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPaidInvoiceMode}" Value="True">
+                                                    <Setter Property="Background" Value="#6D28D9"/>
+                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="Por abono"
+                                        AutomationProperties.AutomationId="CreditReceivablesPaid_PaymentMode"
+                                        Command="{Binding SetPaidViewModeCommand}" CommandParameter="payment">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PaidSegmentButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPaidPaymentMode}" Value="True">
+                                                    <Setter Property="Background" Value="#6D28D9"/>
+                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Border>
 
-                    <Button Grid.Column="4" Content="Aplicar"
-                            AutomationProperties.AutomationId="CreditReceivablesPaid_Apply"
-                            Command="{Binding ApplyPaidFiltersCommand}"
-                            Style="{StaticResource SettingsPrimaryButtonStyle}"
-                            Height="38" Padding="16,0" Margin="0,0,8,0"/>
+                        <Button Grid.Column="5" Content="Aplicar"
+                                AutomationProperties.AutomationId="CreditReceivablesPaid_Apply"
+                                Command="{Binding ApplyPaidFiltersCommand}"
+                                Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                Height="36" Padding="14,0" Margin="0,0,8,0"/>
 
-                    <Button Grid.Column="5" Content="Limpiar"
-                            Command="{Binding ClearPaidFiltersCommand}"
-                            Style="{StaticResource SettingsSecondaryButtonStyle}"
-                            Height="38" Padding="14,0"/>
-                </Grid>
-
-                <Border Grid.Row="1" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,10,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="Hoy" Command="{Binding SetPaidPresetCommand}" CommandParameter="Hoy"
-                                    Style="{StaticResource PaidChipButtonStyle}"/>
-                            <Button Content="Esta Semana" Command="{Binding SetPaidPresetCommand}" CommandParameter="Semana"
-                                    Style="{StaticResource PaidChipButtonStyle}"/>
-                            <Button Content="Mes Actual" Command="{Binding SetPaidPresetCommand}" CommandParameter="Mes"
-                                    Style="{StaticResource PaidChipButtonStyle}"/>
-                            <Button Content="Todo" Command="{Binding SetPaidPresetCommand}" CommandParameter="Todo"
-                                    Style="{StaticResource PaidChipButtonStyle}"/>
-
-                            <Border Background="#F1F5F9" CornerRadius="8" Padding="3" Margin="10,0,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Content="Por factura"
-                                            AutomationProperties.AutomationId="CreditReceivablesPaid_InvoiceMode"
-                                            Command="{Binding SetPaidViewModeCommand}" CommandParameter="invoice">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource PaidSegmentButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPaidInvoiceMode}" Value="True">
-                                                        <Setter Property="Background" Value="#6D28D9"/>
-                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Por abono"
-                                            AutomationProperties.AutomationId="CreditReceivablesPaid_PaymentMode"
-                                            Command="{Binding SetPaidViewModeCommand}" CommandParameter="payment">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource PaidSegmentButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPaidPaymentMode}" Value="True">
-                                                        <Setter Property="Background" Value="#6D28D9"/>
-                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="CSV" Command="{Binding ExportPaidCommand}" CommandParameter="csv"
-                                    Style="{StaticResource PaidChipButtonStyle}" ToolTip="Exportar CSV del historial filtrado"/>
-                            <Button Content="Excel" Command="{Binding ExportPaidCommand}" CommandParameter="xlsx"
-                                    Style="{StaticResource PaidChipButtonStyle}" ToolTip="Exportar Excel del historial filtrado"/>
-                            <Button Content="PDF" Command="{Binding ExportPaidCommand}" CommandParameter="pdf"
-                                    Style="{StaticResource PaidChipButtonStyle}" ToolTip="Exportar PDF del historial filtrado"/>
-                        </StackPanel>
+                        <Button Grid.Column="6" Content="Limpiar"
+                                Command="{Binding ClearPaidFiltersCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="36" Padding="12,0"/>
                     </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Tablas virtualizadas -->
+            <Grid Grid.Row="1">
+                <DataGrid x:Name="PaidDebtsGrid" ItemsSource="{Binding PaidDebts}"
+                          AutomationProperties.AutomationId="CreditReceivablesPaid_DebtsGrid"
+                          Visibility="{Binding IsPaidInvoiceMode, Converter={StaticResource BoolToVis}}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                          SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
+                          RowHeight="56" ColumnHeaderHeight="38"
+                          VirtualizingStackPanel.IsVirtualizing="True"
+                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                          ColumnHeaderStyle="{StaticResource PaidColumnHeaderStyle}"
+                          RowStyle="{StaticResource PaidRowStyle}"
+                          CellStyle="{StaticResource PaidCellStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="DOCUMENTO" MinWidth="115" Width="SizeToCells">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding InvoiceDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                        <TextBlock Text="{Binding SaleId, StringFormat='Venta #{0}'}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="CLIENTE" MinWidth="190" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="12,0" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="30"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="30" Height="30" CornerRadius="15" Background="#F1F5F9" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CustomerInitials}" FontSize="10" FontWeight="Bold"
+                                                       Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="EMISIÓN / PAGADA" MinWidth="165" Width="SizeToCells">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PaidAtDisplay, StringFormat='Pagada: {0}'}"
+                                                   FontSize="12" FontWeight="SemiBold" Foreground="#15803D"/>
+                                        <TextBlock Text="{Binding IssuedAtDisplay, StringFormat='Emisión: {0}'}"
+                                                   FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="ABONOS" MinWidth="135" Width="SizeToCells"
+                                                HeaderStyle="{StaticResource PaidCenterColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Border Background="#F5F3FF" CornerRadius="999" Padding="8,3" HorizontalAlignment="Center">
+                                            <TextBlock Text="{Binding PaymentsLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#5B21B6"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding PaymentMethodsSummary}" FontSize="10.5"
+                                                   Foreground="#475569" Margin="0,3,0,0"
+                                                   TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="TOTAL SALDADO" MinWidth="150" Width="SizeToCells"
+                                                HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TotalPaidUsdDisplay}" FontSize="13" FontWeight="Bold"
+                                                   Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding TotalPaidLocalDisplay}" FontSize="11" Foreground="#475569"
+                                                   HorizontalAlignment="Right" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="ESTADO" MinWidth="115" Width="SizeToCells"
+                                                HeaderStyle="{StaticResource PaidCenterColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Border Background="#DCFCE7" CornerRadius="999" Padding="8,3">
+                                            <TextBlock Text="● Pagada" FontSize="10.5" FontWeight="SemiBold" Foreground="#15803D"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding SettledOnTimeLabel}" FontSize="10" Foreground="#475569" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="ACCIONES" MinWidth="175" Width="SizeToCells"
+                                                HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0">
+                                        <Button Content="Ver abonos"
+                                                Command="{Binding DataContext.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource PaidSoftPrimaryButtonStyle}"
+                                                Margin="0,0,6,0" ToolTip="Abrir cronología de abonos"/>
+                                        <Button Content="PDF"
+                                                Command="{Binding DataContext.DownloadPaidStatementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                Height="30" Padding="10,0" ToolTip="Constancia de cancelación"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <DataGrid x:Name="PaidPaymentsGrid" ItemsSource="{Binding PaidPayments}"
+                          AutomationProperties.AutomationId="CreditReceivablesPaid_PaymentsGrid"
+                          Visibility="{Binding IsPaidPaymentMode, Converter={StaticResource BoolToVis}}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                          SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
+                          RowHeight="56" ColumnHeaderHeight="38"
+                          VirtualizingStackPanel.IsVirtualizing="True"
+                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                          ColumnHeaderStyle="{StaticResource PaidColumnHeaderStyle}"
+                          RowStyle="{StaticResource PaidRowStyle}"
+                          CellStyle="{StaticResource PaidCellStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="FECHA / CAJERO" Width="150">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PaidAtDisplay}" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding CashierName}" FontSize="10.5" Foreground="#475569" Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="CLIENTE" MinWidth="180" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="12,0" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="30"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="30" Height="30" CornerRadius="15" Background="#F1F5F9" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CustomerInitials}" FontSize="10" FontWeight="Bold"
+                                                       Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="FACTURA(S)" Width="145">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding InvoiceSummary}" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                        <Border Background="#F1F5F9" CornerRadius="4" Padding="5,2"
+                                                HorizontalAlignment="Left" Margin="0,3,0,0">
+                                            <TextBlock Text="{Binding ImputationMode}" FontSize="9.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="MÉTODO / REF." Width="175">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding PaymentMethodName}" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding ReferenceDisplay}" FontSize="10.5" Foreground="#475569"
+                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="MONTO COBRADO" Width="155"
+                                                HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding AmountPaidDisplay}" FontSize="12" FontWeight="Bold"
+                                                   Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding ExchangeRateDisplay, StringFormat='Tasa: {0}'}"
+                                                   FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right"
+                                                   Margin="0,2,0,0"
+                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="ACREDITADO" Width="115"
+                                                HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding CreditedUsdDisplay}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="#15803D" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               Margin="12,0" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="ACCIONES" Width="95"
+                                                HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="Detalle"
+                                            Command="{Binding DataContext.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource PaidSoftPrimaryButtonStyle}"
+                                            HorizontalAlignment="Right" Margin="0,0,8,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <Border Background="Transparent" Visibility="{Binding ShowPaidEmptyState, Converter={StaticResource BoolToVis}}">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="CheckCircleOutline" Width="30" Height="30"
+                                                 Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock Text="No hay deudas pagadas para los filtros seleccionados."
+                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
+                                   Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="Transparent" Visibility="{Binding ShowPaidPaymentsEmptyState, Converter={StaticResource BoolToVis}}">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="ReceiptTextRemoveOutline" Width="30" Height="30"
+                                                 Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock Text="No hay abonos registrados para los filtros seleccionados."
+                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
+                                   Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                    </StackPanel>
                 </Border>
             </Grid>
-        </Border>
 
-        <!-- KPIs DE RECAUDACION REALIZADA -->
-        <Grid Grid.Row="1" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0" Style="{StaticResource PaidKpiCardStyle}" Margin="0,0,10,0">
+            <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}"
+                    Padding="16,8"
+                    AutomationProperties.AutomationId="CreditReceivablesPaid_Pagination">
                 <Grid>
-                    <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#16A34A"/>
-                    <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="DEUDAS PAGADAS" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
-                        <TextBlock Text="{Binding PaidDebtsCountDisplay}" FontSize="22" FontWeight="Bold"
-                                   Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="✓ 100% saldadas" FontSize="11" Foreground="#15803D" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="1" Style="{StaticResource PaidKpiCardStyle}" Margin="0,0,10,0">
-                <Grid>
-                    <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#6D28D9"/>
-                    <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="COBRADO REAL (USD)" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
-                        <TextBlock Text="{Binding PaidCollectedUsdDisplay}" FontSize="22" FontWeight="Bold"
-                                   Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="{Binding PaidCollectedLocalDisplay}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"
-                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="2" Style="{StaticResource PaidKpiCardStyle}" Margin="0,0,10,0">
-                <Grid>
-                    <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#0284C7"/>
-                    <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="ABONOS REGISTRADOS" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
-                        <TextBlock Text="{Binding PaidPaymentsCountDisplay}" FontSize="22" FontWeight="Bold"
-                                   Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="Pagos/cuotas aplicados" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="3" Style="{StaticResource PaidKpiCardStyle}">
-                <Grid>
-                    <Border Style="{StaticResource PaidKpiAccentStyle}" Background="#64748B"/>
-                    <StackPanel Margin="18,12,14,12">
-                        <TextBlock Text="TIEMPO PROM. DE PAGO" FontSize="10.5" FontWeight="Bold" Foreground="#475569"/>
-                        <TextBlock Text="{Binding PaidAverageDaysDisplay}" FontSize="22" FontWeight="Bold"
-                                   Foreground="#0F172A" Margin="0,3,0,0" Typography.NumeralAlignment="Tabular"/>
-                        <TextBlock Text="Emisión → cancelación" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding PaidPageSummary}"
+                               Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding PaidFirstPageCommand}" IsEnabled="{Binding CanPaidFirst}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"
+                                ToolTip="Primera Página">
+                            <materialDesign:PackIcon Kind="PageFirst" Width="16" Height="16"/>
+                        </Button>
+                        <Button Command="{Binding PaidPreviousPageCommand}" IsEnabled="{Binding CanPaidPreviousPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,6,0"
+                                ToolTip="Página Anterior">
+                            <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16"/>
+                        </Button>
+                        <ItemsControl ItemsSource="{Binding PaidPageNumbers}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding DataContext.PaidGoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding PageNumber}"
+                                            Content="{Binding PageNumber}"
+                                            Style="{StaticResource EnterprisePagerNumberButtonStyle}"
+                                            Margin="2,0"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Command="{Binding PaidNextPageCommand}" IsEnabled="{Binding CanPaidNextPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="6,0,4,0"
+                                ToolTip="Página Siguiente">
+                            <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16"/>
+                        </Button>
+                        <Button Command="{Binding PaidLastPageCommand}" IsEnabled="{Binding CanPaidLast}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,14,0"
+                                ToolTip="Última Página">
+                            <materialDesign:PackIcon Kind="PageLast" Width="16" Height="16"/>
+                        </Button>
+                        <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,14,0"/>
+                        <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12"
+                                   Margin="0,0,6,0" Foreground="#475569"/>
+                        <TextBox Text="{Binding PaidTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="CreditReceivablesPaid_TargetPage"
+                                 Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                 Margin="0,0,6,0">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding SubmitPaidGoToPageCommand}"/>
+                            </TextBox.InputBindings>
+                        </TextBox>
+                        <Button Command="{Binding SubmitPaidGoToPageCommand}"
+                                Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                ToolTip="Ir a la página especificada">
+                            <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
         </Grid>
-
-        <!-- TABLA + PAGINACION -->
-        <Border Grid.Row="2" Style="{StaticResource PaidCardStyle}" ClipToBounds="True">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0">
-                    <DataGrid ItemsSource="{Binding PaidDebts}"
-                              AutomationProperties.AutomationId="CreditReceivablesPaid_DebtsGrid"
-                              Visibility="{Binding IsPaidInvoiceMode, Converter={StaticResource BoolToVis}}"
-                              AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
-                              SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
-                              RowHeight="56" VirtualizingStackPanel.IsVirtualizing="True"
-                              VirtualizingStackPanel.VirtualizationMode="Recycling"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                              ColumnHeaderStyle="{StaticResource PaidColumnHeaderStyle}"
-                              RowStyle="{StaticResource PaidRowStyle}"
-                              CellStyle="{StaticResource PaidCellStyle}">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="DOCUMENTO" MinWidth="115" Width="SizeToCells">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding InvoiceDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
-                                            <TextBlock Text="{Binding SaleId, StringFormat='Venta #{0}'}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="CLIENTE" MinWidth="190" Width="*">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="12,0" VerticalAlignment="Center">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="30"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="30" Height="30" CornerRadius="15" Background="#F1F5F9" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerInitials}" FontSize="10" FontWeight="Bold"
-                                                           Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="EMISIÓN / PAGADA" MinWidth="165" Width="SizeToCells">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding PaidAtDisplay, StringFormat='Pagada: {0}'}"
-                                                       FontSize="12" FontWeight="SemiBold" Foreground="#15803D"/>
-                                            <TextBlock Text="{Binding IssuedAtDisplay, StringFormat='Emisión: {0}'}"
-                                                       FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="ABONOS" MinWidth="135" Width="SizeToCells"
-                                                    HeaderStyle="{StaticResource PaidCenterColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                            <Border Background="#F5F3FF" CornerRadius="999" Padding="8,3" HorizontalAlignment="Center">
-                                                <TextBlock Text="{Binding PaymentsLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#5B21B6"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding PaymentMethodsSummary}" FontSize="10.5"
-                                                       Foreground="#475569" Margin="0,3,0,0"
-                                                       TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="TOTAL SALDADO" MinWidth="150" Width="SizeToCells"
-                                                    HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding TotalPaidUsdDisplay}" FontSize="13" FontWeight="Bold"
-                                                       Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding TotalPaidLocalDisplay}" FontSize="11" Foreground="#475569"
-                                                       HorizontalAlignment="Right" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"
-                                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="ESTADO" MinWidth="115" Width="SizeToCells"
-                                                    HeaderStyle="{StaticResource PaidCenterColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                            <Border Background="#DCFCE7" CornerRadius="999" Padding="8,3">
-                                                <TextBlock Text="● Pagada" FontSize="10.5" FontWeight="SemiBold" Foreground="#15803D"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding SettledOnTimeLabel}" FontSize="10" Foreground="#475569" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="ACCIONES" MinWidth="175" Width="SizeToCells"
-                                                    HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0">
-                                            <Button Content="Ver abonos"
-                                                    Command="{Binding DataContext.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource PaidSoftPrimaryButtonStyle}"
-                                                    Margin="0,0,6,0" ToolTip="Abrir cronología de abonos"/>
-                                            <Button Content="PDF"
-                                                    Command="{Binding DataContext.DownloadPaidStatementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                                    Height="30" Padding="10,0" ToolTip="Constancia de cancelación"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <DataGrid ItemsSource="{Binding PaidPayments}"
-                              AutomationProperties.AutomationId="CreditReceivablesPaid_PaymentsGrid"
-                              Visibility="{Binding IsPaidPaymentMode, Converter={StaticResource BoolToVis}}"
-                              AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
-                              SelectionMode="Single" Background="#FFFFFF" BorderThickness="0"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#E2E8F0" VerticalGridLinesBrush="Transparent"
-                              RowHeight="56" VirtualizingStackPanel.IsVirtualizing="True"
-                              VirtualizingStackPanel.VirtualizationMode="Recycling"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto"
-                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                              ColumnHeaderStyle="{StaticResource PaidColumnHeaderStyle}"
-                              RowStyle="{StaticResource PaidRowStyle}"
-                              CellStyle="{StaticResource PaidCellStyle}">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="FECHA / CAJERO" Width="150">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding PaidAtDisplay}" FontSize="11.5" FontWeight="SemiBold"
-                                                       Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding CashierName}" FontSize="10.5" Foreground="#475569" Margin="0,2,0,0"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="CLIENTE" MinWidth="180" Width="*">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="12,0" VerticalAlignment="Center">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="30"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="30" Height="30" CornerRadius="15" Background="#F1F5F9" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerInitials}" FontSize="10" FontWeight="Bold"
-                                                           Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding CustomerDocument}" FontSize="11" Foreground="#475569" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="FACTURA(S)" Width="145">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding InvoiceSummary}" FontSize="11.5" FontWeight="SemiBold"
-                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                            <Border Background="#F1F5F9" CornerRadius="4" Padding="5,2"
-                                                    HorizontalAlignment="Left" Margin="0,3,0,0">
-                                                <TextBlock Text="{Binding ImputationMode}" FontSize="9.5" FontWeight="SemiBold" Foreground="#475569"/>
-                                            </Border>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="MÉTODO / REF." Width="175">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding PaymentMethodName}" FontSize="11.5" FontWeight="SemiBold"
-                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding ReferenceDisplay}" FontSize="10.5" Foreground="#475569"
-                                                       Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="MONTO COBRADO" Width="155"
-                                                    HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding AmountPaidDisplay}" FontSize="12" FontWeight="Bold"
-                                                       Foreground="#0F172A" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding ExchangeRateDisplay, StringFormat='Tasa: {0}'}"
-                                                       FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right"
-                                                       Margin="0,2,0,0"
-                                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="ACREDITADO" Width="115"
-                                                    HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding CreditedUsdDisplay}" FontSize="12" FontWeight="SemiBold"
-                                                   Foreground="#15803D" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Margin="12,0" Typography.NumeralAlignment="Tabular"
-                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="ACCIONES" Width="95"
-                                                    HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Button Content="Detalle"
-                                                Command="{Binding DataContext.OpenTimelineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Style="{StaticResource PaidSoftPrimaryButtonStyle}"
-                                                HorizontalAlignment="Right" Margin="0,0,8,0"/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <Border Background="#FFFFFF" Visibility="{Binding ShowPaidEmptyState, Converter={StaticResource BoolToVis}}">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="CheckCircleOutline" Width="30" Height="30"
-                                                     Foreground="#CBD5E1" HorizontalAlignment="Center"/>
-                            <TextBlock Text="No hay deudas pagadas para los filtros seleccionados."
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
-                                       Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="#FFFFFF" Visibility="{Binding ShowPaidPaymentsEmptyState, Converter={StaticResource BoolToVis}}">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="ReceiptTextRemoveOutline" Width="30" Height="30"
-                                                     Foreground="#CBD5E1" HorizontalAlignment="Center"/>
-                            <TextBlock Text="No hay abonos registrados para los filtros seleccionados."
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
-                                       Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-
-                <Border Grid.Row="1" Style="{StaticResource EnterprisePaginationFooterStyle}"
-                        AutomationProperties.AutomationId="CreditReceivablesPaid_Pagination">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="{Binding PaidPageSummary}"
-                                   Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Command="{Binding PaidFirstPageCommand}" IsEnabled="{Binding CanPaidFirst}"
-                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"
-                                    ToolTip="Primera Página">
-                                <materialDesign:PackIcon Kind="PageFirst" Width="16" Height="16"/>
-                            </Button>
-                            <Button Command="{Binding PaidPreviousPageCommand}" IsEnabled="{Binding CanPaidPreviousPage}"
-                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,6,0"
-                                    ToolTip="Página Anterior">
-                                <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16"/>
-                            </Button>
-                            <ItemsControl ItemsSource="{Binding PaidPageNumbers}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal"/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Command="{Binding DataContext.PaidGoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding PageNumber}"
-                                                Content="{Binding PageNumber}"
-                                                Style="{StaticResource EnterprisePagerNumberButtonStyle}"
-                                                Margin="2,0"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Button Command="{Binding PaidNextPageCommand}" IsEnabled="{Binding CanPaidNextPage}"
-                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="6,0,4,0"
-                                    ToolTip="Página Siguiente">
-                                <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16"/>
-                            </Button>
-                            <Button Command="{Binding PaidLastPageCommand}" IsEnabled="{Binding CanPaidLast}"
-                                    Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,14,0"
-                                    ToolTip="Última Página">
-                                <materialDesign:PackIcon Kind="PageLast" Width="16" Height="16"/>
-                            </Button>
-                            <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,14,0"/>
-                            <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12"
-                                       Margin="0,0,6,0" Foreground="#475569"/>
-                            <TextBox Text="{Binding PaidTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     AutomationProperties.AutomationId="CreditReceivablesPaid_TargetPage"
-                                     Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
-                                     Margin="0,0,6,0">
-                                <TextBox.InputBindings>
-                                    <KeyBinding Key="Return" Command="{Binding SubmitPaidGoToPageCommand}"/>
-                                </TextBox.InputBindings>
-                            </TextBox>
-                            <Button Command="{Binding SubmitPaidGoToPageCommand}"
-                                    Style="{StaticResource EnterprisePagerGoButtonStyle}"
-                                    ToolTip="Ir a la página especificada">
-                                <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
-        </Border>
-    </Grid>
+    </Border>
 </UserControl>
-
-

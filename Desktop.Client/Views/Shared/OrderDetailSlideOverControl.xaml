@@ -94,7 +94,9 @@
                 MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
 
         <!-- Panel derecho -->
-        <Border Width="520" MaxWidth="560"
+        <Border x:Name="DrawerPanel"
+                Width="{Binding DrawerWidth, ElementName=Root}"
+                MaxWidth="720"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Stretch"
                 Background="#FFFFFF"
@@ -169,11 +171,12 @@
                                                     Background="#F1F5F9"
                                                     BorderBrush="#E2E8F0"
                                                     BorderThickness="1"
-                                                    CornerRadius="999"
-                                                    Padding="10,3"
+                                                    Height="24"
+                                                    CornerRadius="12"
+                                                    Padding="10,0"
                                                     HorizontalAlignment="Left"
                                                     VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <materialDesign:PackIcon x:Name="PillIcon"
                                                                              Kind="ClockOutline"
                                                                              Width="12" Height="12"
@@ -312,13 +315,63 @@
                                 <StackPanel Grid.Column="2" Margin="12,0,0,0">
                                     <TextBlock Text="{Binding Model.OperatorLabel, ElementName=Root, Mode=OneWay}"
                                                Style="{StaticResource DrawerCaptionStyle}"/>
-                                    <TextBlock Text="{Binding Model.OperatorName, ElementName=Root, Mode=OneWay}"
-                                               FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                    <Grid Margin="0,3,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding Model.OperatorName, ElementName=Root, Mode=OneWay}"
+                                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <ContentPresenter Grid.Column="1"
+                                                          x:Name="OperatorActionPresenter"
+                                                          Content="{Binding OperatorActionContent, ElementName=Root}"
+                                                          VerticalAlignment="Center"
+                                                          Margin="8,0,0,0">
+                                            <ContentPresenter.Style>
+                                                <Style TargetType="ContentPresenter">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding OperatorActionContent, ElementName=Root}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Setter Property="Margin" Value="0"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ContentPresenter.Style>
+                                        </ContentPresenter>
+                                    </Grid>
                                 </StackPanel>
                             </Grid>
                         </Border>
 
+                        <!-- Cuerpo especializado opcional (cuando BodyContent != null) -->
+                        <ContentPresenter x:Name="CustomBodyPresenter"
+                                          Content="{Binding BodyContent, ElementName=Root}">
+                            <ContentPresenter.Style>
+                                <Style TargetType="ContentPresenter">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding BodyContent, ElementName=Root}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentPresenter.Style>
+                        </ContentPresenter>
+
+                        <!-- Cuerpo estándar (Ventas / Pedidos Guardados cuando BodyContent == null) -->
+                        <StackPanel x:Name="DefaultBodyPanel">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding BodyContent, ElementName=Root}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
                         <!-- Artículos -->
                         <Grid Margin="0,0,0,8">
                             <TextBlock Text="Artículos" FontSize="13" FontWeight="Bold"
@@ -486,6 +539,7 @@
                                            Margin="0,3,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -496,8 +550,33 @@
                         BorderThickness="0,1,0,0"
                         Padding="24,16">
                     <StackPanel>
-                        <Grid x:Name="RateRow"
-                              Visibility="{Binding Model.IsDualCurrency, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                        <Grid x:Name="SummaryRow"
+                              Margin="0,0,0,4"
+                              Visibility="{Binding Model.HasSummary, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                            <TextBlock Text="{Binding Model.SummaryLabel, ElementName=Root, Mode=OneWay}"
+                                       FontSize="12" Foreground="#64748B"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Model.SummaryValue, ElementName=Root, Mode=OneWay}"
+                                       HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="#0F172A" VerticalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular"/>
+                        </Grid>
+
+                        <Grid x:Name="RateRow">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding Model.IsDualCurrency, ElementName=Root}" Value="True"/>
+                                                <Condition Binding="{Binding Model.ShowRateRow, ElementName=Root}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
                             <TextBlock Text="{Binding Model.RateLabel, ElementName=Root, Mode=OneWay}"
                                        FontSize="12" Foreground="#64748B"
                                        VerticalAlignment="Center"/>
@@ -534,7 +613,7 @@
                         </Grid>
 
                         <ContentPresenter Content="{Binding FooterActions, ElementName=Root}"
-                                          HorizontalAlignment="Right">
+                                          HorizontalAlignment="Stretch">
                             <ContentPresenter.Style>
                                 <Style TargetType="ContentPresenter">
                                     <Setter Property="Margin" Value="0,12,0,0"/>

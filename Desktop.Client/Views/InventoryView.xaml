@@ -13,6 +13,7 @@
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              mc:Ignorable="d" 
              PreviewKeyDown="UserControl_PreviewKeyDown"
+             Background="#F8FAFC"
              d:DesignHeight="600" d:DesignWidth="1000">
     <UserControl.InputBindings>
         <KeyBinding Key="F5" Command="{Binding RefreshCommand}" />
@@ -36,49 +37,45 @@
                           ShadowDepth="2"/>
 
         <!-- ── 2. Estilos para Encabezados Alineados (Fondo #F8FAFC, Texto #64748B, 12px SemiBold) ── -->
-        <Style x:Key="LeftAlignedHeader" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-        </Style>
+        <Style x:Key="LeftAlignedHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
-        <Style x:Key="RightAlignedHeader" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Right"/>
-        </Style>
+        <Style x:Key="RightAlignedHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
 
-        <Style x:Key="CenterAlignedHeader" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="CenterAlignedHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
     </UserControl.Resources>
 
     <Grid Margin="12,10,12,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Modo Solo Lectura: Banner informativo -->
-        <Border Grid.Row="0"
+                <!-- Cabecera estándar -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Style="{StaticResource EnterpriseViewBadgeStyle}">
+                    <materialDesign:PackIcon Kind="PackageVariantClosed" Width="22" Height="22"
+                                             Foreground="#6D28D9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="Catálogo"
+                               AutomationProperties.AutomationId="Inventory_Title"
+                               Style="{StaticResource EnterpriseViewTitleStyle}"/>
+                    <TextBlock Text="Gestión de productos, precios, stock y visibilidad del catálogo."
+                               Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
+                </StackPanel>
+            </StackPanel>
+            <Button Grid.Column="1" Style="{StaticResource EnterpriseHeaderMenuButtonStyle}"
+                    VerticalAlignment="Center"/>
+        </Grid>
+<!-- Modo Solo Lectura: Banner informativo -->
+        <Border Grid.Row="1"
                 Visibility="{Binding UserSession.CanMutateCatalog, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                 Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -90,69 +87,57 @@
 
         <!-- BARRA 1: Buscador + filtros (Izq/Centro) y acciones del catálogo (Der).
              Moneda y toggle de precios al mayor viven en la barra de edición masiva (Barra 2). -->
-        <Border Grid.Row="1" 
-                Background="#FFFFFF" 
-                BorderBrush="#E2E8F0" 
-                BorderThickness="1" 
-                CornerRadius="8" 
-                Padding="12,8" 
-                Margin="0,0,0,12"
-                Effect="{StaticResource EnterpriseCardShadow}"
-                ToolTipService.InitialShowDelay="150"
-                ToolTipService.BetweenShowDelay="50"
-                ToolTipService.ShowDuration="8000">
+        <Border Grid.Row="2" Style="{StaticResource EnterpriseToolbarCardStyle}" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <!-- El buscador absorbe el shrink; filtros y acciones conservan su ancho. -->
-                    <ColumnDefinition Width="*" MinWidth="180" MaxWidth="320"/>
+                    <ColumnDefinition Width="*" MinWidth="340" MaxWidth="520"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
                 <!-- 1. Buscador en Cápsula Cerrada -->
-                <Border Grid.Column="0"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Height="40"
-                        Margin="0,0,16,0"
-                        VerticalAlignment="Center"
-                        ToolTipService.InitialShowDelay="150"
-                        ToolTipService.BetweenShowDelay="50"
-                        ToolTipService.ShowDuration="8000"
+                <Border Grid.Column="0" Style="{StaticResource EnterpriseSearchFrameStyle}"
+                        MinWidth="340" Margin="0,0,16,0" VerticalAlignment="Center"
                         ToolTip="Buscar producto o SKU... (Ctrl+F)">
-                    <Grid Margin="10,0">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        
-                        <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="18" Height="18" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        
-                        <TextBox Grid.Column="1"
-                                 x:Name="SearchInput"
-                                 AutomationProperties.AutomationId="Inventory_SearchInput"
-                                 materialDesign:HintAssist.Hint="Buscar producto o SKU..."
-                                 materialDesign:TextFieldAssist.HasClearButton="True"
-                                 Style="{DynamicResource MaterialDesignTextBox}"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 Foreground="#1E293B"
-                                 FontSize="13"
-                                 Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 GotFocus="SearchInput_GotFocus"
-                                 VerticalAlignment="Center"
-                                 VerticalContentAlignment="Center"/>
-
-                        <ProgressBar Grid.Column="2"
-                                     Value="0"
-                                     IsIndeterminate="True"
-                                     VerticalAlignment="Center"
-                                     Width="16" Height="16"
-                                     Margin="4,0,0,0">
+                        <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                 Foreground="#334155" VerticalAlignment="Center" Margin="12,0,4,0"/>
+                        <Grid Grid.Column="1">
+                            <TextBox x:Name="SearchInput"
+                                     AutomationProperties.AutomationId="Inventory_SearchInput"
+                                     Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource EnterpriseSearchTextBoxStyle}"
+                                     GotFocus="SearchInput_GotFocus"/>
+                            <TextBlock Text="Buscar producto o SKU..."
+                                       IsHitTestVisible="False"
+                                       FontSize="13.5" Foreground="#475569"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"
+                                       TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SearchText}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SearchText}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <ProgressBar Grid.Column="2" Value="0" IsIndeterminate="True"
+                                     VerticalAlignment="Center" Width="16" Height="16" Margin="4,0,0,0">
                             <ProgressBar.Style>
                                 <Style TargetType="ProgressBar" BasedOn="{StaticResource MaterialDesignCircularProgressBar}">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -164,6 +149,12 @@
                                 </Style>
                             </ProgressBar.Style>
                         </ProgressBar>
+                        <Button Grid.Column="3" Content="×"
+                                Command="{Binding ClearSearchCommand}"
+                                Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                Width="28" Height="28" Margin="0,0,4,0"
+                                Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}}"
+                                ToolTip="Limpiar búsqueda"/>
                     </Grid>
                 </Border>
 
@@ -172,13 +163,11 @@
                     <ComboBox SelectedValue="{Binding SelectedStatusFilter, Mode=TwoWay}"
                               SelectedValuePath="Tag"
                               AutomationProperties.AutomationId="Inventory_StatusFilterCombo"
-                              Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
                               Height="40"
                               Width="125"
                               Padding="10,4"
                               FontWeight="SemiBold"
-                              BorderBrush="#CBD5E1"
-                              BorderThickness="1"
                               ToolTipService.InitialShowDelay="150"
                               ToolTipService.BetweenShowDelay="50"
                               ToolTipService.ShowDuration="8000"
@@ -194,14 +183,12 @@
                               SelectedItem="{Binding SelectedCategoryFilter, Mode=TwoWay}"
                               DisplayMemberPath="Path"
                               AutomationProperties.AutomationId="Inventory_CategoryFilterCombo"
-                              Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
                               Height="40"
                               Width="165"
                               Margin="12,0,0,0"
                               Padding="10,4"
                               FontWeight="SemiBold"
-                              BorderBrush="#CBD5E1"
-                              BorderThickness="1"
                               ToolTipService.InitialShowDelay="150"
                               ToolTipService.BetweenShowDelay="50"
                               ToolTipService.ShowDuration="8000"
@@ -254,8 +241,8 @@
 
                     <!-- CTA compacto: ícono + "Nuevo" -->
                     <Button Command="{Binding OpenAddProductCommand}"
-                            Background="#5E35B1"
-                            BorderBrush="#5E35B1"
+                            Background="#6D28D9"
+                            BorderBrush="#6D28D9"
                             Foreground="#FFFFFF"
                             Visibility="{Binding UserSession.CanMutateCatalog, Converter={StaticResource BooleanToVisibilityConverter}}"
                             ToolTipService.InitialShowDelay="150"
@@ -271,15 +258,12 @@
                             <TextBlock Text="Nuevo" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
                         </StackPanel>
                     </Button>
-
-                    <!-- Menú: solo ícono -->
-                    <Button Style="{StaticResource SidebarMenuButtonStyle}" VerticalAlignment="Center"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- CONTENEDOR PRINCIPAL: TABLA DE PRODUCTOS ESTILIZADA -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -289,14 +273,7 @@
             <!-- 8.181-T2 (S5): barra de seleccion multiple para la edicion masiva de precios.
                  El estado de seleccion vive en el ViewModel por ProductId (persiste entre paginas);
                  "Seleccionar todos los filtrados" usa el modo filtro del contrato (Filter + SelectAllFiltered). -->
-            <Border Grid.Row="0"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="12,8"
-                    Margin="0,0,0,10"
-                    Effect="{StaticResource EnterpriseCardShadow}"
+            <Border Grid.Row="0" Style="{StaticResource EnterpriseToolbarCardStyle}" Padding="12,8" Margin="0,0,0,10"
                     ToolTipService.InitialShowDelay="150"
                     ToolTipService.BetweenShowDelay="50"
                     ToolTipService.ShowDuration="8000"
@@ -310,7 +287,7 @@
 
                     <!-- Izquierda: selección masiva (resumen + acciones solo-ícono) -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="CheckAll" Width="18" Height="18" Foreground="#5E35B1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <materialDesign:PackIcon Kind="CheckAll" Width="18" Height="18" Foreground="#6D28D9" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock Text="{Binding SelectionSummary}"
                                    AutomationProperties.AutomationId="Inventory_SelectionSummary"
                                    FontWeight="Bold"
@@ -349,13 +326,11 @@
                         <ComboBox SelectedValue="{Binding SelectedCurrency, Mode=TwoWay}"
                                   SelectedValuePath="Tag"
                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                  Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
                                   Width="85"
                                   Height="34"
                                   Padding="10,2"
                                   FontWeight="Bold"
-                                  BorderBrush="#CBD5E1"
-                                  BorderThickness="1"
                                   ToolTipService.InitialShowDelay="150"
                                   ToolTipService.BetweenShowDelay="50"
                                   ToolTipService.ShowDuration="8000"
@@ -386,8 +361,8 @@
                                     <Setter Property="Foreground" Value="#475569"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding ShowWholesale}" Value="True">
-                                            <Setter Property="Background" Value="#5E35B1"/>
-                                            <Setter Property="BorderBrush" Value="#5E35B1"/>
+                                            <Setter Property="Background" Value="#6D28D9"/>
+                                            <Setter Property="BorderBrush" Value="#6D28D9"/>
                                             <Setter Property="Foreground" Value="#FFFFFF"/>
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -402,8 +377,8 @@
                         <!-- CTA completa, anclada a la columna derecha Auto -->
                         <Button Command="{Binding OpenBulkPriceEditCommand}"
                                 AutomationProperties.AutomationId="Inventory_BulkPriceEditButton"
-                                Background="#5E35B1"
-                                BorderBrush="#5E35B1"
+                                Background="#6D28D9"
+                                BorderBrush="#6D28D9"
                                 Foreground="#FFFFFF"
                                 Height="34"
                                 Padding="14,0"
@@ -421,13 +396,8 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Row="1"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="0"
-                    Effect="{StaticResource EnterpriseCardShadow}">
+            <Border Grid.Row="1" Style="{StaticResource EnterpriseTableCardStyle}" CornerRadius="12,12,0,0" BorderThickness="1,1,1,0">
+                <Grid>
                 <DataGrid x:Name="ProductsDataGrid"
                           AutomationProperties.AutomationId="Inventory_DataGrid"
                           ItemsSource="{Binding Products}" 
@@ -440,8 +410,8 @@
                           VerticalGridLinesBrush="Transparent"
                           HeadersVisibility="Column"
                           HorizontalScrollBarVisibility="Disabled"
-                          ColumnHeaderHeight="42"
-                          RowHeight="46"
+                          ColumnHeaderHeight="44"
+                          RowHeight="56"
                           VirtualizingStackPanel.IsVirtualizing="True"
                           VirtualizingStackPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel"
@@ -451,7 +421,7 @@
                           RowBackground="#FFFFFF"
                           Margin="0">
                     <DataGrid.RowStyle>
-                        <Style TargetType="DataGridRow" BasedOn="{StaticResource MaterialDesignDataGridRow}">
+                        <Style TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsDeleted}" Value="True">
                                     <Setter Property="Foreground" Value="Gray"/>
@@ -509,7 +479,7 @@
                                             <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.SortCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="name"/>
                                         </Grid.InputBindings>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="PRODUCTO" FontWeight="SemiBold" FontSize="12" Foreground="#64748B"/>
+                                            <TextBlock Text="PRODUCTO" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
                                             <materialDesign:PackIcon Kind="ArrowUp" Width="14" Height="14" Margin="4,0,0,0" VerticalAlignment="Center">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
@@ -567,7 +537,7 @@
                                             <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.SortCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="sku"/>
                                         </Grid.InputBindings>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="SKU / CÓDIGO" FontWeight="SemiBold" FontSize="12" Foreground="#64748B"/>
+                                            <TextBlock Text="SKU / CÓDIGO" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
                                             <materialDesign:PackIcon Kind="ArrowUp" Width="14" Height="14" Margin="4,0,0,0" VerticalAlignment="Center">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
@@ -633,7 +603,7 @@
                                             <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.SortCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="stock"/>
                                         </Grid.InputBindings>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="STOCK" FontWeight="SemiBold" FontSize="12" Foreground="#64748B"/>
+                                            <TextBlock Text="STOCK" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
                                             <materialDesign:PackIcon Kind="ArrowUp" Width="14" Height="14" Margin="4,0,0,0" VerticalAlignment="Center">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
@@ -727,7 +697,7 @@
                                             <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.SortCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="cost"/>
                                         </Grid.InputBindings>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='COSTO ({0})'}" FontWeight="SemiBold" FontSize="12" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='COSTO ({0})'}" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
                                             <materialDesign:PackIcon Kind="ArrowUp" Width="14" Height="14" Margin="4,0,0,0" VerticalAlignment="Center">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
@@ -970,7 +940,7 @@
                                                 Height="30"
                                                 Padding="0"
                                                 Margin="0,0,4,0"
-                                                Foreground="#5E35B1"
+                                                Foreground="#6D28D9"
                                                 ToolTipService.InitialShowDelay="150"
                                                 ToolTipService.BetweenShowDelay="50"
                                                 ToolTipService.ShowDuration="8000"
@@ -1014,7 +984,7 @@
                                                     HorizontalContentAlignment="Left"
                                                     Padding="12,8">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <materialDesign:PackIcon Kind="PencilOutline" Width="18" Height="18" Margin="0,0,10,0" Foreground="#5E35B1" VerticalAlignment="Center"/>
+                                                    <materialDesign:PackIcon Kind="PencilOutline" Width="18" Height="18" Margin="0,0,10,0" Foreground="#6D28D9" VerticalAlignment="Center"/>
                                                     <TextBlock Text="Consultar / Editar" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
@@ -1083,25 +1053,46 @@
                         </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
+                <Border Grid.Row="0" Background="#FFFFFF" IsHitTestVisible="False">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Products.Count}" Value="0"/>
+                                        <Condition Binding="{Binding IsSearching}" Value="False"/>
+                                        <Condition Binding="{Binding IsRefreshing}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                        <materialDesign:PackIcon Kind="PackageVariantClosed" Width="44" Height="44"
+                                                 Foreground="#64748B" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Sin productos en el catálogo"
+                                   Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                                   Margin="0,12,0,0"/>
+                        <TextBlock Text="Ajusta los filtros o crea un producto nuevo para comenzar."
+                                   Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"
+                                   Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
             </Border>
 
             <!-- Barra de Paginación Avanzada Centrada (Diseño Enterprise Refinado) -->
-            <Border Grid.Row="2" 
-                    Margin="0,10,0,0" 
-                    Padding="8,4" 
-                    Background="#FFFFFF" 
-                    BorderBrush="#E2E8F0" 
-                    BorderThickness="1" 
-                    CornerRadius="8"
-                    Effect="{StaticResource EnterpriseCardShadow}">
+            <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}" Margin="0" BorderBrush="#CBD5E1" BorderThickness="0,1.5,1,1">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <!-- Resumen -->
-                    <TextBlock Text="{Binding PageSummary}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,0,14,0" Foreground="#475569"/>
+                    <TextBlock Text="{Binding PageSummary}" Style="{StaticResource EnterprisePaginationCountTextStyle}" Margin="0,0,14,0"/>
 
                     <!-- Botón Primera Página (<<) -->
                     <Button Command="{Binding FirstPageCommand}" 
                             IsEnabled="{Binding CanGoFirst}"
-                            Style="{DynamicResource MaterialDesignOutlinedButton}" 
+                            Style="{StaticResource EnterprisePagerButtonStyle}" 
                             Height="32" Width="36" Padding="0" Margin="0,0,4,0" 
                             ToolTip="Primera Página">
                         <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
@@ -1110,7 +1101,7 @@
                     <!-- Botón Página Anterior (<) -->
                     <Button Command="{Binding PreviousPageCommand}" 
                             IsEnabled="{Binding CanGoPrevious}"
-                            Style="{DynamicResource MaterialDesignOutlinedButton}" 
+                            Style="{StaticResource EnterprisePagerButtonStyle}" 
                             Height="32" Width="36" Padding="0" Margin="0,0,6,0" 
                             ToolTip="Página Anterior">
                         <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
@@ -1128,24 +1119,8 @@
                                 <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding PageNumber}"
                                         Content="{Binding PageNumber}"
-                                        Height="32" MinWidth="34" Padding="6,0" Margin="2,0">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignFlatButton}">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Foreground" Value="#475569"/>
-                                            <Setter Property="BorderThickness" Value="0"/>
-                                            <Setter Property="Background" Value="Transparent"/>
-                                            <Setter Property="materialDesign:ButtonAssist.CornerRadius" Value="6"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                    <Setter Property="Background" Value="#5E35B1"/>
-                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                    <Setter Property="FontWeight" Value="Bold"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
+                                        Style="{StaticResource EnterprisePagerNumberButtonStyle}"
+                                        Margin="2,0"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -1153,7 +1128,7 @@
                     <!-- Botón Página Siguiente (>) -->
                     <Button Command="{Binding NextPageCommand}" 
                             IsEnabled="{Binding CanGoNext}"
-                            Style="{DynamicResource MaterialDesignOutlinedButton}" 
+                            Style="{StaticResource EnterprisePagerButtonStyle}" 
                             Height="32" Width="36" Padding="0" Margin="6,0,4,0" 
                             ToolTip="Página Siguiente">
                         <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
@@ -1162,18 +1137,18 @@
                     <!-- Botón Última Página (>>) -->
                     <Button Command="{Binding LastPageCommand}" 
                             IsEnabled="{Binding CanGoLast}"
-                            Style="{DynamicResource MaterialDesignOutlinedButton}" 
+                            Style="{StaticResource EnterprisePagerButtonStyle}" 
                             Height="32" Width="36" Padding="0" Margin="0,0,14,0" 
                             ToolTip="Última Página">
                         <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
                     </Button>
 
                     <!-- Separador vertical -->
-                    <Rectangle Width="1" Height="22" Fill="#E2E8F0" Margin="0,0,14,0"/>
+                    <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,14,0"/>
 
                     <!-- Búsqueda Exacta: Ir a Página -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0" Foreground="#64748B"/>
+                        <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0" Foreground="#475569"/>
                         <TextBox x:Name="TargetPageTextBox"
                                  Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
                                  PreviewTextInput="NumberValidationTextBox"
@@ -1183,17 +1158,14 @@
                                  FontSize="12" FontWeight="Bold"
                                  HorizontalContentAlignment="Center"
                                  VerticalContentAlignment="Center"
-                                 Style="{DynamicResource MaterialDesignOutlinedTextBox}"
+                                 Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                  Padding="2,0" Margin="0,0,6,0">
                             <TextBox.InputBindings>
                                 <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
                             </TextBox.InputBindings>
                         </TextBox>
                         <Button Command="{Binding SubmitGoToPageCommand}"
-                                Style="{DynamicResource MaterialDesignRaisedButton}"
-                                Background="#5E35B1"
-                                BorderBrush="#5E35B1"
-                                Foreground="#FFFFFF"
+                                Style="{StaticResource EnterprisePagerGoButtonStyle}"
                                 Height="30" Width="36" Padding="0"
                                 ToolTip="Ir a la página especificada">
                             <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>

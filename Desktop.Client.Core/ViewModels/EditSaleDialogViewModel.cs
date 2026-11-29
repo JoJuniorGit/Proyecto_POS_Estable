@@ -105,6 +105,16 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private ProductQuickInfoDto? _selectedSuggestion;
 
+    [ObservableProperty]
+    private string _searchNotFoundMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasSearchNotFound;
+
+    public event EventHandler<EditableSaleItemVm>? ProductAddedOrUpdated;
+    public event EventHandler? FocusSearchRequested;
+    public event EventHandler? SelectAllSearchRequested;
+
     public bool HasChanges { get; private set; }
 
     public bool IsOrderEmpty => _items.Count == 0;
@@ -188,16 +198,90 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     private void SelectSuggestion()
     {
         if (SelectedSuggestion == null) return;
+        AddOrIncrementProduct(SelectedSuggestion);
+    }
 
-        var selectedProduct = SelectedSuggestion;
+    public async Task SubmitSearchOrScanAsync()
+    {
+        if (IsSuggestionsOpen && SelectedSuggestion != null)
+        {
+            AddOrIncrementProduct(SelectedSuggestion);
+            return;
+        }
+
+        if (IsSuggestionsOpen && Suggestions.Count > 0)
+        {
+            var exact = FindExactSkuMatch(Suggestions, SearchText);
+            AddOrIncrementProduct(exact ?? Suggestions[0]);
+            return;
+        }
+
+        var query = SearchText?.Trim();
+        if (string.IsNullOrWhiteSpace(query) || _productService == null)
+        {
+            return;
+        }
+
+        CancelPendingSearch();
+        try
+        {
+            var results = await _productService.GetSuggestionsAsync(query, activeOnly: true, CancellationToken.None);
+            var valid = results?.Where(s => s.Id > 0).ToList() ?? new List<ProductQuickInfoDto>();
+
+            if (valid.Count == 0)
+            {
+                HasSearchNotFound = true;
+                SearchNotFoundMessage = "No se encontró ningún producto para ese código.";
+                IsSuggestionsOpen = false;
+                Suggestions = Array.Empty<ProductQuickInfoDto>();
+                SelectAllSearchRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            var exactMatch = FindExactSkuMatch(valid, query);
+            if (exactMatch != null || valid.Count == 1)
+            {
+                AddOrIncrementProduct(exactMatch ?? valid[0]);
+                return;
+            }
+
+            Suggestions = valid;
+            SelectedSuggestion = valid[0];
+            IsSuggestionsOpen = true;
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.AppLogger.LogCrash(ex, "EditSaleDialogViewModel.SubmitSearchOrScanAsync");
+        }
+    }
+
+    private static ProductQuickInfoDto? FindExactSkuMatch(IEnumerable<ProductQuickInfoDto> candidates, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        var trimmed = query.Trim();
+        return candidates.FirstOrDefault(p =>
+            !string.IsNullOrWhiteSpace(p.SKU)
+            && string.Equals(p.SKU.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void AddOrIncrementProduct(ProductQuickInfoDto selectedProduct)
+    {
+        CancelPendingSearch();
         IsSuggestionsOpen = false;
+        Suggestions = Array.Empty<ProductQuickInfoDto>();
         SearchText = string.Empty;
         SelectedSuggestion = null;
+        HasSearchNotFound = false;
+        SearchNotFoundMessage = string.Empty;
 
+        EditableSaleItemVm targetItem;
         var existing = _items.FirstOrDefault(i => i.ProductId == selectedProduct.Id);
         if (existing != null)
         {
             existing.Quantity += existing.StepAmount;
+            targetItem = existing;
         }
         else
         {
@@ -220,15 +304,37 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
 
             AttachItemEvents(newItem);
             _items.Add(newItem);
+            targetItem = newItem;
         }
 
         OnPropertyChanged(nameof(IsOrderEmpty));
         RefreshSummary();
+        ProductAddedOrUpdated?.Invoke(this, targetItem);
+        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnSearchTextChanged(string value)
     {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
+        }
+
         SearchProductsAsync(value).SafeFireAndForget("EditSaleDialogViewModel.SearchTextChanged");
+    }
+
+    private void CancelPendingSearch()
+    {
+        try
+        {
+            var cts = Interlocked.Exchange(ref _searchCts, null);
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private async Task SearchProductsAsync(string query)
@@ -278,6 +384,9 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         SearchText = string.Empty;
         Suggestions = Array.Empty<ProductQuickInfoDto>();
         IsSuggestionsOpen = false;
+        HasSearchNotFound = false;
+        SearchNotFoundMessage = string.Empty;
+        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
@@ -291,7 +400,7 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     private void Cancel()
     {
         // Esc/atrás: primero limpia el buscador y el desplegable; luego cierra el modal.
-        if (IsSuggestionsOpen || !string.IsNullOrWhiteSpace(SearchText))
+        if (IsSuggestionsOpen || !string.IsNullOrWhiteSpace(SearchText) || HasSearchNotFound)
         {
             ClearSearch();
             return;

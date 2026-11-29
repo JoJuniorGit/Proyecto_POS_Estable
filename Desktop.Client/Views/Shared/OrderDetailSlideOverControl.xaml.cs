@@ -60,6 +60,24 @@ public partial class OrderDetailSlideOverControl : UserControl
         typeof(OrderDetailSlideOverControl),
         new FrameworkPropertyMetadata(null));
 
+    public static readonly DependencyProperty DrawerWidthProperty = DependencyProperty.Register(
+        nameof(DrawerWidth),
+        typeof(double),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(520d));
+
+    public static readonly DependencyProperty BodyContentProperty = DependencyProperty.Register(
+        nameof(BodyContent),
+        typeof(object),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(null));
+
+    public static readonly DependencyProperty OperatorActionContentProperty = DependencyProperty.Register(
+        nameof(OperatorActionContent),
+        typeof(object),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(null));
+
     private Window? _hostWindow;
 
     public OrderDetailSlideOverControl()
@@ -115,6 +133,24 @@ public partial class OrderDetailSlideOverControl : UserControl
     {
         get => GetValue(FooterActionsProperty);
         set => SetValue(FooterActionsProperty, value);
+    }
+
+    public double DrawerWidth
+    {
+        get => (double)GetValue(DrawerWidthProperty);
+        set => SetValue(DrawerWidthProperty, value);
+    }
+
+    public object? BodyContent
+    {
+        get => GetValue(BodyContentProperty);
+        set => SetValue(BodyContentProperty, value);
+    }
+
+    public object? OperatorActionContent
+    {
+        get => GetValue(OperatorActionContentProperty);
+        set => SetValue(OperatorActionContentProperty, value);
     }
 
     private static void OnIsOpenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

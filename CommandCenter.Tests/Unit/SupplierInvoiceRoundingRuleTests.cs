@@ -275,4 +275,14 @@ public class SupplierInvoiceRoundingRuleTests
             Assert.Null(persisted.ResolvedProductId);
         }
     }
+
+    [Theory]
+    [InlineData(RoundingRuleType.ExactMath, "Sin redondeo (exacto)")]
+    [InlineData(RoundingRuleType.UsdPsychological, "Psicológico USD (.99/.95/.75/.50/.25)")]
+    public void SupplierInvoiceRoundingRuleOption_ToString_ReturnsLabel(RoundingRuleType rule, string label)
+    {
+        var option = new Desktop.Client.ViewModels.SupplierInvoiceRoundingRuleOption(rule, label);
+
+        Assert.Equal(label, option.ToString());
+    }
 }

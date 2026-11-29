@@ -28,6 +28,7 @@ S8. Verificación: build 0/0, suite completa al 100 %, smoke STA de carga XAML d
 | T7 | S2-S7 Usuarios | hecho | estilos, header, tabs, ACCIONES, tabla, footer |
 | T8 | S2-S7 Tasa | hecho | header/badge, botones, Modo Híbrido, input, sync, tabla proporcional, footer |
 | T9 | S8 | hecho | build 0/0; suite 4705/4705; smoke STA 10/10 |
+| T10 | S1-S8 Catálogo | hecho | InventoryView.xaml con header, toolbar, búsqueda, combos, tabla, empty state y footer estándar |
 
 ## Log
 
@@ -36,3 +37,9 @@ L1 (2026-11-28): Pedido del usuario: estandarizar visualmente las 7 vistas de li
 L2: Se creó `EnterpriseTableSystem.xaml` con los patrones del Golden Master (bordes `#94A3B8`/`#CBD5E1`, cabeceras `#F1F5F9`/`#1E293B`, paginación `#F1F5F9`, botones y KPI) y se fusionó en `App.xaml`. Las vistas adoptan los estilos mediante alias `BasedOn`, conservando claves locales y bindings. Se añadieron comandos aditivos `ClearSearchCommand`/`ClearFiltersCommand` en Historial y `ClearSessionSearchCommand` en Conteo Físico.
 
 L3: Verificación: build `CommandCenter.slnx -c Release` 0 warnings/0 errors; suite completa con PostgreSQL aislado 4705/4705; smoke STA con recursos reales de App: las 10 vistas cargan/renderizan sin `StaticResource` faltantes; renders 96/120 DPI de las 7 vistas. Pendiente de revisión manual: split toolbar/tabla de Conteo, load bar dentro de la tarjeta de Proveedores y empty state de Proveedores.
+
+L4 (2026-11-28): Pendientes cerrados. Conteo Físico usa dos tarjetas (toolbar + tabla) con búsqueda/clear, combo de estado, CTA, cabecera, empty states y pie integrado. Facturas de Proveedores mueve la barra de carga/chip a la cabecera interna de la tarjeta de tabla y agrega empty state data-driven (Lines.Count == 0 y !IsBusy). Evidencia: build 0/0; tests StockCount+SupplierInvoice 413/413 con PostgreSQL aislado; smoke STA 7/7.
+
+L5 (2026-11-28): Catálogo (InventoryView.xaml) adoptó el sistema: header con badge/título/subtítulo y hamburguesa, toolbar EnterpriseToolbarCardStyle, búsqueda 340 con clear, combos estándar, acciones primaria/iconos, tabla EnterpriseTableCardStyle con cabeceras 44, filas 56, scrollbar fino, empty state data-driven (Products.Count == 0 + !IsSearching + !IsRefreshing) y footer de paginación fusionado. Evidencia: build 0/0; tests Inventory 117/117 con PostgreSQL aislado; smoke STA 8/8.
+
+L6 (2026-11-28): Fix Historial de Ventas: el empty state estaba bindeado al converter sobre la instancia de Sales; el converter se evaluó una vez con la colección vacía y el overlay quedó Visible tapando las filas, aunque el paginador y el total mostraran 5 ventas. Se reemplazó por un MultiDataTrigger sobre Sales.Count == 0 e IsLoading == False, con IsHitTestVisible=False. Validado con render data-driven de 5 filas y tests de Historial 43/43; build 0/0.

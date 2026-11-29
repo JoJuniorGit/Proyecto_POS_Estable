@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
+using Desktop.Client.Views;
 using Moq;
 using Xunit;
 
@@ -275,5 +279,112 @@ public class EditSaleDialogViewModelTests
         Assert.False(vm.SaveCommand.CanExecute(null));
         Assert.Contains("0 productos", vm.ProductCountText);
         vm.Dispose();
+    }
+
+    [Fact]
+    public async Task SubmitSearchOrScanAsync_ClearsSearchIncrementsOnRescanAndNeverTriggersSave()
+    {
+        var productServiceMock = new Mock<IProductService>();
+        var scannedProduct = new ProductQuickInfoDto
+        {
+            Id = 205,
+            SKU = "7591234567890",
+            Name = "Harina Budare 900gr",
+            PriceUSD = 1.50m,
+            StockQuantity = 20m
+        };
+
+        productServiceMock
+            .Setup(s => s.GetSuggestionsAsync("7591234567890", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ProductQuickInfoDto> { scannedProduct });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m, productServiceMock.Object);
+
+        int focusCount = 0;
+        vm.FocusSearchRequested += (_, _) => focusCount++;
+
+        // First scan via Enter
+        vm.SearchText = "7591234567890";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.Equal(string.Empty, vm.SearchText);
+        Assert.False(vm.IsSuggestionsOpen);
+        Assert.False(vm.HasChanges);
+        Assert.Equal(2, vm.Items.Count);
+        Assert.Equal(1m, vm.Items.Single(i => i.ProductId == 205).Quantity);
+        Assert.Equal(1, focusCount);
+
+        // Second scan of the same product increments quantity
+        vm.SearchText = "7591234567890";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.Equal(string.Empty, vm.SearchText);
+        Assert.Equal(2m, vm.Items.Single(i => i.ProductId == 205).Quantity);
+        Assert.False(vm.HasChanges);
+        Assert.Equal(2, focusCount);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public async Task SubmitSearchOrScanAsync_WhenNotFound_SetsInlineMessageAndRequestsSelectAll()
+    {
+        var productServiceMock = new Mock<IProductService>();
+        productServiceMock
+            .Setup(s => s.GetSuggestionsAsync("999999", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ProductQuickInfoDto>());
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m, productServiceMock.Object);
+
+        bool selectAllRequested = false;
+        vm.SelectAllSearchRequested += (_, _) => selectAllRequested = true;
+
+        vm.SearchText = "999999";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.True(vm.HasSearchNotFound);
+        Assert.Equal("No se encontró ningún producto para ese código.", vm.SearchNotFoundMessage);
+        Assert.True(selectAllRequested);
+        Assert.False(vm.HasChanges);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void EditSaleDialog_Calculates85PercentSizeAndLoadsInStaWithSearchFocus()
+    {
+        var size100 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1920, 1040));
+        Assert.Equal(1600d, size100.Width);
+        Assert.Equal(884d, size100.Height);
+
+        var size125 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1536, 824));
+        Assert.Equal(1536d * 0.85d, size125.Width, 2);
+        Assert.Equal(824d * 0.85d, size125.Height, 2);
+
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var dialog = new EditSaleDialog();
+                dialog.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+                var searchBox = Assert.IsType<TextBox>(dialog.FindName("SearchTextBox"));
+                Assert.NotNull(searchBox);
+                dialog.Close();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failure is not null)
+        {
+            throw new Xunit.Sdk.XunitException(failure.ToString());
+        }
     }
 }
