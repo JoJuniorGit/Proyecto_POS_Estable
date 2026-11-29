@@ -707,6 +707,13 @@
   font-size: 18px;
 }
 
+.cxc-kpi-local {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ent-text-muted);
+  white-space: nowrap;
+}
+
 .cxc-kpi-value--danger {
   color: var(--ent-danger);
 }

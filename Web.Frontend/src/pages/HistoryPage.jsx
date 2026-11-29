@@ -259,6 +259,16 @@ const handlePageChange = (newPage) => {
   const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter, hideTestSales });
   const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter, hideTestSales });
 
+  // WPF SalesHistoryViewModel.TotalBsSForThePeriod/TotalUsdForThePeriod: la suma cubre las
+  // ventas visibles de la página, no el universo paginado completo (el contrato solo pagina).
+  const visiblePeriodTotals = visibleSales.reduce(
+    (accumulator, sale) => ({
+      local: accumulator.local + Number(sale.finalPaidAmountBsS || 0),
+      primary: accumulator.primary + Number(effectiveTotalUsd(sale) || 0),
+    }),
+    { local: 0, primary: 0 },
+  );
+
   return (
     <div className="ent-page history-page">
       <EnterprisePageHeader
@@ -876,8 +886,17 @@ const handlePageChange = (newPage) => {
             loading={loading}
             itemLabel="ventas"
             leading={(
-              <span className="hist-period-total">
-                Total del período: <strong>{totalCount}</strong> ventas
+              <span
+                className="hist-period-total"
+                title="Suma de las ventas visibles en la página actual"
+              >
+                Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
+                {isDual && (
+                  <>
+                    {' · '}
+                    <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
+                  </>
+                )}
               </span>
             )}
           />

@@ -135,6 +135,11 @@ function CreditReceivablesPageContent() {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const debouncedSearch = useDebounce(searchQuery, 300);
 
+  // La tira KPI muestra el total abierto de TODO el conjunto filtrado (no solo la página).
+  // `todayRate` viene del servidor y es la misma tasa con la que cada fila proyecta
+  // `balanceTodayBsS`; no se inventa una tasa distinta.
+  const totalOpenLocal = Number(totals.totalOpenUSD || 0) * Number(totals.todayRate || 0);
+
   // S3/S5: server-side page of 25 with filter changes resetting to page 1.
   const pageSize = 25;
   const [currentPage, setCurrentPage] = useState(1);
@@ -618,6 +623,9 @@ function CreditReceivablesPageContent() {
               <div className="ent-kpi-body cxc-kpi-inline">
                 <span className="ent-kpi-label">Cartera abierta</span>
                 <span className="ent-kpi-value is-sm">{formatPrimary(totals.totalOpenUSD)}</span>
+                {isDual && (
+                  <span className="cxc-kpi-local">{formatSecondary(totalOpenLocal)}</span>
+                )}
                 <span className="ent-kpi-sub">
                   {totals.openCount} {totals.openCount === 1 ? 'obligación abierta' : 'obligaciones abiertas'}
                 </span>

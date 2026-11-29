@@ -19789,34 +19789,44 @@ A1. Se creo la capa enterprise web (styles/enterprise.css + EnterprisePageHeader
     EnterpriseTableSystem.xaml: badge 40x40, titulo 22, subtitulo 13.5,
     toolbar card 12, inputs 42 con foco violeta, tabla 44/56, pie de paginacion
     integrado, botones, KPI, tabs, chips y estados vacios.
-A2. Se alinearon 11 vistas web: Login, Pedidos Guardados, Retiros Pendientes,
+A2. Se alinearon 10 vistas web: Pedidos Guardados, Retiros Pendientes,
     Cuentas por Cobrar (pendientes y pagadas), Historial de Ventas, Rentabilidad,
     Salud de Inventario, Conteo Fisico, Configuracion (moneda, pagos,
     conectividad y sistema) y Tasa de Cambio. Se preservaron RBAC, paginacion
     server-side, locks, abonos, modales, exportaciones, tema oscuro y vistas
-    moviles.
+    moviles. Login se probo y luego se revirtio a la version previa (A6).
 A3. Exclusiones respetadas: POS, Catalogo, Caja y Cierre Diario no se tocaron.
     La capa web es aditiva (clases ent-* y variables --ent-*) para no alterar su
     render. Auditoria de diff sin archivos de esas vistas.
 A4. Ajustes posteriores al smoke visual: titulos del TopBar completados, estados
     vacios ocultos ante error, correccion del hueco de los toolbars de Historial
     y Salud de Inventario, y traduccion de errores de red ("Failed to fetch").
-A5. Brechas funcionales documentadas, no implementadas: filtros/orden
-    server-side de Retiros, total monetario de periodo en Historial, secciones
-    de Configuracion que requieren backend nuevo (politicas de redondeo,
-    stock negativo, zona horaria, servidor) y rename de metodos de pago.
+A5. Brechas funcionales: los filtros/orden server-side de Retiros se cerraron en
+    el work unit siguiente; el total monetario de Historial y el total local de
+    CxC se cerraron en la correccion posterior con la semantica de la WPF. Quedan
+    pendientes las secciones de Configuracion que requieren backend nuevo
+    (politicas de redondeo, stock negativo, zona horaria, servidor) y el rename
+    de metodos de pago.
+A6. Login web revertido a la version previa (da9e06d) por decision del
+    mantenedor: se conserva el diseno oscuro original y se descarta la tarjeta
+    enterprise con teclado numerico. Login queda fuera del alcance de paridad.
+A7. Correcciones posteriores: Historial muestra el total monetario del periodo
+    sumando las ventas visibles de la pagina (FinalPaidAmountBsS + EffectiveTotalUSD),
+    igual que SalesHistoryViewModel; CxC muestra el total local de Cartera abierta
+    proyectando el total USD del conjunto filtrado a la todayRate que ya expone el
+    servidor (misma proyeccion que BalanceTodayBsS), sin inventar tasa.
 
 B. EVIDENCIA
 B1. Web: npm test 852/852; npm run lint 0 warnings/0 errors; npm run build OK
     (bundle regenerado en Backend.API/wwwroot restaurado a HEAD, no incluido en
     el work unit).
-B2. Tests enfocados por vista: ExchangeRate 12/12; Historial+Pending 43/43;
-    Retiros/CxC/Conteo 77/77; Rentabilidad/Salud/Configuracion 39/39; util de
+B2. Tests enfocados por vista: ExchangeRate 12/12; Historial+CxC 54/54;
+    Retiros/Conteo 77/77; Rentabilidad/Salud/Configuracion 39/39; util de
     errores 3/3.
-B3. Smoke visual con Playwright en 1366x900, tema claro y oscuro: Login,
-    Pedidos Guardados, Historial, CxC, Retiros, Conteo, Rentabilidad, Salud,
-    Configuracion y Tasa; se verifico que POS, Catalogo, Caja y Cierre conservan
-    su render previo.
+B3. Smoke visual con Playwright en 1366x900, tema claro y oscuro: Pedidos
+    Guardados, Historial (con total monetario), CxC (con total local), Retiros,
+    Conteo, Rentabilidad, Salud, Configuracion, Tasa y Login revertido; se
+    verifico que POS, Catalogo, Caja y Cierre conservan su render previo.
 
 C. COMMITS
 C1. feat(ui): paridad enterprise de las vistas web con la WPF.

@@ -166,6 +166,7 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .topbar-right {
@@ -178,6 +179,10 @@
   font-size: 1rem;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-rate {
@@ -190,6 +195,8 @@
   background-color: var(--accent-primary-light);
   padding: 0.3rem 0.75rem;
   border-radius: var(--radius-full);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .topbar-rate.rate-outdated {
