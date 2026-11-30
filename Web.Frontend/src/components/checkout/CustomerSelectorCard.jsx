@@ -1,17 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { User, Search, UserPlus, X, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import useDebounce from '../../hooks/useDebounce';
 import './CustomerSelectorCard.css';
 
-export default function CustomerSelectorCard({
+const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   currentCustomer,
   isPendingPickup = false,
   forceExpand = false,
   onSelectCustomer,
   disabled = false,
   readOnly = false
-}) {
+}, ref) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 300);
@@ -46,6 +46,18 @@ export default function CustomerSelectorCard({
     setError(null);
   };
 
+  const loadCustomers = useCallback(async (q) => {
+    setLoadingCustomers(true);
+    try {
+      const data = await getCustomers(q);
+      setCustomers((data || []).filter(c => !c.isDefault && c.cedulaOrRif !== 'V-00000000'));
+    } catch (err) {
+      console.error('[CustomerSelectorCard] Error al buscar clientes:', err);
+    } finally {
+      setLoadingCustomers(false);
+    }
+  }, []);
+
   // Auto-expandir cuando se marca Mercancía en Custodia y el cliente es Consumidor Final
   useEffect(() => {
     if (!readOnly && (forceExpand || (isPendingPickup && isDefaultCust))) {
@@ -56,7 +68,7 @@ export default function CustomerSelectorCard({
         if (searchInputRef.current) searchInputRef.current.focus();
       }, 80);
     }
-  }, [forceExpand, isPendingPickup, isDefaultCust, readOnly]);
+  }, [forceExpand, isPendingPickup, isDefaultCust, readOnly, loadCustomers]);
 
   // Manejar tecla Escape para cerrar dropdown y cancelar cambio
   useEffect(() => {
@@ -94,23 +106,25 @@ export default function CustomerSelectorCard({
     };
   }, []);
 
-  const loadCustomers = async (q) => {
-    setLoadingCustomers(true);
-    try {
-      const data = await getCustomers(q);
-      setCustomers((data || []).filter(c => !c.isDefault && c.cedulaOrRif !== 'V-00000000'));
-    } catch (err) {
-      console.error('[CustomerSelectorCard] Error al buscar clientes:', err);
-    } finally {
-      setLoadingCustomers(false);
-    }
-  };
-
   useEffect(() => {
     if (isExpanded) {
       loadCustomers(debouncedQuery);
     }
-  }, [debouncedQuery, isExpanded]);
+  }, [debouncedQuery, isExpanded, loadCustomers]);
+
+  // El card de crédito del checkout reutiliza esta ficha para "Cambiar cliente" sin duplicar
+  // el selector: abre la búsqueda y lleva el foco al campo de texto.
+  useImperativeHandle(ref, () => ({
+    openPicker: () => {
+      if (disabled || readOnly) return;
+      setIsExpanded(true);
+      setIsDropdownOpen(true);
+      setIsCreatingCustomer(false);
+      setError(null);
+      loadCustomers(query);
+      setTimeout(() => searchInputRef.current?.focus(), 80);
+    }
+  }), [disabled, readOnly, query, loadCustomers]);
 
   const handleToggleExpand = () => {
     if (disabled || readOnly) return;
@@ -431,4 +445,6 @@ export default function CustomerSelectorCard({
       )}
     </div>
   );
-}
+});
+
+export default CustomerSelectorCard;

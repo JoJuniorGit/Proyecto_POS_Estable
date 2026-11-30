@@ -25,6 +25,23 @@ public sealed class PendingPickupsActionsTests
     }
 
     [Fact]
+    public void Grid_UnifiesOrderAndDateAndRemovesTheValueColumn()
+    {
+        var source = File.ReadAllText(ResolveViewPath());
+
+        Assert.Contains("Header=\"PEDIDO / FECHA\"", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding ShortInvoiceLabel}\"", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding DateShortDisplay}\"", source, StringComparison.Ordinal);
+
+        Assert.DoesNotContain("Header=\"N° FACTURA\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header=\"FECHA PAGO\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header=\"VALOR\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Text=\"{Binding AgeLabel}\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("Text=\"{Binding TimeShortDisplay}\"", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("PendingValueBsS", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DetailDrawer_ExposesEveryCustodyAction()
     {
         var source = File.ReadAllText(ResolveViewPath());

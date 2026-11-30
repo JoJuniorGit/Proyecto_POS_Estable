@@ -20,9 +20,8 @@ import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
-import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle, X } from 'lucide-react';
+import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle, X, Pencil, CheckCircle2 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
-import { normalizeRole } from '../navigation/roleViews';
 import './PendingOrdersPage.css';
 
 /**
@@ -39,6 +38,51 @@ export function resolvePendingOrdersCurrencyLabels(profile) {
   };
 }
 
+/**
+ * Proyección pura del pedido guardado para el detalle. Mantiene el mismo contrato que
+ * `OrderDetailProjection.FromPendingSale` de WPF.
+ */
+export function buildPendingDetailModel(sale, exchangeRate) {
+  if (!sale) return null;
+
+  return {
+    title: `Pedido #${sale.id}`,
+    subtitle: `Guardado: ${new Date(sale.date).toLocaleDateString()} · ${new Date(sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+    statusLabel: 'En espera',
+    statusTone: 'info',
+    customerName: sale.customerName || sale.customer?.name || 'Consumidor Final',
+    customerDocument: sale.customerCedula || sale.customer?.cedulaOrRif || null,
+    customerPhone: sale.customer?.phone || sale.customerPhone || null,
+    operatorLabel: 'Atendido por',
+    operatorName: sale.cashierName || 'Usuario Desconocido',
+    items: (sale.items || []).map((item, idx) => ({
+      id: item.id ?? idx,
+      productName: item.productName,
+      quantity: item.quantity,
+      unitPriceLocal: item.unitPriceBsS,
+      unitPricePrimary: item.unitPrice,
+      subtotalLocal: item.subtotalBsS,
+      subtotalPrimary: item.subtotal,
+      unitLabel: item.unitOfMeasure && item.unitOfMeasure !== 'Und' && item.unitOfMeasure !== 0
+        ? item.unitOfMeasure
+        : null,
+    })),
+    payments: (sale.payments || []).map((payment, idx) => ({
+      id: payment.id ?? idx,
+      methodName: payment.paymentMethodName || 'Método de pago',
+      reference: payment.referenceNumber || null,
+      amountLocal: payment.amountBsS ?? payment.amountLocal ?? 0,
+      amountPrimary: payment.amount ?? 0,
+      date: payment.createdAt || payment.date || sale.date,
+    })),
+    rateLabel: 'Tasa vigente',
+    rateValue: sale.appliedRate || exchangeRate,
+    primaryTotal: effectiveTotalUsd(sale),
+    localTotal: sale.totalBsS || 0,
+    primaryTotalLabel: 'Total estimado',
+  };
+}
+
 export default function PendingOrdersPage() {
   return (
     <RoleGuard view="pending">
@@ -51,8 +95,7 @@ function PendingOrdersPageContent() {
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [expandedSaleId, setExpandedSaleId] = useState(null);
-  const [selectedSaleId, setSelectedSaleId] = useState(null);
+  const [detailSaleId, setDetailSaleId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showConfirmCancel, setShowConfirmCancel] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,15 +106,14 @@ function PendingOrdersPageContent() {
   const { isDual, localLabel } = resolvePendingOrdersCurrencyLabels(monetaryProfile);
   const { user } = useAuth();
   const currentUserId = user?.id;
-  const normalizedRole = normalizeRole(user?.role);
-  const isElevated = normalizedRole === 'Admin' || normalizedRole === 'Manager';
 
   const abonoBatchKeysRef = useRef(new Map());
+  const detailActionLockRef = useRef(false);
+  const cancelLockRef = useRef(false);
 
   // Modals state
   const [selectedSaleForCheckout, setSelectedSaleForCheckout] = useState(null);
   const [selectedSaleForEdit, setSelectedSaleForEdit] = useState(null);
-  const [detailSaleId, setDetailSaleId] = useState(null);
 
   const pageSize = 25;
   const isMobile = useMediaQuery('(max-width: 768px)');
@@ -127,8 +169,7 @@ function PendingOrdersPageContent() {
   );
 
   const handlePageChange = useCallback((page) => {
-    setExpandedSaleId(null);
-    setSelectedSaleId(null);
+    setDetailSaleId(null);
     setCurrentPage(page);
   }, []);
 
@@ -153,39 +194,25 @@ function PendingOrdersPageContent() {
     };
   }, [controller]);
 
-  const toggleExpand = (id) => {
-    setSelectedSaleId(id);
-    setDetailSaleId(id);
-  };
+  const handleViewDetail = useCallback((sale) => {
+    if (!sale) return;
+    setDetailSaleId(sale.id);
+  }, []);
 
   const detailSaleIndex = detailSaleId == null ? -1 : sales.findIndex((s) => s.id === detailSaleId);
   const detailSale = detailSaleIndex >= 0 ? sales[detailSaleIndex] : null;
-  const detailModalModel = detailSale
-    ? {
-        title: `Pedido #${detailSale.id}`,
-        subtitle: `Guardado: ${new Date(detailSale.date).toLocaleDateString()} · ${new Date(detailSale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-        statusLabel: 'En espera',
-        statusTone: 'info',
-        customerName: detailSale.customerName || detailSale.customer?.name || 'Consumidor Final',
-        customerDocument: detailSale.customerCedula || detailSale.customer?.cedulaOrRif || null,
-        operatorLabel: 'Atendido por',
-        operatorName: detailSale.cashierName || 'Usuario Desconocido',
-        items: (detailSale.items || []).map((item, idx) => ({
-          id: item.id ?? idx,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitPriceLocal: item.unitPriceBsS,
-          unitPricePrimary: item.unitPrice,
-          subtotalLocal: item.subtotalBsS,
-          subtotalPrimary: item.subtotal,
-        })),
-        rateLabel: 'Tasa vigente',
-        rateValue: detailSale.appliedRate || exchangeRate,
-        primaryTotal: effectiveTotalUsd(detailSale),
-        localTotal: detailSale.totalBsS || 0,
-        primaryTotalLabel: 'Total Pedido',
-      }
-    : null;
+  const detailModalModel = buildPendingDetailModel(detailSale, exchangeRate);
+  const detailLockInfo = detailSale ? getLockInfo(detailSale, currentUserId) : null;
+  const detailActionBusy = isDeleting
+    || Boolean(selectedSaleForCheckout)
+    || Boolean(selectedSaleForEdit);
+
+  useEffect(() => {
+    if (detailSaleId == null) return;
+    if (!sales.some((sale) => sale.id === detailSaleId)) {
+      setDetailSaleId(null);
+    }
+  }, [sales, detailSaleId]);
 
   const releaseActiveLock = useCallback(() => controller.releaseActive(), [controller]);
 
@@ -196,20 +223,30 @@ function PendingOrdersPageContent() {
   }, []);
 
   const handleStartCheckout = async (sale) => {
-    const claimed = await controller.start(sale, 'Checkout', currentUserId);
-    if (claimed) setSelectedSaleForCheckout(sale);
-  };
-
-  const handleEditSale = async (sale) => {
-    const claimed = await controller.start(sale, 'Editing', currentUserId);
-    if (claimed) {
-      setSelectedSaleId(sale.id);
-      setSelectedSaleForEdit(sale);
+    if (!sale || detailActionBusy || detailActionLockRef.current) return;
+    detailActionLockRef.current = true;
+    try {
+      const claimed = await controller.start(sale, 'Checkout', currentUserId);
+      if (claimed) setSelectedSaleForCheckout(sale);
+    } finally {
+      detailActionLockRef.current = false;
     }
   };
 
-  const handleRowCancelRequest = useCallback((sale) => {
-    setSelectedSaleId(sale.id);
+  const handleEditSale = async (sale) => {
+    if (!sale || detailActionBusy || detailActionLockRef.current) return;
+    detailActionLockRef.current = true;
+    try {
+      const claimed = await controller.start(sale, 'Editing', currentUserId);
+      if (claimed) setSelectedSaleForEdit(sale);
+    } finally {
+      detailActionLockRef.current = false;
+    }
+  };
+
+  const handleCancelRequest = useCallback((sale) => {
+    if (!sale) return;
+    setDetailSaleId(sale.id);
     setShowConfirmCancel(true);
   }, []);
 
@@ -225,41 +262,68 @@ function PendingOrdersPageContent() {
     await loadPendingData();
   };
 
-  const handleForceRelease = async (sale) => {
-    await controller.forceRelease(sale);
+  const handleCreditCheckoutSuccess = async () => {
+    setSelectedSaleForCheckout(null);
+    setDetailSaleId(null);
+    await releaseActiveLock();
+    await loadPendingData();
+    window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
   };
 
-  const selectedSale = sales.find(s => s.id === selectedSaleId) || sales.find(s => s.id === expandedSaleId);
-  const selectedSaleTotalPaidUSD = selectedSale?.totalPaidUSD || (selectedSale?.payments?.reduce((acc, p) => acc + (p.amount || 0), 0)) || 0;
-  const hasPayments = selectedSaleTotalPaidUSD > 0 || (selectedSale?.payments && selectedSale.payments.length > 0);
-  const canCancelSelectedSale = Boolean(selectedSale && !hasPayments);
-  const selectedSaleLockInfo = selectedSale ? getLockInfo(selectedSale, currentUserId) : null;
-  const selectedSaleLockedByOther = Boolean(selectedSaleLockInfo?.isLockedByOther);
+  const hasDetailPayments = Boolean(
+    (detailSale?.totalPaidUSD || 0) > 0 || (detailSale?.payments?.length || 0) > 0
+  );
+  const detailLockedByOther = Boolean(detailLockInfo?.isLockedByOther);
+  const canCheckoutDetail = Boolean(detailSale) && !detailLockedByOther && !detailActionBusy;
+  const canEditDetail = Boolean(detailSale) && !detailLockedByOther && !detailActionBusy;
+  const canCancelDetail = Boolean(detailSale)
+    && !hasDetailPayments
+    && !detailLockedByOther
+    && !detailActionBusy;
+
+  const detailCheckoutTitle = detailLockedByOther
+    ? detailLockInfo.label
+    : (detailActionBusy ? 'Procesando...' : 'Cobrar pedido');
+
+  const detailEditTitle = detailLockedByOther
+    ? detailLockInfo.label
+    : (detailActionBusy ? 'Procesando...' : 'Editar pedido');
+
+  const detailCancelTitle = detailLockedByOther
+    ? detailLockInfo.label
+    : (hasDetailPayments
+        ? 'No se puede anular un pedido con abonos acumulados'
+        : (detailActionBusy ? 'Procesando...' : 'Anular pedido'));
 
   const handleConfirmCancelSale = async () => {
-    if (!selectedSale || !canCancelSelectedSale) return;
+    if (!detailSale || !canCancelDetail || cancelLockRef.current) return;
+    const targetSale = detailSale;
+    cancelLockRef.current = true;
     setIsDeleting(true);
     setError(null);
-    const claimed = await controller.start(selectedSale, 'Editing', currentUserId);
-    if (!claimed) {
-      setShowConfirmCancel(false);
-      setIsDeleting(false);
-      return;
-    }
     try {
-      await cancelSale(selectedSale.id);
-      setShowConfirmCancel(false);
-      setSelectedSaleId(null);
-      if (expandedSaleId === selectedSale.id) setExpandedSaleId(null);
-      await loadPendingData();
-      window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
-    } catch (err) {
-      console.error('[PendingOrdersPage] Error al anular pedido:', err);
-      setError(err.message || 'Error al anular el pedido.');
-      setShowConfirmCancel(false);
+      const claimed = await controller.start(targetSale, 'Editing', currentUserId);
+      if (!claimed) {
+        setShowConfirmCancel(false);
+        return;
+      }
+
+      try {
+        await cancelSale(targetSale.id);
+        setShowConfirmCancel(false);
+        setDetailSaleId(null);
+        await loadPendingData();
+        window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
+      } catch (err) {
+        console.error('[PendingOrdersPage] Error al anular pedido:', err);
+        setError(err.message || 'Error al anular el pedido.');
+        setShowConfirmCancel(false);
+      } finally {
+        await controller.releaseActive();
+      }
     } finally {
-      await controller.releaseActive();
       setIsDeleting(false);
+      cancelLockRef.current = false;
     }
   };
 
@@ -326,7 +390,7 @@ function PendingOrdersPageContent() {
                 <th>Pedido / Fecha</th>
                 <th>Cliente</th>
                 <th className="is-right">Total</th>
-                <th className="is-right">Acciones</th>
+                <th className="ppo-actions-head" />
               </tr>
             </thead>
             <tbody>
@@ -334,15 +398,9 @@ function PendingOrdersPageContent() {
                 <PendingOrderDesktopRow
                   key={sale.id}
                   sale={sale}
-                  isExpanded={false}
-                  isSelected={selectedSaleId === sale.id || detailSaleId === sale.id}
+                  isSelected={detailSaleId === sale.id}
                   lockInfo={getLockInfo(sale, currentUserId)}
-                  isElevated={isElevated}
-                  onToggle={toggleExpand}
-                  onCheckout={handleStartCheckout}
-                  onEdit={handleEditSale}
-                  onCancel={handleRowCancelRequest}
-                  onForceRelease={handleForceRelease}
+                  onViewDetail={handleViewDetail}
                 />
               ))}
             </tbody>
@@ -359,43 +417,12 @@ function PendingOrdersPageContent() {
     subtitle: `Pedidos en espera listos para revisar, editar o cobrar en caja. Gestiona abonos en ${localLabel} protegidos contra devaluación.`,
     actions: (
       <div className="ent-page-actions ppo-header-actions">
-        {selectedSale ? (
-          <button
-            type="button"
-            className={`ent-btn ent-btn-secondary ent-btn-sm ppo-annul-btn${canCancelSelectedSale && !selectedSaleLockedByOther ? ' is-armed' : ''}`}
-            onClick={() => setShowConfirmCancel(true)}
-            disabled={!canCancelSelectedSale || isDeleting || selectedSaleLockedByOther}
-            title={selectedSaleLockedByOther ? selectedSaleLockInfo.label : (hasPayments ? 'No se puede anular un pedido con abonos acumulados' : `Anular pedido #${selectedSale.id}`)}
-          >
-            <Trash2 size={15} aria-hidden="true" /> Anular Pedido #{selectedSale.id}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary ent-btn-sm ppo-annul-btn"
-            disabled={true}
-            title="Seleccione un pedido en la lista para anularlo"
-          >
-            <Trash2 size={15} aria-hidden="true" /> Anular Pedido
-          </button>
-        )}
-
         <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadPendingData} disabled={loading}>
           <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
         </button>
       </div>
     ),
-  }), [
-    localLabel,
-    selectedSale,
-    canCancelSelectedSale,
-    selectedSaleLockedByOther,
-    isDeleting,
-    selectedSaleLockInfo?.label,
-    hasPayments,
-    loadPendingData,
-    loading,
-  ]);
+  }), [localLabel, loadPendingData, loading]);
 
   const toolbarContent = (
     <>
@@ -453,14 +480,9 @@ function PendingOrdersPageContent() {
                   <PendingOrderMobileCard
                     key={sale.id}
                     sale={sale}
-                    isExpanded={expandedSaleId === sale.id}
                     lockInfo={getLockInfo(sale, currentUserId)}
-                    isElevated={isElevated}
                     exchangeRate={exchangeRate}
-                    onToggle={toggleExpand}
-                    onCheckout={handleStartCheckout}
-                    onEdit={handleEditSale}
-                    onForceRelease={handleForceRelease}
+                    onViewDetail={handleViewDetail}
                   />
                 ))}
               </div>
@@ -477,11 +499,68 @@ function PendingOrdersPageContent() {
         </section>
       )}
 
+      {/* Detalle primero en el DOM para que los modales hijos (cobro/edición/anulación)
+          se apilen visualmente encima. */}
+      <OrderDetailModal
+        isOpen={Boolean(detailModalModel)}
+        onClose={() => setDetailSaleId(null)}
+        detail={detailModalModel}
+        ariaLabel={detailSale ? `Detalle del pedido #${detailSale.id}` : 'Detalle del pedido'}
+        canGoPrevious={detailSaleIndex > 0}
+        canGoNext={detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1}
+        onPrevious={() => {
+          if (detailSaleIndex > 0) {
+            setDetailSaleId(sales[detailSaleIndex - 1].id);
+          }
+        }}
+        onNext={() => {
+          if (detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1) {
+            setDetailSaleId(sales[detailSaleIndex + 1].id);
+          }
+        }}
+        footerActions={detailSale && (
+          <div className="ppo-detail-actions">
+            <button
+              type="button"
+              className="ent-btn ent-btn-secondary ppo-detail-cancel-btn"
+              onClick={() => handleCancelRequest(detailSale)}
+              disabled={!canCancelDetail}
+              title={detailCancelTitle}
+              data-testid="pending-detail-cancel"
+            >
+              {isDeleting ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}
+              Anular
+            </button>
+            <button
+              type="button"
+              className="ent-btn ent-btn-secondary"
+              onClick={() => handleEditSale(detailSale)}
+              disabled={!canEditDetail}
+              title={detailEditTitle}
+              data-testid="pending-detail-edit"
+            >
+              <Pencil size={15} aria-hidden="true" /> Editar
+            </button>
+            <button
+              type="button"
+              className="ent-btn ent-btn-primary"
+              onClick={() => handleStartCheckout(detailSale)}
+              disabled={!canCheckoutDetail}
+              title={detailCheckoutTitle}
+              data-testid="pending-detail-checkout"
+            >
+              <CheckCircle2 size={15} aria-hidden="true" /> Cobrar
+            </button>
+          </div>
+        )}
+      />
+
       {/* Checkout Modal for Completing OnHold Sales */}
       {selectedSaleForCheckout && (
         <CheckoutModal
           isOpen={!!selectedSaleForCheckout}
           onClose={handleCloseCheckout}
+          onSuccess={handleCreditCheckoutSuccess}
           overrideSale={selectedSaleForCheckout}
           onCompleteSale={async (paymentList, roundingAdjustment, isPendingPickup, idempotencyKey, isFullLiquidation) => {
             try {
@@ -492,8 +571,10 @@ function PendingOrdersPageContent() {
               if (isFullLiquidation) {
                 const invoiceNumber = await completeSale(targetSaleId, exchangeRate, paymentList, roundingAdjustment, null, isPendingPickup, idempotencyKey);
                 setSelectedSaleForCheckout(null);
+                setDetailSaleId(null);
                 await releaseActiveLock();
                 await loadPendingData();
+                window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
                 window.dispatchEvent(new CustomEvent('pendingPickupsUpdated'));
 
                 if (isPendingPickup) {
@@ -534,6 +615,7 @@ function PendingOrdersPageContent() {
                 setSelectedSaleForCheckout(null);
                 await releaseActiveLock();
                 await loadPendingData();
+                window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
                 abonoBatchKeysRef.current.delete(targetSaleId);
 
                 setCompletedLiquidation({
@@ -571,18 +653,22 @@ function PendingOrdersPageContent() {
           onClose={handleCloseEdit}
           sale={selectedSaleForEdit}
           exchangeRate={exchangeRate}
-          onSuccess={loadPendingData}
+          onSuccess={() => setError(null)}
         />
       )}
 
-      {/* Modal de Confirmación Estilizado para Anulación desde la Sección */}
-      {showConfirmCancel && selectedSale && (
+      {/* Modal de Confirmación Estilizado para Anulación desde el Detalle */}
+      {showConfirmCancel && detailSale && (
         <Modal isOpen={true} onClose={() => setShowConfirmCancel(false)} title="Confirmar Anulación de Pedido" maxWidth="440px">
           <div className="text-center py-2">
             <div className="ppo-cancel-icon">
               <AlertTriangle size={24} />
             </div>
-            <h3 className="font-bold text-base mb-2 text-primary">¿Está seguro de que desea anular el Pedido #{selectedSale.id}?</h3>
+            <h3 className="font-bold text-base mb-2 text-primary">¿Está seguro de que desea anular el Pedido #{detailSale.id}?</h3>
+            <p className="text-xs text-muted mb-2 ppo-confirm-note">
+              Cliente: <strong>{detailSale.customerName || detailSale.customer?.name || 'Consumidor Final'}</strong>
+              {' · '}Monto: <strong>{formatSecondary(detailSale.totalBsS || 0)}</strong>
+            </p>
             <p className="text-xs text-muted mb-4 ppo-confirm-note">
               Esta acción anulará el pedido sin descontar caja y liberará las reservas asociadas. Esta acción no se puede deshacer.
             </p>
@@ -590,7 +676,7 @@ function PendingOrdersPageContent() {
               <button type="button" className="btn btn-outline" onClick={() => setShowConfirmCancel(false)} disabled={isDeleting}>
                 Cancelar
               </button>
-              <button type="button" className="btn btn-danger d-inline-flex flex-align-center gap-1" onClick={handleConfirmCancelSale} disabled={isDeleting}>
+              <button type="button" className="btn btn-danger d-inline-flex flex-align-center gap-1" onClick={handleConfirmCancelSale} disabled={isDeleting} data-testid="pending-cancel-confirm">
                 {isDeleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                 Sí, Anular Pedido
               </button>
@@ -599,27 +685,6 @@ function PendingOrdersPageContent() {
         </Modal>
       )}
 
-      <OrderDetailModal
-        isOpen={Boolean(detailModalModel)}
-        onClose={() => setDetailSaleId(null)}
-        detail={detailModalModel}
-        canGoPrevious={detailSaleIndex > 0}
-        canGoNext={detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1}
-        onPrevious={() => {
-          if (detailSaleIndex > 0) {
-            const prevSale = sales[detailSaleIndex - 1];
-            setSelectedSaleId(prevSale.id);
-            setDetailSaleId(prevSale.id);
-          }
-        }}
-        onNext={() => {
-          if (detailSaleIndex >= 0 && detailSaleIndex < sales.length - 1) {
-            const nextSale = sales[detailSaleIndex + 1];
-            setSelectedSaleId(nextSale.id);
-            setDetailSaleId(nextSale.id);
-          }
-        }}
-      />
     </div>
   );
 }

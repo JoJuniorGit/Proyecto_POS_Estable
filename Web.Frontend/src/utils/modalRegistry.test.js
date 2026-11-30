@@ -42,4 +42,18 @@ describe('modalRegistry.js', () => {
     resetOpenModals();
     assert.strictEqual(hasOpenModals(), false);
   });
+
+  test('4. solo el último modal registrado es topmost para el manejo de Escape', () => {
+    const closeOuter = registerOpenModal();
+    const closeInner = registerOpenModal();
+
+    assert.strictEqual(closeOuter.isTopmost(), false);
+    assert.strictEqual(closeInner.isTopmost(), true);
+
+    closeInner();
+    assert.strictEqual(closeOuter.isTopmost(), true);
+
+    closeOuter();
+    assert.strictEqual(closeOuter.isTopmost(), false);
+  });
 });

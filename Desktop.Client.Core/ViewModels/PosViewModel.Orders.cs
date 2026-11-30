@@ -392,67 +392,65 @@ public partial class PosViewModel
             return;
         }
 
-        // Customer validation: Hold sale requires a registered real customer (cannot be Consumidor Final / IsDefault / V-00000000)
-        var currentCustomer = Cart.CurrentSale.Customer;
-        bool isDefaultCustomer = currentCustomer == null || currentCustomer.IsDefault || currentCustomer.CedulaOrRif == "V-00000000";
+        if (_dialogService == null) return;
 
-        if (isDefaultCustomer)
+        var sale = Cart.CurrentSale;
+
+        // El hold nunca se ejecuta sin confirmación explícita del operador en el modal.
+        var selectedCustomer = await _dialogService.ShowHoldSaleDialogAsync(
+            sale.Customer,
+            Cart.TotalAmountLocal,
+            Cart.TotalUsdEffective);
+
+        if (selectedCustomer == null)
         {
-            if (_dialogService == null) return;
-
-            _dialogService.ShowInfo(
-                "Cliente Requerido",
-                "Las ventas en espera requieren asignar un cliente real registrado.\nA continuación seleccione o registre un cliente.");
-
-            var selectedCustomer = await _dialogService.ShowCustomerPickerAsync(Cart.CurrentSale.CustomerId);
-            if (selectedCustomer == null || selectedCustomer.IsDefault || selectedCustomer.CedulaOrRif == "V-00000000")
-            {
-                _dialogService.ShowWarning(
-                    "Cliente Inválido",
-                    "Operación cancelada. No se puede guardar en espera a nombre del Consumidor Final.");
-                return;
-            }
-
-            try
-            {
-                Cart.CurrentSale = await _salesService.UpdateSaleCustomerAsync(Cart.CurrentSale.Id, selectedCustomer.Id);
-            }
-            catch (Exception ex)
-            {
-                _dialogService.ShowError("Error", $"Error al asignar cliente: {ex.Message}");
-                return;
-            }
+            return;
         }
 
-        if (!Cart.CurrentSale.CustomerId.HasValue)
+        if (selectedCustomer.IsDefault || selectedCustomer.CedulaOrRif == "V-00000000")
         {
-            if (_dialogService != null) _dialogService.ShowError("Error", "Error de consistencia: La venta no posee cliente asociado.");
+            _dialogService.ShowWarning(
+                "Cliente Inválido",
+                "No se puede guardar en espera a nombre del Consumidor Final.");
             return;
         }
 
         IsProcessing = true;
         try
         {
+            if (sale.CustomerId != selectedCustomer.Id)
+            {
+                try
+                {
+                    Cart.CurrentSale = await _salesService.UpdateSaleCustomerAsync(sale.Id, selectedCustomer.Id);
+                }
+                catch (Exception ex)
+                {
+                    _dialogService.ShowError("Error", $"Error al asignar cliente: {ex.Message}");
+                    return;
+                }
+            }
+
             var request = new HoldSaleRequestDto
             {
-                CustomerId = Cart.CurrentSale.CustomerId.Value,
+                CustomerId = selectedCustomer.Id,
                 ExchangeRate = CurrentExchangeRate,
                 IsProductDelivered = false,
                 InitialPayments = null
             };
 
-            var heldSale = await _salesService.HoldSaleAsync(Cart.CurrentSale.Id, request);
+            var heldSale = await _salesService.HoldSaleAsync(sale.Id, request);
 
-            string customerName = heldSale.CustomerName ?? Cart.CurrentSale.CustomerName ?? "Cliente";
+            string customerName = heldSale.CustomerName ?? selectedCustomer.Name ?? "Cliente";
             string successMsg = $"¡Pedido #{heldSale.Id} guardado exitosamente en Pedidos Guardados para {customerName}!";
 
-            _dialogService?.ShowSuccessDialog(successMsg);
+            _dialogService.ShowSuccessDialog(successMsg);
 
             await StartNewSaleAsync();
         }
         catch (Exception ex)
         {
-            if (_dialogService != null) _dialogService.ShowError("Error", $"Error al guardar pedido en espera: {ex.Message}");
+            _dialogService.ShowError("Error", $"Error al guardar pedido en espera: {ex.Message}");
         }
         finally
         {

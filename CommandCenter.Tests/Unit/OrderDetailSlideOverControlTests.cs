@@ -176,7 +176,10 @@ public class OrderDetailSlideOverControlTests
                 view.UpdateLayout();
 
                 var grid = Assert.IsType<DataGrid>(view.FindName("PickupsGrid"));
-                Assert.Equal(7, grid.Columns.Count);
+                Assert.Equal(5, grid.Columns.Count);
+                Assert.Equal("PEDIDO / FECHA", grid.Columns[0].Header?.ToString());
+                Assert.Equal("ESTADO", grid.Columns[3].Header?.ToString());
+                Assert.Equal(string.Empty, grid.Columns[4].Header?.ToString());
                 Assert.True(vm.IsDetailOpen);
                 Assert.NotNull(vm.DetailModel);
                 Assert.Equal("1 producto · 1 unidad", vm.DetailModel!.SummaryValue);

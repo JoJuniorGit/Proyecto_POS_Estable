@@ -6,6 +6,7 @@
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
+             xmlns:shared="clr-namespace:Desktop.Client.Views.Shared"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:CreditPaymentDialogViewModel}"
@@ -195,6 +196,38 @@
                         <Setter Property="BorderBrush" Value="#DDD6FE"/>
                     </DataTrigger>
                 </Style.Triggers>
+            </Style>
+
+            <Style x:Key="CxcDetailLinkButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#6D28D9"/>
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Padding" Value="2,0"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="DetailButtonBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="#5B21B6"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Foreground" Value="#4C1D95"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -541,7 +574,7 @@
                                      BorderThickness="0" Background="Transparent"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     MaxHeight="150" Margin="0,8,0,0">
+                                     MaxHeight="260" Margin="0,8,0,0">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="Padding" Value="0"/>
@@ -560,49 +593,68 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Border Style="{StaticResource CxcObligationRowStyle}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
 
-                                                <CheckBox Grid.Column="0"
-                                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                          IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                          Style="{StaticResource SettingsCheckBoxStyle}"
-                                                          Width="18" Height="18"
-                                                          VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                    <CheckBox Grid.Column="0"
+                                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                              Style="{StaticResource SettingsCheckBoxStyle}"
+                                                              Width="18" Height="18"
+                                                              VerticalAlignment="Center" Margin="0,0,10,0"/>
 
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal"
-                                                            VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding InvoiceDisplay}"
-                                                               FontSize="13" FontWeight="Bold"
-                                                               Foreground="#0F172A"
-                                                               VerticalAlignment="Center"
-                                                               TextTrimming="CharacterEllipsis"/>
-                                                    <Border Style="{StaticResource CxcStatusPillStyle}"
-                                                            Margin="8,0,0,0">
-                                                        <TextBlock Text="{Binding StatusDisplay}"
-                                                                   Style="{StaticResource CxcStatusPillTextStyle}"/>
-                                                    </Border>
-                                                </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding InvoiceDisplay}"
+                                                                   FontSize="13" FontWeight="Bold"
+                                                                   Foreground="#0F172A"
+                                                                   VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <Border Style="{StaticResource CxcStatusPillStyle}"
+                                                                Margin="8,0,0,0">
+                                                            <TextBlock Text="{Binding StatusDisplay}"
+                                                                       Style="{StaticResource CxcStatusPillTextStyle}"/>
+                                                        </Border>
+                                                    </StackPanel>
 
-                                                <StackPanel Grid.Column="2" Margin="12,0,0,0"
-                                                            HorizontalAlignment="Right"
-                                                            VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding BalanceLocalDisplay}"
-                                                               FontSize="13" FontWeight="Bold"
-                                                               Foreground="#0F172A"
-                                                               HorizontalAlignment="Right"
-                                                               Typography.NumeralAlignment="Tabular"/>
-                                                    <TextBlock Text="{Binding BalanceUsdDisplay}"
-                                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                                               FontSize="11.5" Foreground="#64748B"
-                                                               HorizontalAlignment="Right"
-                                                               Typography.NumeralAlignment="Tabular"/>
-                                                </StackPanel>
-                                            </Grid>
+                                                    <StackPanel Grid.Column="2" Margin="12,0,0,0"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding BalanceLocalDisplay}"
+                                                                   FontSize="13" FontWeight="Bold"
+                                                                   Foreground="#0F172A"
+                                                                   HorizontalAlignment="Right"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                        <TextBlock Text="{Binding BalanceUsdDisplay}"
+                                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
+                                                                   FontSize="11.5" Foreground="#64748B"
+                                                                   HorizontalAlignment="Right"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </StackPanel>
+
+                                                    <Button Grid.Column="3"
+                                                            Command="{Binding DataContext.OpenOrderDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource CxcDetailLinkButtonStyle}"
+                                                            Margin="10,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="CreditPayment_DetailToggle">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <materialDesign:PackIcon Kind="EyeOutline"
+                                                                                     Width="14" Height="14"
+                                                                                     VerticalAlignment="Center"
+                                                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                                            <TextBlock Text="Ver detalle"
+                                                                       Margin="4,0,0,0"
+                                                                       VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -646,6 +698,26 @@
                             materialDesign:ButtonProgressAssist.Value="-1"/>
                 </Grid>
             </Border>
+
+            <shared:OrderDetailSlideOverControl
+                Grid.RowSpan="4"
+                Panel.ZIndex="100"
+                DrawerWidth="560"
+                IsOpen="{Binding IsOrderDetailOpen}"
+                Model="{Binding OrderDetailModel}"
+                CloseCommand="{Binding CloseOrderDetailCommand}"
+                PreviousCommand="{Binding PreviousOrderDetailCommand}"
+                NextCommand="{Binding NextOrderDetailCommand}"
+                CanGoPrevious="{Binding CanGoPreviousOrderDetail}"
+                CanGoNext="{Binding CanGoNextOrderDetail}">
+                <shared:OrderDetailSlideOverControl.FooterActions>
+                    <Button Content="Cerrar (Esc)"
+                            Command="{Binding CloseOrderDetailCommand}"
+                            Style="{StaticResource CxcDialogSecondaryButtonStyle}"
+                            Height="32" Padding="14,0"
+                            HorizontalAlignment="Right"/>
+                </shared:OrderDetailSlideOverControl.FooterActions>
+            </shared:OrderDetailSlideOverControl>
         </Grid>
     </Border>
 </UserControl>

@@ -71,7 +71,8 @@ public partial class PairingQrDialog : Window
     {
         if (!string.IsNullOrWhiteSpace(_viewModel.QrPayload))
         {
-            var qrImage = QrCodeHelper.GenerateQrBitmap(_viewModel.QrPayload, 260, 260);
+            // 220x220 coincides 1:1 with the QR card content at 96 DPI, keeping modules crisp.
+            var qrImage = QrCodeHelper.GenerateQrBitmap(_viewModel.QrPayload, 220, 220);
             if (qrImage != null)
             {
                 QrImageControl.Source = qrImage;

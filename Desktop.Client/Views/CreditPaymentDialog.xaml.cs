@@ -20,6 +20,14 @@ public partial class CreditPaymentDialog : UserControl
 
         if (e.Key == Key.Escape)
         {
+            // El detalle compartido se cierra primero: Esc no debe descartar el abono en curso.
+            if (vm.IsOrderDetailOpen)
+            {
+                vm.CloseOrderDetailCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
             if (!vm.IsProcessing && vm.CloseCommand.CanExecute(null))
             {
                 vm.CloseCommand.Execute(null);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -54,8 +55,7 @@ public class CreditReceivablesPaymentTests
         Mock<ISalesService> sales,
         Mock<IDialogService> dialog,
         IEnumerable<CreditReceivableClientItemDto>? rows = null,
-        decimal rate = 40m,
-        decimal? suggested = null)
+        decimal rate = 40m)
     {
         return new CreditPaymentDialogViewModel(
             sales.Object,
@@ -65,28 +65,29 @@ public class CreditReceivablesPaymentTests
             rows ?? new[] { Row(1, 100m), Row(2, 50m, "Parcial") },
             new[] { Cash(), Transfer() },
             rate,
-            suggested,
             "V-12345678");
     }
 
     [Fact]
-    public void Open_DefaultsToLocalCurrencyAndPrefillsExactUsdEquivalent()
+    public void Open_DefaultsToLocalCurrencyWithZeroAmount()
     {
-        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>(), rate: 40m, suggested: 19.50m);
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>(), rate: 40m);
 
         Assert.Equal("Bs.S", vm.InputCurrencyLabel);
         Assert.False(vm.IsInputUsd);
-        Assert.Equal(19.50m, vm.AmountUSD);
-        Assert.Equal(780.00m, vm.AmountBsS);
+        Assert.Equal(0m, vm.AmountUSD);
+        Assert.Equal(0m, vm.AmountBsS);
+        Assert.Contains(vm.AmountText, new[] { "0,00", "0.00" });
         Assert.Contains("≈", vm.LiveConversionDisplay);
-        Assert.Contains("19", vm.LiveConversionDisplay);
+        Assert.Contains("0", vm.LiveConversionDisplay);
         Assert.Contains("V-12345678", vm.CustomerContextDisplay);
     }
 
     [Fact]
     public void SelectingUsdMethod_SwitchesCaptureCurrencyAndLocalMethodReturnsToBsS()
     {
-        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>(), rate: 40m, suggested: 19.50m);
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>(), rate: 40m);
+        vm.AmountText = "780.00";
 
         vm.SelectedMethod = vm.AvailableMethods.First(m => m.Id == 1);
 
@@ -102,11 +103,85 @@ public class CreditReceivablesPaymentTests
         Assert.Equal(780.00m, vm.AmountBsS);
     }
 
+    [Theory]
+    [InlineData("Tarjeta (Punto de Venta)", true, false)]
+    [InlineData("Transferencia / Pago Móvil", false, true)]
+    [InlineData("Pago Movil", false, true)]
+    [InlineData("Efectivo", true, false)]
+    [InlineData("", true, false)]
+    public void ReferencePolicy_RequiresOnlyTransferOrPagoMovil(string name, bool globalFlag, bool expected)
+    {
+        var method = new PaymentMethodDto { Name = name, RequiresReference = globalFlag };
+
+        Assert.Equal(expected, CreditPaymentReferencePolicy.RequiresReference(method));
+    }
+
+    [Fact]
+    public void CardMethod_DoesNotRequireReference_EvenWhenGlobalFlagIsSet()
+    {
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
+        var card = new PaymentMethodDto
+        {
+            Id = 3,
+            Name = "Tarjeta (Punto de Venta)",
+            RequiresReference = true,
+            Currency = "Bs.S"
+        };
+        vm.AvailableMethods.Add(card);
+        vm.AmountText = "2000.00";
+
+        vm.SelectedMethod = card;
+
+        Assert.True(vm.CanConfirm);
+        Assert.Contains("opcional", vm.ReferencePlaceholder);
+        Assert.DoesNotContain("referencia", vm.ValidationMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public void TransferMethod_RequiresReference_EvenWhenGlobalFlagIsOff()
+    {
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
+        var transfer = new PaymentMethodDto
+        {
+            Id = 4,
+            Name = "Pago Móvil",
+            RequiresReference = false,
+            Currency = "Bs.S"
+        };
+        vm.AvailableMethods.Add(transfer);
+        vm.AmountText = "2000.00";
+
+        vm.SelectedMethod = transfer;
+
+        Assert.False(vm.CanConfirm);
+        Assert.Contains("referencia", vm.ValidationMessage);
+    }
+
+    [Fact]
+    public void NonUsdForeignMethod_KeepsTheLocalCaptureCurrency()
+    {
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
+        var foreign = new PaymentMethodDto
+        {
+            Id = 5,
+            Name = "Zelle",
+            RequiresReference = false,
+            Currency = "EUR"
+        };
+        vm.AvailableMethods.Add(foreign);
+
+        vm.SelectedMethod = foreign;
+
+        Assert.False(vm.IsInputUsd);
+        Assert.Equal("Bs.S", vm.InputCurrencyLabel);
+    }
+
     [Fact]
     public void FullLocalPayment_LiquidatesWithoutRoundingResidue()
     {
         var rows = new[] { Row(1, 19.50m) };
         var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>(), rows, rate: 926.36m);
+        vm.AmountText = "18064.02";
 
         Assert.Equal(19.50m, vm.AmountUSD);
         Assert.Equal(0m, vm.RemainingAfterUSD);
@@ -121,8 +196,8 @@ public class CreditReceivablesPaymentTests
             new Mock<ISalesService>(),
             new Mock<IDialogService>(),
             rows: new[] { Row(1, 100m) },
-            rate: 40m,
-            suggested: 100m);
+            rate: 40m);
+        vm.AmountText = "4000.00";
 
         Assert.False(vm.CanConfirm);
         Assert.Contains("método de pago", vm.ValidationMessage);
@@ -148,7 +223,7 @@ public class CreditReceivablesPaymentTests
     {
         var sales = new Mock<ISalesService>();
         var dialog = new Mock<IDialogService>();
-        var vm = Create(sales, dialog, suggested: 120m);
+        var vm = Create(sales, dialog);
         vm.SelectedMethod = vm.AvailableMethods.First();
         vm.AmountText = "120.00";
         CreditPaymentRequestClientDto? request = null;
@@ -258,5 +333,49 @@ public class CreditReceivablesPaymentTests
         dialog.Verify(d => d.ShowError("Abono CxC", It.Is<string>(m => m.Contains("excede"))), Times.Once);
         dialog.Verify(d => d.CloseCurrentModal(It.IsAny<object>()), Times.Never);
         Assert.Null(vm.Result);
+    }
+
+    [Fact]
+    public async Task OpenOrderDetailCommand_LoadsSharedDrawerModelAndCloses()
+    {
+        var sales = new Mock<ISalesService>();
+        var detail = new SaleHistoryDto
+        {
+            Id = 101,
+            InvoiceNumber = 201,
+            Date = DateTime.UtcNow,
+            TotalUSD = 100m,
+            TotalBsS = 4000m,
+            AppliedRate = 40m,
+            Items = new List<SaleItemHistoryDto>
+            {
+                new()
+                {
+                    ProductName = "Harina PAN",
+                    Quantity = 2m,
+                    UnitPrice = 1m,
+                    UnitPriceBsS = 40m,
+                    SubtotalBsS = 80m
+                }
+            }
+        };
+        sales.Setup(s => s.GetSaleHistoryDetailAsync(101, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(detail);
+
+        using var vm = Create(sales, new Mock<IDialogService>(), rows: new[] { Row(1, 100m) });
+        var option = vm.OpenReceivables.First();
+
+        await vm.OpenOrderDetailCommand.ExecuteAsync(option);
+
+        Assert.True(vm.IsOrderDetailOpen);
+        Assert.NotNull(vm.OrderDetailModel);
+        Assert.Single(vm.OrderDetailModel!.Items);
+        Assert.Equal("Harina PAN", vm.OrderDetailModel.Items[0].ProductName);
+        sales.Verify(s => s.GetSaleHistoryDetailAsync(101, It.IsAny<CancellationToken>()), Times.Once);
+
+        vm.CloseOrderDetailCommand.Execute(null);
+
+        Assert.False(vm.IsOrderDetailOpen);
+        Assert.Null(vm.OrderDetailModel);
     }
 }

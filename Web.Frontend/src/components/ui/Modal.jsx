@@ -11,9 +11,22 @@ export default function Modal({
   overflowVisible = false,
   hideHeader = false,
   className = '',
+  ariaLabel = '',
 }) {
   const modalRef = useRef(null);
+  const registrationRef = useRef(null);
   const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const registration = registerOpenModal();
+    registrationRef.current = registration;
+    return () => {
+      registrationRef.current = null;
+      registration();
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -23,9 +36,14 @@ export default function Modal({
 
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
-        onClose?.();
+        if (registrationRef.current?.isTopmost()) {
+          onClose?.();
+        }
         return;
       }
+
+      // Solo el modal que está encima captura foco y atajos.
+      if (!registrationRef.current?.isTopmost()) return;
 
       if (e.key === 'Tab' && modalRef.current) {
         const focusableElements = modalRef.current.querySelectorAll(
@@ -52,7 +70,9 @@ export default function Modal({
 
     const timer = setTimeout(() => {
       if (modalRef.current) {
-        const focusable = modalRef.current.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        const autofocus = modalRef.current.querySelector('[data-autofocus]:not(:disabled)');
+        const focusable = autofocus
+          || modalRef.current.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
         if (focusable) focusable.focus();
       }
     }, 50);
@@ -68,11 +88,6 @@ export default function Modal({
     };
   }, [isOpen, onClose]);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    return registerOpenModal();
-  }, [isOpen]);
-
   if (!isOpen) return null;
 
   return (
@@ -81,7 +96,8 @@ export default function Modal({
         ref={modalRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={ariaLabel ? undefined : titleId}
+        aria-label={ariaLabel || undefined}
         tabIndex={-1}
         className={`modal-container card${className ? ` ${className}` : ''}`}
         style={{ maxWidth, overflow: overflowVisible ? 'visible' : 'auto' }}

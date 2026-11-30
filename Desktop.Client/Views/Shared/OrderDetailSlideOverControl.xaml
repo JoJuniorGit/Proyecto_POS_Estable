@@ -308,6 +308,9 @@
                                     <TextBlock Text="{Binding Model.CustomerDocument, ElementName=Root, Mode=OneWay}"
                                                FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0"
                                                Visibility="{Binding Model.CustomerDocument, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
+                                    <TextBlock Text="{Binding Model.CustomerPhone, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11.5" Foreground="#64748B" Margin="0,1,0,0"
+                                               Visibility="{Binding Model.CustomerPhone, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
                                 </StackPanel>
 
                                 <Border Grid.Column="1" Background="#E2E8F0" Margin="0,2,0,2"/>

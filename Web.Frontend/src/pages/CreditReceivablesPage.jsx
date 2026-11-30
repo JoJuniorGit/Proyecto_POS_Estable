@@ -438,7 +438,7 @@ function CreditReceivablesPageContent() {
               <th className="is-right">TOTAL</th>
               <th className="is-right">DEUDA</th>
               <th className="is-center">ESTADO</th>
-              <th className="is-right">ACCIONES</th>
+              <th className="is-right" />
             </tr>
           </thead>
           <tbody>
@@ -861,6 +861,7 @@ function CreditReceivablesPageContent() {
               customerDocument={paymentRow.customerCedulaOrRif}
               todayRate={totals.todayRate}
               onSuccess={handlePaymentSuccess}
+              onViewOrderDetail={(row) => openOrderDetail(row, 'pending')}
             />
           )}
 

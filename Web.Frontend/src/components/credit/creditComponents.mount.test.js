@@ -46,7 +46,7 @@ describe('crédito CxC — montaje real de componentes', () => {
     assert.match(html, /Consumidor Final/);
   });
 
-  it('3. renders the payment modal with the USD capture and FIFO default', () => {
+  it('3. renders the payment modal with the local capture and FIFO default', () => {
     let html = '';
     assert.doesNotThrow(() => {
       html = renderToString(
@@ -55,7 +55,8 @@ describe('crédito CxC — montaje real de componentes', () => {
     });
 
     assert.match(html, /Registrar Abono CxC/);
-    assert.match(visibleText(html), /Monto del abono \(USD\)/);
+    assert.match(visibleText(html), /Monto del abono \(Bs\.S\)/);
+    assert.match(html, /value="0[.,]00"/);
     assert.match(html, /FIFO \(más antigua primero\)/);
   });
 

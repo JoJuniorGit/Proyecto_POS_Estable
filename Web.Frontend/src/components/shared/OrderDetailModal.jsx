@@ -19,6 +19,7 @@ export default function OrderDetailModal({
   canGoPrevious = false,
   canGoNext = false,
   footerActions = null,
+  ariaLabel = '',
 }) {
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
   const local = resolveLocalCurrencyProfile(profile);
@@ -31,6 +32,7 @@ export default function OrderDetailModal({
   }
 
   const items = Array.isArray(detail.items) ? detail.items : [];
+  const payments = Array.isArray(detail.payments) ? detail.payments : [];
   const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
   const showNav = Boolean(onPrevious || onNext);
   const showDeliveryProgress = Boolean(detail.showDeliveryProgress);
@@ -71,6 +73,7 @@ export default function OrderDetailModal({
       maxWidth="660px"
       hideHeader
       className="odm-modal"
+      ariaLabel={ariaLabel || detail.title}
     >
       {/* Header Band */}
       <div className="odm-header">
@@ -140,6 +143,9 @@ export default function OrderDetailModal({
             {detail.customerDocument && (
               <span className="odm-context-sub">{detail.customerDocument}</span>
             )}
+            {detail.customerPhone && (
+              <span className="odm-context-sub">{detail.customerPhone}</span>
+            )}
           </div>
           <div className="odm-context-col">
             <span className="odm-context-label">{detail.operatorLabel || 'Cajero'}</span>
@@ -186,7 +192,10 @@ export default function OrderDetailModal({
 
                   return (
                     <tr key={item.id ?? `${item.productName}-${idx}`}>
-                      <td className="odm-item-name">{item.productName}</td>
+                      <td className="odm-item-name">
+                        {item.productName}
+                        {item.unitLabel && <span className="odm-item-unit">{item.unitLabel}</span>}
+                      </td>
                       <td className="is-center odm-num">{formatQuantity(item.quantity)}</td>
                       {showDeliveryProgress && (
                         <td className="is-center odm-num">{formatQuantity(item.deliveredQuantity ?? 0)}</td>
@@ -206,6 +215,48 @@ export default function OrderDetailModal({
               </tbody>
             </table>
           </div>
+        )}
+
+        {payments.length > 0 && (
+          <section className="odm-payments">
+            <div className="odm-section-head">
+              <h3 className="odm-section-title">Pagos / Abonos</h3>
+              <span className="odm-items-pill">
+                {payments.length} {payments.length === 1 ? 'pago' : 'pagos'}
+              </span>
+            </div>
+            <div className="odm-table-wrap">
+              <table className="odm-table">
+                <thead>
+                  <tr>
+                    <th>FECHA</th>
+                    <th>MÉTODO</th>
+                    <th className="is-right">{isDual ? `MONTO ${localLabel}` : 'MONTO'}</th>
+                    {isDual && <th className="is-right">{`MONTO ${primaryCode}`}</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((payment, idx) => (
+                    <tr key={payment.id ?? `payment-${idx}`}>
+                      <td className="odm-num">
+                        {payment.date ? new Date(payment.date).toLocaleDateString() : '—'}
+                      </td>
+                      <td>
+                        <span className="odm-item-name">{payment.methodName || 'Método de pago'}</span>
+                        {payment.reference && (
+                          <span className="odm-payment-reference">Ref: {payment.reference}</span>
+                        )}
+                      </td>
+                      <td className="is-right odm-num">{formatSecondary(payment.amountLocal || 0)}</td>
+                      {isDual && (
+                        <td className="is-right odm-num">{formatPrimary(payment.amountPrimary || 0)}</td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         )}
       </div>
 

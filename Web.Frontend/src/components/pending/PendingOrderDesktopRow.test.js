@@ -12,67 +12,47 @@ function render(overrides) {
   return renderToString(
     React.createElement(PendingOrderDesktopRow, {
       sale,
-      isExpanded: false,
+      isSelected: false,
       lockInfo,
-      isElevated: overrides?.isElevated ?? false,
-      onToggle: () => {},
-      onCheckout: () => {},
-      onEdit: () => {},
-      onForceRelease: () => {},
+      onViewDetail: () => {},
     })
-  );
+  ).replace(/<!-- -->/g, '');
 }
 
 describe('PendingOrderDesktopRow renderToString', () => {
-  test('Render_ConBloqueoAjeno_MuestraBadgeYDeshabilitaAcciones', () => {
+  test('solo expone el ojo como acción de fila', () => {
+    const html = render();
+
+    assert.match(html, /aria-label="Ver detalle del pedido"/);
+    assert.match(html, /data-testid="PendingOrders_ViewDetailButton"/);
+    assert.match(html, /Pedido #1/);
+    assert.match(html, /Juan Pérez/);
+
+    assert.doesNotMatch(html, /Cobrar/);
+    assert.doesNotMatch(html, /Editar/);
+    assert.doesNotMatch(html, /Anular/);
+    assert.doesNotMatch(html, /Más opciones/);
+    assert.doesNotMatch(html, /Ver productos/);
+  });
+
+  test('muestra el badge de bloqueo sin deshabilitar la consulta por ojo', () => {
     const html = render({
       claimedByUserId: 99,
       claimedByUserName: 'María Pérez',
       claimAction: 'Checkout',
-      isElevated: false,
     });
+
     assert.match(html, /Bloqueado por María Pérez/);
-    assert.match(html, /disabled/);
-    assert.ok(!html.includes('Liberar'), 'Cashier should not see Liberar button');
+    assert.match(html, /aria-label="Ver detalle del pedido"/);
+    assert.doesNotMatch(html, /disabled/);
   });
 
-  test('Render_ConBloqueoPropio_MuestraBloqueadoPorTiYHabilitaAcciones', () => {
-    const html = render({
-      claimedByUserId: 1,
-      claimedByUserName: 'Test User',
-      claimAction: 'Checkout',
-    });
-    assert.match(html, /Bloqueado por ti/);
-    assert.ok(!html.includes('disabled'), 'buttons should not be disabled for own lock');
-  });
+  test('no renderiza expansión inline ni chevrons', () => {
+    const html = render();
 
-  test('Render_SinReclamo_NoMuestraBadgeYHabilitaAcciones', () => {
-    const html = render({
-      claimedByUserId: null,
-      claimedByUserName: null,
-      claimAction: null,
-    });
-    assert.ok(!html.includes('Bloqueado'), 'should not show badge when free');
-    assert.ok(!html.includes('disabled'), 'buttons should not be disabled when free');
-  });
-
-  test('Render_ConAdminYBloqueoAjeno_MuestraLiberar', () => {
-    const html = render({
-      claimedByUserId: 99,
-      claimedByUserName: 'María',
-      claimAction: 'Checkout',
-      isElevated: true,
-    });
-    assert.match(html, /Liberar/);
-  });
-
-  test('Render_ConCajeroYBloqueoAjeno_NoMuestraLiberar', () => {
-    const html = render({
-      claimedByUserId: 99,
-      claimedByUserName: 'María',
-      claimAction: 'Checkout',
-      isElevated: false,
-    });
-    assert.ok(!html.includes('Liberar'), 'Cashier should not see Liberar button');
+    assert.doesNotMatch(html, /chevron/i);
+    assert.doesNotMatch(html, /Historial de Abonos/);
+    assert.doesNotMatch(html, /Productos del Pedido/);
+    assert.doesNotMatch(html, /ppo-detail-row/);
   });
 });

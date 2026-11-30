@@ -44,6 +44,9 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     [ObservableProperty]
     private OrderDetailDrawerModel? _detailModel;
 
+    [ObservableProperty]
+    private bool _isDetailBusy;
+
     private SaleDto? _detailSale;
     public SaleDto? DetailSale
     {
@@ -96,6 +99,8 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         }
     }
 
+    partial void OnIsDetailBusyChanged(bool value) => NotifyDetailActionState();
+
     public int PendingCount => TotalCount;
     public int VisibleCount => PendingSales.Count;
     public decimal FilteredTotalLocal => PendingSales.Sum(item => item.TotalBsS);
@@ -130,7 +135,34 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
 
     public bool CanCancelOrders => _userSession?.CurrentUser?.Role is UserRole.Admin or UserRole.Manager or UserRole.Cashier;
 
-    private bool CanCancelOrder(SaleDto? sale) => CanCancelOrders && CanActOnOrder(sale);
+    public bool CanCheckoutDetail => CanActOnCurrentDetail;
+    public bool CanEditDetail => CanActOnCurrentDetail;
+    public bool CanCancelDetail => CanCancelCurrentDetail;
+    public bool CanCloseDetail => !IsDetailBusy;
+
+    public string? DetailCheckoutToolTip => CanCheckoutDetail
+        ? null
+        : (IsDetailBusy ? "Procesando..." : "El pedido está bloqueado por otra terminal.");
+
+    public string? DetailEditToolTip => CanEditDetail
+        ? null
+        : (IsDetailBusy ? "Procesando..." : "El pedido está bloqueado por otra terminal.");
+
+    public string? DetailCancelToolTip
+    {
+        get
+        {
+            if (CanCancelDetail) return null;
+            if (IsDetailBusy) return "Procesando...";
+            if (_detailSale?.Payments is { Count: > 0 }) return "No se puede anular un pedido con abonos acumulados.";
+            if (_detailSale is not null && !CanActOnOrder(_detailSale)) return "El pedido está bloqueado por otra terminal.";
+            return "No tiene permisos para anular este pedido.";
+        }
+    }
+
+    private bool CanCancelOrder(SaleDto? sale) => CanCancelOrders
+        && CanActOnOrder(sale)
+        && (sale?.Payments is null || sale.Payments.Count == 0);
 
     private bool CanActOnOrder(SaleDto? sale) => sale != null && (sale.ClaimedByUserId == null || sale.ClaimedByUserId == _userSession?.CurrentUser?.Id);
 
@@ -301,9 +333,9 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         }
     }
 
-    private bool CanActOnCurrentDetail => _detailSale is not null && CanActOnOrder(_detailSale);
+    private bool CanActOnCurrentDetail => !IsDetailBusy && _detailSale is not null && CanActOnOrder(_detailSale);
 
-    private bool CanCancelCurrentDetail => _detailSale is not null && CanCancelOrder(_detailSale);
+    private bool CanCancelCurrentDetail => !IsDetailBusy && _detailSale is not null && CanCancelOrder(_detailSale);
 
     private void NotifyDetailNavigation()
     {
@@ -311,9 +343,22 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         OnPropertyChanged(nameof(CanGoNextDetail));
         PreviousDetailCommand.NotifyCanExecuteChanged();
         NextDetailCommand.NotifyCanExecuteChanged();
+        NotifyDetailActionState();
+    }
+
+    private void NotifyDetailActionState()
+    {
+        OnPropertyChanged(nameof(CanCheckoutDetail));
+        OnPropertyChanged(nameof(CanEditDetail));
+        OnPropertyChanged(nameof(CanCancelDetail));
+        OnPropertyChanged(nameof(CanCloseDetail));
+        OnPropertyChanged(nameof(DetailCheckoutToolTip));
+        OnPropertyChanged(nameof(DetailEditToolTip));
+        OnPropertyChanged(nameof(DetailCancelToolTip));
         DetailCheckoutCommand.NotifyCanExecuteChanged();
         DetailEditCommand.NotifyCanExecuteChanged();
         DetailCancelCommand.NotifyCanExecuteChanged();
+        CloseDetailCommand.NotifyCanExecuteChanged();
     }
 
     private void ReconcileDetailAfterReload()
@@ -342,7 +387,7 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         IsDetailOpen = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanCloseDetail))]
     private void CloseDetail()
     {
         IsDetailOpen = false;
@@ -373,7 +418,6 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     private async Task DetailCheckoutAsync()
     {
         var sale = _detailSale;
-        CloseDetail();
         if (sale is not null)
         {
             await LiquidarAbonarAsync(sale);
@@ -384,7 +428,6 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     private async Task DetailEditAsync()
     {
         var sale = _detailSale;
-        CloseDetail();
         if (sale is not null)
         {
             await EditarAsync(sale);
@@ -406,55 +449,63 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     {
         if (!CanActOnOrder(sale)) return;
 
+        IsDetailBusy = true;
         try
-        {
-            await _salesService.ClaimSaleAsync(sale!.Id, "Checkout");
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Pedido bloqueado", ex.Message);
-            await EnsureLoadedAsync();
-            return;
-        }
-
-        object? result = null;
-        CheckoutViewModel? checkoutVm = null;
-        try
-        {
-            var paymentMethods = new ObservableCollection<PaymentMethodDto>(
-                (await _paymentService.GetActiveMethodsAsync()).ToList());
-
-            checkoutVm = new CheckoutViewModel(
-                sale: sale!,
-                availableMethods: paymentMethods,
-                salesService: _salesService,
-                currentExchangeRate: CurrentExchangeRate,
-                userSession: _userSession,
-                overrideSale: sale,
-                dialogService: _dialogService);
-
-            result = await _dialogService.ShowModalAsync(checkoutVm, "RootDialog");
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Error", $"Error al abrir cobro: {ex.Message}");
-        }
-        finally
         {
             try
             {
-                await _salesService.ReleaseSaleAsync(sale!.Id);
+                await _salesService.ClaimSaleAsync(sale!.Id, "Checkout");
             }
             catch (Exception ex)
             {
-                ClientStateLogger.LogWarning($"[LOCK] Failed to release claim on sale #{sale?.Id}: {ex.Message}", nameof(PendingOrdersViewModel));
+                _dialogService.ShowError("Pedido bloqueado", ex.Message);
+                await EnsureLoadedAsync();
+                return;
             }
-            checkoutVm?.Dispose();
-            await EnsureLoadedAsync();
-            if (result is int invoiceId && invoiceId > 0)
-                SuccessMessage = $"¡Cuenta #{sale!.Id} liquidada! Factura N° {invoiceId:D5} completada.";
-            else if (result is int abono && abono == -1)
-                SuccessMessage = $"Abono registrado exitosamente en la cuenta #{sale!.Id}.";
+
+            object? result = null;
+            CheckoutViewModel? checkoutVm = null;
+            try
+            {
+                var paymentMethods = new ObservableCollection<PaymentMethodDto>(
+                    (await _paymentService.GetActiveMethodsAsync()).ToList());
+
+                checkoutVm = new CheckoutViewModel(
+                    sale: sale!,
+                    availableMethods: paymentMethods,
+                    salesService: _salesService,
+                    currentExchangeRate: CurrentExchangeRate,
+                    userSession: _userSession,
+                    overrideSale: sale,
+                    dialogService: _dialogService);
+
+                result = await _dialogService.ShowModalAsync(checkoutVm, "RootDialog");
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("Error", $"Error al abrir cobro: {ex.Message}");
+            }
+            finally
+            {
+                try
+                {
+                    await _salesService.ReleaseSaleAsync(sale!.Id);
+                }
+                catch (Exception ex)
+                {
+                    ClientStateLogger.LogWarning($"[LOCK] Failed to release claim on sale #{sale?.Id}: {ex.Message}", nameof(PendingOrdersViewModel));
+                }
+                checkoutVm?.Dispose();
+                await EnsureLoadedAsync();
+                if (result is int invoiceId && invoiceId > 0)
+                    SuccessMessage = $"¡Cuenta #{sale!.Id} liquidada! Factura N° {invoiceId:D5} completada.";
+                else if (result is int abono && abono == -1)
+                    SuccessMessage = $"Abono registrado exitosamente en la cuenta #{sale!.Id}.";
+            }
+        }
+        finally
+        {
+            IsDetailBusy = false;
         }
     }
 
@@ -463,44 +514,52 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     {
         if (!CanActOnOrder(sale)) return;
 
+        IsDetailBusy = true;
         try
-        {
-            await _salesService.ClaimSaleAsync(sale!.Id, "Editing");
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Pedido bloqueado", ex.Message);
-            await EnsureLoadedAsync();
-            return;
-        }
-
-        bool updated = false;
-        try
-        {
-            var (confirmed, modifiedItems) = await _dialogService.ShowEditSaleDialogAsync(sale!, CurrentExchangeRate);
-            if (confirmed && modifiedItems != null && modifiedItems.Any())
-            {
-                await _salesService.UpdateSaleItemsAsync(sale!.Id, modifiedItems, CurrentExchangeRate);
-                updated = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Error", $"Error al editar pedido: {ex.Message}");
-        }
-        finally
         {
             try
             {
-                await _salesService.ReleaseSaleAsync(sale!.Id);
+                await _salesService.ClaimSaleAsync(sale!.Id, "Editing");
             }
             catch (Exception ex)
             {
-                ClientStateLogger.LogWarning($"[LOCK] Failed to release claim on sale #{sale?.Id}: {ex.Message}", nameof(PendingOrdersViewModel));
+                _dialogService.ShowError("Pedido bloqueado", ex.Message);
+                await EnsureLoadedAsync();
+                return;
             }
-            await EnsureLoadedAsync();
-            if (updated)
-                SuccessMessage = $"Pedido #{sale!.Id} actualizado correctamente.";
+
+            bool updated = false;
+            try
+            {
+                var (confirmed, modifiedItems) = await _dialogService.ShowEditSaleDialogAsync(sale!, CurrentExchangeRate);
+                if (confirmed && modifiedItems != null && modifiedItems.Any())
+                {
+                    await _salesService.UpdateSaleItemsAsync(sale!.Id, modifiedItems, CurrentExchangeRate);
+                    updated = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("Error", $"Error al editar pedido: {ex.Message}");
+            }
+            finally
+            {
+                try
+                {
+                    await _salesService.ReleaseSaleAsync(sale!.Id);
+                }
+                catch (Exception ex)
+                {
+                    ClientStateLogger.LogWarning($"[LOCK] Failed to release claim on sale #{sale?.Id}: {ex.Message}", nameof(PendingOrdersViewModel));
+                }
+                await EnsureLoadedAsync();
+                if (updated)
+                    SuccessMessage = $"Pedido #{sale!.Id} actualizado correctamente.";
+            }
+        }
+        finally
+        {
+            IsDetailBusy = false;
         }
     }
 
@@ -519,20 +578,62 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
             return;
         }
 
+        IsDetailBusy = true;
         try
         {
-            await _salesService.CancelSaleAsync(sale.Id);
-            if (_detailSale?.Id == sale.Id)
+            try
             {
-                CloseDetail();
+                // El backend exige que la anulación la ejecute el mismo usuario que reclamó el
+                // pedido (`EnsureHoldClaimAccess`). La Web ya reclama antes de anular; la WPF debe
+                // hacer lo mismo o el endpoint responde "pedido no reclamado".
+                await _salesService.ClaimSaleAsync(sale.Id, "Editing");
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("Pedido bloqueado", ex.Message);
+                await EnsureLoadedAsync();
+                return;
             }
 
-            await EnsureLoadedAsync();
-            SuccessMessage = $"Pedido #{sale.Id} anulado correctamente.";
+            bool cancelled = false;
+            try
+            {
+                await _salesService.CancelSaleAsync(sale.Id);
+                cancelled = true;
+                if (_detailSale?.Id == sale.Id)
+                {
+                    CloseDetail();
+                }
+
+                await EnsureLoadedAsync();
+                SuccessMessage = $"Pedido #{sale.Id} anulado correctamente.";
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("Anular pedido", $"No se pudo anular el pedido: {ex.Message}");
+            }
+            finally
+            {
+                if (!cancelled)
+                {
+                    // Si la anulación falla (por ejemplo, el pedido tiene abonos), liberar el claim
+                    // para no dejar el pedido bloqueado por este intento.
+                    try
+                    {
+                        await _salesService.ReleaseSaleAsync(sale.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        ClientStateLogger.LogWarning(
+                            $"[LOCK] Failed to release claim after cancel failure on sale #{sale.Id}: {ex.Message}",
+                            nameof(PendingOrdersViewModel));
+                    }
+                }
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            _dialogService.ShowError("Anular pedido", $"No se pudo anular el pedido: {ex.Message}");
+            IsDetailBusy = false;
         }
     }
     [RelayCommand(CanExecute = nameof(CanForceRelease))]

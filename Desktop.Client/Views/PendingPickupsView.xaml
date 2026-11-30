@@ -376,37 +376,23 @@
                                   PreviewMouseLeftButtonUp="PickupsGrid_PreviewMouseLeftButtonUp"
                                   AutomationProperties.AutomationId="PendingPickups_Grid">
                             <DataGrid.Columns>
-                                <!-- 1. N° FACTURA -->
-                                <DataGridTemplateColumn Header="N° FACTURA" Width="135" IsReadOnly="True">
+                                <!-- 1. PEDIDO / FECHA (paridad con Web: solo número y fecha) -->
+                                <DataGridTemplateColumn Header="PEDIDO / FECHA" Width="160" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel VerticalAlignment="Center" Margin="4,0">
                                                 <TextBlock Text="{Binding ShortInvoiceLabel}"
                                                            FontSize="14" FontWeight="Bold" Foreground="#0F172A"
                                                            Typography.NumeralAlignment="Tabular"/>
-                                                <TextBlock Text="{Binding AgeLabel}"
-                                                           FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-
-                                <!-- 2. FECHA PAGO -->
-                                <DataGridTemplateColumn Header="FECHA PAGO" Width="140" IsReadOnly="True">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel VerticalAlignment="Center" Margin="4,0">
                                                 <TextBlock Text="{Binding DateShortDisplay}"
-                                                           FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           FontSize="12.5" Foreground="#475569" Margin="0,2,0,0"
                                                            Typography.NumeralAlignment="Tabular"/>
-                                                <TextBlock Text="{Binding TimeShortDisplay}"
-                                                           FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <!-- 3. CLIENTE -->
+                                <!-- 2. CLIENTE -->
                                 <DataGridTemplateColumn Header="CLIENTE" Width="*" MinWidth="220" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -435,7 +421,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <!-- 4. PENDIENTE -->
+                                <!-- 3. PENDIENTE -->
                                 <DataGridTemplateColumn Header="PENDIENTE" Width="155" IsReadOnly="True"
                                                         HeaderStyle="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -466,27 +452,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <!-- 5. VALOR -->
-                                <DataGridTemplateColumn Header="VALOR" Width="150" IsReadOnly="True"
-                                                        HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                <TextBlock Text="{Binding PendingValueBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                           FontSize="14" FontWeight="Bold" Foreground="#0F172A"
-                                                           HorizontalAlignment="Right"
-                                                           Typography.NumeralAlignment="Tabular"/>
-                                                <TextBlock Text="{Binding PendingValueUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                                                           FontSize="12" FontWeight="SemiBold" Foreground="#475569"
-                                                           HorizontalAlignment="Right" Margin="0,2,0,0"
-                                                           Typography.NumeralAlignment="Tabular"
-                                                           Visibility="{Binding Data.IsDualCurrency, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-
-                                <!-- 6. ESTADO -->
+                                <!-- 4. ESTADO -->
                                 <DataGridTemplateColumn Header="ESTADO" Width="130" IsReadOnly="True"
                                                         HeaderStyle="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -538,8 +504,8 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <!-- 7. ACCIONES: única acción de fila, abre el detalle -->
-                                <DataGridTemplateColumn Header="ACCIONES" Width="90" IsReadOnly="True"
+                                <!-- 5. ACCIONES: única acción de fila, abre el detalle -->
+                                <DataGridTemplateColumn Header="" Width="90" IsReadOnly="True"
                                                         HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>

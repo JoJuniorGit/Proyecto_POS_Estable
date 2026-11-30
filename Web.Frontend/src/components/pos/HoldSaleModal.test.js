@@ -1,5 +1,6 @@
-// 8.211-T4b2b1 (S9): el hold web presenta la moneda local/secundaria del perfil en sus
-// etiquetas y oculta la referencia primaria en Single. El payload y las cuotas no cambian.
+// El hold web solo asigna cliente y guarda el pedido: ya no registra abonos iniciales desde
+// este modal. Conserva la moneda local/secundaria del perfil y oculta la referencia primaria
+// en Single.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -77,7 +78,7 @@ const singleCop = {
   isConfigured: true,
 };
 
-describe('HoldSaleModal monetary profile labels [8.211-T4b2b1]', () => {
+describe('HoldSaleModal — totals, customer and no initial payments', () => {
   beforeEach(clearProfile);
 
   it('1. Dual USD/COP shows the COP total and the primary reference', () => {
@@ -107,9 +108,17 @@ describe('HoldSaleModal monetary profile labels [8.211-T4b2b1]', () => {
     assert.doesNotMatch(html, /Bs\.S/);
   });
 
-  it('4. The payment label and rate line use profile labels instead of Bs.S/Bs/$', () => {
-    assert.match(source, /Monto de Abono \(\{localCurrencySymbol\}\)/);
-    assert.ok(!source.includes('Bs/$'), 'hardcoded Bs/$ label must be removed');
-    assert.ok(!source.includes('Monto de Abono (Bs.S)'), 'hardcoded Bs.S label must be removed');
+  it('4. no longer renders or sends initial payment registration from this modal', () => {
+    const html = renderHoldSale();
+
+    assert.doesNotMatch(html, /Registrar Abono/i);
+    assert.doesNotMatch(html, /Monto de Abono/i);
+    assert.doesNotMatch(html, /Abono Inicial/i);
+    assert.doesNotMatch(html, /Deuda Restante Resultante/i);
+
+    assert.doesNotMatch(source, /getActivePaymentMethods/);
+    assert.doesNotMatch(source, /initialPayments/);
+    assert.doesNotMatch(source, /enablePayment/);
+    assert.doesNotMatch(source, /formatNumberEs/);
   });
 });

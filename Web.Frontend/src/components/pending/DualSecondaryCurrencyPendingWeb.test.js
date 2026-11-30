@@ -72,13 +72,9 @@ function renderRow(overrides = {}) {
   return visibleText(renderToString(
     React.createElement(PendingOrderDesktopRow, {
       sale,
-      isExpanded: true,
+      isSelected: false,
       lockInfo: getLockInfo(sale, 1),
-      isElevated: false,
-      onToggle: () => {},
-      onCheckout: () => {},
-      onEdit: () => {},
-      onForceRelease: () => {},
+      onViewDetail: () => {},
     })
   ));
 }
@@ -88,14 +84,9 @@ function renderCard(overrides = {}) {
   return visibleText(renderToString(
     React.createElement(PendingOrderMobileCard, {
       sale,
-      isExpanded: true,
       lockInfo: getLockInfo(sale, 1),
-      isElevated: false,
       exchangeRate: 847.44,
-      onToggle: () => {},
-      onCheckout: () => {},
-      onEdit: () => {},
-      onForceRelease: () => {},
+      onViewDetail: () => {},
     })
   ));
 }
@@ -125,22 +116,21 @@ describe('8.211-T4b2b2b — pending currency labels', () => {
     assert.strictEqual(resolvePendingPickupsCurrencyLabels(DUAL_USD_VES).localLabel, 'Bs.S');
   });
 
-  it('2. desktop row in Dual USD/COP labels the local amount and the primary abono', () => {
+  it('2. desktop row in Dual USD/COP shows the local total and the primary reference without inline payments', () => {
     useProfile(DUAL_USD_COP);
     const html = renderRow();
 
-    assert.match(html, /Monto COP/);
-    assert.match(html, /Abono USD/);
-    assert.match(html, /Tasa Usada/);
     assert.match(html, /COP 1\.680,84/);
     assert.match(html, /\$ 2,00/);
+    assert.doesNotMatch(html, /Monto COP/);
+    assert.doesNotMatch(html, /Historial de Abonos/);
+    assert.doesNotMatch(html, /Tasa Usada/);
   });
 
-  it('3. desktop row in Single COP hides the USD column and the rate column', () => {
+  it('3. desktop row in Single COP hides the primary duplicate and inline payment columns', () => {
     useProfile(SINGLE_COP);
     const html = renderRow();
 
-    assert.match(html, /Monto COP/);
     assert.match(html, /COP 1\.680,84/);
     assert.doesNotMatch(html, /Abono USD/);
     assert.doesNotMatch(html, /Tasa Usada/);

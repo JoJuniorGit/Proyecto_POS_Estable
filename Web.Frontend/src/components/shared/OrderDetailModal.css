@@ -312,6 +312,14 @@
   font-weight: 600;
 }
 
+.odm-item-unit {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ent-text-muted, #64748B);
+}
+
 .odm-num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -341,6 +349,20 @@
 
 :root[data-theme="dark"] .odm-num-complete {
   color: #6EE7B7;
+}
+
+/* ── Payments section ─────────────────────────────────────── */
+.odm-payments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.odm-payment-reference {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ent-text-muted, #64748B);
 }
 
 .odm-state-box {

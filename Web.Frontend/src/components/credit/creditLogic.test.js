@@ -17,6 +17,10 @@ import {
   validateCreditPaymentInput,
   receivableBsSProyeccion,
   creditPaymentRemaining,
+  creditPaymentAmountFromUsd,
+  creditPaymentAmountToUsd,
+  requiresCreditPaymentReference,
+  resolveCreditPaymentInputCurrency,
   hasOverdueAlert,
   isReceivableOpen,
   isReceivableCancelable,
@@ -218,6 +222,7 @@ describe('creditLogic — checkout a crédito (total, mixto y sobregiro)', () =>
 describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
   const method = { id: 1, name: 'Efectivo', isCash: true, requiresReference: false };
   const transfer = { id: 2, name: 'Transferencia', isCash: false, requiresReference: true };
+  const card = { id: 3, name: 'Tarjeta (Punto de Venta)', isCash: false, requiresReference: true };
   const base = {
     amountUSD: 100,
     method,
@@ -240,6 +245,18 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
       /número de referencia/
     );
     assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: 'REF-9' }), null);
+  });
+
+  it('15b. requires the reference only for transfer or Pago Móvil, never for card', () => {
+    assert.strictEqual(requiresCreditPaymentReference(transfer), true);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Pago Móvil' }), true);
+    assert.strictEqual(requiresCreditPaymentReference(card), false);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Efectivo' }), false);
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: card }), null);
+    assert.match(
+      validateCreditPaymentInput({ ...base, method: { name: 'Pago Movil' } }),
+      /número de referencia/
+    );
   });
 
   it('16. rejects FIFO amounts above the customer open balance (dust tolerance included)', () => {
@@ -334,5 +351,37 @@ describe('creditLogic — cartera: estados y acciones por fila', () => {
     assert.strictEqual(canReturnReceivable({ ...openRow, status: 'Pagada', balanceUSD: 0 }), true);
     assert.strictEqual(canReturnReceivable({ ...openRow, status: 'Anulada', balanceUSD: 0 }), false);
     assert.strictEqual(canReturnReceivable(null), false);
+  });
+});
+
+describe('creditLogic — moneda de captura del abono CxC', () => {
+  const dualUsdVes = { mode: 'Dual', primaryCurrencyCode: 'USD', secondaryCurrencyCode: 'VES' };
+  const singleCop = { mode: 'Single', primaryCurrencyCode: 'COP', secondaryCurrencyCode: null };
+
+  it('24. defaults to the local currency and switches to USD only for USD methods', () => {
+    assert.strictEqual(resolveCreditPaymentInputCurrency({ profile: dualUsdVes, todayRate: 40 }), 'VES');
+    assert.strictEqual(
+      resolveCreditPaymentInputCurrency({ profile: dualUsdVes, todayRate: 40, method: { currency: 'Bs.S' } }),
+      'VES'
+    );
+    assert.strictEqual(
+      resolveCreditPaymentInputCurrency({ profile: dualUsdVes, todayRate: 40, method: { currency: 'USD' } }),
+      'USD'
+    );
+    assert.strictEqual(resolveCreditPaymentInputCurrency({ profile: singleCop, todayRate: 1 }), 'COP');
+    assert.strictEqual(
+      resolveCreditPaymentInputCurrency({ profile: singleCop, todayRate: 1, method: { currency: 'USD' } }),
+      'USD'
+    );
+    assert.strictEqual(resolveCreditPaymentInputCurrency({ profile: dualUsdVes, todayRate: 0 }), 'USD');
+  });
+
+  it('25. converts local capture to USD and settles an exact local balance without residue', () => {
+    assert.strictEqual(creditPaymentAmountToUsd(4000, 'VES', 4000), 1);
+    assert.strictEqual(creditPaymentAmountToUsd(780, 'VES', 40, 19.5), 19.5);
+    assert.strictEqual(creditPaymentAmountToUsd(19.5, 'USD', 40), 19.5);
+    assert.strictEqual(creditPaymentAmountToUsd(19.5432, 'USD', 40), 19.5432);
+    assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'VES', 40), 780);
+    assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'USD', 40), 19.5);
   });
 });

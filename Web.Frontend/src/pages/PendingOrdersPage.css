@@ -28,32 +28,6 @@
   justify-content: flex-end;
 }
 
-:root .ppo-annul-btn {
-  color: #b91c1c;
-  border-color: #fecaca;
-}
-
-:root .ppo-annul-btn:hover:not(:disabled) {
-  background: #fef2f2;
-  border-color: #fca5a5;
-  color: #991b1b;
-}
-
-:root .ppo-annul-btn.is-armed {
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
-}
-
-:root[data-theme="dark"] .ppo-annul-btn {
-  color: #fca5a5;
-  border-color: #7f1d1d;
-}
-
-:root[data-theme="dark"] .ppo-annul-btn:hover:not(:disabled) {
-  background: #450a0a;
-  border-color: #b91c1c;
-  color: #fecaca;
-}
-
 /* ── Toolbar card & integrated table toolbar ────────────────── */
 :root .ppo-container {
   display: flex;
@@ -171,17 +145,19 @@
   background: transparent;
 }
 
+:root .ppo-row.is-selected {
+  background: var(--ent-row-selected, #F5F3FF);
+}
+
+:root[data-theme="dark"] .ppo-row.is-selected {
+  background: rgba(124, 58, 237, 0.16);
+}
+
 :root .ppo-order-cell {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-
-:root .ppo-row-chevron {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--ent-text-faint);
 }
 
 :root .ppo-order-body {
@@ -254,102 +230,89 @@
 :root .ppo-row-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 6px;
   flex-wrap: nowrap;
 }
 
-:root .ppo-eye-btn {
-  flex: 0 0 auto;
-}
-
-:root .ppo-eye-btn.is-open {
-  background: var(--ent-accent-soft);
-  border-color: var(--ent-accent);
-  color: var(--ent-accent);
-}
-
-:root .ppo-danger-btn-sm {
-  color: #b91c1c;
-}
-
-:root .ppo-danger-btn-sm:hover:not(:disabled) {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #991b1b;
-}
-
-:root[data-theme="dark"] .ppo-danger-btn-sm {
-  color: #fca5a5;
-}
-
-/* ── Expanded detail row ────────────────────────────────────── */
-:root .ppo-detail-cell {
-  padding: 16px 20px;
-  background: var(--ent-surface-muted);
-  border-top: 1px solid var(--ent-border-soft);
-  border-bottom: 1px solid var(--ent-border-soft);
-}
-
-:root .ppo-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-
-:root .ppo-detail-h4 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ent-text-muted);
-}
-
-:root .ppo-detail-h4 svg {
-  color: var(--ent-accent);
-}
-
-:root .ppo-detail-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-:root .ppo-detail-table th {
-  padding: 6px 6px 8px;
-  text-align: left;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ent-text-faint);
-  border-bottom: 1px solid var(--ent-border-soft);
+:root .ppo-actions-head {
+  width: 92px;
+  text-align: center;
   white-space: nowrap;
 }
 
-:root .ppo-detail-table td {
-  padding: 7px 6px;
-  color: var(--ent-text-soft);
-  border-bottom: 1px solid var(--ent-border-soft);
-  vertical-align: middle;
+:root .ppo-actions-cell {
+  width: 92px;
+  text-align: center;
 }
 
-:root .ppo-detail-table tbody tr:last-child td {
-  border-bottom: 0;
+:root .ppo-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ent-border-strong, #94A3B8);
+  border-radius: 8px;
+  background: var(--ent-surface, #FFFFFF);
+  color: var(--ent-text, #1E293B);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-:root .ppo-detail-table .text-right {
-  text-align: right;
+:root .ppo-eye-btn:hover:not(:disabled),
+:root .ppo-eye-btn:focus-visible {
+  background: var(--ent-accent-soft, #EDE9FE);
+  border-color: var(--ent-accent, #6D28D9);
+  color: var(--ent-accent, #6D28D9);
+  outline: none;
 }
 
-:root .ppo-no-abonos {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  color: var(--ent-text-muted);
+:root .ppo-eye-btn:focus-visible {
+  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.18);
+}
+
+:root[data-theme="dark"] .ppo-eye-btn {
+  border-color: var(--ent-border, #475569);
+  background: var(--ent-surface, #1E293B);
+  color: #E2E8F0;
+}
+
+/* ── Detail footer actions ──────────────────────────────────── */
+:root .ppo-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+:root .ppo-detail-cancel-btn {
+  color: #B91C1C;
+  border-color: #FECACA;
+}
+
+:root .ppo-detail-cancel-btn:hover:not(:disabled) {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+
+:root[data-theme="dark"] .ppo-detail-cancel-btn {
+  color: #FCA5A5;
+  border-color: #7F1D1D;
+}
+
+:root[data-theme="dark"] .ppo-detail-cancel-btn:hover:not(:disabled) {
+  background: #450A0A;
+  border-color: #B91C1C;
+  color: #FECACA;
+}
+
+:root .ppo-detail-actions .ent-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ── Lock badge ─────────────────────────────────────────────── */
@@ -373,21 +336,22 @@
 }
 
 :root .ppo-mobile-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--ent-border-soft);
 }
 
-:root .ppo-mobile-order-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+:root .ppo-mobile-order-id {
   color: var(--ent-text);
   font-size: 15px;
   font-weight: 700;
-  cursor: pointer;
+}
+
+:root .ppo-mobile-eye-btn {
+  flex: 0 0 auto;
 }
 
 :root .ppo-mobile-date {
@@ -414,43 +378,8 @@
   border-color: var(--ent-border);
 }
 
-:root .ppo-mobile-actions {
-  margin-top: 4px;
-}
-
-:root .ppo-btn-full {
-  width: 100%;
-}
-
-:root .ppo-mobile-detail {
-  padding-top: 12px;
-  margin-top: 4px;
-  border-top: 1px dashed var(--ent-border);
-}
-
 :root .ppo-maxw100 {
   max-width: 100%;
-}
-
-:root .ppo-items-list {
-  margin-bottom: 14px;
-}
-
-:root .ppo-item-row {
-  padding: 6px 0;
-}
-
-:root .ppo-item-main {
-  min-width: 0;
-  margin-right: 12px;
-}
-
-:root .ppo-item-total {
-  margin-left: auto;
-}
-
-:root .ppo-payment-row {
-  font-size: 12px;
 }
 
 :root .ppo-mobile-pagination {
@@ -475,13 +404,6 @@
 }
 
 /* ── Responsive ─────────────────────────────────────────────── */
-@media (max-width: 900px) {
-  :root .ppo-detail-grid {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-}
-
 @media (max-width: 768px) {
   :root .pending-orders-container {
     padding: 0;
