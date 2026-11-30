@@ -28,7 +28,7 @@ T5. Web detail UI: extend `OrderDetailModal` with phone, payments section, foote
 T6. Web action integration: detail Cobrar/Editar/Anular wired to existing CheckoutModal/EditSaleModal/confirm flow with claim/release, detail refresh/close, list/KPI reload and concurrency handling. S8-S10. Status: completed.
 T7. Web modal stack: Esc closes only the topmost modal (detail stays when a child modal is open). S5/S11. Status: completed.
 T8. Web tests: rows only eye, no row click, detail footer actions, payment/phone rendering, modal Esc layering, light/dark classes. S12. Status: completed.
-T9. Final verification: build/test/lint/build both platforms, report known PostgreSQL lane without `TEST_POSTGRES_CONNECTION`. S12. Status: in progress.
+T9. Final verification: build/test/lint/build both platforms, report known PostgreSQL lane without `TEST_POSTGRES_CONNECTION`. S12. Status: completed (commit 01b818a).
 
 ## Log
 
@@ -37,3 +37,4 @@ L1 (2026-11-29, verbatim request): Centralización de Acciones en Detalle de Ped
 L2 (2026-11-29, implementation decision): Se reutiliza el `OrderDetailModal` web existente (modal centrado) como equivalente permitido del Slide-Over WPF. `EditSaleModal` ya cubre búsqueda, alta/baja de líneas, stepper reactivo y guardado contra `PUT /api/sales/{id}/items`; solo se centraliza su acceso desde el detalle. La anulación usa el modal de confirmación propio existente y `POST /api/sales/{id}/cancel`.
 L3 (2026-11-29, implementation): WPF: tabla con único ojo 32×32 y columna 92, fila sin handler de apertura; detalle conserva acciones, se mantiene abierto al editar/cobrar parcial y cierra al liquidar/anular; Anular bloqueado con abonos; busy state deshabilita footer y Escape; teléfono del cliente visible; crédito habilitado en checkout override. Web: filas/card solo ojo, topbar Anular eliminado, detalle con teléfono/pagos/footer, cobro/edición/anulación con claim/release y recarga, crédito en checkout override, pila de modales para Escape topmost y bloqueo de doble envío.
 L4 (2026-11-29, verification): WPF `dotnet build` 0/0; tests nuevos de tabla/detalle/crédito verdes. Web `npm run lint` 0/0, `npm test` 876/876, `npm run build` OK. La suite WPF no-Postgres conserva únicamente los fallos del carril PostgreSQL sin `TEST_POSTGRES_CONNECTION` como fallo ambiental conocido.
+L5 (2026-11-30, closure): commit `01b818a` en `V0.15` con todos los cambios pendientes y push a `origin/V0.15`. Verificación final Web 877/877, lint 0/0, build OK; WPF build 0/0 y 4705 tests no-Postgres verdes, con los 19 fallos ambientales del carril PostgreSQL sin conexión configurada.
