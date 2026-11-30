@@ -346,12 +346,24 @@ public class FullStackSaleTests : IClassFixture<FullStackFixture>
                 $"El buscador del POS no apareció tras el login. {DescribeUi(window)}");
 
         // La búsqueda por SKU exacto devuelve una única sugerencia (el producto del fixture).
-        searchInput.Text = sku;
+        // Se activa la ventana y se enfoca el buscador ANTES de escribir: el Popup de sugerencias
+        // vive en otra ventana y no se materializa para UIA si el POS no está en primer plano.
+        try
+        {
+            window.SetForeground();
+        }
+        catch (Exception)
+        {
+            // Activación best-effort: el UIA-first puede seguir funcionando.
+        }
+
+        SetSearchText(searchInput, sku);
 
         // Un solo commit por espera: una vez despachada la interacción que agrega el producto
         // (click UIA o Enter de respaldo), solo se observa su efecto (la fila del carrito) dentro
         // del presupuesto; nunca se re-despacha, por lo que el alta no puede duplicarse.
         bool commitDispatched = false;
+        DateTime nextSearchNudgeUtc = DateTime.UtcNow + TimeSpan.FromSeconds(5);
         using var automation = new UIA3Automation();
 
         var cartRow = Retry.WhileNull(
@@ -375,17 +387,29 @@ public class FullStackSaleTests : IClassFixture<FullStackFixture>
                 var suggestionsList = FindSuggestionsList(window, automation);
                 if (suggestionsList == null)
                 {
-                    // La búsqueda todavía no expuso el popup: no hay nada que commitear aún.
+                    // La búsqueda todavía no expuso el popup. Puede ser la carrera de arranque
+                    // (backend aún respondiendo) o que el Popup se cerró al perder foco: se
+                    // re-nudgea la búsqueda SIN commitear nada. Cada nudge cancela la búsqueda
+                    // anterior; por eso se espacia (5 s) para no matar una respuesta lenta.
+                    NudgeSearchIfDue();
                     return null;
                 }
 
-                var suggestion = suggestionsList
+                var items = suggestionsList
                     .FindAllChildren(cf => cf.ByControlType(ControlType.ListItem))
-                    .FirstOrDefault();
+                    .ToArray();
+
+                // Nunca commitear el placeholder "Product not found" ni el error de conexión:
+                // solo el ítem que coincide con el producto sembrado. Si aún no está, se espera
+                // y se refresca la búsqueda sin agregar nada.
+                var suggestion = items.FirstOrDefault(item => MatchesFixtureProduct(item, productName, sku))
+                    // Búsqueda exacta por SKU: si el peer no expone el nombre pero hay un único
+                    // resultado real (no placeholder), es el producto del fixture.
+                    ?? items.FirstOrDefault(item => !IsFailureSuggestion(item));
                 if (suggestion == null)
                 {
-                    // El popup puede abrirse antes de que lleguen los resultados: no consumir el
-                    // único commit; se espera a que el primer ítem esté materializado.
+                    nextSearchNudgeUtc = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+                    NudgeSearchIfDue();
                     return null;
                 }
 
@@ -442,6 +466,26 @@ public class FullStackSaleTests : IClassFixture<FullStackFixture>
                 Keyboard.Press(VirtualKeyShort.RETURN);
                 commitDispatched = true;
                 return null;
+
+                void NudgeSearchIfDue()
+                {
+                    if (DateTime.UtcNow < nextSearchNudgeUtc)
+                    {
+                        return;
+                    }
+
+                    nextSearchNudgeUtc = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+                    try
+                    {
+                        window.SetForeground();
+                    }
+                    catch (Exception)
+                    {
+                        // Activación best-effort.
+                    }
+
+                    SetSearchText(searchInput, sku);
+                }
             }),
             findTimeout);
 
@@ -464,6 +508,60 @@ public class FullStackSaleTests : IClassFixture<FullStackFixture>
             $"El total Bs.S del carrito no se actualizó tras agregar el producto. {DescribeUi(window)}");
 
         return cartTotal.Result!.Value;
+    }
+
+    private static void SetSearchText(TextBox searchInput, string sku)
+    {
+        try
+        {
+            searchInput.Focus();
+        }
+        catch (Exception)
+        {
+            // El foco puede fallar mientras la vista termina de montarse; el texto igual se intenta.
+        }
+
+        try
+        {
+            // Limpiar primero fuerza un PropertyChanged aunque el VM ya tenga el mismo SKU
+            // (p. ej. el Popup se cerró por pérdida de foco y hay que reabrir la búsqueda).
+            searchInput.Text = string.Empty;
+            searchInput.Text = sku;
+        }
+        catch (Exception)
+        {
+            // Falla transitoria de UIA: el siguiente nudge del loop reintenta la búsqueda.
+        }
+    }
+
+    private static bool MatchesFixtureProduct(AutomationElement item, string productName, string sku)
+    {
+        try
+        {
+            string? name = item.Name;
+            return !string.IsNullOrWhiteSpace(name)
+                && (name.Contains(productName, StringComparison.OrdinalIgnoreCase)
+                    || name.Contains(sku, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsFailureSuggestion(AutomationElement item)
+    {
+        try
+        {
+            string? name = item.Name;
+            return string.IsNullOrWhiteSpace(name)
+                || name.Contains("Product not found", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Error de conexión", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return true;
+        }
     }
 
     /// <summary>
