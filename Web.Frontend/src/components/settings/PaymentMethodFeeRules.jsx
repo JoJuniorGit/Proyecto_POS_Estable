@@ -365,16 +365,16 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
           </p>
         </div>
         <div className="set-card-head-actions">
-          <span className="set-status-pill set-status-pill--neutral">
+          <span className="ent-pill">
             {rules.length} {rules.length === 1 ? 'regla' : 'reglas'}
           </span>
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className="ent-btn ent-btn-primary"
             onClick={startNewRule}
             disabled={eligibleMethods.length === 0}
           >
-            <Plus size={16} /> Nueva Regla
+            <Plus size={15} aria-hidden="true" /> Nueva Regla
           </button>
         </div>
       </header>
@@ -411,7 +411,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <label className="form-label" htmlFor="pmf-payment-method">Método de pago</label>
               <select
                 id="pmf-payment-method"
-                className="form-input"
+                className="ent-select set-control"
                 value={form.paymentMethodId}
                 onChange={updateField('paymentMethodId')}
                 disabled={Boolean(editingId)}
@@ -428,7 +428,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <label className="form-label" htmlFor="pmf-fee-type">Tipo de comisión</label>
               <select
                 id="pmf-fee-type"
-                className="form-input"
+                className="ent-select set-control"
                 value={form.feeType}
                 onChange={updateField('feeType')}
               >
@@ -445,7 +445,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                   id="pmf-percentage"
                   type="text"
                   inputMode="decimal"
-                  className="form-input"
+                  className="ent-input set-control"
                   placeholder="Ej: 1,5"
                   value={form.percentage}
                   onChange={updateField('percentage')}
@@ -460,7 +460,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                   id="pmf-fixed"
                   type="text"
                   inputMode="decimal"
-                  className="form-input"
+                  className="ent-input set-control"
                   placeholder="Ej: 0,30"
                   value={form.fixedAmount}
                   onChange={updateField('fixedAmount')}
@@ -472,7 +472,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <label className="form-label" htmlFor="pmf-currency">Moneda</label>
               <select
                 id="pmf-currency"
-                className="form-input"
+                className="ent-select set-control"
                 value={form.currencyCode}
                 onChange={updateField('currencyCode')}
               >
@@ -487,7 +487,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <input
                 id="pmf-from"
                 type="date"
-                className="form-input"
+                className="ent-input set-control"
                 value={form.effectiveFrom}
                 onChange={updateField('effectiveFrom')}
                 required
@@ -499,7 +499,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <input
                 id="pmf-to"
                 type="date"
-                className="form-input"
+                className="ent-input set-control"
                 value={form.effectiveTo}
                 onChange={updateField('effectiveTo')}
               />
@@ -519,11 +519,11 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
           </div>
 
           <div className="set-form-actions">
-            <button type="button" className="btn btn-outline btn-sm" onClick={cancelEdit}>
+            <button type="button" className="ent-btn ent-btn-secondary" onClick={cancelEdit}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null}
+            <button type="submit" className="ent-btn ent-btn-primary" disabled={saving}>
+              {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
               Guardar Regla
             </button>
           </div>
@@ -532,12 +532,20 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
 
       <div className="settings-mobile-cards-view set-fee-mobile-list">
         {loading ? (
-          <div className="set-loading">
-            <Loader2 size={18} className="animate-spin" />
+          <div className="ent-loading">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
             <span>Cargando reglas de comisión...</span>
           </div>
         ) : rules.length === 0 ? (
-          <div className="set-fee-mobile-empty">No hay reglas de comisión configuradas.</div>
+          <div className="ent-empty">
+            <span className="ent-empty-icon" aria-hidden="true">
+              <Percent size={24} />
+            </span>
+            <p className="ent-empty-title">Sin reglas de comisión</p>
+            <p className="ent-empty-subtitle">
+              Cree una regla para registrar el costo del negocio por cobros electrónicos.
+            </p>
+          </div>
         ) : (
           rules.map((rule) => (
             <article
@@ -546,7 +554,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
             >
               <div className="set-fee-mobile-head">
                 <span className="set-fee-mobile-name">{rule.paymentMethodName}</span>
-                <span className={`set-chip set-chip--static ${rule.isActive === false ? 'set-chip--danger' : 'set-chip--success'}`}>
+                <span className={`ent-pill ${rule.isActive === false ? 'is-danger' : 'is-success'}`}>
                   {rule.isActive === false ? 'Inactiva' : 'Activa'}
                 </span>
               </div>
@@ -575,7 +583,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               <div className="set-row-actions">
                 <button
                   type="button"
-                  className="set-icon-btn"
+                  className="ent-btn-icon"
                   onClick={() => startEditRule(rule)}
                   aria-label={`Editar regla de comisión de ${rule.paymentMethodName}`}
                   title="Editar regla de comisión"
@@ -584,7 +592,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                 </button>
                 <button
                   type="button"
-                  className="set-icon-btn set-icon-btn--danger"
+                  className="ent-btn-icon set-icon-danger"
                   onClick={() => setRuleToDelete(rule)}
                   disabled={rule.isActive === false}
                   aria-label={`Desactivar regla de comisión de ${rule.paymentMethodName}`}
@@ -598,76 +606,90 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
         )}
       </div>
 
-      <div className="set-table-wrap pmf-table-wrap settings-desktop-table-view">
-        <table className="set-table set-table--fees">
-          <thead>
-            <tr>
-              <th>Método</th>
-              <th>Tipo</th>
-              <th>Valor</th>
-              <th>Moneda</th>
-              <th>Desde</th>
-              <th>Hasta</th>
-              <th>Estado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={8} className="set-empty-cell">
-                  <Loader2 size={18} className="animate-spin inline-block mr-2" />
-                  Cargando reglas de comisión...
-                </td>
-              </tr>
-            ) : rules.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="set-empty-cell">
-                  No hay reglas de comisión configuradas.
-                </td>
-              </tr>
-            ) : (
-              rules.map((rule) => (
-                <tr key={rule.id} className={rule.isActive === false ? 'set-row-inactive' : ''}>
-                  <td className="font-medium">{rule.paymentMethodName}</td>
-                  <td>{FEE_TYPE_OPTIONS.find((option) => option.value === Number(rule.feeType))?.label || '—'}</td>
-                  <td className="font-mono">{formatFeeRuleValue(rule)}</td>
-                  <td>{rule.currencyCode}</td>
-                  <td>{formatFeeRuleDate(rule.effectiveFromUtc)}</td>
-                  <td>{formatFeeRuleDate(rule.effectiveToUtc)}</td>
-                  <td>
-                    <span className={`set-chip set-chip--static ${rule.isActive === false ? 'set-chip--danger' : 'set-chip--success'}`}>
-                      {rule.isActive === false ? 'Inactiva' : 'Activa'}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="set-row-actions pmf-row-actions">
-                      <button
-                        type="button"
-                        className="set-icon-btn"
-                        onClick={() => startEditRule(rule)}
-                        aria-label={`Editar regla de comisión de ${rule.paymentMethodName}`}
-                        title="Editar regla de comisión"
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="set-icon-btn set-icon-btn--danger"
-                        onClick={() => setRuleToDelete(rule)}
-                        disabled={rule.isActive === false}
-                        aria-label={`Desactivar regla de comisión de ${rule.paymentMethodName}`}
-                        title="Desactivar regla de comisión"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
+      <div className="settings-desktop-table-view">
+        <div className="ent-table-card pmf-table-card">
+          <div className="ent-table-scroll">
+            <table className="ent-table ent-table--caps set-table--fees">
+              <thead>
+                <tr>
+                  <th>Método</th>
+                  <th>Tipo</th>
+                  <th className="is-right">Valor</th>
+                  <th>Moneda</th>
+                  <th>Desde</th>
+                  <th>Hasta</th>
+                  <th>Estado</th>
+                  <th className="is-center">Acciones</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr className="ent-empty-row">
+                    <td colSpan={8} className="ent-empty-cell">
+                      <div className="ent-loading">
+                        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                        <span>Cargando reglas de comisión...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : rules.length === 0 ? (
+                  <tr className="ent-empty-row">
+                    <td colSpan={8} className="ent-empty-cell">
+                      <div className="ent-empty">
+                        <span className="ent-empty-icon" aria-hidden="true">
+                          <Percent size={24} />
+                        </span>
+                        <p className="ent-empty-title">Sin reglas de comisión</p>
+                        <p className="ent-empty-subtitle">
+                          Cree una regla para registrar el costo del negocio por cobros electrónicos.
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  rules.map((rule) => (
+                    <tr key={rule.id} className={rule.isActive === false ? 'set-row-inactive' : undefined}>
+                      <td className="ent-cell-main">{rule.paymentMethodName}</td>
+                      <td>{FEE_TYPE_OPTIONS.find((option) => option.value === Number(rule.feeType))?.label || '—'}</td>
+                      <td className="ent-cell-num">{formatFeeRuleValue(rule)}</td>
+                      <td>{rule.currencyCode}</td>
+                      <td>{formatFeeRuleDate(rule.effectiveFromUtc)}</td>
+                      <td>{formatFeeRuleDate(rule.effectiveToUtc)}</td>
+                      <td>
+                        <span className={`ent-pill ${rule.isActive === false ? 'is-danger' : 'is-success'}`}>
+                          {rule.isActive === false ? 'Inactiva' : 'Activa'}
+                        </span>
+                      </td>
+                      <td className="is-center">
+                        <div className="set-row-actions pmf-row-actions">
+                          <button
+                            type="button"
+                            className="ent-btn-icon"
+                            onClick={() => startEditRule(rule)}
+                            aria-label={`Editar regla de comisión de ${rule.paymentMethodName}`}
+                            title="Editar regla de comisión"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ent-btn-icon set-icon-danger"
+                            onClick={() => setRuleToDelete(rule)}
+                            disabled={rule.isActive === false}
+                            aria-label={`Desactivar regla de comisión de ${rule.paymentMethodName}`}
+                            title="Desactivar regla de comisión"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <ConfirmModal

@@ -172,10 +172,61 @@ public class PendingPickupClientDto
         {
             int pendingLines = PendingLineCount;
             string productLabel = pendingLines == 1 ? "producto" : "productos";
+            decimal pendingUnits = PendingUnits;
+            string unitLabel = pendingUnits == 1m
+                ? "unidad pendiente por entregar"
+                : "unidades pendientes por entregar";
             return $"{pendingLines} {productLabel} · " +
-                   $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} unidades pendientes por entregar";
+                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
         }
     }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string PendingItemsCompactLabel
+    {
+        get
+        {
+            int pendingLines = PendingLineCount;
+            string productLabel = pendingLines == 1 ? "producto" : "productos";
+            decimal pendingUnits = PendingUnits;
+            string unitLabel = pendingUnits == 1m ? "unidad" : "unidades";
+            return $"{pendingLines} {productLabel} · " +
+                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ShortInvoiceLabel => InvoiceNumber.HasValue
+        ? $"N° {InvoiceNumber.Value.ToString("D6", CultureInfo.InvariantCulture)}"
+        : $"#{SaleId}";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DateShortDisplay => DateLocal.ToString("dd/MM/yyyy", CultureInfo.CurrentCulture);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TimeShortDisplay => DateLocal.ToString("hh:mm tt", CultureInfo.CurrentCulture);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CustomerMetaLabel
+    {
+        get
+        {
+            var doc = string.IsNullOrWhiteSpace(CustomerCedula) ? null : CustomerCedula.Trim();
+            var phone = string.IsNullOrWhiteSpace(CustomerPhone) ? null : CustomerPhone.Trim();
+            return (doc, phone) switch
+            {
+                (not null, not null) => $"{doc} · {phone}",
+                (not null, null) => doc,
+                (null, not null) => phone,
+                _ => "Sin documento ni teléfono"
+            };
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string PendingRatioLabel =>
+        $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} / " +
+        $"{TotalUnits.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
 }
 
 public class PendingPickupItemDto
@@ -188,6 +239,38 @@ public class PendingPickupItemDto
     public decimal PendingQuantity { get; set; }
     public decimal UnitPriceBsS { get; set; }
     public decimal SubtotalBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string QuantityFormatted => Quantity.ToString("0.###", CultureInfo.CurrentCulture);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DeliveredQuantityFormatted => DeliveredQuantity.ToString("0.###", CultureInfo.CurrentCulture);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string PendingQuantityFormatted => PendingQuantity.ToString("0.###", CultureInfo.CurrentCulture);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasDeliveredQuantity => DeliveredQuantity > 0m;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasPendingQuantity => PendingQuantity > 0m;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ShowUnitPriceHint => Quantity > 1m && EffectiveUnitPriceBsS > 0m;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal EffectiveUnitPriceBsS => UnitPriceBsS > 0m
+        ? UnitPriceBsS
+        : Quantity > 0m
+            ? Math.Round(SubtotalBsS / Quantity, 2, MidpointRounding.AwayFromZero)
+            : 0m;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string UnitPriceHintFormatted =>
+        $"P. Unit. {CurrencyDisplay.FormatSecondary(EffectiveUnitPriceBsS)}";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SubtotalFormatted => CurrencyDisplay.FormatSecondary(SubtotalBsS);
 }
 
 public class DeliveryReceiptClientDto
@@ -326,7 +409,10 @@ public interface ISalesService
     Task<SaleDto> ClaimSaleAsync(int saleId, string action, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default);
     Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(int limit = 200, int offset = 0);
+    Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null);
     Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId);
     Task<(IEnumerable<CustomerDto> Items, int TotalCount)> GetCustomersAsync(string? query = null, int page = 1, int pageSize = 20, bool recentOnly = false, bool? isActive = null);
 
@@ -335,7 +421,12 @@ public interface ISalesService
     Task<CustomerDto> UpdateCustomerAsync(int id, UpdateCustomerDto request);
     Task DeleteCustomerAsync(int id);
 
-    Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount)> GetPendingPickupsPagedAsync(int limit = 200, int offset = 0);
+    Task<(IEnumerable<PendingPickupClientDto> Items, int TotalCount, int NotPickedUpCount, int PartialCount)> GetPendingPickupsPagedAsync(
+        int limit = 200,
+        int offset = 0,
+        string? search = null,
+        string? status = null,
+        string? sort = null);
     Task ConfirmPickupAsync(int saleId);
     Task<DeliveryReceiptClientDto> DeliverPartialAsync(
         int saleId,

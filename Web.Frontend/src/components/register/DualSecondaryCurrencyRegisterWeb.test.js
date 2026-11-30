@@ -195,7 +195,7 @@ describe('8.211-T4b2b2a — RegisterPage and HistoryPage labels', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage(<HistoryPage />);
 
-    assert.match(html, /Historial de Ventas/);
+    assert.match(html, /Buscar \(Factura \/ Cliente \/ Cajero\)/);
     assert.doesNotMatch(html, /Total Bs\.S/);
     assert.doesNotMatch(html, /Total USD/);
   });

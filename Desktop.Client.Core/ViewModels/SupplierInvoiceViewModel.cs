@@ -942,4 +942,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
 
 // 8.182-T3 (S7): opción del selector de regla de redondeo del confirm (label ES para la UI; el valor
 // viaja como entero en el DTO, convención de serialización del repo).
-public sealed record SupplierInvoiceRoundingRuleOption(RoundingRuleType Rule, string Label);
+public sealed record SupplierInvoiceRoundingRuleOption(RoundingRuleType Rule, string Label)
+{
+    public override string ToString() => Label;
+}

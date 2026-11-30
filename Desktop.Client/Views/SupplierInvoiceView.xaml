@@ -27,16 +27,8 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVis" />
 
-        <Style x:Key="RightAlignedColumnHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-            <Setter Property="HorizontalContentAlignment" Value="Right" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="10,8" />
-        </Style>
-        <Style x:Key="CenterAlignedColumnHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="10,8" />
-        </Style>
+        <Style x:Key="RightAlignedColumnHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
+        <Style x:Key="CenterAlignedColumnHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
     </UserControl.Resources>
 
     <Grid Margin="20">
@@ -62,7 +54,7 @@
             </StackPanel>
         </DockPanel>
 
-        <materialDesign:Card Grid.Row="1" Padding="16" Margin="0,0,0,12">
+        <Border Grid.Row="1" Style="{StaticResource EnterpriseToolbarCardStyle}" Margin="0,0,0,12">
             <!-- 8.161: fila unica de seleccion (proveedor, moneda, tasa); el alta de proveedor
                  (RIF/NIT + nombre comercial) vive en el modal del boton "Registrar proveedor". -->
             <Grid>
@@ -73,41 +65,39 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <ComboBox Grid.Column="0"
-                          ItemsSource="{Binding Suppliers}"
-                          SelectedItem="{Binding SelectedSupplier, Mode=TwoWay}"
-                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                          materialDesign:HintAssist.Hint="Seleccione el proveedor"
-                          TextSearch.TextPath="CommercialName"
-                          IsEnabled="{Binding CanMutateCatalog}"
-                          VerticalAlignment="Top"
-                          Margin="0,0,10,0">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding CommercialName}" />
-                                <TextBlock Text="{Binding RifOrNit}" Margin="10,0,0,0"
-                                           Foreground="{DynamicResource MaterialDesignBodyLight}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                    <TextBlock Text="Proveedor" Style="{StaticResource EnterpriseFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding Suppliers}"
+                              SelectedItem="{Binding SelectedSupplier, Mode=TwoWay}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
+                              TextSearch.TextPath="CommercialName"
+                              IsEnabled="{Binding CanMutateCatalog}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding CommercialName}" />
+                                    <TextBlock Text="{Binding RifOrNit}" Margin="10,0,0,0"
+                                               Foreground="#475569" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
 
-                <ComboBox Grid.Column="1"
-                          ItemsSource="{Binding CurrencyOptions}"
-                          SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
-                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                          materialDesign:HintAssist.Hint="Moneda del documento"
-                          IsEnabled="{Binding IsCurrencyInputEnabled}"
-                          MinWidth="170"
-                          VerticalAlignment="Top"
-                          Margin="0,0,10,0" />
+                <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                    <TextBlock Text="Moneda del documento" Style="{StaticResource EnterpriseFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding CurrencyOptions}"
+                              SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
+                              IsEnabled="{Binding IsCurrencyInputEnabled}"
+                              MinWidth="170" />
+                </StackPanel>
 
-                <StackPanel Grid.Column="2" MinWidth="190" VerticalAlignment="Top" Margin="0,0,10,0"
+                <StackPanel Grid.Column="2" MinWidth="190" Margin="0,0,10,0"
                             Visibility="{Binding ShowRateInput, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Tasa aplicada (Bs.S)" Style="{StaticResource EnterpriseFieldLabelStyle}"/>
                     <TextBox Text="{Binding AppliedRateText, UpdateSourceTrigger=PropertyChanged}"
-                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                             materialDesign:HintAssist.Hint="{Binding AppliedRateLabel}"
+                             Style="{StaticResource EnterpriseInputTextBoxStyle}"
                              IsEnabled="{Binding IsRateInputEnabled}"
                              AutomationProperties.Name="Tasa de cambio aplicada" />
                     <TextBlock Text="{Binding RateValidationMessage}"
@@ -117,95 +107,18 @@
 
                 <Button Grid.Column="3"
                         Command="{Binding OpenRegisterSupplierCommand}"
-                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                        BorderBrush="#D1D5DB"
-                        Foreground="#4B5563"
-                        materialDesign:ButtonAssist.CornerRadius="6"
-                        Padding="12,0"
-                        Height="38"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                        Height="42" Padding="12,0"
                         IsEnabled="{Binding CanOpenRegisterSupplier}"
-                        VerticalAlignment="Top"
-                        Cursor="Hand"
+                        VerticalAlignment="Bottom"
                         AutomationProperties.Name="Registrar proveedor de facturas">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="Registrar proveedor" VerticalAlignment="Center" FontWeight="Medium" />
+                        <TextBlock Text="Registrar proveedor" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
             </Grid>
-        </materialDesign:Card>
-
-        <Grid Grid.Row="2" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="0"
-                    Command="{Binding LoadInvoiceCommand}"
-                    Style="{StaticResource MaterialDesignFlatButton}"
-                    Background="#F3E8FD"
-                    Foreground="#6B21A8"
-                    BorderThickness="0"
-                    materialDesign:ButtonAssist.CornerRadius="8"
-                    Padding="14,8"
-                    Cursor="Hand"
-                    IsEnabled="{Binding CanLoadInvoice}"
-                    ToolTip="Cargar factura desde archivo estructurado (.xlsx, .csv, .xml) o imagen/PDF escaneado (OCR)"
-                    AutomationProperties.Name="Cargar factura de proveedor"
-                    Margin="0,0,12,0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <materialDesign:PackIcon Kind="FileUploadOutline" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#6B21A8" />
-                    <TextBlock Text="Cargar Factura (Archivo o Imagen)" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#6B21A8" />
-                </StackPanel>
-            </Button>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                        Margin="0,0,12,0">
-                <Border Background="{DynamicResource MaterialDesignCardBackground}"
-                        BorderBrush="{DynamicResource MaterialDesignDivider}"
-                        BorderThickness="1"
-                        CornerRadius="4"
-                        Padding="6,2"
-                        Margin="0,0,8,0"
-                        VerticalAlignment="Center"
-                        Visibility="{Binding HasSelectedFilePath, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding IngestionSourceBadge}"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource MaterialDesignBodyLight}"
-                               VerticalAlignment="Center" />
-                </Border>
-                <TextBlock Text="N.º de factura:" VerticalAlignment="Center" Margin="0,0,6,0"
-                           Foreground="{DynamicResource MaterialDesignBodyLight}" />
-                <TextBlock Text="{Binding DisplayInvoiceNumber}"
-                           FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <Button Command="{Binding ConfigureOcrScannerCommand}"
-                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                        Padding="8,0" Height="28"
-                        Visibility="{Binding IsOcrSource, Converter={StaticResource BoolToVis}}"
-                        ToolTip="Abrir el configurador visual de OCR para ajustar el recorte, anclas o verificar la lectura"
-                        AutomationProperties.Name="Ajustar Escaneo / Ver Imagen">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="TuneVariant" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBlock Text="Ajustar Escaneo / Ver Imagen" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
-            <TextBox Grid.Column="2"
-                     Text="{Binding SelectedFilePath}"
-                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                     materialDesign:HintAssist.Hint="Archivo cargado"
-                     IsReadOnly="True"
-                     VerticalContentAlignment="Center"
-                     Visibility="{Binding HasSelectedFilePath, Converter={StaticResource BoolToVis}}"
-                     AutomationProperties.Name="Ruta del archivo cargado" />
-            <ProgressBar Grid.Column="3"
-                         IsIndeterminate="{Binding IsBusy}"
-                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
-                         Width="100" Height="10" Margin="12,0,0,0"
-                         VerticalAlignment="Center" />
-        </Grid>
+        </Border>
 
         <materialDesign:Card Grid.Row="3" Padding="16" Margin="0,0,0,12"
                              Visibility="{Binding HasMappings, Converter={StaticResource BoolToVis}}">
@@ -226,7 +139,7 @@
                                            Foreground="{DynamicResource MaterialDesignBodyLight}" />
                                 <ComboBox ItemsSource="{Binding AvailableColumns}"
                                           SelectedItem="{Binding SelectedColumnName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                                          Style="{StaticResource EnterpriseComboBoxStyle}"
                                           IsEnabled="{Binding DataContext.CanMutateCatalog, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                           Margin="0,4,0,0" />
                             </StackPanel>
@@ -242,14 +155,77 @@
             </StackPanel>
         </materialDesign:Card>
 
-        <Grid Grid.Row="4">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
+        <Border Grid.Row="4" Style="{StaticResource EnterpriseTableCardStyle}" Margin="0,0,0,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0"
+                        BorderThickness="0,0,0,1" Padding="16,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Command="{Binding LoadInvoiceCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Background="#EDE9FE" BorderBrush="#A78BFA" Foreground="#4C1D95"
+                                Height="40" Padding="14,0" Margin="0,0,12,0"
+                                IsEnabled="{Binding CanLoadInvoice}"
+                                ToolTip="Cargar factura desde archivo estructurado (.xlsx, .csv, .xml) o imagen/PDF escaneado (OCR)"
+                                AutomationProperties.Name="Cargar factura de proveedor">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="FileUploadOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Cargar Factura (Archivo o Imagen)" VerticalAlignment="Center" FontWeight="Bold" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
+                            <Border Style="{StaticResource EnterpriseChipStyle}" Margin="0,0,8,0"
+                                    Visibility="{Binding HasSelectedFilePath, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding IngestionSourceBadge}" FontSize="11"
+                                           FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" />
+                            </Border>
+                            <Border Style="{StaticResource EnterpriseChipStyle}" Margin="0,0,8,0">
+                                <TextBlock FontSize="12" Foreground="#475569" VerticalAlignment="Center">
+                                    <Run Text="N.° de factura: " /><Run Text="{Binding DisplayInvoiceNumber, Mode=OneWay}"
+                                                                      FontWeight="Bold" Foreground="#1E293B" />
+                                </TextBlock>
+                            </Border>
+                            <Button Command="{Binding ConfigureOcrScannerCommand}"
+                                    Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                    Height="30" Padding="10,0" FontSize="11.5"
+                                    Visibility="{Binding IsOcrSource, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="Abrir el configurador visual de OCR para ajustar el recorte, anclas o verificar la lectura"
+                                    AutomationProperties.Name="Ajustar Escaneo / Ver Imagen">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="TuneVariant" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="Ajustar Escaneo / Ver Imagen" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBox Grid.Column="2"
+                                 Text="{Binding SelectedFilePath}"
+                                 Style="{StaticResource EnterpriseInputTextBoxStyle}"
+                                 IsReadOnly="True"
+                                 Visibility="{Binding HasSelectedFilePath, Converter={StaticResource BoolToVis}}"
+                                 AutomationProperties.Name="Ruta del archivo cargado" />
+                        <ProgressBar Grid.Column="3"
+                                     IsIndeterminate="{Binding IsBusy}"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
+                                     Width="100" Height="10" Margin="12,0,0,0"
+                                     VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
 
             <!-- 8.168: leyenda semántica del resaltado por confianza de lectura OCR -->
-            <Border Grid.Row="0"
+            <Border Grid.Row="1"
                     Margin="0,0,0,8"
                     Padding="12,8"
                     CornerRadius="6"
@@ -393,7 +369,7 @@
             </DataGrid.RowStyle>
             <DataGrid.Columns>
                 <!-- 1. Producto -->
-                <DataGridTemplateColumn Header="Producto" Width="2*" MinWidth="180">
+                <DataGridTemplateColumn Header="PRODUCTO" Width="2*" MinWidth="180" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
@@ -448,7 +424,7 @@
                 </DataGridTemplateColumn>
 
                 <!-- 2. Estado -->
-                <DataGridTemplateColumn Header="Estado" Width="140" MinWidth="130" HeaderStyle="{StaticResource CenterAlignedColumnHeader}">
+                <DataGridTemplateColumn Header="ESTADO" Width="140" MinWidth="130" HeaderStyle="{StaticResource CenterAlignedColumnHeader}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -506,7 +482,7 @@
                 </DataGridTemplateColumn>
 
                 <!-- 3. Cantidad -->
-                <DataGridTemplateColumn Header="Cantidad" Width="105" MinWidth="90" HeaderStyle="{StaticResource RightAlignedColumnHeader}">
+                <DataGridTemplateColumn Header="CANTIDAD" Width="105" MinWidth="90" HeaderStyle="{StaticResource RightAlignedColumnHeader}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
@@ -638,8 +614,7 @@
                 </DataGridTemplateColumn>
 
                 <!-- 6. Factor -->
-                <DataGridTemplateColumn Header="Factor" Width="95" MinWidth="80"
-                                        HeaderStyle="{StaticResource RightAlignedColumnHeader}"
+                <DataGridTemplateColumn Header="FACTOR" Width="95" MinWidth="80" HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
                                         Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -809,7 +784,7 @@
                                       VerticalAlignment="Center"
                                       ToolTip="Marcar o desmarcar todas las líneas aprobables"
                                       AutomationProperties.Name="Aprobar todas las líneas" />
-                            <TextBlock Text="Aprobar" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            <TextBlock Text="APROBAR" VerticalAlignment="Center" Margin="6,0,0,0" />
                         </StackPanel>
                     </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
@@ -826,14 +801,37 @@
 
             </DataGrid.Columns>
             </DataGrid>
-        </Grid>
 
-        <Border Grid.Row="5"
-                Background="White"
-                BorderBrush="#E5E7EB"
-                BorderThickness="0,1,0,0"
-                Padding="20,12"
-                Margin="-20,12,-20,-20">
+            <Border Grid.Row="2" Background="#FFFFFF" IsHitTestVisible="False">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Lines.Count}" Value="0"/>
+                                    <Condition Binding="{Binding IsBusy}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+                    <materialDesign:PackIcon Kind="FileDocumentOutline" Width="44" Height="44"
+                                             Foreground="#64748B" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Carga una factura en PDF o imagen para comparar costos"
+                               Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                               Margin="0,12,0,0"/>
+                    <TextBlock Text="Selecciona un proveedor arriba y sube el comprobante para iniciar la revisión."
+                               Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"
+                               Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+        </Border>
+
+        <Border Grid.Row="5" Style="{StaticResource EnterprisePaginationFooterStyle}" Margin="0,12,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -864,13 +862,13 @@
                 <!-- 8.182-T3 (S7): regla de redondeo del confirm (nivel factura; v1: ExactMath o Psicológico USD). -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                     <TextBlock Text="Redondeo de precios:"
-                               FontSize="12" FontWeight="SemiBold" Foreground="#374151"
+                               FontSize="12" FontWeight="SemiBold" Foreground="#1E293B"
                                VerticalAlignment="Center" Margin="0,0,8,0" />
                     <ComboBox ItemsSource="{Binding RoundingRuleOptions}"
                               SelectedValue="{Binding RoundingRule, Mode=TwoWay}"
                               SelectedValuePath="Rule"
                               DisplayMemberPath="Label"
-                              Style="{StaticResource MaterialDesignOutlinedComboBox}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
                               MinWidth="250"
                               IsEnabled="{Binding IsRoundingRuleInputEnabled}"
                               VerticalAlignment="Center"
@@ -880,17 +878,7 @@
                 <Button Grid.Column="3" Command="{Binding ClearInvoiceCommand}"
                         Content="Limpiar" Style="{StaticResource MaterialDesignFlatButton}"
                         Margin="0,0,12,0" VerticalAlignment="Center" />
-                <Button Grid.Column="4" Command="{Binding ConfirmInvoiceCommand}"
-                        Content="Confirmar y Procesar Factura"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
-                        Background="#6B21A8"
-                        Foreground="White"
-                        IsEnabled="{Binding CanConfirmInvoice}"
-                        FontWeight="Bold"
-                        Padding="16,8"
-                        Height="38"
-                        materialDesign:ButtonAssist.CornerRadius="6"
-                        VerticalAlignment="Center" />
+                <Button Grid.Column="4" Command="{Binding ConfirmInvoiceCommand}" Content="Confirmar y Procesar Factura" Style="{StaticResource EnterprisePrimaryButtonStyle}" IsEnabled="{Binding CanConfirmInvoice}" Height="40" VerticalAlignment="Center" />
             </Grid>
         </Border>
     </Grid>

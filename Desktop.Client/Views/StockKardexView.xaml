@@ -24,20 +24,15 @@
 
             <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
 
-            <Style x:Key="KardexFilterLabelStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="11.5"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Foreground" Value="#64748B"/>
-                <Setter Property="Margin" Value="0,0,0,5"/>
-            </Style>
+            <Style x:Key="KardexFilterLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseFieldLabelStyle}"/>
 
             <!-- Enterprise card chrome (S2/S3/S5): flat borders only, no heavy shadows. -->
-            <Style x:Key="KardexCardStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CornerRadius" Value="12"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style x:Key="KardexCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
+            <Style x:Key="KardexFieldFrameStyle" TargetType="Border" BasedOn="{StaticResource SettingsFieldFrameStyle}">
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1.2"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="MinHeight" Value="40"/>
             </Style>
 
             <!-- Borderless DatePicker chrome so the outer SettingsFieldFrameStyle owns the border. -->
@@ -142,7 +137,7 @@
             <!-- Segmented date-preset chips (S2): neutral track, active chip white + violet text. -->
             <Style x:Key="KardexChipStyle" TargetType="Button">
                 <Setter Property="Background" Value="Transparent"/>
-                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Foreground" Value="#334155"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -309,50 +304,15 @@
                 </Setter>
             </Style>
 
-            <Style x:Key="KardexColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource SettingsTableHeaderStyle}">
-                <Setter Property="Height" Value="38"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Padding" Value="12,0"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-            </Style>
+            <Style x:Key="KardexColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
-            <Style x:Key="KardexCenterColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource KardexColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            </Style>
+            <Style x:Key="KardexCenterColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
 
-            <Style x:Key="KardexRightColumnHeaderStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource KardexColumnHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Right"/>
-            </Style>
+            <Style x:Key="KardexRightColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
 
-            <Style x:Key="KardexCellStyle" TargetType="DataGridCell"
-                   BasedOn="{StaticResource SettingsTableCellStyle}">
-                <Setter Property="Padding" Value="0"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="Transparent"/>
-                        <Setter Property="Foreground" Value="#0F172A"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
+            <Style x:Key="KardexCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}"/>
 
-            <Style x:Key="KardexRowStyle" TargetType="DataGridRow"
-                   BasedOn="{StaticResource SettingsTableRowStyle}">
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Background" Value="#F8FAFC"/>
-                    </Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="#F5F3FF"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
+            <Style x:Key="KardexRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
             <!-- MOVIMIENTO semantic pill: background on Border, foreground on the TextBlock. -->
             <Style x:Key="KardexReasonPillStyle" TargetType="Border">
@@ -502,8 +462,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Width="42" Height="42" CornerRadius="10"
-                    Background="#EDE9FE" VerticalAlignment="Center">
+            <Border Grid.Column="0" Style="{StaticResource EnterpriseViewBadgeStyle}">
                 <materialDesign:PackIcon Kind="ClipboardListOutline" Width="22" Height="22"
                                          Foreground="#6D28D9"
                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -514,15 +473,14 @@
                            AutomationProperties.AutomationId="StockKardex_Title"
                            FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                 <TextBlock Text="Trazabilidad completa de entradas, salidas, mermas y ajustes de stock con impacto valorizado."
-                           FontSize="13" Foreground="#64748B" Margin="0,2,0,0"
-                           TextTrimming="CharacterEllipsis"/>
+                           Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
             </StackPanel>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Command="{Binding RefreshCommand}"
                         AutomationProperties.AutomationId="StockKardex_RefreshButton"
-                        Style="{StaticResource SettingsSecondaryButtonStyle}"
-                        Height="38" Padding="14,0" Margin="0,0,8,0"
+                        Style="{StaticResource EnterpriseHeaderActionButtonStyle}"
+                        Margin="0,0,8,0"
                         ToolTip="Recargar movimientos y KPIs">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <materialDesign:PackIcon Kind="Refresh" Width="16" Height="16" VerticalAlignment="Center"/>
@@ -530,8 +488,7 @@
                                    Margin="6,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource SidebarMenuButtonStyle}"
-                        Width="38" Height="38" VerticalAlignment="Center"/>
+                <Button Style="{StaticResource EnterpriseHeaderMenuButtonStyle}" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
 
@@ -552,7 +509,7 @@
                     <!-- Producto: predictive search -->
                     <StackPanel Grid.Column="0" Margin="0,0,10,0">
                         <TextBlock Text="Producto (nombre o código)" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <Grid x:Name="ProductSearchGrid">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -637,7 +594,7 @@
                     <!-- Desde -->
                     <StackPanel Grid.Column="1" Margin="0,0,10,0">
                         <TextBlock Text="Desde" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <DatePicker SelectedDate="{Binding DateFrom, UpdateSourceTrigger=PropertyChanged}"
                                         AutomationProperties.AutomationId="StockKardex_DateFrom"
                                         Style="{StaticResource KardexDatePickerStyle}"/>
@@ -647,7 +604,7 @@
                     <!-- Hasta -->
                     <StackPanel Grid.Column="2" Margin="0,0,10,0">
                         <TextBlock Text="Hasta" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <DatePicker SelectedDate="{Binding DateTo, UpdateSourceTrigger=PropertyChanged}"
                                         AutomationProperties.AutomationId="StockKardex_DateTo"
                                         Style="{StaticResource KardexDatePickerStyle}"/>
@@ -657,7 +614,7 @@
                     <!-- Motivo -->
                     <StackPanel Grid.Column="3" Margin="0,0,10,0">
                         <TextBlock Text="Motivo" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <ComboBox ItemsSource="{Binding ReasonOptions}"
                                       SelectedItem="{Binding SelectedReason, Mode=TwoWay}"
                                       AutomationProperties.AutomationId="StockKardex_ReasonFilter"
@@ -675,7 +632,7 @@
                     <!-- Origen -->
                     <StackPanel Grid.Column="4" Margin="0,0,10,0">
                         <TextBlock Text="Origen" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <ComboBox ItemsSource="{Binding OriginOptions}"
                                       SelectedItem="{Binding SelectedOrigin, Mode=TwoWay}"
                                       AutomationProperties.AutomationId="StockKardex_OriginFilter"
@@ -693,7 +650,7 @@
                     <!-- Sentido -->
                     <StackPanel Grid.Column="5">
                         <TextBlock Text="Sentido" Style="{StaticResource KardexFilterLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="38" MinHeight="38">
+                        <Border Style="{StaticResource KardexFieldFrameStyle}">
                             <ComboBox ItemsSource="{Binding DirectionOptions}"
                                       SelectedItem="{Binding SelectedDirection, Mode=TwoWay}"
                                       AutomationProperties.AutomationId="StockKardex_DirectionFilter"
@@ -742,7 +699,7 @@
                                     AutomationProperties.AutomationId="StockKardex_ClearFilters"
                                     Style="{StaticResource SettingsSecondaryButtonStyle}"
                                     Height="34" Padding="14,0" Margin="12,0,8,0"
-                                    Foreground="#475569"/>
+                                    Foreground="#1E293B"/>
 
                             <Button Content="Aplicar Filtros"
                                     Command="{Binding ApplyFiltersCommand}"
@@ -950,7 +907,7 @@
                               RowDetailsVisibilityMode="VisibleWhenSelected"
                               HeadersVisibility="Column"
                               GridLinesVisibility="Horizontal"
-                              HorizontalGridLinesBrush="#F1F5F9"
+                              HorizontalGridLinesBrush="#E2E8F0"
                               VerticalGridLinesBrush="Transparent"
                               RowHeight="56"
                               Background="#FFFFFF"
@@ -1250,7 +1207,7 @@
                                                      Foreground="#CBD5E1"
                                                      HorizontalAlignment="Center"/>
                             <TextBlock Text="Sin movimientos para los filtros seleccionados"
-                                       FontSize="14" FontWeight="SemiBold" Foreground="#475569"
+                                       FontSize="14" FontWeight="SemiBold" Foreground="#1E293B"
                                        Margin="0,12,0,0" HorizontalAlignment="Center"/>
                             <TextBlock Text="Ajusta los filtros o limpia la búsqueda para ver movimientos."
                                        FontSize="12" Foreground="#94A3B8"
@@ -1273,17 +1230,14 @@
                                          IsIndeterminate="True"
                                          Width="42" Height="42"/>
                             <TextBlock Text="Cargando movimientos..."
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#1E293B"
                                        Margin="0,10,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Border>
                 </Grid>
 
                 <!-- S6 — Integrated pagination footer -->
-                <Border Grid.Row="1"
-                        BorderBrush="#F1F5F9" BorderThickness="0,1,0,0"
-                        Background="#FAFAFA" CornerRadius="0,0,12,12"
-                        Padding="16,10">
+                <Border Grid.Row="1" Style="{StaticResource EnterprisePaginationFooterStyle}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -1293,7 +1247,7 @@
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                             <TextBlock Text="{Binding PageSummary}"
                                        AutomationProperties.AutomationId="StockKardex_PageSummary"
-                                       FontSize="12" FontWeight="SemiBold" Foreground="#475569"/>
+                                       Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
                             <TextBlock Text="{Binding ErrorMessage}"
                                        Foreground="#DC2626" FontSize="11.5" Margin="0,2,0,0"
                                        TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
@@ -1304,32 +1258,32 @@
                             <Button Command="{Binding FirstPageCommand}"
                                     IsEnabled="{Binding CanGoFirst}"
                                     AutomationProperties.AutomationId="StockKardex_FirstPage"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="30" Width="32" Padding="0" Margin="0,0,4,0"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,4,0"
                                     ToolTip="Primera Página">
                                 <materialDesign:PackIcon Kind="PageFirst" Width="14" Height="14"/>
                             </Button>
                             <Button Command="{Binding PreviousPageCommand}"
                                     IsEnabled="{Binding CanGoPrevious}"
                                     AutomationProperties.AutomationId="StockKardex_PreviousPage"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="30" Width="32" Padding="0" Margin="0,0,4,0"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,4,0"
                                     ToolTip="Página Anterior">
                                 <materialDesign:PackIcon Kind="ChevronLeft" Width="14" Height="14"/>
                             </Button>
                             <Button Command="{Binding NextPageCommand}"
                                     IsEnabled="{Binding CanGoNext}"
                                     AutomationProperties.AutomationId="StockKardex_NextPage"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="30" Width="32" Padding="0" Margin="0,0,4,0"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,4,0"
                                     ToolTip="Página Siguiente">
                                 <materialDesign:PackIcon Kind="ChevronRight" Width="14" Height="14"/>
                             </Button>
                             <Button Command="{Binding LastPageCommand}"
                                     IsEnabled="{Binding CanGoLast}"
                                     AutomationProperties.AutomationId="StockKardex_LastPage"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                    Height="30" Width="32" Padding="0"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,4,0"
                                     ToolTip="Última Página">
                                 <materialDesign:PackIcon Kind="PageLast" Width="14" Height="14"/>
                             </Button>

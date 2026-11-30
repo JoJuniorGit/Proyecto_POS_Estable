@@ -25,9 +25,19 @@ public partial class CreditReceivablesView : UserControl
 
     private void View_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape
-            && DataContext is CreditReceivablesViewModel viewModel
-            && viewModel.IsTimelineOpen)
+        if (e.Key != Key.Escape || DataContext is not CreditReceivablesViewModel viewModel)
+        {
+            return;
+        }
+
+        if (viewModel.IsOrderDetailOpen)
+        {
+            viewModel.CloseOrderDetailCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (viewModel.IsTimelineOpen)
         {
             viewModel.CloseTimelineCommand.Execute(null);
             e.Handled = true;

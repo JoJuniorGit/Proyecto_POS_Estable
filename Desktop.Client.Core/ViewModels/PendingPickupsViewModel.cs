@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Core.Common;
+using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -8,11 +10,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class PendingPickupsViewModel : ObservableObject, IDisposable
+public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisposable
 {
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
@@ -28,12 +31,6 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
     private string? _successMessage;
 
     [ObservableProperty]
-    private bool _hasMore;
-
-    [ObservableProperty]
-    private bool _isLoadingMore;
-
-    [ObservableProperty]
     private PendingPickupClientDto? _selectedCustody;
 
     [ObservableProperty]
@@ -42,39 +39,51 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private PickupSortOption _selectedSortOption;
 
+    [ObservableProperty]
+    private bool _isDetailOpen;
+
+    [ObservableProperty]
+    private PendingPickupClientDto? _detailPickup;
+
+    [ObservableProperty]
+    private OrderDetailDrawerModel? _detailModel;
+
+    [ObservableProperty]
+    private bool _isPhoneCopied;
+
     public event Action<string>? RequestClipboardCopy;
 
-    private const int PageSize = 200;
-    private int _totalCount;
-    private bool _loaded;
+    private const int SearchDebounceMilliseconds = 300;
+
+    private int _loadGeneration;
+    private int? _reloadPage;
+    private bool _suppressFilterReload;
+    private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _copyFeedbackCts;
     private int _allMatchCount;
     private int _notPickedUpMatchCount;
     private int _partialMatchCount;
 
+    /// <summary>Test seam: the load triggered by the last status/sort change.</summary>
+    public Task FilterReloadTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Test seam: the debounced reload triggered by the last search change.</summary>
+    public Task SearchRefreshTask { get; private set; } = Task.CompletedTask;
+
     public ObservableCollection<PendingPickupClientDto> Pickups { get; } = new();
 
+    /// <summary>S2: bound by the tray; holds the current server page (no client-side filtering).</summary>
     public ObservableCollection<PendingPickupClientDto> FilteredPickups { get; } = new();
 
     public IReadOnlyList<PickupSortOption> SortOptions { get; }
 
-    public bool MatchesSearch(PendingPickupClientDto? p)
-    {
-        if (p == null) return false;
-        if (string.IsNullOrWhiteSpace(SearchQuery)) return true;
-        var q = SearchQuery.Trim();
-        return (p.CustomerName ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase) ||
-               (p.CustomerCedula ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase) ||
-               (p.InvoiceNumber?.ToString(CultureInfo.InvariantCulture) ?? p.SaleId.ToString(CultureInfo.InvariantCulture))
-                   .Contains(q, StringComparison.OrdinalIgnoreCase) ||
-               (p.Items ?? Enumerable.Empty<PendingPickupItemDto>())
-                   .Any(item => item is not null
-                       && (item.ProductName ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase));
-    }
+    protected override bool IsPaginationBusy => IsLoading;
 
     public PendingPickupsViewModel(
         ISalesService salesService,
         IDialogService dialogService,
         Action<DeliveryReceiptClientDto, byte[]>? openDeliveryNote = null)
+        : base(PaginationSupport.DefaultPageSize, "retiro", "retiros")
     {
         _salesService = salesService;
         _dialogService = dialogService;
@@ -104,6 +113,10 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         : $"{DistinctCustomersCount} clientes con retiros abiertos";
 
     public decimal UnitsToDeliver => Pickups.Sum(p => p.PendingUnits);
+
+    public string UnitsToDeliverDisplay => $"{UnitsToDeliver.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
+
+    public bool IsDualCurrency => !CurrencyDisplay.IsSingle;
 
     public string UnitsToDeliverSubtitle
     {
@@ -147,55 +160,13 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
 
     public bool IsListEmpty => FilteredPickups.Count == 0;
 
-    public string EmptyStateTitle => Pickups.Count == 0
+    public string EmptyStateTitle => !HasActiveFilters && TotalCount == 0
         ? "No hay retiros pendientes"
         : "Sin resultados para tu búsqueda";
 
-    public string EmptyStateDescription => Pickups.Count == 0
+    public string EmptyStateDescription => !HasActiveFilters && TotalCount == 0
         ? "Las facturas pagadas pendientes de entrega física aparecerán aquí."
         : "Prueba con otro número de factura, cliente, cédula/RIF o producto.";
-
-    public void RefreshFilteredPickups()
-    {
-        var matched = Pickups
-            .Where(p => p is not null && MatchesSearch(p))
-            .ToList();
-
-        _allMatchCount = matched.Count;
-        _notPickedUpMatchCount = matched.Count(p => p.DeliveredUnits == 0m);
-        _partialMatchCount = matched.Count(p => p.DeliveredUnits > 0m && p.PendingUnits > 0m);
-
-        IEnumerable<PendingPickupClientDto> visible = SelectedStatusFilter switch
-        {
-            PickupStatusFilter.NotPickedUp => matched.Where(p => p.DeliveredUnits == 0m),
-            PickupStatusFilter.Partial => matched.Where(p => p.DeliveredUnits > 0m && p.PendingUnits > 0m),
-            _ => matched
-        };
-
-        visible = SelectedSortOption.Mode switch
-        {
-            PickupSortMode.OldestFirst => visible.OrderBy(p => p.Date),
-            PickupSortMode.MostPendingUnits => visible
-                .OrderByDescending(p => p.PendingUnits)
-                .ThenByDescending(p => p.Date),
-            _ => visible.OrderByDescending(p => p.Date)
-        };
-
-        var visibleList = visible.ToList();
-
-        FilteredPickups.Clear();
-        foreach (var pickup in visibleList)
-        {
-            FilteredPickups.Add(pickup);
-        }
-
-        if (SelectedCustody is null || !visibleList.Contains(SelectedCustody))
-        {
-            SelectedCustody = visibleList.FirstOrDefault();
-        }
-
-        NotifyPresentationChanged();
-    }
 
     private void NotifyPresentationChanged()
     {
@@ -204,7 +175,9 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(DistinctCustomersCount));
         OnPropertyChanged(nameof(ActiveCustodySubtitle));
         OnPropertyChanged(nameof(UnitsToDeliver));
+        OnPropertyChanged(nameof(UnitsToDeliverDisplay));
         OnPropertyChanged(nameof(UnitsToDeliverSubtitle));
+        OnPropertyChanged(nameof(IsDualCurrency));
         OnPropertyChanged(nameof(PartialPickupsCount));
         OnPropertyChanged(nameof(PartialPickupsValue));
         OnPropertyChanged(nameof(PartialPickupsSubtitle));
@@ -228,22 +201,229 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         return string.IsNullOrEmpty(name) ? string.Empty : $"N:{name}";
     }
 
-    partial void OnSearchQueryChanged(string value) => RefreshFilteredPickups();
+    partial void OnSearchQueryChanged(string value)
+    {
+        NotifyPresentationChanged();
+        if (_suppressFilterReload)
+        {
+            CancelPendingSearch();
+            return;
+        }
 
-    partial void OnSelectedStatusFilterChanged(PickupStatusFilter value) => RefreshFilteredPickups();
+        ScheduleSearchReload();
+    }
 
-    partial void OnSelectedSortOptionChanged(PickupSortOption value) => RefreshFilteredPickups();
+    partial void OnSelectedStatusFilterChanged(PickupStatusFilter value)
+    {
+        if (_suppressFilterReload) return;
+        FilterReloadTask = LoadPageAsync(1);
+    }
+
+    partial void OnSelectedSortOptionChanged(PickupSortOption value)
+    {
+        if (_suppressFilterReload) return;
+        FilterReloadTask = LoadPageAsync(1);
+    }
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        NotifyPresentationChanged();
+        NotifyPaginationBusyChanged();
+        NotifyDetailNavigation();
+    }
+
+    partial void OnDetailPickupChanged(PendingPickupClientDto? value)
+    {
+        DetailModel = value is null ? null : OrderDetailProjection.FromPendingPickup(value);
+        CancelCopyFeedback();
+        IsPhoneCopied = false;
+        NotifyDetailNavigation();
+    }
+
+    private (int Index, PendingPickupClientDto? Previous, PendingPickupClientDto? Next) ResolveDetailNeighbors()
+    {
+        if (DetailPickup is null || FilteredPickups.Count == 0)
+        {
+            return (-1, null, null);
+        }
+
+        int index = -1;
+        for (int i = 0; i < FilteredPickups.Count; i++)
+        {
+            if (FilteredPickups[i].SaleId == DetailPickup.SaleId)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            return (-1, null, null);
+        }
+
+        var prev = index > 0 ? FilteredPickups[index - 1] : null;
+        var next = index + 1 < FilteredPickups.Count ? FilteredPickups[index + 1] : null;
+        return (index, prev, next);
+    }
+
+    public bool CanGoPreviousDetail => ResolveDetailNeighbors().Previous is not null;
+
+    public bool CanGoNextDetail => ResolveDetailNeighbors().Next is not null;
+
+    private bool CanActOnDetail => DetailPickup is not null && !IsLoading;
+
+    private bool CanCopyDetailPhone => DetailPickup?.HasCustomerPhone == true;
+
+    private void NotifyDetailNavigation()
+    {
+        OnPropertyChanged(nameof(CanGoPreviousDetail));
+        OnPropertyChanged(nameof(CanGoNextDetail));
+        PreviousDetailCommand.NotifyCanExecuteChanged();
+        NextDetailCommand.NotifyCanExecuteChanged();
+        DetailPartialDeliveryCommand.NotifyCanExecuteChanged();
+        DetailDeliverAllCommand.NotifyCanExecuteChanged();
+        CopyDetailPhoneCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ReconcileDetailAfterReload()
+    {
+        if (!IsDetailOpen || DetailPickup is null)
+        {
+            return;
+        }
+
+        var refreshed = FilteredPickups.FirstOrDefault(p => p.SaleId == DetailPickup.SaleId);
+        if (refreshed is null)
+        {
+            CloseDetail();
+            return;
+        }
+
+        SelectedCustody = refreshed;
+        DetailPickup = refreshed;
+    }
+
+    [RelayCommand]
+    private void OpenDetail(PendingPickupClientDto? pickup)
+    {
+        if (pickup is null) return;
+        SelectedCustody = pickup;
+        DetailPickup = pickup;
+        IsDetailOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        IsDetailOpen = false;
+        DetailPickup = null;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoPreviousDetail))]
+    private void PreviousDetail()
+    {
+        var (_, previous, _) = ResolveDetailNeighbors();
+        if (previous is not null)
+        {
+            SelectedCustody = previous;
+            DetailPickup = previous;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoNextDetail))]
+    private void NextDetail()
+    {
+        var (_, _, next) = ResolveDetailNeighbors();
+        if (next is not null)
+        {
+            SelectedCustody = next;
+            DetailPickup = next;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnDetail))]
+    private async Task DetailPartialDeliveryAsync()
+    {
+        if (DetailPickup is null) return;
+        await ConfirmPickupAsync(DetailPickup);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanActOnDetail))]
+    private async Task DetailDeliverAllAsync()
+    {
+        if (DetailPickup is null) return;
+        await DeliverAllAsync(DetailPickup);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCopyDetailPhone))]
+    private void CopyDetailPhone()
+    {
+        var phone = DetailPickup?.CustomerPhone;
+        if (string.IsNullOrWhiteSpace(phone)) return;
+
+        RequestClipboardCopy?.Invoke(phone.Trim());
+        TriggerCopyFeedback();
+    }
+
+    [RelayCommand]
+    private void CopyPickupPhone(PendingPickupClientDto? pickup)
+    {
+        var phone = pickup?.CustomerPhone;
+        if (!string.IsNullOrWhiteSpace(phone))
+        {
+            RequestClipboardCopy?.Invoke(phone.Trim());
+        }
+    }
+
+    private void TriggerCopyFeedback()
+    {
+        CancelCopyFeedback();
+        var cts = new CancellationTokenSource();
+        _copyFeedbackCts = cts;
+        IsPhoneCopied = true;
+        _ = ResetCopyFeedbackAsync(cts.Token);
+    }
+
+    private async Task ResetCopyFeedbackAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(2000, token);
+            if (!token.IsCancellationRequested)
+            {
+                IsPhoneCopied = false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void CancelCopyFeedback()
+    {
+        CancelSearchSource(Interlocked.Exchange(ref _copyFeedbackCts, null));
+    }
 
     [RelayCommand]
     private void ClearSearch() => SearchQuery = string.Empty;
 
     [RelayCommand]
-    private void ClearFilters()
+    private async Task ClearFiltersAsync()
     {
-        SearchQuery = string.Empty;
-        SelectedStatusFilter = PickupStatusFilter.All;
-        SelectedSortOption = SortOptions[0];
-        RefreshFilteredPickups();
+        _suppressFilterReload = true;
+        try
+        {
+            SearchQuery = string.Empty;
+            SelectedStatusFilter = PickupStatusFilter.All;
+            SelectedSortOption = SortOptions[0];
+        }
+        finally
+        {
+            _suppressFilterReload = false;
+        }
+
+        await LoadPageAsync(1);
     }
 
     [RelayCommand]
@@ -259,30 +439,50 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task EnsureLoadedAsync()
+    public Task EnsureLoadedAsync() => LoadPageAsync(CurrentPage);
+
+    protected override async Task LoadPageAsync(int page)
     {
-        if (IsLoading) return;
+        if (IsLoading)
+        {
+            _reloadPage = page;
+            return;
+        }
+
+        int requestedPage = TotalPages > 0
+            ? PaginationSupport.ClampPage(page, TotalPages)
+            : Math.Max(1, page);
 
         IsLoading = true;
+        var generation = ++_loadGeneration;
         SuccessMessage = null;
         try
         {
-            var (list, totalCount) = await _salesService.GetPendingPickupsPagedAsync(PageSize, 0);
-            _totalCount = totalCount;
-            Pickups.Clear();
-            var uniqueItems = (list ?? Enumerable.Empty<PendingPickupClientDto>())
-                .Where(p => p != null)
-                .GroupBy(p => p.SaleId)
-                .Select(g => g.First())
-                .OrderByDescending(p => p.Date);
+            var (list, totalCount, notPickedUpCount, partialCount) =
+                await _salesService.GetPendingPickupsPagedAsync(
+                    PageSize,
+                    (requestedPage - 1) * PageSize,
+                    BuildSearchFilter(),
+                    MapStatusFilter(SelectedStatusFilter),
+                    MapSortOption(SelectedSortOption));
 
-            foreach (var item in uniqueItems)
+            if (generation != _loadGeneration) return;
+
+            int totalPages = PaginationSupport.ComputeTotalPages(totalCount, PageSize);
+            int appliedPage = PaginationSupport.ClampPage(requestedPage, totalPages);
+            if (totalPages > 0 && appliedPage != requestedPage)
             {
-                Pickups.Add(item);
+                _reloadPage = appliedPage;
             }
-            _loaded = true;
-            UpdateHasMore();
-            RefreshFilteredPickups();
+
+            // S2: chips reflect the whole search-filtered dataset, never the current page length.
+            _notPickedUpMatchCount = Math.Max(0, notPickedUpCount);
+            _partialMatchCount = Math.Max(0, partialCount);
+            _allMatchCount = _notPickedUpMatchCount + _partialMatchCount;
+
+            ReplaceCurrentPage(list);
+            ApplyPagination(appliedPage, totalCount);
+            NotifyPresentationChanged();
         }
         catch (Exception ex)
         {
@@ -291,47 +491,92 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         finally
         {
             IsLoading = false;
+            var reloadPage = _reloadPage;
+            _reloadPage = null;
+            if (reloadPage.HasValue)
+            {
+                await LoadPageAsync(reloadPage.Value);
+            }
         }
     }
 
-    private void UpdateHasMore()
+    private void ReplaceCurrentPage(IEnumerable<PendingPickupClientDto>? list)
     {
-        HasMore = _loaded && Pickups.Count < _totalCount;
+        var uniqueItems = (list ?? Enumerable.Empty<PendingPickupClientDto>())
+            .Where(p => p != null)
+            .GroupBy(p => p.SaleId)
+            .Select(g => g.First())
+            .ToList();
+
+        int? selectedSaleId = SelectedCustody?.SaleId;
+
+        Pickups.Clear();
+        FilteredPickups.Clear();
+        foreach (var item in uniqueItems)
+        {
+            Pickups.Add(item);
+            FilteredPickups.Add(item);
+        }
+
+        SelectedCustody = selectedSaleId.HasValue
+            ? FilteredPickups.FirstOrDefault(p => p.SaleId == selectedSaleId.Value)
+                ?? FilteredPickups.FirstOrDefault()
+            : FilteredPickups.FirstOrDefault();
+
+        ReconcileDetailAfterReload();
     }
 
-    [RelayCommand]
-    private async Task LoadMoreAsync()
-    {
-        if (IsLoading || IsLoadingMore || !HasMore) return;
+    private string? BuildSearchFilter() =>
+        string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim();
 
-        IsLoadingMore = true;
+    private static string? MapStatusFilter(PickupStatusFilter filter) => filter switch
+    {
+        PickupStatusFilter.NotPickedUp => "NotPickedUp",
+        PickupStatusFilter.Partial => "Partial",
+        _ => null
+    };
+
+    private static string? MapSortOption(PickupSortOption option) => option.Mode switch
+    {
+        PickupSortMode.OldestFirst => "OldestFirst",
+        PickupSortMode.MostPendingUnits => "MostPendingUnits",
+        _ => null
+    };
+
+    private void ScheduleSearchReload()
+    {
+        var newCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _searchCts, newCts);
+        CancelSearchSource(oldCts);
+        SearchRefreshTask = DebouncedSearchReloadAsync(newCts.Token);
+    }
+
+    private void CancelPendingSearch()
+    {
+        CancelSearchSource(Interlocked.Exchange(ref _searchCts, null));
+    }
+
+    private static void CancelSearchSource(CancellationTokenSource? source)
+    {
         try
         {
-            var (list, totalCount) = await _salesService.GetPendingPickupsPagedAsync(PageSize, Pickups.Count);
-            _totalCount = totalCount;
-            var uniqueItems = (list ?? Enumerable.Empty<PendingPickupClientDto>())
-                .Where(p => p != null)
-                .GroupBy(p => p.SaleId)
-                .Select(g => g.First())
-                .OrderByDescending(p => p.Date);
+            source?.Cancel();
+            source?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 
-            foreach (var item in uniqueItems)
-            {
-                if (!Pickups.Any(x => x != null && x.SaleId == item.SaleId))
-                {
-                    Pickups.Add(item);
-                }
-            }
-            UpdateHasMore();
-            RefreshFilteredPickups();
-        }
-        catch (Exception ex)
+    private async Task DebouncedSearchReloadAsync(CancellationToken token)
+    {
+        try
         {
-            _dialogService.ShowError("Error", $"Error al cargar más retiros: {ex.Message}");
+            await Task.Delay(SearchDebounceMilliseconds, token);
+            await LoadPageAsync(1);
         }
-        finally
+        catch (OperationCanceledException)
         {
-            IsLoadingMore = false;
         }
     }
 
@@ -382,22 +627,10 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
                 dialogResult!.Notes,
                 Guid.NewGuid().ToString("N"));
 
-            if (string.Equals(receipt.DeliveryStatus, "Delivered", StringComparison.Ordinal))
-            {
-                var existing = Pickups.FirstOrDefault(x => x != null && x.SaleId == pickup.SaleId);
-                if (existing != null)
-                {
-                    Pickups.Remove(existing);
-                    _totalCount = Math.Max(0, _totalCount - 1);
-                    UpdateHasMore();
-                    RefreshFilteredPickups();
-                }
-            }
-            else
-            {
-                IsLoading = false;
-                await EnsureLoadedAsync();
-            }
+            // Full and partial deliveries both change the filtered totals and chip counts; reload the
+            // current server page so the tray, headers and KPIs stay authoritative.
+            IsLoading = false;
+            await EnsureLoadedAsync();
 
             SuccessMessage = $"Retiro registrado para {invoiceLabel} de {pickup.CustomerName}.";
 
@@ -481,6 +714,17 @@ public partial class PendingPickupsViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         if (disposing)
         {
+            var cts = Interlocked.Exchange(ref _searchCts, null);
+            try
+            {
+                cts?.Cancel();
+                cts?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            CancelCopyFeedback();
             Pickups.Clear();
             FilteredPickups.Clear();
         }

@@ -121,6 +121,31 @@ public class CollectionEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotImplementedException();
 }
 
+/// <summary>
+/// Compara dos valores enlazados (por ejemplo Id del cliente y CurrentCustomerId de la venta)
+/// para mostrar la cápsula "Actual" sin crear un ViewModel envoltorio por fila.
+/// </summary>
+public class AreEqualMultiValueConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is null || values.Length < 2)
+        {
+            return false;
+        }
+
+        if (values[0] == DependencyProperty.UnsetValue || values[1] == DependencyProperty.UnsetValue)
+        {
+            return false;
+        }
+
+        return Equals(values[0], values[1]);
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+        => throw new NotImplementedException();
+}
+
 public class TitleCaseConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

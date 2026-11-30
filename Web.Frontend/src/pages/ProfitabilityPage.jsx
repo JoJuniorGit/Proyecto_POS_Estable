@@ -4,7 +4,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Download,
   Filter,
   Loader2,
   RefreshCw,
@@ -12,6 +11,8 @@ import {
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import { formatNumberEs } from '../utils/formatters';
+import { resolveUserFacingError } from '../utils/userFacingError';
+import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import {
   PROFITABILITY_GROUP_BY,
   PROFITABILITY_PRESET,
@@ -190,7 +191,7 @@ function ProfitabilityPageContent() {
       .catch((loadError) => {
         if (loadError?.name === 'AbortError') return;
         setSummary(null);
-        setError(loadError?.message || 'No se pudo cargar la rentabilidad.');
+        setError(resolveUserFacingError(loadError, 'No se pudo cargar la rentabilidad.'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -262,170 +263,180 @@ function ProfitabilityPageContent() {
     }
   };
 
-  return (
-    <div className="profitability-page">
-      <header className="profitability-header">
-        <div className="profitability-title-block">
-          <h2 className="page-title profitability-title">
-            <TrendingUp size={24} className="color-primary flex-shrink-0" />
-            <span>Rentabilidad</span>
-          </h2>
-          <p className="text-muted profitability-subtitle">
-            Estado de Resultados devengado y percibido. Las comisiones de medios de pago son
-            costo del negocio y nunca se cargan al cliente.
-          </p>
-        </div>
-
-        <div className="profitability-header-actions">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={refresh}
-            disabled={loading}
-            aria-label="Actualizar rentabilidad"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Actualizar
-          </button>
-
-          {EXPORT_FORMATS.map((format) => (
+  // WPF parity: the period/view controls live in the same card above the KPIs, while the
+  // web-only category/product/cashier/sale-type/group-by filters stay in their own row.
+  const periodCard = (
+    <section className="ent-card profitability-period-card" aria-label="Período y filtros">
+      <div className="profitability-period-row">
+        <div className="profitability-preset-group" role="group" aria-label="Período">
+          <span className="profitability-filter-label">Período:</span>
+          {PRESET_OPTIONS.map((option) => (
             <button
-              key={format}
+              key={option.label}
               type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => handleExport(format)}
-              disabled={!canExport}
-              aria-label={`Exportar ${format.toUpperCase()}`}
+              className={`ent-btn ent-btn-sm ${preset === option.value ? 'ent-btn-primary' : 'ent-btn-secondary'}`}
+              aria-pressed={preset === option.value}
+              onClick={() => selectPreset(option.value)}
             >
-              {exportingFormat === format
-                ? <Loader2 size={15} className="animate-spin" />
-                : <Download size={15} />}
-              {format.toUpperCase()}
+              {option.label}
             </button>
           ))}
         </div>
-      </header>
 
-      <section className="card profitability-filters" aria-label="Filtros de rentabilidad">
-        <div className="profitability-filter-row">
-          <div className="profitability-preset-group" role="group" aria-label="Período">
-            <span className="profitability-filter-label">Período:</span>
-            {PRESET_OPTIONS.map((option) => (
+        {preset === PROFITABILITY_PRESET.Custom && (
+          <div className="profitability-custom-range">
+            <label className="profitability-filter-field">
+              <span className="profitability-filter-label">Desde</span>
+              <input
+                type="date"
+                className="ent-input is-compact"
+                value={customFrom}
+                onChange={(event) => setCustomFrom(event.target.value)}
+              />
+            </label>
+            <label className="profitability-filter-field">
+              <span className="profitability-filter-label">Hasta</span>
+              <input
+                type="date"
+                className="ent-input is-compact"
+                value={customTo}
+                onChange={(event) => setCustomTo(event.target.value)}
+              />
+            </label>
+            <button type="button" className="ent-btn ent-btn-primary ent-btn-sm" onClick={applyCustomRange}>
+              Aplicar
+            </button>
+          </div>
+        )}
+
+        <span className="profitability-period-divider" aria-hidden="true" />
+
+        <div className="profitability-view-group">
+          <span className="profitability-filter-label">Vista:</span>
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+        </div>
+      </div>
+
+      <div className="profitability-filter-row profitability-filter-row-secondary">
+        <label className="profitability-filter-field">
+          <span className="profitability-filter-label">Categoría</span>
+          <select
+            className="ent-select is-compact"
+            value={categoryId}
+            onChange={(event) => setCategoryId(event.target.value)}
+          >
+            <option value="">Todas</option>
+            {options.categories.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="profitability-filter-field">
+          <span className="profitability-filter-label">Producto</span>
+          <select
+            className="ent-select is-compact"
+            value={productId}
+            onChange={(event) => setProductId(event.target.value)}
+          >
+            <option value="">Todos</option>
+            {options.products.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="profitability-filter-field">
+          <span className="profitability-filter-label">Cajero</span>
+          <select
+            className="ent-select is-compact"
+            value={cashierId}
+            onChange={(event) => setCashierId(event.target.value)}
+          >
+            <option value="">Todos</option>
+            {options.sellers.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="profitability-filter-field">
+          <span className="profitability-filter-label">Tipo de venta</span>
+          <select
+            className="ent-select is-compact"
+            value={saleType}
+            onChange={(event) => setSaleType(event.target.value)}
+          >
+            {SALE_TYPE_OPTIONS.map((option) => (
+              <option key={option.label} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="profitability-filter-field">
+          <span className="profitability-filter-label">Agrupar por</span>
+          <select
+            className="ent-select is-compact"
+            value={groupBy}
+            onChange={(event) => setGroupBy(Number(event.target.value))}
+          >
+            {GROUP_BY_OPTIONS.map((option) => (
+              <option key={option.label} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+
+        <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={clearFilters}>
+          <Filter size={14} aria-hidden="true" /> Limpiar filtros
+        </button>
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="ent-page profitability-page">
+      <EnterprisePageHeader
+        icon={TrendingUp}
+        badgeShape="round"
+        title="Rentabilidad"
+        subtitle="Estado de Resultados devengado y percibido"
+        actions={(
+          <>
+            <button
+              type="button"
+              className="ent-btn ent-btn-icon profitability-refresh-btn"
+              onClick={refresh}
+              disabled={loading}
+              aria-label="Actualizar rentabilidad"
+              title="Actualizar rentabilidad"
+            >
+              {loading
+                ? <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                : <RefreshCw size={18} aria-hidden="true" />}
+            </button>
+
+            {EXPORT_FORMATS.map((format) => (
               <button
-                key={option.label}
+                key={format}
                 type="button"
-                className={`btn btn-sm ${preset === option.value ? 'btn-primary' : 'btn-outline'}`}
-                aria-pressed={preset === option.value}
-                onClick={() => selectPreset(option.value)}
+                className="ent-btn ent-btn-secondary profitability-export-btn"
+                onClick={() => handleExport(format)}
+                disabled={!canExport}
+                aria-label={`Exportar ${format.toUpperCase()}`}
+                title={`Exportar ${format.toUpperCase()}`}
               >
-                {option.label}
+                {exportingFormat === format && (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                )}
+                {format.toUpperCase()}
               </button>
             ))}
-          </div>
-
-          {preset === PROFITABILITY_PRESET.Custom && (
-            <div className="profitability-custom-range">
-              <label className="profitability-filter-field">
-                <span className="profitability-filter-label">Desde</span>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={customFrom}
-                  onChange={(event) => setCustomFrom(event.target.value)}
-                />
-              </label>
-              <label className="profitability-filter-field">
-                <span className="profitability-filter-label">Hasta</span>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={customTo}
-                  onChange={(event) => setCustomTo(event.target.value)}
-                />
-              </label>
-              <button type="button" className="btn btn-primary btn-sm" onClick={applyCustomRange}>
-                Aplicar
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="profitability-filter-row profitability-filter-row-secondary">
-          <label className="profitability-filter-field">
-            <span className="profitability-filter-label">Categoría</span>
-            <select
-              className="form-input"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">Todas</option>
-              {options.categories.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="profitability-filter-field">
-            <span className="profitability-filter-label">Producto</span>
-            <select
-              className="form-input"
-              value={productId}
-              onChange={(event) => setProductId(event.target.value)}
-            >
-              <option value="">Todos</option>
-              {options.products.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="profitability-filter-field">
-            <span className="profitability-filter-label">Cajero</span>
-            <select
-              className="form-input"
-              value={cashierId}
-              onChange={(event) => setCashierId(event.target.value)}
-            >
-              <option value="">Todos</option>
-              {options.sellers.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="profitability-filter-field">
-            <span className="profitability-filter-label">Tipo de venta</span>
-            <select
-              className="form-input"
-              value={saleType}
-              onChange={(event) => setSaleType(event.target.value)}
-            >
-              {SALE_TYPE_OPTIONS.map((option) => (
-                <option key={option.label} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="profitability-filter-field">
-            <span className="profitability-filter-label">Agrupar por</span>
-            <select
-              className="form-input"
-              value={groupBy}
-              onChange={(event) => setGroupBy(Number(event.target.value))}
-            >
-              {GROUP_BY_OPTIONS.map((option) => (
-                <option key={option.label} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <button type="button" className="btn btn-outline btn-sm" onClick={clearFilters}>
-            <Filter size={15} /> Limpiar filtros
-          </button>
-        </div>
-      </section>
+          </>
+        )}
+      />
 
       {exportStatus && (
-        <div className={`alert alert-${exportStatus.type} profitability-export-status`}>
+        <div className={`alert alert-${exportStatus.type} profitability-export-status`} role="status">
           {exportStatus.text}
         </div>
       )}
@@ -436,6 +447,7 @@ function ProfitabilityPageContent() {
         onViewModeChange={setViewMode}
         isLoading={loading}
         error={error}
+        periodCard={periodCard}
       />
     </div>
   );
@@ -447,6 +459,7 @@ export function ProfitabilityDashboard({
   onViewModeChange,
   isLoading = false,
   error = '',
+  periodCard = null,
 }) {
   const accrued = summary?.accrued || {};
   const realized = summary?.realized || {};
@@ -461,24 +474,38 @@ export function ProfitabilityDashboard({
 
   return (
     <div className="profitability-dashboard" data-testid="profitability-dashboard">
-      {error && <div className="alert alert-danger profitability-error">{error}</div>}
+      {periodCard ?? (
+        <section className="ent-card profitability-period-card" aria-label="Período y vista">
+          <div className="profitability-period-row">
+            <span className="profitability-filter-label">Vista:</span>
+            <ViewModeToggle viewMode={viewMode} onChange={onViewModeChange} />
+          </div>
+        </section>
+      )}
 
-      {isLoading && (
-        <div className="profitability-loading" role="status">
-          <Loader2 size={18} className="animate-spin" /> Cargando rentabilidad...
+      {error && (
+        <div className="alert alert-danger profitability-error" role="alert">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      <section className="profitability-kpis-headline" aria-label="Resultados principales">
+      {isLoading && (
+        <div className="ent-loading profitability-loading" role="status">
+          <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Cargando rentabilidad...
+        </div>
+      )}
+
+      <section className="ent-kpi-grid profitability-kpis-headline" aria-label="Resultados principales">
         <KpiCard
-          variant="headline"
+          tone="accrued"
           testId="kpi-utilidad-devengada"
           label="UTILIDAD DEVENGADA"
           value={money(accrued.netProfit)}
           hint="Resultado neto del período por ventas y gastos devengados"
         />
         <KpiCard
-          variant="secondary"
+          tone="realized"
           testId="kpi-utilidad-percibida"
           label="UTILIDAD PERCIBIDA EN CAJA"
           value={money(realized.netProfit)}
@@ -486,16 +513,16 @@ export function ProfitabilityDashboard({
         />
       </section>
 
-      <section className="profitability-kpis" aria-label="Indicadores del período">
+      <section className="ent-kpi-grid is-4 profitability-kpis" aria-label="Indicadores del período">
         <KpiCard label="VENTAS NETAS" value={money(accrued.netSales)} />
         <KpiCard label="CMV" value={money(accrued.cogs)} />
-        <KpiCard label="UTILIDAD BRUTA" value={money(accrued.grossProfit)} />
+        <KpiCard label="UTILIDAD BRUTA" value={money(accrued.grossProfit)} tone="success" />
         <KpiCard label="MARGEN BRUTO" value={percent(accrued.grossMarginPercent)} />
         <KpiCard label="COMISIONES DE SERVICIO" value={money(accrued.serviceCommissions)} />
         <KpiCard label="DIFERENCIA FX (INFORMATIVA)" value={money(accrued.fxDifferenceInformational)} />
-        <KpiCard label="CAJA CHICA" value={money(accrued.pettyCashExpenses)} />
-        <KpiCard label="COMISIONES DE MEDIOS DE PAGO" value={money(accrued.paymentMethodFees)} />
-        <KpiCard label="GASTOS OPERATIVOS" value={money(accrued.operatingExpenses)} />
+        <KpiCard label="CAJA CHICA" value={money(accrued.pettyCashExpenses)} tone="warning" />
+        <KpiCard label="COMISIONES DE MEDIOS DE PAGO" value={money(accrued.paymentMethodFees)} tone="warning" />
+        <KpiCard label="GASTOS OPERATIVOS" value={money(accrued.operatingExpenses)} tone="warning" />
         <KpiCard label="UTILIDAD NETA" value={money(accrued.netProfit)} />
         <KpiCard label="MARGEN NETO" value={percent(accrued.netMarginPercent)} />
       </section>
@@ -506,10 +533,6 @@ export function ProfitabilityDashboard({
           summary={summary}
           globalCostsNote={summary.globalCostsNote}
         />
-      )}
-
-      {summary && (
-        <ViewModeToggle viewMode={viewMode} onChange={onViewModeChange} />
       )}
 
       {summary && !empty && (
@@ -536,10 +559,12 @@ export function ProfitabilityDashboard({
       {summary && !empty && <AlertsPanel alerts={alerts} percent={percent} />}
 
       {summary && empty && (
-        <div className="profitability-empty" data-testid="profitability-empty">
-          <TrendingUp size={42} className="text-muted" />
-          <p className="font-bold">Sin movimientos para el período seleccionado</p>
-          <p className="text-muted">
+        <div className="ent-empty profitability-empty" data-testid="profitability-empty">
+          <span className="ent-empty-icon" aria-hidden="true">
+            <TrendingUp size={26} />
+          </span>
+          <p className="ent-empty-title">Sin movimientos para el período seleccionado</p>
+          <p className="ent-empty-subtitle">
             Ajuste el rango de fechas o los filtros para ver el Estado de Resultados.
           </p>
         </div>
@@ -548,14 +573,20 @@ export function ProfitabilityDashboard({
   );
 }
 
-function KpiCard({ label, value, hint, variant = 'default', testId }) {
+function KpiCard({ label, value, hint, tone = 'default', testId }) {
+  const toneClass = tone === 'success'
+    ? ' is-success'
+    : tone === 'warning'
+      ? ' is-warning'
+      : '';
+
   return (
     <div
-      className={`profitability-kpi profitability-kpi-${variant}`}
+      className={`ent-kpi-card profitability-kpi profitability-kpi--${tone}${toneClass}`}
       data-testid={testId}
     >
-      <span className="profitability-kpi-label">{label}</span>
-      <strong className="profitability-kpi-value">{value}</strong>
+      <span className="ent-kpi-label profitability-kpi-label">{label}</span>
+      <strong className="ent-kpi-value profitability-kpi-value">{value}</strong>
       {hint && <span className="profitability-kpi-hint">{hint}</span>}
     </div>
   );
@@ -563,48 +594,54 @@ function KpiCard({ label, value, hint, variant = 'default', testId }) {
 
 function CoverageBanner({ coverage, summary, globalCostsNote }) {
   const warning = hasCoverageWarnings(coverage);
+
   return (
     <section
-      className={`profitability-coverage${warning ? ' is-warning' : ''}`}
+      className={`ent-card profitability-coverage${warning ? ' is-warning' : ''}`}
       data-testid="coverage-banner"
     >
-      <h3 className="profitability-coverage-title">
-        <AlertTriangle size={16} /> Cobertura de datos históricos
-      </h3>
-      <div className="profitability-coverage-items">
-        <span><strong>Costo:</strong> {formatProfitabilityPercent(coverage.costCoveragePercent)}</span>
-        <span><strong>Comisiones:</strong> {formatProfitabilityPercent(coverage.feeCoveragePercent)}</span>
-        <span>
-          <strong>Ingreso sin costo:</strong> {formatProfitabilityMoney(summary, coverage.unknownCostRevenue)}
-          {' '}{`(${coverage.unknownCostLinesCount || 0} líneas)`}
-        </span>
-        <span>
-          <strong>Cobros sin fee:</strong> {formatProfitabilityMoney(summary, coverage.unknownFeePaymentAmount)}
-          {' '}{`(${coverage.unknownFeePaymentsCount || 0} pagos)`}
-        </span>
+      <div className="ent-table-header-strip">
+        <div>
+          <h3 className="profitability-coverage-title">
+            <AlertTriangle size={16} aria-hidden="true" /> Cobertura de datos históricos
+          </h3>
+          <p>Los valores desconocidos se informan sin inventar ni reprocesar datos históricos.</p>
+        </div>
+        {warning && <span className="ent-chip is-warning">Cobertura parcial</span>}
       </div>
-      <p className="profitability-coverage-note">
-        Los valores desconocidos se informan sin inventar ni reprocesar datos históricos.
-      </p>
-      {globalCostsNote && (
-        <p className="profitability-coverage-note profitability-coverage-global">
-          {globalCostsNote}
-        </p>
-      )}
+
+      <div className="profitability-coverage-body">
+        <div className="profitability-coverage-items">
+          <span><strong>Costo:</strong> {formatProfitabilityPercent(coverage.costCoveragePercent)}</span>
+          <span><strong>Comisiones:</strong> {formatProfitabilityPercent(coverage.feeCoveragePercent)}</span>
+          <span>
+            <strong>Ingreso sin costo:</strong> {formatProfitabilityMoney(summary, coverage.unknownCostRevenue)}
+            {' '}{`(${coverage.unknownCostLinesCount || 0} líneas)`}
+          </span>
+          <span>
+            <strong>Cobros sin fee:</strong> {formatProfitabilityMoney(summary, coverage.unknownFeePaymentAmount)}
+            {' '}{`(${coverage.unknownFeePaymentsCount || 0} pagos)`}
+          </span>
+        </div>
+        {globalCostsNote && (
+          <p className="profitability-coverage-note profitability-coverage-global">
+            {globalCostsNote}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
 
 function ViewModeToggle({ viewMode, onChange }) {
   return (
-    <div className="profitability-view-toggle" role="group" aria-label="Vista de rentabilidad">
-      <span className="profitability-filter-label">Vista:</span>
+    <div className="ent-tabs profitability-view-toggle" role="group" aria-label="Vista de rentabilidad">
       {VIEW_MODE_OPTIONS.map((option) => (
         <button
           key={option.value}
           type="button"
+          className={`ent-tab${viewMode === option.value ? ' is-active' : ''}`}
           aria-pressed={viewMode === option.value}
-          className={`btn btn-sm ${viewMode === option.value ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => onChange?.(option.value)}
         >
           {option.label}
@@ -637,77 +674,94 @@ export function ProfitabilitySeriesChart({ points = [], viewMode = PROFITABILITY
   const labelStep = safePoints.length > 12 ? Math.ceil(safePoints.length / 12) : 1;
 
   return (
-    <section className="card profitability-chart-card">
-      <h3 className="profitability-section-title">Serie temporal: utilidad neta</h3>
-      <p className="text-muted profitability-section-subtitle">
-        Devengado vs. percibido por período agrupado
-      </p>
-      <div className="profitability-chart-scroll">
-        <svg
-          data-testid="profitability-series-chart"
-          role="img"
-          aria-label="Serie temporal de utilidad neta"
-          viewBox={`0 0 ${width} ${height}`}
-          className="profitability-series-svg"
-        >
-          <line
-            x1={padding.left}
-            y1={zeroY}
-            x2={width - padding.right}
-            y2={zeroY}
-            className="profitability-zero-line"
-          />
-          {safePoints.map((point, index) => {
-            const center = padding.left + slot * index + slot / 2;
-            const accrued = Number(point.accruedNetProfit) || 0;
-            const realized = Number(point.realizedNetProfit) || 0;
-            const accruedHeight = (Math.abs(accrued) / max) * (plotHeight / 2);
-            const realizedHeight = (Math.abs(realized) / max) * (plotHeight / 2);
-            const accruedX = showAccrued && showRealized
-              ? center - barWidth - 1
-              : center - barWidth / 2;
-            const realizedX = showAccrued && showRealized
-              ? center + 1
-              : center - barWidth / 2;
+    <section className="ent-table-card profitability-chart-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Serie temporal: utilidad neta</h3>
+          <p>Devengado vs. percibido por período agrupado</p>
+        </div>
+        <div className="profitability-chart-legend" aria-hidden="true">
+          {showAccrued && (
+            <span className="profitability-legend-item">
+              <span className="profitability-legend-dot is-accrued" /> Devengado
+            </span>
+          )}
+          {showRealized && (
+            <span className="profitability-legend-item">
+              <span className="profitability-legend-dot is-realized" /> Percibido
+            </span>
+          )}
+        </div>
+      </div>
 
-            return (
-              <g key={`${point.label || 'period'}-${index}`}>
-                {showAccrued && (
-                  <rect
-                    data-series="accrued"
-                    x={accruedX}
-                    y={accrued >= 0 ? zeroY - accruedHeight : zeroY}
-                    width={barWidth}
-                    height={Math.max(1, accruedHeight)}
-                    rx="2"
-                    className={accrued < 0 ? 'profitability-bar-negative' : 'profitability-bar-accrued'}
-                  />
-                )}
-                {showRealized && (
-                  <rect
-                    data-series="realized"
-                    x={realizedX}
-                    y={realized >= 0 ? zeroY - realizedHeight : zeroY}
-                    width={barWidth}
-                    height={Math.max(1, realizedHeight)}
-                    rx="2"
-                    className={realized < 0 ? 'profitability-bar-negative' : 'profitability-bar-realized'}
-                  />
-                )}
-                {index % labelStep === 0 && (
-                  <text
-                    x={center}
-                    y={height - 12}
-                    textAnchor="middle"
-                    className="profitability-axis-label"
-                  >
-                    {point.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
+      <div className="profitability-chart-body">
+        <div className="profitability-chart-scroll">
+          <svg
+            data-testid="profitability-series-chart"
+            role="img"
+            aria-label="Serie temporal de utilidad neta"
+            viewBox={`0 0 ${width} ${height}`}
+            className="profitability-series-svg"
+          >
+            <line
+              x1={padding.left}
+              y1={zeroY}
+              x2={width - padding.right}
+              y2={zeroY}
+              className="profitability-zero-line"
+            />
+            {safePoints.map((point, index) => {
+              const center = padding.left + slot * index + slot / 2;
+              const accrued = Number(point.accruedNetProfit) || 0;
+              const realized = Number(point.realizedNetProfit) || 0;
+              const accruedHeight = (Math.abs(accrued) / max) * (plotHeight / 2);
+              const realizedHeight = (Math.abs(realized) / max) * (plotHeight / 2);
+              const accruedX = showAccrued && showRealized
+                ? center - barWidth - 1
+                : center - barWidth / 2;
+              const realizedX = showAccrued && showRealized
+                ? center + 1
+                : center - barWidth / 2;
+
+              return (
+                <g key={`${point.label || 'period'}-${index}`}>
+                  {showAccrued && (
+                    <rect
+                      data-series="accrued"
+                      x={accruedX}
+                      y={accrued >= 0 ? zeroY - accruedHeight : zeroY}
+                      width={barWidth}
+                      height={Math.max(1, accruedHeight)}
+                      rx="2"
+                      className={accrued < 0 ? 'profitability-bar-negative' : 'profitability-bar-accrued'}
+                    />
+                  )}
+                  {showRealized && (
+                    <rect
+                      data-series="realized"
+                      x={realizedX}
+                      y={realized >= 0 ? zeroY - realizedHeight : zeroY}
+                      width={barWidth}
+                      height={Math.max(1, realizedHeight)}
+                      rx="2"
+                      className={realized < 0 ? 'profitability-bar-negative' : 'profitability-bar-realized'}
+                    />
+                  )}
+                  {index % labelStep === 0 && (
+                    <text
+                      x={center}
+                      y={height - 12}
+                      textAnchor="middle"
+                      className="profitability-axis-label"
+                    >
+                      {point.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
       </div>
     </section>
   );
@@ -718,27 +772,32 @@ function SeriesTable({ points, viewMode, money }) {
   const showRealized = viewMode !== PROFITABILITY_VIEW_MODE.Accrued;
 
   return (
-    <section className="card profitability-table-card">
-      <h3 className="profitability-section-title">Serie temporal</h3>
-      <div className="overflow-x-auto">
-        <table className="cart-table" data-testid="series-table">
+    <section className="ent-table-card profitability-table-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Serie temporal</h3>
+          <p>Detalle por período agrupado</p>
+        </div>
+      </div>
+      <div className="ent-table-scroll">
+        <table className="ent-table ent-table--caps" data-testid="series-table">
           <thead>
             <tr>
               <th>Período</th>
-              {showAccrued && <th>Utilidad devengada</th>}
-              {showAccrued && <th>Ventas netas</th>}
-              {showRealized && <th>Utilidad percibida</th>}
-              {showRealized && <th>Cobros</th>}
+              {showAccrued && <th className="is-right">Utilidad devengada</th>}
+              {showAccrued && <th className="is-right">Ventas netas</th>}
+              {showRealized && <th className="is-right">Utilidad percibida</th>}
+              {showRealized && <th className="is-right">Cobros</th>}
             </tr>
           </thead>
           <tbody>
             {points.map((point, index) => (
               <tr key={`${point.label || 'period'}-${index}`}>
-                <td className="font-medium">{point.label}</td>
-                {showAccrued && <td className="font-mono">{money(point.accruedNetProfit)}</td>}
-                {showAccrued && <td className="font-mono">{money(point.accruedNetSales)}</td>}
-                {showRealized && <td className="font-mono">{money(point.realizedNetProfit)}</td>}
-                {showRealized && <td className="font-mono">{money(point.realizedCollectedRevenue)}</td>}
+                <td className="ent-cell-main">{point.label}</td>
+                {showAccrued && <td className="ent-cell-num">{money(point.accruedNetProfit)}</td>}
+                {showAccrued && <td className="ent-cell-num">{money(point.accruedNetSales)}</td>}
+                {showRealized && <td className="ent-cell-num">{money(point.realizedNetProfit)}</td>}
+                {showRealized && <td className="ent-cell-num">{money(point.realizedCollectedRevenue)}</td>}
               </tr>
             ))}
           </tbody>
@@ -755,19 +814,21 @@ function PaymentMethodsTable({ rows, money, percent }) {
   );
 
   return (
-    <section className="card profitability-table-card">
-      <h3 className="profitability-section-title">Métodos de pago</h3>
-      <p className="text-muted profitability-section-subtitle">
-        Cobros y comisión neta del período
-      </p>
-      <div className="overflow-x-auto">
-        <table className="cart-table">
+    <section className="ent-table-card profitability-table-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Métodos de pago</h3>
+          <p>Cobros y comisión neta del período</p>
+        </div>
+      </div>
+      <div className="ent-table-scroll">
+        <table className="ent-table ent-table--caps">
           <thead>
             <tr>
               <th>Método</th>
-              <th>Cobros</th>
-              <th>Comisión</th>
-              <th>Cobertura fee</th>
+              <th className="is-right">Cobros</th>
+              <th className="is-right">Comisión</th>
+              <th className="is-right">Cobertura fee</th>
             </tr>
           </thead>
           <tbody>
@@ -778,7 +839,7 @@ function PaymentMethodsTable({ rows, money, percent }) {
               );
               return (
                 <tr key={row.paymentMethodId}>
-                  <td className="font-medium">{row.paymentMethodName}</td>
+                  <td className="ent-cell-main">{row.paymentMethodName}</td>
                   <td>
                     <div className="profitability-bar-cell">
                       <span className="profitability-bar-track">
@@ -788,11 +849,11 @@ function PaymentMethodsTable({ rows, money, percent }) {
                           style={{ width: `${ratio}%` }}
                         />
                       </span>
-                      <span className="font-mono">{money(row.collectedAmount)}</span>
+                      <span className="profitability-amount">{money(row.collectedAmount)}</span>
                     </div>
                   </td>
-                  <td className="font-mono">{money(row.feeAmount)}</td>
-                  <td>{percent(row.feeCoveragePercent)}</td>
+                  <td className="ent-cell-num">{money(row.feeAmount)}</td>
+                  <td className="ent-cell-num">{percent(row.feeCoveragePercent)}</td>
                 </tr>
               );
             })}
@@ -807,29 +868,31 @@ function ProductsTable({ rows, money, percent }) {
   const max = Math.max(1, ...rows.map((row) => Math.abs(Number(row.revenue) || 0)));
 
   return (
-    <section className="card profitability-table-card">
-      <h3 className="profitability-section-title">Productos</h3>
-      <p className="text-muted profitability-section-subtitle">
-        Ranking por ingreso del período
-      </p>
-      <div className="overflow-x-auto">
-        <table className="cart-table">
+    <section className="ent-table-card profitability-table-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Productos</h3>
+          <p>Ranking por ingreso del período</p>
+        </div>
+      </div>
+      <div className="ent-table-scroll">
+        <table className="ent-table ent-table--caps">
           <thead>
             <tr>
               <th>Producto</th>
               <th>Categoría</th>
-              <th>Cantidad</th>
-              <th>Ingreso</th>
-              <th>Utilidad</th>
-              <th>Margen</th>
+              <th className="is-right">Cantidad</th>
+              <th className="is-right">Ingreso</th>
+              <th className="is-right">Utilidad</th>
+              <th className="is-right">Margen</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.productId} data-testid="product-row">
-                <td className="font-medium">{row.productName}</td>
+                <td className="ent-cell-main">{row.productName}</td>
                 <td>{row.categoryName || 'Sin categoría'}</td>
-                <td className="text-right font-mono">{formatNumberEs(row.quantitySold, 2)}</td>
+                <td className="ent-cell-num">{formatNumberEs(row.quantitySold, 2)}</td>
                 <td>
                   <div className="profitability-bar-cell">
                     <span className="profitability-bar-track">
@@ -840,11 +903,11 @@ function ProductsTable({ rows, money, percent }) {
                         }}
                       />
                     </span>
-                    <span className="font-mono">{money(row.revenue)}</span>
+                    <span className="profitability-amount">{money(row.revenue)}</span>
                   </div>
                 </td>
-                <td className="font-mono">{money(row.grossProfit)}</td>
-                <td>{percent(row.grossMarginPercent)}</td>
+                <td className="ent-cell-num">{money(row.grossProfit)}</td>
+                <td className="ent-cell-num">{percent(row.grossMarginPercent)}</td>
               </tr>
             ))}
           </tbody>
@@ -856,27 +919,32 @@ function ProductsTable({ rows, money, percent }) {
 
 function CategoriesTable({ rows, money, percent }) {
   return (
-    <section className="card profitability-table-card">
-      <h3 className="profitability-section-title">Categorías</h3>
-      <div className="overflow-x-auto">
-        <table className="cart-table">
+    <section className="ent-table-card profitability-table-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Categorías</h3>
+          <p>Ingreso, utilidad y contribución del período</p>
+        </div>
+      </div>
+      <div className="ent-table-scroll">
+        <table className="ent-table ent-table--caps">
           <thead>
             <tr>
               <th>Categoría</th>
-              <th>Ingreso</th>
-              <th>Utilidad</th>
-              <th>Margen</th>
-              <th>Contribución</th>
+              <th className="is-right">Ingreso</th>
+              <th className="is-right">Utilidad</th>
+              <th className="is-right">Margen</th>
+              <th className="is-right">Contribución</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.categoryId}>
-                <td className="font-medium">{row.categoryName}</td>
-                <td className="font-mono">{money(row.revenue)}</td>
-                <td className="font-mono">{money(row.grossProfit)}</td>
-                <td>{percent(row.grossMarginPercent)}</td>
-                <td>{percent(row.contributionPercent)}</td>
+                <td className="ent-cell-main">{row.categoryName}</td>
+                <td className="ent-cell-num">{money(row.revenue)}</td>
+                <td className="ent-cell-num">{money(row.grossProfit)}</td>
+                <td className="ent-cell-num">{percent(row.grossMarginPercent)}</td>
+                <td className="ent-cell-num">{percent(row.contributionPercent)}</td>
               </tr>
             ))}
           </tbody>
@@ -888,23 +956,28 @@ function CategoriesTable({ rows, money, percent }) {
 
 function SellersTable({ rows, money }) {
   return (
-    <section className="card profitability-table-card">
-      <h3 className="profitability-section-title">Vendedores / cajeros</h3>
-      <div className="overflow-x-auto">
-        <table className="cart-table">
+    <section className="ent-table-card profitability-table-card">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Vendedores / cajeros</h3>
+          <p>Ventas netas y utilidad bruta por cajero</p>
+        </div>
+      </div>
+      <div className="ent-table-scroll">
+        <table className="ent-table ent-table--caps">
           <thead>
             <tr>
               <th>Cajero</th>
-              <th>Ventas netas</th>
-              <th>Utilidad bruta</th>
+              <th className="is-right">Ventas netas</th>
+              <th className="is-right">Utilidad bruta</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.cashierId ?? row.cashierName}>
-                <td className="font-medium">{row.cashierName || 'Sin cajero'}</td>
-                <td className="font-mono">{money(row.netSales)}</td>
-                <td className="font-mono">{money(row.grossProfit)}</td>
+                <td className="ent-cell-main">{row.cashierName || 'Sin cajero'}</td>
+                <td className="ent-cell-num">{money(row.netSales)}</td>
+                <td className="ent-cell-num">{money(row.grossProfit)}</td>
               </tr>
             ))}
           </tbody>
@@ -928,39 +1001,47 @@ function AlertsPanel({ alerts, percent }) {
   };
 
   return (
-    <section className="card profitability-alerts">
-      <h3 className="profitability-section-title">Alertas de erosión de margen</h3>
-      {alerts.length === 0 ? (
-        <p className="text-muted">Sin alertas de erosión de margen en el período.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="cart-table" data-testid="alerts-table">
-            <thead>
-              <tr>
-                <th>Severidad</th>
-                <th>Alerta</th>
-                <th>Actual</th>
-                <th>Anterior</th>
-                <th>Variación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {alerts.map((alert, index) => (
-                <tr
-                  key={`${alert.code || 'alert'}-${index}`}
-                  className={`profitability-alert-row profitability-alert-${severityClass(alert.severity)}`}
-                >
-                  <td className="profitability-alert-severity">{severityLabel(alert.severity)}</td>
-                  <td className="profitability-alert-message">{alert.message}</td>
-                  <td className="font-mono">{percent(alert.currentValue)}</td>
-                  <td className="font-mono">{percent(alert.previousValue)}</td>
-                  <td className="font-mono">{percent(alert.delta)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section className="ent-card profitability-alerts">
+      <div className="ent-table-header-strip">
+        <div>
+          <h3>Alertas de erosión de margen</h3>
+          <p>Variaciones de margen detectadas frente al período anterior.</p>
         </div>
-      )}
+        {alerts.length > 0 && (
+          <span className="ent-chip is-warning">{alerts.length} alertas</span>
+        )}
+      </div>
+
+      <div className="profitability-alerts-body">
+        {alerts.length === 0 ? (
+          <p className="profitability-alerts-empty">Sin alertas de erosión de margen en el período.</p>
+        ) : (
+          <div className="profitability-alert-list" data-testid="alerts-table">
+            {alerts.map((alert, index) => {
+              const tone = severityClass(alert.severity);
+              return (
+                <article
+                  key={`${alert.code || 'alert'}-${index}`}
+                  className={`profitability-alert-card is-${tone}`}
+                >
+                  <span className="profitability-alert-icon" aria-hidden="true">
+                    <AlertTriangle size={16} />
+                  </span>
+                  <div className="profitability-alert-body">
+                    <div className="profitability-alert-head">
+                      <span className="profitability-alert-severity">{severityLabel(alert.severity)}</span>
+                      <span className="profitability-alert-message">{alert.message}</span>
+                    </div>
+                    <p className="profitability-alert-detail">
+                      {`${percent(alert.currentValue)} vs. ${percent(alert.previousValue)} (Δ ${percent(alert.delta)})`}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

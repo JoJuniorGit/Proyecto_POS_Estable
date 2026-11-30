@@ -124,12 +124,13 @@ public partial class SalesController
 
     [HttpGet("pending")]
     [Authorize(Roles = "Admin,Manager,Cashier")]
-    public async Task<ActionResult<System.Collections.Generic.IEnumerable<SaleDto>>> GetPendingSalesAsync([FromQuery] int limit = 200, [FromQuery] int offset = 0, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<System.Collections.Generic.IEnumerable<SaleDto>>> GetPendingSalesAsync([FromQuery] int limit = 200, [FromQuery] int offset = 0, [FromQuery] string? search = null, CancellationToken cancellationToken = default)
     {
         limit = System.Math.Clamp(limit, 1, 1000);
-        var pending = await _salesService.GetPendingSalesAsync(null, limit, offset, cancellationToken);
+        var pending = await _salesService.GetPendingSalesAsync(null, limit, offset, search, cancellationToken);
 
-        var totalCount = await _salesService.CountPendingSalesAsync(null, cancellationToken);
+        // S1: the total reflects the same search filter as the page.
+        var totalCount = await _salesService.CountPendingSalesAsync(null, search, cancellationToken);
         Response.Headers.Append("X-Total-Count", totalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return Ok(pending);
     }

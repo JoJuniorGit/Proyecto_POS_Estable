@@ -649,26 +649,24 @@ public partial class SalesService
         return MapToDto(updatedSale);
     }
 
-    public async Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, System.Threading.CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, System.Threading.CancellationToken cancellationToken = default)
     {
         // 8.7-B6: los GET no escriben. El recálculo masivo de OnHold ocurre en el POST de tasa
         // (ExchangeRateController → RecalculateOnHoldSalesAsync) e invalida/redifunde por SignalR.
         // 8.9-B2: el filtro por cajero es opcional; el listado compartido multiterminal consulta con cashierId null.
         // 8.2-M9: tope de la cola (default 200, max 1000 en el controlador) — acota memoria/CPU.
         // 8.14-N1: paginación real por offset (los clientes pueden pedir más páginas).
+        // S1: search runs server-side over the whole dataset (id, name and cedula/RIF).
         if (limit <= 0) limit = 200;
         if (offset < 0) offset = 0;
 
-        var sales = await _context.Sales
-            .AsNoTracking()
+        var sales = await BuildPendingSalesQuery(cashierId, search)
             .AsSplitQuery()
             .Include(s => s.Customer)
             .Include(s => s.Items)
             .Include(s => s.Payments)
                 .ThenInclude(p => p.PaymentMethod)
             .Include(s => s.Cashier)
-            .Where(s => s.Status == SaleStatus.OnHold)
-            .Where(s => !cashierId.HasValue || s.CashierId == cashierId.Value)
             .OrderByDescending(s => s.Date)
             .Skip(offset)
             .Take(limit)
@@ -679,12 +677,65 @@ public partial class SalesService
         return sales.Select(s => MapToDto(s));
     }
 
-    public async Task<int> CountPendingSalesAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default)
+    public async Task<int> CountPendingSalesAsync(int? cashierId = null, string? search = null, System.Threading.CancellationToken cancellationToken = default)
     {
-        return await _context.Sales
+        return await BuildPendingSalesQuery(cashierId, search)
+            .CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// S1: single Pedidos Guardados filter shared by list and count, so X-Total-Count always
+    /// describes exactly what the paged query returns.
+    /// </summary>
+    private IQueryable<Sale> BuildPendingSalesQuery(int? cashierId, string? search)
+    {
+        var query = _context.Sales
             .AsNoTracking()
-            .CountAsync(s => s.Status == SaleStatus.OnHold
-                && (!cashierId.HasValue || s.CashierId == cashierId.Value), cancellationToken);
+            .Where(s => s.Status == SaleStatus.OnHold);
+
+        if (cashierId.HasValue)
+        {
+            query = query.Where(s => s.CashierId == cashierId.Value);
+        }
+
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return query;
+        }
+
+        var term = search.Trim();
+        bool isNumericTerm = int.TryParse(term, out var saleIdMatch);
+        var loweredTerm = term.ToLower();
+
+        // Npgsql keeps ILIKE (pg_trgm); InMemory/SQLite cannot translate it, so the test
+        // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
+        if (_context.Database.IsNpgsql())
+        {
+            var pattern = ToPendingSalesLikePattern(term);
+            return query.Where(s =>
+                (isNumericTerm && s.Id == saleIdMatch)
+                || (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+                || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern)));
+        }
+
+        return query.Where(s =>
+            (isNumericTerm && s.Id == saleIdMatch)
+            || (s.CustomerName != null && s.CustomerName.ToLower().Contains(loweredTerm))
+            || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(loweredTerm))
+            || (s.Customer != null && s.Customer.Name.ToLower().Contains(loweredTerm))
+            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(loweredTerm)));
+    }
+
+    // "%term%" pattern with LIKE wildcards escaped (same criterion as SalesHistoryService).
+    private static string ToPendingSalesLikePattern(string term)
+    {
+        var escaped = term
+            .Replace("\\", "\\\\")
+            .Replace("%", "\\%")
+            .Replace("_", "\\_");
+        return $"%{escaped}%";
     }
 
 

@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { resolveBaseUrl, setCustomBaseUrl, apiFetch, api } from './api.js';
+import { resolveBaseUrl, setCustomBaseUrl, apiFetch, api, resolvePaginationState } from './api.js';
 
 describe('api.js resolveBaseUrl & setCustomBaseUrl', () => {
   let originalWindow;
@@ -364,6 +364,80 @@ describe('apiFetch ProblemDetails and validation error extraction', () => {
     assert.ok(capturedSignal, 'signal should be a combined AbortSignal');
     assert.strictEqual(totalCount, 42);
     assert.deepStrictEqual(data, [{ id: 1 }]);
+  });
+});
+
+describe('api.js server pagination helpers', () => {
+  let originalFetch;
+
+  afterEach(() => {
+    if (originalFetch) global.fetch = originalFetch;
+    originalFetch = undefined;
+  });
+
+  function mockMetaResponse(payload, headerValues) {
+    originalFetch = global.fetch;
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name) => {
+          const key = name.toLowerCase();
+          if (key === 'content-type') return 'application/json';
+          return headerValues[key] ?? null;
+        }
+      },
+      text: async () => JSON.stringify(payload),
+      json: async () => payload
+    });
+  }
+
+  it('11. getWithMeta exposes pickup status chip counts from response headers', async () => {
+    mockMetaResponse([{ saleId: 1 }], {
+      'x-total-count': '7',
+      'x-not-picked-count': '4',
+      'x-partial-count': '3'
+    });
+
+    const meta = await api.getWithMeta('/api/sales/pending-pickups?limit=25&offset=0');
+
+    assert.deepStrictEqual(meta, {
+      data: [{ saleId: 1 }],
+      totalCount: 7,
+      notPickedCount: 4,
+      partialCount: 3
+    });
+  });
+
+  it('12. getWithMeta defaults missing pickup count headers to zero', async () => {
+    mockMetaResponse([], { 'x-total-count': '0' });
+
+    const meta = await api.getWithMeta('/api/sales/pending-pickups?limit=25&offset=0');
+
+    assert.deepStrictEqual(meta, {
+      data: [],
+      totalCount: 0,
+      notPickedCount: 0,
+      partialCount: 0
+    });
+  });
+
+  it('13. resolvePaginationState derives total pages and clamps out-of-range pages', () => {
+    assert.deepStrictEqual(resolvePaginationState(51, 1, 25), {
+      totalCount: 51,
+      totalPages: 3,
+      currentPage: 1
+    });
+    assert.deepStrictEqual(resolvePaginationState(51, 9, 25), {
+      totalCount: 51,
+      totalPages: 3,
+      currentPage: 3
+    });
+    assert.deepStrictEqual(resolvePaginationState(0, 4, 25), {
+      totalCount: 0,
+      totalPages: 1,
+      currentPage: 1
+    });
   });
 });
 

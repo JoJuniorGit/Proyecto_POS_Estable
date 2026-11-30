@@ -135,6 +135,11 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
 
     public int PageSize => 25;
 
+    [ObservableProperty]
+    private string _targetPageInput = "1";
+
+    public ObservableCollection<PageNumberItem> PageNumbers { get; } = new();
+
     // POS-UI-842: la grilla garantiza 8 filas visibles y suma 2.5 filas cuando la pagina
     // contiene mas movimientos. El XAML consume estos mismos valores para no duplicarlos.
     private const double MovementGridRowHeightValue = 48d;
@@ -185,10 +190,14 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
     public bool HasActiveFilter => !string.IsNullOrWhiteSpace(SearchText) || MovementTypeFilter != CashMovementTypeFilter.All;
 
     public int TotalPhysicalTransactions => _filteredPhysicalTransactions.Count;
+    public int TotalCount => TotalPhysicalTransactions;
+    public int VisibleCount => OrderedTransactions.Count;
     public int TotalPages => Math.Max(1, (int)Math.Ceiling((double)TotalPhysicalTransactions / PageSize));
 
+    public bool CanGoFirst => CurrentPage > 1 && TotalPages > 1;
     public bool CanGoPrevious => CurrentPage > 1;
     public bool CanGoNext => CurrentPage < TotalPages;
+    public bool CanGoLast => CurrentPage < TotalPages && TotalPages > 1;
 
     public string PaginationSummary => TotalPhysicalTransactions == 0
         ? (HasActiveFilter ? "No hay movimientos para el filtro aplicado" : "No hay movimientos registrados")
@@ -507,6 +516,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
 
     private void UpdatePaginatedTransactions()
     {
+        CurrentPage = PaginationSupport.ClampPage(CurrentPage, TotalPages);
+
         OrderedTransactions.Clear();
         var pageItems = _filteredPhysicalTransactions
             .Skip((CurrentPage - 1) * PageSize)
@@ -516,16 +527,25 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             OrderedTransactions.Add(tx);
         }
 
+        PaginationSupport.UpdatePageNumbers(PageNumbers, CurrentPage, TotalPages);
+        TargetPageInput = CurrentPage.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         OnPropertyChanged(nameof(TotalPhysicalTransactions));
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(VisibleCount));
         OnPropertyChanged(nameof(TotalPages));
+        OnPropertyChanged(nameof(CanGoFirst));
         OnPropertyChanged(nameof(CanGoPrevious));
         OnPropertyChanged(nameof(CanGoNext));
+        OnPropertyChanged(nameof(CanGoLast));
         OnPropertyChanged(nameof(HasActiveFilter));
         OnPropertyChanged(nameof(MovementsGridMinHeight));
         OnPropertyChanged(nameof(PaginationSummary));
         OnPropertyChanged(nameof(CurrentPageDisplay));
+        FirstPageCommand.NotifyCanExecuteChanged();
         PreviousPageCommand.NotifyCanExecuteChanged();
         NextPageCommand.NotifyCanExecuteChanged();
+        LastPageCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>
@@ -583,6 +603,14 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleRecentIncomes() => IsRecentIncomesExpanded = !IsRecentIncomesExpanded;
 
+    [RelayCommand(CanExecute = nameof(CanGoFirst))]
+    private void FirstPage()
+    {
+        if (!CanGoFirst) return;
+        CurrentPage = 1;
+        UpdatePaginatedTransactions();
+    }
+
     [RelayCommand(CanExecute = nameof(CanGoPrevious))]
     private void PreviousPage()
     {
@@ -601,6 +629,36 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             CurrentPage++;
             UpdatePaginatedTransactions();
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoLast))]
+    private void LastPage()
+    {
+        if (!CanGoLast) return;
+        CurrentPage = TotalPages;
+        UpdatePaginatedTransactions();
+    }
+
+    [RelayCommand]
+    private void GoToPage(int page)
+    {
+        int clamped = PaginationSupport.ClampPage(page, TotalPages);
+        if (clamped == CurrentPage) return;
+        CurrentPage = clamped;
+        UpdatePaginatedTransactions();
+    }
+
+    [RelayCommand]
+    private void SubmitGoToPage()
+    {
+        if (int.TryParse(TargetPageInput?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int target))
+        {
+            CurrentPage = PaginationSupport.ClampPage(target, TotalPages);
+            UpdatePaginatedTransactions();
+            return;
+        }
+
+        TargetPageInput = CurrentPage.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
 

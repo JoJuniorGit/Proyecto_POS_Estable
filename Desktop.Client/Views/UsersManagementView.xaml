@@ -28,13 +28,7 @@
             <Setter Property="Padding" Value="0"/>
         </Style>
 
-        <Style x:Key="TableFooterStyle" TargetType="Border">
-            <Setter Property="Background" Value="#FAFAFA"/>
-            <Setter Property="BorderBrush" Value="#F1F5F9"/>
-            <Setter Property="BorderThickness" Value="0,1,0,0"/>
-            <Setter Property="CornerRadius" Value="0,0,12,12"/>
-            <Setter Property="Padding" Value="16,10"/>
-        </Style>
+        <Style x:Key="TableFooterStyle" TargetType="Border" BasedOn="{StaticResource EnterprisePaginationFooterStyle}"/>
 
         <Style x:Key="HeaderIconButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="#FFFFFF"/>
@@ -66,7 +60,7 @@
 
         <Style x:Key="SegmentButtonBaseStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Foreground" Value="#334155"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="14,8"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -134,192 +128,24 @@
         </Style>
 
         <Style x:Key="TabCountTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Foreground" Value="#1E293B"/>
             <Setter Property="FontSize" Value="10.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
 
-        <Style x:Key="PrimaryActionButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#6D28D9"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="Padding" Value="16,0"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="PrimaryBorder" Background="{TemplateBinding Background}"
-                                CornerRadius="8" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#5B21B6"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#4C1D95"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#E2E8F0"/>
-                                <Setter Property="Foreground" Value="#94A3B8"/>
-                                <Setter Property="Cursor" Value="Arrow"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="PrimaryActionButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"/>
 
-        <Style x:Key="SecondaryActionButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#334155"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="SecondaryBorder" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="SecondaryBorder" Property="Opacity" Value="0.6"/>
-                                <Setter Property="Cursor" Value="Arrow"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="SecondaryActionButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseSecondaryButtonStyle}"/>
 
-        <Style x:Key="SearchFrameStyle" TargetType="Border">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                    <Setter Property="BorderBrush" Value="#6D28D9"/>
-                    <Setter Property="BorderThickness" Value="1.5"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="SearchFrameStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseSearchFrameStyle}"/>
 
-        <Style x:Key="SearchTextBoxStyle" TargetType="TextBox">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="36,0,32,0"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="#0F172A"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Height" Value="38"/>
-        </Style>
+        <Style x:Key="SearchTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource EnterpriseSearchTextBoxStyle}"/>
 
-        <Style x:Key="FilterComboBoxItemStyle" TargetType="ComboBoxItem">
-            <Setter Property="Padding" Value="10,7"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#334155"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Style.Triggers>
-                <Trigger Property="IsHighlighted" Value="True">
-                    <Setter Property="Background" Value="#EDE9FE"/>
-                    <Setter Property="Foreground" Value="#5B21B6"/>
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#EDE9FE"/>
-                    <Setter Property="Foreground" Value="#5B21B6"/>
-                    <Setter Property="FontWeight" Value="SemiBold"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="FilterComboBoxItemStyle" TargetType="ComboBoxItem" BasedOn="{StaticResource EnterpriseComboBoxItemStyle}"/>
 
-        <Style x:Key="FilterComboBoxStyle" TargetType="ComboBox">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#334155"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="ItemContainerStyle" Value="{StaticResource FilterComboBoxItemStyle}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8" SnapsToDevicePixels="True">
-                            <Grid>
-                                <ContentPresenter Margin="10,0,28,0" VerticalAlignment="Center"
-                                                  IsHitTestVisible="False"
-                                                  Content="{TemplateBinding SelectionBoxItem}"
-                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                  ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
-                                <materialDesign:PackIcon Kind="ChevronDown" Width="16" Height="16"
-                                                         Foreground="#64748B"
-                                                         HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                         Margin="0,0,9,0" IsHitTestVisible="False"/>
-                                <ToggleButton Focusable="False" ClickMode="Press" Background="Transparent"
-                                              BorderThickness="0"
-                                              IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border Background="Transparent"/>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
-                                <Popup IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                       Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
-                                            CornerRadius="8" Margin="0,4,0,0" MaxHeight="240" MinWidth="150">
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                            <StackPanel IsItemsHost="True"/>
-                                        </ScrollViewer>
-                                    </Border>
-                                </Popup>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter Property="BorderBrush" Value="#6D28D9"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.65"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="FilterComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource EnterpriseComboBoxStyle}"/>
 
-        <Style x:Key="EnterpriseColumnHeaderStyle" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontSize" Value="10.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="BorderBrush" Value="#F1F5F9"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="EnterpriseColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
         <Style x:Key="EnterpriseCellTextStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12.5"/>
@@ -340,178 +166,23 @@
             <Setter Property="Foreground" Value="#0F172A"/>
         </Style>
 
-        <Style x:Key="EnterpriseRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource MaterialDesignDataGridRow}">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="Foreground" Value="#0F172A"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#F8FAFC"/>
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#F5F3FF"/>
-                    <Setter Property="BorderBrush" Value="#6D28D9"/>
-                    <Setter Property="BorderThickness" Value="3,0,0,0"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="EnterpriseRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
-        <Style x:Key="EnterpriseCellStyle" TargetType="DataGridCell">
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="EnterpriseCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}"/>
 
-        <Style x:Key="ThinScrollBarStyle" TargetType="ScrollBar">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="MinWidth" Value="6"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ScrollBar">
-                        <Grid Background="{TemplateBinding Background}">
-                            <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}"
-                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                  Opacity="0" Focusable="False" IsTabStop="False"/>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb MinHeight="24">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="ThumbBorder" Background="#CBD5E1"
-                                                        CornerRadius="3" Width="6"/>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="#94A3B8"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}"
-                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                  Opacity="0" Focusable="False" IsTabStop="False"/>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="Orientation" Value="Horizontal">
-                    <Setter Property="Width" Value="Auto"/>
-                    <Setter Property="MinWidth" Value="0"/>
-                    <Setter Property="Height" Value="6"/>
-                    <Setter Property="MinHeight" Value="6"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ScrollBar">
-                                <Grid Background="{TemplateBinding Background}">
-                                    <Track x:Name="PART_Track" Orientation="Horizontal">
-                                        <Track.DecreaseRepeatButton>
-                                            <RepeatButton Command="{x:Static ScrollBar.PageLeftCommand}"
-                                                          CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                          Opacity="0" Focusable="False" IsTabStop="False"/>
-                                        </Track.DecreaseRepeatButton>
-                                        <Track.Thumb>
-                                            <Thumb MinWidth="24">
-                                                <Thumb.Template>
-                                                    <ControlTemplate TargetType="Thumb">
-                                                        <Border x:Name="HorizontalThumbBorder" Background="#CBD5E1"
-                                                                CornerRadius="3" Height="6"/>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="HorizontalThumbBorder" Property="Background" Value="#94A3B8"/>
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Thumb.Template>
-                                            </Thumb>
-                                        </Track.Thumb>
-                                        <Track.IncreaseRepeatButton>
-                                            <RepeatButton Command="{x:Static ScrollBar.PageRightCommand}"
-                                                          CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                          Opacity="0" Focusable="False" IsTabStop="False"/>
-                                        </Track.IncreaseRepeatButton>
-                                    </Track>
-                                </Grid>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="ThinScrollBarStyle" TargetType="ScrollBar" BasedOn="{StaticResource EnterpriseThinScrollBarStyle}"/>
 
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBarStyle}"/>
 
-        <Style x:Key="PaginationNumberButtonStyle" TargetType="Button"
-               BasedOn="{StaticResource MaterialDesignFlatButton}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="MinWidth" Value="32"/>
-            <Setter Property="Padding" Value="6,0"/>
-            <Setter Property="Margin" Value="2,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="#475569"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="materialDesign:ButtonAssist.CornerRadius" Value="6"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsActive}" Value="True">
-                    <Setter Property="Background" Value="#6D28D9"/>
-                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                    <Setter Property="FontWeight" Value="Bold"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="PaginationNumberButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePagerNumberButtonStyle}"/>
 
-        <Style x:Key="PaginationTextBoxFrameStyle" TargetType="Border">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Width" Value="52"/>
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                    <Setter Property="Background" Value="#FFFFFF"/>
-                    <Setter Property="BorderBrush" Value="#6D28D9"/>
-                    <Setter Property="BorderThickness" Value="1.5"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="PaginationTextBoxFrameStyle" TargetType="Border"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
 
-        <Style x:Key="PaginationTextBoxStyle" TargetType="TextBox">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="2,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Foreground" Value="#0F172A"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="PaginationTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource EnterpriseGoToPageTextBoxStyle}"/>
 
-        <Style x:Key="PaginationIconButtonStyle" TargetType="Button"
-               BasedOn="{StaticResource SecondaryActionButtonStyle}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Width" Value="32"/>
-            <Setter Property="Padding" Value="0"/>
-        </Style>
+        <Style x:Key="PaginationIconButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePagerButtonStyle}"/>
 
-        <Style x:Key="PaginationGoButtonStyle" TargetType="Button"
-               BasedOn="{StaticResource PrimaryActionButtonStyle}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Padding" Value="0"/>
-        </Style>
+        <Style x:Key="PaginationGoButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePagerGoButtonStyle}"/>
     </UserControl.Resources>
 
     <Grid>
@@ -530,7 +201,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="42" Height="42" CornerRadius="10" Background="#EDE9FE" VerticalAlignment="Center">
+                    <Border Style="{StaticResource EnterpriseViewBadgeStyle}">
                         <materialDesign:PackIcon Kind="AccountGroup" Width="22" Height="22" Foreground="#6D28D9"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
@@ -539,7 +210,7 @@
                                    AutomationProperties.AutomationId="UsersManagement_Title"
                                    FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                         <TextBlock Text="Administra accesos, roles del personal y el directorio comercial de clientes."
-                                   FontSize="13" Foreground="#64748B" Margin="0,3,0,0"/>
+                                   Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -582,7 +253,7 @@
                         </StackPanel>
                     </Button>
 
-                    <Button Style="{StaticResource SidebarMenuButtonStyle}"/>
+                    <Button Style="{StaticResource EnterpriseHeaderMenuButtonStyle}"/>
                 </StackPanel>
             </Grid>
 
@@ -852,7 +523,7 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTemplateColumn Header="ACCIONES" Width="120" HeaderStyle="{StaticResource EnterpriseColumnHeaderStyle}">
+                                        <DataGridTemplateColumn Header="ACCIONES" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Button Command="{Binding DataContext.OpenEditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -875,9 +546,9 @@
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                             Visibility="{Binding Users.Count, Converter={StaticResource CollectionEmptyToVis}}">
                                     <materialDesign:PackIcon Kind="AccountSearchOutline" Width="34" Height="34"
-                                                             Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                                                             Foreground="#64748B" HorizontalAlignment="Center"/>
                                     <TextBlock Text="No se encontraron resultados para tu búsqueda."
-                                               FontSize="13" Foreground="#64748B" Margin="0,10,0,8" HorizontalAlignment="Center"/>
+                                               Style="{StaticResource EnterpriseEmptyStateTitleStyle}" Margin="0,10,0,8"/>
                                     <Button Content="Limpiar filtros" Command="{Binding ClearUserFiltersCommand}"
                                             Style="{StaticResource SecondaryActionButtonStyle}" Height="32"
                                             HorizontalAlignment="Center" IsHitTestVisible="True"/>
@@ -1150,7 +821,7 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTemplateColumn Header="ACCIONES" Width="120">
+                                        <DataGridTemplateColumn Header="ACCIONES" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Button Command="{Binding DataContext.OpenEditCustomerCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
@@ -1173,9 +844,9 @@
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                             Visibility="{Binding Customers.Count, Converter={StaticResource CollectionEmptyToVis}}">
                                     <materialDesign:PackIcon Kind="AccountSearchOutline" Width="34" Height="34"
-                                                             Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                                                             Foreground="#64748B" HorizontalAlignment="Center"/>
                                     <TextBlock Text="No se encontraron resultados para tu búsqueda."
-                                               FontSize="13" Foreground="#64748B" Margin="0,10,0,8" HorizontalAlignment="Center"/>
+                                               Style="{StaticResource EnterpriseEmptyStateTitleStyle}" Margin="0,10,0,8"/>
                                     <Button Content="Limpiar filtros" Command="{Binding ClearCustomerFiltersCommand}"
                                             Style="{StaticResource SecondaryActionButtonStyle}" Height="32"
                                             HorizontalAlignment="Center" IsHitTestVisible="True"/>

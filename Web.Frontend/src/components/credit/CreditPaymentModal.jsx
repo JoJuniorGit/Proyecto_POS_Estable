@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditReceivables, registerCreditPayment } from '../../services/creditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
@@ -13,7 +13,8 @@ import {
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { formatNumberEs } from '../../utils/formatters';
+import { AlertCircle, Banknote, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el abono CxC. La deuda se
@@ -30,15 +31,22 @@ export function resolveCreditPaymentCurrencyLabels(profile) {
 }
 
 /**
- * 8.187-T5 (S3/S6): modal de abono CxC del POS web. El operador captura el monto en la moneda
- * primaria del perfil (la deuda está denominada en ella) y, en `Dual`, ve la equivalencia
+ * 8.187-T5 (S3/S6): modal de abono CxC del POS web con paridad 1:1 con WPF.
+ * El operador captura el monto en la moneda primaria del perfil y, en `Dual`, ve la equivalencia
  * informativa en la moneda local a la tasa del día; el servidor congela la tasa del cobro y
  * calcula el FX realizado. La imputación es FIFO de cartera por defecto o explícita por factura.
- * Solo el efectivo ingresa a la gaveta (lo resuelve el server).
  */
-export default function CreditPaymentModal({ isOpen, onClose, customerId, customerName, todayRate = 0, onSuccess }) {
+export default function CreditPaymentModal({
+  isOpen,
+  onClose,
+  customerId,
+  customerName,
+  customerDocument = '',
+  todayRate = 0,
+  onSuccess,
+}) {
   const uid = useId();
-  const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { profile: monetaryProfile, primaryCurrencySymbol, formatPrimary, formatSecondary } = useMonetaryProfile();
   const { isDual, primaryLabel, localLabel } = resolveCreditPaymentCurrencyLabels(monetaryProfile);
   const [invoices, setInvoices] = useState([]);
   const [methods, setMethods] = useState([]);
@@ -51,6 +59,7 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
   const [selectedIds, setSelectedIds] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const hasPrefilledRef = useRef(false);
 
   const loadData = useCallback(async (id) => {
     setIsLoading(true);
@@ -60,8 +69,16 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
         getCreditReceivables({ customerId: id }),
         getActivePaymentMethods(),
       ]);
-      setInvoices((book?.items || []).filter((item) => isReceivableOpen(item)));
+      const openInvoices = (book?.items || []).filter((item) => isReceivableOpen(item));
+      setInvoices(openInvoices);
       setMethods(activeMethods || []);
+      if (!hasPrefilledRef.current) {
+        const total = openInvoices.reduce((acc, item) => acc + Number(item.balanceUSD || 0), 0);
+        if (total > 0) {
+          setAmountText(total.toFixed(2));
+        }
+        hasPrefilledRef.current = true;
+      }
     } catch (err) {
       setInvoices([]);
       setMethods([]);
@@ -73,6 +90,7 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
 
   useEffect(() => {
     if (!isOpen) return;
+    hasPrefilledRef.current = false;
     setAmountText('');
     setMethodId('');
     setReference('');
@@ -111,6 +129,15 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
     totalOpenUSD,
   });
 
+  const remainingUSD = creditPaymentRemaining(totalOpenUSD, amountUSD);
+  const maxAllowedUSD = isExplicitAllocation ? selectedTotalUSD : totalOpenUSD;
+  const exceedsBalance = amountUSD > maxAllowedUSD + 0.01 && maxAllowedUSD > 0;
+  const isSettled = !exceedsBalance && totalOpenUSD > 0 && remainingUSD <= 0.005 && amountUSD > 0;
+
+  const totalOpenLocal = receivableBsSProyeccion(totalOpenUSD, todayRate);
+  const amountLocal = receivableBsSProyeccion(amountUSD, todayRate);
+  const remainingLocal = receivableBsSProyeccion(remainingUSD, todayRate);
+
   const toggleInvoice = (receivableId) => {
     setSubmitError(null);
     setSelectedIds((prev) => (prev.includes(receivableId)
@@ -136,7 +163,6 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
         referenceNumber: reference.trim() || null,
         receivableIds: isExplicitAllocation ? selectedIds : [],
       });
-      // El padre refresca la cartera y muestra el acuse con la descarga del comprobante.
       onSuccess?.(result);
     } catch (err) {
       setSubmitError(err?.message || 'No se pudo registrar el abono.');
@@ -145,191 +171,327 @@ export default function CreditPaymentModal({ isOpen, onClose, customerId, custom
     }
   };
 
+  let remainingToneClass = 'is-partial';
+  if (exceedsBalance) remainingToneClass = 'is-excess';
+  else if (isSettled) remainingToneClass = 'is-settled';
+
+  const bannerMessage = submitError || validationMessage;
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar Abono CxC" maxWidth="560px">
-      <div className="credit-modal-section">
-        <p className="text-muted mb-2">
-          Cliente: <strong>{customerName || 'Cliente'}</strong> · Saldo pendiente:{' '}
-          <strong>{formatPrimary(totalOpenUSD)}</strong>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Registrar Abono CxC"
+      maxWidth="660px"
+      hideHeader
+      className="cxc-pay-modal"
+    >
+      {/* BANDA 1: CABECERA */}
+      <div className="cxc-pay-header">
+        <div className="cxc-pay-header-top">
+          <div className="cxc-pay-title-group">
+            <span className="cxc-pay-badge" aria-hidden="true">
+              <Banknote size={20} />
+            </span>
+            <h2 className="cxc-pay-title">Registrar Abono CxC</h2>
+          </div>
+          <button
+            type="button"
+            className="cxc-pay-close-btn"
+            onClick={onClose}
+            aria-label="Cerrar"
+            title="Cerrar (Esc)"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <p className="cxc-pay-subtitle">
+          <strong>{customerName || 'Cliente'}</strong>
+          {customerDocument ? ` · ${customerDocument}` : ''}
           {isDual && todayRate > 0 && (
-            <span className="text-muted"> (Tasa del día: {formatSecondary(todayRate)})</span>
+            <>
+              <span className="cxc-pay-sub-sep" aria-hidden="true">|</span>
+              <span>
+                Tasa del día: 1 {primaryLabel} = {formatNumberEs(todayRate)} {localLabel}
+              </span>
+            </>
           )}
         </p>
       </div>
 
-      {loadError && (
-        <div className="alert alert-danger credit-modal-message" role="alert">
-          <AlertCircle size={16} /> {loadError}
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => customerId && loadData(customerId)}
-          >
-            Reintentar
-          </button>
-        </div>
-      )}
-
-      {isLoading ? (
-        <p className="credit-state" role="status">
-          <Loader2 size={18} className="animate-spin" /> Cargando facturas del cliente...
-        </p>
-      ) : (
-        <>
-          <div className="credit-modal-section form-group">
-            <label htmlFor={`${uid}-amount`}>Monto del abono ({primaryLabel})</label>
-            <input
-              id={`${uid}-amount`}
-              type="text"
-              inputMode="decimal"
-              className="form-control"
-              placeholder="0.00"
-              value={amountText}
-              onChange={(e) => {
-                setAmountText(e.target.value);
-                setSubmitError(null);
-              }}
-              onFocus={(e) => e.target.select()}
-              disabled={isProcessing}
-            />
-          </div>
-
-          <div className="credit-amount-preview credit-modal-section">
-            {isDual && (
-              <div className="credit-amount-preview-row">
-                <span>Equivalente {localLabel} (tasa del día, informativo):</span>
-                <strong>{formatSecondary(receivableBsSProyeccion(amountUSD, todayRate))}</strong>
-              </div>
-            )}
-            <div className="credit-amount-preview-row">
-              <span>Saldo resultante del cliente:</span>
-              <strong>{formatPrimary(creditPaymentRemaining(totalOpenUSD, amountUSD))}</strong>
-            </div>
-          </div>
-
-          <div className="credit-modal-section form-group">
-            <label htmlFor={`${uid}-method`}>Método de pago</label>
-            <select
-              id={`${uid}-method`}
-              className="form-select"
-              value={methodId}
-              onChange={(e) => {
-                setMethodId(e.target.value);
-                setSubmitError(null);
-              }}
-              disabled={isProcessing || methods.length === 0}
+      {/* BANDA 2: CUERPO */}
+      <div className="cxc-pay-body">
+        {loadError && (
+          <div className="cxc-pay-error-banner" role="alert">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>{loadError}</span>
+            <button
+              type="button"
+              className="ent-btn ent-btn-secondary ent-btn-sm"
+              onClick={() => customerId && loadData(customerId)}
             >
-              <option value="">Seleccione...</option>
-              {methods.map((method) => (
-                <option key={method.id} value={method.id}>
-                  {method.name}{method.isCash ? ' (Efectivo)' : ''}
-                </option>
-              ))}
-            </select>
+              Reintentar
+            </button>
           </div>
+        )}
 
-          {selectedMethod?.requiresReference && (
-            <div className="credit-modal-section form-group">
-              <label htmlFor={`${uid}-reference`}>Número de referencia *</label>
-              <input
-                id={`${uid}-reference`}
-                type="text"
-                className="form-control"
-                value={reference}
-                onChange={(e) => {
-                  setReference(e.target.value);
-                  setSubmitError(null);
-                }}
-                disabled={isProcessing}
-              />
-            </div>
-          )}
+        {isLoading ? (
+          <p className="credit-state" role="status">
+            <Loader2 size={18} className="animate-spin" /> Cargando facturas del cliente...
+          </p>
+        ) : (
+          <>
+            {/* BANDA 2A: BARRA KPI 3 CELDAS */}
+            <div className="cxc-pay-kpi-grid">
+              <div className="cxc-pay-kpi-cell">
+                <span className="cxc-pay-kpi-label">SALDO PENDIENTE</span>
+                <span className="cxc-pay-kpi-primary">
+                  {isDual ? formatSecondary(totalOpenLocal) : formatPrimary(totalOpenUSD)}
+                </span>
+                {isDual && (
+                  <span className="cxc-pay-kpi-secondary">{formatPrimary(totalOpenUSD)}</span>
+                )}
+              </div>
 
-          <div className="credit-modal-section">
-            <h4>Imputación del abono</h4>
-            <div className="credit-profile-status-buttons" role="radiogroup" aria-label="Modo de imputación">
-              <button
-                type="button"
-                className={`btn ${allocationMode === 'fifo' ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => setAllocationMode('fifo')}
-                aria-pressed={allocationMode === 'fifo'}
-                disabled={isProcessing}
+              <div className="cxc-pay-kpi-cell">
+                <span className="cxc-pay-kpi-label">ABONO A REGISTRAR</span>
+                <span className={`cxc-pay-kpi-primary${amountUSD > 0 ? ' is-positive' : ' is-muted'}`}>
+                  {isDual ? formatSecondary(amountLocal) : formatPrimary(amountUSD)}
+                </span>
+                {isDual && (
+                  <span className="cxc-pay-kpi-secondary">{formatPrimary(amountUSD)}</span>
+                )}
+              </div>
+
+              <div
+                className={`cxc-pay-kpi-cell cxc-pay-kpi-remaining ${remainingToneClass}`}
+                aria-label="Saldo resultante del cliente"
               >
-                FIFO (más antigua primero)
-              </button>
-              <button
-                type="button"
-                className={`btn ${allocationMode === 'explicit' ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => setAllocationMode('explicit')}
-                aria-pressed={allocationMode === 'explicit'}
-                disabled={isProcessing}
-              >
-                Facturas específicas
-              </button>
+                <span className="cxc-pay-kpi-label">SALDO RESTANTE</span>
+                <div className="cxc-pay-kpi-rem-row">
+                  <span className="cxc-pay-kpi-primary">
+                    {isDual ? formatSecondary(remainingLocal) : formatPrimary(remainingUSD)}
+                  </span>
+                  {isSettled && (
+                    <span className="cxc-pay-settled-tag">
+                      <CheckCircle2 size={13} aria-hidden="true" /> Saldado
+                    </span>
+                  )}
+                </div>
+                {isDual && (
+                  <span className="cxc-pay-kpi-secondary">{formatPrimary(remainingUSD)}</span>
+                )}
+              </div>
             </div>
-          </div>
 
-          {isExplicitAllocation && (
-            <div className="credit-modal-section">
+            {/* BANDA 2B: IMPUTACIÓN DEL ABONO */}
+            <div className="cxc-pay-allocation-row">
+              <span className="cxc-pay-allocation-label">Imputación del abono</span>
+              <div className="cxc-pay-segmented" role="radiogroup" aria-label="Modo de imputación">
+                <button
+                  type="button"
+                  className={`cxc-pay-seg-btn${allocationMode === 'fifo' ? ' is-active' : ''}`}
+                  onClick={() => setAllocationMode('fifo')}
+                  aria-pressed={allocationMode === 'fifo'}
+                  disabled={isProcessing}
+                >
+                  FIFO (más antigua primero)
+                </button>
+                <button
+                  type="button"
+                  className={`cxc-pay-seg-btn${allocationMode === 'explicit' ? ' is-active' : ''}`}
+                  onClick={() => setAllocationMode('explicit')}
+                  aria-pressed={allocationMode === 'explicit'}
+                  disabled={isProcessing}
+                >
+                  Factura específica
+                </button>
+              </div>
+            </div>
+
+            {/* BANDA 2C: TARJETA DATOS DEL ABONO */}
+            <section className="cxc-pay-card">
+              <div className="cxc-pay-card-head">
+                <h3 className="cxc-pay-card-title">Datos del abono</h3>
+                {isDual && (
+                  <span className="cxc-pay-live-conv">
+                    Equivalente {localLabel}: <strong>≈ {formatSecondary(amountLocal)}</strong>
+                  </span>
+                )}
+              </div>
+
+              <div className="cxc-pay-form-grid">
+                <div className="cxc-pay-field">
+                  <label className="cxc-pay-field-label" htmlFor={`${uid}-method`}>
+                    Método de pago
+                  </label>
+                  <select
+                    id={`${uid}-method`}
+                    className="cxc-pay-select"
+                    value={methodId}
+                    onChange={(e) => {
+                      setMethodId(e.target.value);
+                      setSubmitError(null);
+                    }}
+                    disabled={isProcessing || methods.length === 0}
+                  >
+                    <option value="">Seleccione método de pago</option>
+                    {methods.map((method) => (
+                      <option key={method.id} value={method.id}>
+                        {method.name}{method.isCash ? ' (Efectivo)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="cxc-pay-field">
+                  <label className="cxc-pay-field-label" htmlFor={`${uid}-amount`}>
+                    Monto del abono ({primaryLabel})
+                  </label>
+                  <div className="cxc-pay-amount-wrap">
+                    <span className="cxc-pay-amount-prefix" aria-hidden="true">
+                      {primaryCurrencySymbol || primaryLabel}
+                    </span>
+                    <input
+                      id={`${uid}-amount`}
+                      type="text"
+                      inputMode="decimal"
+                      className="cxc-pay-amount-input"
+                      placeholder="0.00"
+                      value={amountText}
+                      onChange={(e) => {
+                        setAmountText(e.target.value);
+                        setSubmitError(null);
+                      }}
+                      onFocus={(e) => e.target.select()}
+                      disabled={isProcessing}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="cxc-pay-field cxc-pay-ref-field">
+                <label className="cxc-pay-field-label" htmlFor={`${uid}-reference`}>
+                  Referencia / comprobante {selectedMethod?.requiresReference ? '*' : '(opcional)'}
+                </label>
+                <input
+                  id={`${uid}-reference`}
+                  type="text"
+                  className="cxc-pay-input"
+                  placeholder={selectedMethod?.requiresReference ? 'Ingrese el N° de referencia requerido' : 'Ej: transferencia, recibo o nota'}
+                  value={reference}
+                  onChange={(e) => {
+                    setReference(e.target.value);
+                    setSubmitError(null);
+                  }}
+                  disabled={isProcessing}
+                />
+              </div>
+            </section>
+
+            {/* BANDA 2D: TARJETA OBLIGACIONES A IMPUTAR */}
+            <section className="cxc-pay-card">
+              <div className="cxc-pay-card-head">
+                <h3 className="cxc-pay-card-title">Obligaciones a imputar</h3>
+                <span className="cxc-pay-card-hint">
+                  {isExplicitAllocation
+                    ? 'Selecciona las facturas a las que deseas imputar el abono.'
+                    : 'Se aplicará de la factura más antigua a la más reciente.'}
+                </span>
+              </div>
+
               {invoices.length === 0 ? (
-                <p className="text-muted">El cliente no tiene facturas abiertas para imputar.</p>
+                <p className="cxc-pay-empty-invoices">El cliente no tiene facturas abiertas para imputar.</p>
               ) : (
-                <div className="credit-invoice-option-list" role="group" aria-label="Facturas abiertas del cliente">
+                <div className="cxc-pay-invoice-list" role="group" aria-label="Facturas abiertas del cliente">
                   {invoices.map((invoice) => {
-                    const isSelected = selectedIds.includes(invoice.receivableId);
+                    const isChecked = isExplicitAllocation
+                      ? selectedIds.includes(invoice.receivableId)
+                      : true;
+                    const invoiceNum = invoice.invoiceNumber
+                      ? `F${String(invoice.invoiceNumber).padStart(5, '0')}`
+                      : `V${invoice.saleId}`;
+                    const invoiceLocal = receivableBsSProyeccion(invoice.balanceUSD, todayRate);
                     return (
                       <label
                         key={invoice.receivableId}
-                        className={`credit-invoice-option${isSelected ? ' credit-invoice-option--selected' : ''}`}
+                        className={`cxc-pay-invoice-row${isExplicitAllocation && isChecked ? ' is-selected' : ''}${!isExplicitAllocation ? ' is-fifo' : ''}`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleInvoice(invoice.receivableId)}
-                          disabled={isProcessing}
-                        />
-                        <span className="credit-invoice-option-info">
-                          <span>
-                            {invoice.invoiceNumber ? `F${String(invoice.invoiceNumber).padStart(5, '0')}` : `V${invoice.saleId}`}
-                            {' '}· Vence: {formatDateVe(invoice.dueDateUtc)}
+                        <div className="cxc-pay-invoice-left">
+                          <input
+                            type="checkbox"
+                            className="cxc-pay-checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleInvoice(invoice.receivableId)}
+                            disabled={!isExplicitAllocation || isProcessing}
+                          />
+                          <strong className="cxc-pay-invoice-num">{invoiceNum}</strong>
+                          <span className={`cxc-pay-status-pill${invoice.isOverdue ? ' is-overdue' : ' is-vigente'}`}>
+                            {invoice.isOverdue ? 'Vencida' : 'Vigente'}
                           </span>
-                          <span>{formatPrimary(invoice.balanceUSD)}</span>
-                        </span>
+                          <span className="cxc-pay-invoice-due">
+                            Vence: {formatDateVe(invoice.dueDateUtc)}
+                          </span>
+                        </div>
+                        <div className="cxc-pay-invoice-right">
+                          <strong className="cxc-pay-invoice-local">
+                            {isDual ? formatSecondary(invoiceLocal) : formatPrimary(invoice.balanceUSD)}
+                          </strong>
+                          {isDual && (
+                            <span className="cxc-pay-invoice-usd">{formatPrimary(invoice.balanceUSD)}</span>
+                          )}
+                        </div>
                       </label>
                     );
                   })}
                 </div>
               )}
-              <p className="text-muted mt-1 credit-profile-readonly-note">
-                Seleccionadas: {formatPrimary(selectedTotalUSD)}
-              </p>
-            </div>
-          )}
 
-          {submitError && (
-            <div className="alert alert-danger credit-modal-message" role="alert">
-              <AlertCircle size={16} /> {submitError}
-            </div>
-          )}
-
-          {!submitError && validationMessage && amountText && (
-            <p className="text-muted credit-profile-readonly-note">{validationMessage}</p>
-          )}
-
-          <div className="credit-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose} disabled={isProcessing}>
-              Cancelar
-            </button>
-            <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={isProcessing}>
-              {isProcessing ? (
-                <><Loader2 size={16} className="animate-spin" /> Registrando...</>
-              ) : (
-                <><CheckCircle2 size={16} /> Registrar Abono</>
+              {isExplicitAllocation && invoices.length > 0 && (
+                <div className="cxc-pay-selected-summary">
+                  Seleccionadas: <strong>{formatPrimary(selectedTotalUSD)}</strong>
+                  {isDual && (
+                    <span> ({formatSecondary(receivableBsSProyeccion(selectedTotalUSD, todayRate))})</span>
+                  )}
+                </div>
               )}
-            </button>
-          </div>
-        </>
-      )}
+            </section>
+
+            {/* BANNER DE VALIDACIÓN INLINE */}
+            {bannerMessage && (
+              <div className="cxc-pay-validation-banner" role="alert">
+                <Info size={16} aria-hidden="true" />
+                <span>{bannerMessage}</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* BANDA 3: PIE FIJO */}
+      <div className="cxc-pay-footer">
+        <button
+          type="button"
+          className="cxc-pay-btn-cancel"
+          onClick={onClose}
+          disabled={isProcessing}
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          className="cxc-pay-btn-submit"
+          onClick={handleSubmit}
+          disabled={isProcessing || isLoading || Boolean(validationMessage)}
+        >
+          {isProcessing ? (
+            <><Loader2 size={16} className="animate-spin" /> Registrando...</>
+          ) : (
+            <><CheckCircle2 size={16} /> Registrar Abono</>
+          )}
+        </button>
+      </div>
     </Modal>
   );
 }

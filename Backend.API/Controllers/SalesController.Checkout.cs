@@ -164,14 +164,25 @@ public partial class SalesController
 
     [Authorize(Roles = "Admin,Manager,Cashier")]
     [HttpGet("pending-pickups")]
-    public async Task<ActionResult<System.Collections.Generic.IEnumerable<PendingPickupDto>>> GetPendingPickupsAsync([FromQuery] int limit = 200, [FromQuery] int offset = 0, System.Threading.CancellationToken cancellationToken = default)
+    public async Task<ActionResult<System.Collections.Generic.IEnumerable<PendingPickupDto>>> GetPendingPickupsAsync(
+        [FromQuery] int limit = 200,
+        [FromQuery] int offset = 0,
+        [FromQuery] string? search = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? sort = null,
+        System.Threading.CancellationToken cancellationToken = default)
     {
         limit = System.Math.Clamp(limit, 1, 1000);
         var (scopeToCashier, cashierId) = GetCashierReadScope();
-        var pending = await _salesService.GetPendingPickupsAsync(scopeToCashier ? cashierId : null, limit, offset, cancellationToken);
+        int? scopedCashierId = scopeToCashier ? cashierId : null;
+        var pending = await _salesService.GetPendingPickupsAsync(scopedCashierId, limit, offset, search, status, sort, cancellationToken);
 
-        var totalCount = await _salesService.CountPendingPickupsAsync(scopeToCashier ? cashierId : null, cancellationToken);
+        // S2: X-Total-Count pages with search + status; chip headers are search-only.
+        var totalCount = await _salesService.CountPendingPickupsAsync(scopedCashierId, search, status, cancellationToken);
+        var statusCounts = await _salesService.GetPendingPickupStatusCountsAsync(scopedCashierId, search, cancellationToken);
         Response.Headers.Append("X-Total-Count", totalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Response.Headers.Append("X-Not-Picked-Count", statusCounts.NotPickedUp.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Response.Headers.Append("X-Partial-Count", statusCounts.Partial.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return Ok(pending);
     }
 }

@@ -15,7 +15,6 @@ import {
   User,
   LogOut,
 } from 'lucide-react';
-import ThemeToggle from '../ui/ThemeToggle';
 import { useAuth } from '../../context/AuthContext';
 import { getAllowedViews, normalizeRole } from '../../navigation/roleViews';
 
@@ -33,8 +32,8 @@ const NAV_SECTIONS = [
     label: 'INVENTARIO',
     items: [
       { id: 'catalog', label: 'Catálogo', icon: Package },
-      { id: 'stock-count', label: 'Conteo físico', icon: ClipboardList },
-      { id: 'history', label: 'Historial Ventas', icon: History },
+      { id: 'stock-count', label: 'Conteo Físico', icon: ClipboardList },
+      { id: 'history', label: 'Historial de Ventas', icon: History },
       { id: 'register', label: 'Caja', icon: Landmark },
       { id: 'closing', label: 'Cierre Diario', icon: ClipboardCheck },
     ],
@@ -111,8 +110,11 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
 
         {/* Footer */}
         <div className="sidebar-footer">
-          <div className="d-flex flex-align-center justify-between">
-            <ThemeToggle />
+          <div className="d-flex flex-align-center justify-between gap-2">
+            <div className="sidebar-user">
+              <User size={14} />
+              <span>{user ? `${user.name} (${roleLabel})` : 'Sin sesión'}</span>
+            </div>
             <button
               type="button"
               onClick={logout}
@@ -121,10 +123,6 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
             >
               <LogOut size={16} /> Salir
             </button>
-          </div>
-          <div className="sidebar-user">
-            <User size={14} />
-            {user ? `${user.name} (${roleLabel})` : 'Sin sesión'}
           </div>
         </div>
       </aside>

@@ -19,14 +19,7 @@
                           Direction="270"
                           ShadowDepth="2"/>
 
-        <Style x:Key="ScCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="16"/>
-            <Setter Property="Effect" Value="{StaticResource EnterpriseCardShadow}"/>
-        </Style>
+        <Style x:Key="ScCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
 
         <Style x:Key="ScSectionTitleStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
@@ -42,150 +35,19 @@
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
 
-        <Style x:Key="ScHeaderStyle" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="BorderBrush" Value="#F1F5F9"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="ScHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
-        <Style x:Key="ScHeaderRightStyle" TargetType="DataGridColumnHeader"
-               BasedOn="{StaticResource ScHeaderStyle}">
-            <Setter Property="HorizontalContentAlignment" Value="Right"/>
-        </Style>
+        <Style x:Key="ScHeaderRightStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
 
-        <Style x:Key="ScGridCellStyle" TargetType="TextBlock">
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
-        </Style>
+        <Style x:Key="ScGridCellStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableTextStyle}"/>
 
-        <Style x:Key="ScGridCellRightStyle" TargetType="TextBlock"
-               BasedOn="{StaticResource ScGridCellStyle}">
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="TextAlignment" Value="Right"/>
-            <Setter Property="Margin" Value="0"/>
-        </Style>
+        <Style x:Key="ScGridCellRightStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableNumericTextStyle}"/>
 
-        <Style x:Key="ScComboBoxItemStyle" TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="#1E293B"/>
-            <Setter Property="Padding" Value="12,8"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                CornerRadius="4"
-                                Margin="2,1"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EDE9FE"/>
-                                <Setter Property="Foreground" Value="#5B21B6"/>
-                            </Trigger>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EDE9FE"/>
-                                <Setter Property="Foreground" Value="#5B21B6"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EDE9FE"/>
-                                <Setter Property="Foreground" Value="#5B21B6"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="ScComboBoxItemStyle" TargetType="ComboBoxItem" BasedOn="{StaticResource EnterpriseComboBoxItemStyle}"/>
 
-        <Style x:Key="ScPrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#6D28D9"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="16,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="FocusVisualStyle">
-                <Setter.Value>
-                    <Style>
-                        <Setter Property="Control.Template">
-                            <Setter.Value>
-                                <ControlTemplate>
-                                    <Rectangle Margin="-3"
-                                               Stroke="#6D28D9"
-                                               StrokeThickness="2"
-                                               StrokeDashArray="3 2"
-                                               RadiusX="8"
-                                               RadiusY="8"
-                                               SnapsToDevicePixels="True"/>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True"
-                                UseLayoutRounding="True">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              RecognizesAccessKey="True"
-                                              TextElement.Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#5B21B6"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#4C1D95"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Background" Value="#C4B5FD"/>
-                                <Setter Property="Cursor" Value="Arrow"/>
-                                <Setter Property="Opacity" Value="0.7"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="ScPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"/>
 
-        <Style x:Key="ScGridRowStyle" TargetType="DataGridRow"
-               BasedOn="{StaticResource MaterialDesignDataGridRow}">
-            <Setter Property="Foreground" Value="#1E293B"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#F8FAFC"/>
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#EDE9FE"/>
-                    <Setter Property="Foreground" Value="#5B21B6"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="ScGridRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
         <Style x:Key="ScGridStyle" TargetType="DataGrid">
             <Setter Property="AutoGenerateColumns" Value="False"/>
@@ -195,13 +57,13 @@
             <Setter Property="SelectionMode" Value="Single"/>
             <Setter Property="SelectionUnit" Value="FullRow"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
-            <Setter Property="ColumnHeaderHeight" Value="42"/>
-            <Setter Property="RowHeight" Value="44"/>
+            <Setter Property="ColumnHeaderHeight" Value="44"/>
+            <Setter Property="RowHeight" Value="56"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="RowBackground" Value="#FFFFFF"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            <Setter Property="HorizontalGridLinesBrush" Value="#F1F5F9"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#E2E8F0"/>
             <Setter Property="VerticalGridLinesBrush" Value="Transparent"/>
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
@@ -210,6 +72,7 @@
             <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
             <Setter Property="RowStyle" Value="{StaticResource ScGridRowStyle}"/>
         </Style>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource EnterpriseThinScrollBarStyle}"/>
     </UserControl.Resources>
 
     <Grid Margin="20">
@@ -225,27 +88,28 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Command="{Binding RefreshCommand}"
                         AutomationProperties.AutomationId="StockCount_RefreshButton"
-                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                        BorderBrush="#CBD5E1"
-                        Foreground="#475569"
-                        MinHeight="36" Padding="14,0" Margin="0,0,8,0"
+                        Style="{StaticResource EnterpriseHeaderActionButtonStyle}"
+                        Margin="0,0,8,0"
                         ToolTip="Recargar sesiones">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <materialDesign:PackIcon Kind="Refresh" Width="16" Height="16" Margin="0,0,6,0"/>
                         <TextBlock Text="Actualizar" FontWeight="SemiBold" FontSize="12"/>
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource SidebarMenuButtonStyle}"/>
+                <Button Style="{StaticResource EnterpriseHeaderMenuButtonStyle}"/>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <materialDesign:PackIcon Kind="ClipboardListOutline" Width="28" Height="28" Foreground="#6D28D9" Margin="0,0,10,0"/>
-                <StackPanel>
+                <Border Style="{StaticResource EnterpriseViewBadgeStyle}">
+                    <materialDesign:PackIcon Kind="ClipboardListOutline" Width="22" Height="22" Foreground="#6D28D9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="Conteo Físico"
                                AutomationProperties.AutomationId="StockCount_Title"
-                               FontSize="20" FontWeight="Bold" Foreground="#1E293B"/>
+                               Style="{StaticResource EnterpriseViewTitleStyle}"/>
                     <TextBlock Text="Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión."
-                               FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+                               Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
                 </StackPanel>
             </StackPanel>
         </DockPanel>
@@ -286,7 +150,7 @@
                                   SelectedItem="{Binding SelectedCreateScopeType, Mode=TwoWay}"
                                   DisplayMemberPath="Label"
                                   AutomationProperties.AutomationId="StockCount_CreateScope"
-                                  Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
                                   ItemContainerStyle="{StaticResource ScComboBoxItemStyle}"
                                   MinHeight="42" Padding="12,6"
                                   VerticalContentAlignment="Center"
@@ -315,7 +179,7 @@
                               SelectedItem="{Binding CreateScopeCategory, Mode=TwoWay}"
                               DisplayMemberPath="Label"
                               AutomationProperties.AutomationId="StockCount_CreateScopeCategory"
-                              Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
                               ItemContainerStyle="{StaticResource ScComboBoxItemStyle}"
                               MinHeight="42" Padding="12,6"
                               VerticalContentAlignment="Center"
@@ -400,159 +264,198 @@
         <!-- Contenido principal: listado o detalle (master-detail) -->
         <Grid Grid.Row="3">
             <!-- Listado de sesiones -->
-            <Border Style="{StaticResource ScCardStyle}"
-                    Visibility="{Binding HasSelectedSession, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
+            <Grid Visibility="{Binding HasSelectedSession, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                <!-- Tarjeta de toolbar -->
+                <Border Grid.Row="0" Style="{StaticResource EnterpriseToolbarCardStyle}" Margin="0,0,0,16">
+                    <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="Sesiones de conteo"
-                                   Style="{StaticResource ScSectionTitleStyle}"/>
-
-                        <Border Grid.Column="2"
-                                MinHeight="38" MinWidth="220" MaxWidth="280"
-                                Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                CornerRadius="8" Margin="0,0,8,0"
-                                VerticalAlignment="Center"
+                        <Border Grid.Column="0" Style="{StaticResource EnterpriseSearchFrameStyle}"
+                                MinWidth="340" Margin="0,0,8,0" VerticalAlignment="Center"
                                 ToolTip="Buscar sesión por nombre">
-                            <Grid Margin="10,0">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <materialDesign:PackIcon Grid.Column="0" Kind="Magnify"
-                                                         Width="16" Height="16" Foreground="#94A3B8"
-                                                         VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBox Grid.Column="1"
-                                         AutomationProperties.AutomationId="StockCount_SessionSearch"
-                                         materialDesign:HintAssist.Hint="Buscar por nombre..."
-                                         materialDesign:TextFieldAssist.HasClearButton="True"
-                                         Style="{DynamicResource MaterialDesignTextBox}"
-                                         BorderThickness="0" Background="Transparent"
-                                         Foreground="#1E293B" FontSize="12"
-                                         Text="{Binding SessionSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         VerticalAlignment="Center" VerticalContentAlignment="Center"/>
+                                                         Width="16" Height="16" Foreground="#334155"
+                                                         VerticalAlignment="Center" Margin="12,0,4,0"/>
+                                <Grid Grid.Column="1">
+                                    <TextBox AutomationProperties.AutomationId="StockCount_SessionSearch"
+                                             Text="{Binding SessionSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource EnterpriseSearchTextBoxStyle}"/>
+                                    <TextBlock Text="Buscar por nombre..."
+                                               IsHitTestVisible="False"
+                                               FontSize="13.5" Foreground="#475569"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"
+                                               TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SessionSearchText}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding SessionSearchText}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <Button Grid.Column="2" Content="×"
+                                        Command="{Binding ClearSessionSearchCommand}"
+                                        Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                        Width="28" Height="28" Margin="0,0,4,0"
+                                        Visibility="{Binding SessionSearchText, Converter={StaticResource StringToVisibilityConverter}}"
+                                        ToolTip="Limpiar búsqueda"/>
                             </Grid>
                         </Border>
 
-                        <ComboBox Grid.Column="3"
+                        <ComboBox Grid.Column="1"
                                   ItemsSource="{Binding StatusOptions}"
                                   SelectedItem="{Binding SelectedStatusOption, Mode=TwoWay}"
                                   DisplayMemberPath="Label"
                                   AutomationProperties.AutomationId="StockCount_StatusFilter"
-                                  Style="{DynamicResource MaterialDesignOutlinedComboBox}"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
                                   ItemContainerStyle="{StaticResource ScComboBoxItemStyle}"
-                                  MinWidth="150" MinHeight="38" Padding="12,6"
-                                  VerticalContentAlignment="Center"
-                                  VerticalAlignment="Center"
-                                  FontSize="12" Margin="0,0,8,0"/>
+                                  MinWidth="170" VerticalAlignment="Center" Margin="0,0,8,0"/>
 
-                        <Button Grid.Column="4" Content="Nueva sesión"
+                        <Button Grid.Column="2" Content="Nueva sesión"
                                 Command="{Binding OpenCreatePanelCommand}"
                                 AutomationProperties.AutomationId="StockCount_CreateButton"
                                 Style="{StaticResource ScPrimaryButtonStyle}"
-                                MinHeight="36" Padding="14,0"
+                                Height="40" Padding="16,0"
                                 VerticalAlignment="Center"
                                 Visibility="{Binding CanOpenCreatePanel, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     </Grid>
+                </Border>
 
-                    <Grid Grid.Row="1">
-                        <DataGrid ItemsSource="{Binding FilteredSessions}"
-                                  AutomationProperties.AutomationId="StockCount_SessionGrid"
-                                  VerticalAlignment="Stretch"
-                                  ScrollViewer.CanContentScroll="True"
-                                  VirtualizingPanel.ScrollUnit="Pixel"
-                                  Style="{StaticResource ScGridStyle}"
-                                  Visibility="{Binding HasNoVisibleSessions, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="NOMBRE" Binding="{Binding Name}"
-                                                    Width="*" MinWidth="180"
-                                                    HeaderStyle="{StaticResource ScHeaderStyle}"
-                                                    ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                <DataGridTextColumn Header="ALCANCE" Binding="{Binding ScopeDisplay}"
-                                                    Width="1.4*" MinWidth="160"
-                                                    HeaderStyle="{StaticResource ScHeaderStyle}"
-                                                    ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                <DataGridTemplateColumn Header="ESTADO" Width="110"
-                                                        HeaderStyle="{StaticResource ScHeaderStyle}">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{Binding StatusBackground}" CornerRadius="10"
-                                                    Padding="10,3" HorizontalAlignment="Left"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusColor}"
-                                                           FontWeight="SemiBold" FontSize="11"/>
-                                            </Border>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="ÍTEMS"
-                                                    Binding="{Binding ItemsCount, StringFormat={}{0:N0}}"
-                                                    Width="80"
-                                                    HeaderStyle="{StaticResource ScHeaderRightStyle}"
-                                                    ElementStyle="{StaticResource ScGridCellRightStyle}"/>
-                                <DataGridTextColumn Header="CREADA" Binding="{Binding CreatedAtText}"
-                                                    Width="150"
-                                                    HeaderStyle="{StaticResource ScHeaderStyle}"
-                                                    ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                <DataGridTemplateColumn Header="ACCIONES" Width="92"
-                                                        HeaderStyle="{StaticResource ScHeaderStyle}">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Button Content="Abrir"
-                                                    AutomationProperties.AutomationId="StockCount_SessionOpenButton"
-                                                    Command="{Binding DataContext.SelectSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{DynamicResource MaterialDesignFlatButton}"
-                                                    Foreground="#5B21B6" FontWeight="SemiBold"
-                                                    Height="28" Padding="8,0" FontSize="11"/>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                <!-- Tarjeta de tabla -->
+                <Border Grid.Row="1" Style="{StaticResource ScCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
 
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    MaxWidth="360"
-                                    Visibility="{Binding HasNoSessions, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <materialDesign:PackIcon Kind="ClipboardListOutline"
-                                                     Width="46" Height="46" Foreground="#94A3B8"
-                                                     HorizontalAlignment="Center"/>
-                            <TextBlock Text="Aún no hay sesiones de conteo"
-                                       FontSize="15" FontWeight="SemiBold" Foreground="#475569"
-                                       HorizontalAlignment="Center" Margin="0,12,0,4"/>
-                            <TextBlock Text="Crea una nueva sesión para iniciar el conteo ciego por escáner."
-                                       FontSize="12" Foreground="#94A3B8"
-                                       TextAlignment="Center" TextWrapping="Wrap"/>
-                        </StackPanel>
+                        <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0"
+                                BorderThickness="0,0,0,1" Padding="16,10">
+                            <Grid>
+                                <TextBlock Text="Sesiones de conteo" Style="{StaticResource ScSectionTitleStyle}"/>
+                                <Border HorizontalAlignment="Right" Background="#F1F5F9"
+                                        CornerRadius="999" Padding="8,2">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#475569">
+                                        <Run Text="{Binding FilteredSessions.Count, Mode=OneWay}"/>
+                                        <Run Text=" sesiones"/>
+                                    </TextBlock>
+                                </Border>
+                            </Grid>
+                        </Border>
 
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    MaxWidth="360"
-                                    Visibility="{Binding HasNoSearchResults, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <materialDesign:PackIcon Kind="Magnify"
-                                                     Width="46" Height="46" Foreground="#94A3B8"
-                                                     HorizontalAlignment="Center"/>
-                            <TextBlock Text="Sin coincidencias"
-                                       FontSize="15" FontWeight="SemiBold" Foreground="#475569"
-                                       HorizontalAlignment="Center" Margin="0,12,0,4"/>
-                            <TextBlock Text="Prueba con otro nombre o limpia la búsqueda."
-                                       FontSize="12" Foreground="#94A3B8"
-                                       TextAlignment="Center" TextWrapping="Wrap"/>
-                        </StackPanel>
+                        <Grid Grid.Row="1">
+                            <DataGrid ItemsSource="{Binding FilteredSessions}"
+                                      AutomationProperties.AutomationId="StockCount_SessionGrid"
+                                      VerticalAlignment="Stretch"
+                                      ScrollViewer.CanContentScroll="True"
+                                      VirtualizingPanel.ScrollUnit="Pixel"
+                                      Style="{StaticResource ScGridStyle}"
+                                      Visibility="{Binding HasNoVisibleSessions, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="NOMBRE" Binding="{Binding Name}"
+                                                        Width="*" MinWidth="180"
+                                                        HeaderStyle="{StaticResource ScHeaderStyle}"
+                                                        ElementStyle="{StaticResource ScGridCellStyle}"/>
+                                    <DataGridTextColumn Header="ALCANCE" Binding="{Binding ScopeDisplay}"
+                                                        Width="1.4*" MinWidth="160"
+                                                        HeaderStyle="{StaticResource ScHeaderStyle}"
+                                                        ElementStyle="{StaticResource ScGridCellStyle}"/>
+                                    <DataGridTemplateColumn Header="ESTADO" Width="110"
+                                                            HeaderStyle="{StaticResource ScHeaderStyle}">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding StatusBackground}" CornerRadius="10"
+                                                        Padding="10,3" HorizontalAlignment="Left"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusColor}"
+                                                               FontWeight="SemiBold" FontSize="11"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="ÍTEMS"
+                                                        Binding="{Binding ItemsCount, StringFormat={}{0:N0}}"
+                                                        Width="80"
+                                                        HeaderStyle="{StaticResource ScHeaderRightStyle}"
+                                                        ElementStyle="{StaticResource ScGridCellRightStyle}"/>
+                                    <DataGridTextColumn Header="CREADA" Binding="{Binding CreatedAtText}"
+                                                        Width="150"
+                                                        HeaderStyle="{StaticResource ScHeaderStyle}"
+                                                        ElementStyle="{StaticResource ScGridCellStyle}"/>
+                                    <DataGridTemplateColumn Header="ACCIONES" Width="92"
+                                                            HeaderStyle="{StaticResource ScHeaderRightStyle}">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="Abrir"
+                                                        AutomationProperties.AutomationId="StockCount_SessionOpenButton"
+                                                        Command="{Binding DataContext.SelectSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                                        Height="28" Padding="8,0" FontSize="11"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                        MaxWidth="360"
+                                        Visibility="{Binding HasNoSessions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <materialDesign:PackIcon Kind="ClipboardListOutline"
+                                                         Width="46" Height="46" Foreground="#64748B"
+                                                         HorizontalAlignment="Center"/>
+                                <TextBlock Text="Aún no hay sesiones de conteo"
+                                           Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                                           Margin="0,12,0,4"/>
+                                <TextBlock Text="Crea una nueva sesión para iniciar el conteo ciego por escáner."
+                                           Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"/>
+                            </StackPanel>
+
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                        MaxWidth="360"
+                                        Visibility="{Binding HasNoSearchResults, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <materialDesign:PackIcon Kind="Magnify"
+                                                         Width="46" Height="46" Foreground="#64748B"
+                                                         HorizontalAlignment="Center"/>
+                                <TextBlock Text="Sin coincidencias"
+                                           Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
+                                           Margin="0,12,0,4"/>
+                                <TextBlock Text="Prueba con otro nombre o limpia la búsqueda."
+                                           Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}">
+                            <TextBlock Style="{StaticResource EnterprisePaginationCountTextStyle}">
+                                <Run Text="Mostrando "/><Run Text="{Binding FilteredSessions.Count, Mode=OneWay}" FontWeight="Bold"/><Run Text=" sesiones"/>
+                            </TextBlock>
+                        </Border>
                     </Grid>
-                </Grid>
-            </Border>
+                </Border>
+            </Grid>
 
             <!-- Detalle de sesión -->
             <Border Style="{StaticResource ScCardStyle}"

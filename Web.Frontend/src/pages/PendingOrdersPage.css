@@ -1,47 +1,10 @@
-/* ══════════════════════════════════════════════════════════
-   Pulido visual — Cuentas Abiertas (PendingOrdersPage)
-   Reglas con prefijo :root para ganar en especificidad a
-   index.css sin importar el orden de concatenación del bundle.
-   ══════════════════════════════════════════════════════════ */
+/*
+ * PendingOrdersPage — aligned with Desktop.Client/Views/PendingOrdersView.xaml.
+ * Uses the shared enterprise layer (`ent-*` / `--ent-*`) and keeps every rule
+ * scoped to this page or its pending-order row/card components.
+ */
 
-/* ── 1. Contraste Tasa BCV: píldora celeste semitransparente ── */
-:root .pending-orders-bcv-badge {
-  padding: 8px 16px;
-  border-radius: 999px;
-  background-color: rgba(14, 165, 233, 0.10);
-  border: 1px solid rgba(14, 165, 233, 0.35);
-  font-weight: 600;
-  font-size: 0.9rem;
-  white-space: nowrap;
-  color: var(--text-muted, #94a3b8);
-}
-
-:root .pending-orders-bcv-badge .rate-value {
-  color: #0284c7; /* sky-600 en tema claro */
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-
-:root[data-theme="dark"] .pending-orders-bcv-badge {
-  background-color: rgba(56, 189, 248, 0.10);
-  border-color: rgba(56, 189, 248, 0.32);
-}
-
-:root[data-theme="dark"] .pending-orders-bcv-badge .rate-value {
-  color: #7dd3fc; /* sky-300 en tema oscuro */
-}
-
-/* En móvil conserva el ancho completo centrado de index.css */
-@media (max-width: 768px) {
-  :root .pending-orders-bcv-badge {
-    width: 100%;
-    text-align: center;
-  }
-}
-
-/* ── 2. Colorimetría multimoneda ──
-   Bs.S en azul claro, USD en verde: identificación por color
-   sin necesidad de leer el símbolo. */
+/* ── Multi-currency amount color coding ─────────────────────── */
 :root .amount-bss {
   color: #0369a1; /* sky-700 en tema claro */
   font-variant-numeric: tabular-nums;
@@ -60,189 +23,413 @@
   color: #34d399;
 }
 
-/* ── 3. Bloque de resumen financiero móvil como "ticket" ── */
-:root .pending-mobile-card-summary {
-  background-color: var(--bg-primary, rgba(15, 23, 42, 0.04));
-  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.25));
-  border-radius: 10px;
-  padding: 12px 8px;
+/* ── Header actions ─────────────────────────────────────────── */
+:root .ppo-header-actions {
+  justify-content: flex-end;
 }
 
-:root[data-theme="dark"] .pending-mobile-card-summary {
-  background-color: rgba(255, 255, 255, 0.05);
-  border-color: rgba(148, 163, 184, 0.22);
+:root .ppo-annul-btn {
+  color: #b91c1c;
+  border-color: #fecaca;
 }
 
-/* ── 4. Tabla de escritorio con la estructura visual de
-   Historial de Ventas: cabecera discreta (mayúsculas, gris,
-   sin fondo sólido), separadores de fila sutiles y padding
-   generoso. Scope al contenedor de esta página porque
-   Retiros Pendientes comparte .pending-desktop-view. ── */
-:root .pending-orders-container .pending-desktop-view {
-  background-color: var(--bg-surface, #ffffff);
-  border: 1px solid rgba(15, 23, 42, 0.1);
+:root .ppo-annul-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+:root .ppo-annul-btn.is-armed {
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
+}
+
+:root[data-theme="dark"] .ppo-annul-btn {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+
+:root[data-theme="dark"] .ppo-annul-btn:hover:not(:disabled) {
+  background: #450a0a;
+  border-color: #b91c1c;
+  color: #fecaca;
+}
+
+/* ── Toolbar card & integrated table toolbar ────────────────── */
+:root .ppo-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+:root .ppo-table-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:root .ppo-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ent-border, #CBD5E1);
+  background: var(--ent-surface, #FFFFFF);
+}
+
+:root .ppo-toolbar {
+  gap: 10px;
+}
+
+:root .ppo-count-pill {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+:root .ppo-count-pill strong {
+  font-weight: 800;
+}
+
+:root .ppo-page-total-pill {
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--ent-surface-muted);
+  border-color: var(--ent-border-strong);
+}
+
+:root .ppo-page-total-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ent-text-muted);
+}
+
+:root .ppo-page-total-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+:root .ppo-page-total-secondary {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ent-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+:root .ppo-bcv-chip {
+  height: 40px;
+  padding: 0 12px;
   border-radius: 8px;
+  font-size: 12px;
+}
+
+:root .ppo-bcv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+:root .ppo-bcv-value {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .ppo-bcv-pair {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ── Table card ─────────────────────────────────────────────── */
+:root .ppo-table-card {
   overflow: hidden;
 }
 
-:root[data-theme="dark"] .pending-orders-container .pending-desktop-view {
-  border-color: rgba(255, 255, 255, 0.1);
+:root .ppo-table {
+  min-width: 820px;
 }
 
-:root .pending-orders-container .pending-desktop-view > table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
+:root .ppo-table thead th {
+  height: 44px;
 }
 
-:root .pending-orders-container .pending-desktop-view > table > thead > tr > th {
-  padding: 16px 20px;
-  color: #94a3b8;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+/* La vista WPF usa 60 px de alto de fila; el detalle expandido crece libremente. */
+:root .ppo-table tbody > tr > td {
+  height: 60px;
+}
+
+:root .ppo-table tbody > tr.ppo-detail-row > td {
+  height: auto;
+}
+
+:root .ppo-table tbody tr.ppo-detail-row:hover {
+  background: transparent;
+}
+
+:root .ppo-order-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root .ppo-row-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ent-text-faint);
+}
+
+:root .ppo-order-body {
+  min-width: 0;
+}
+
+:root .ppo-order-id {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+:root .ppo-customer-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .ppo-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="dark"] .ppo-avatar {
+  background: #334155;
+  color: #e2e8f0;
+}
+
+:root .ppo-customer-body {
+  min-width: 0;
+}
+
+:root .ppo-customer-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  background-color: transparent;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
-}
-
-:root[data-theme="dark"] .pending-orders-container .pending-desktop-view > table > thead > tr > th {
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-
-:root .pending-orders-container .pending-desktop-view > table > tbody > tr {
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-:root .pending-orders-container .pending-desktop-view > table > tbody > tr:last-child {
-  border-bottom: none;
-}
-
-:root[data-theme="dark"] .pending-orders-container .pending-desktop-view > table > tbody > tr {
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-
-:root .pending-orders-container .pending-desktop-view > table > tbody > tr > td {
-  padding: 16px 20px;
-}
-
-:root .total-bss-highlight,
-:root[data-theme="dark"] .total-bss-highlight {
-  color: #ef4444 !important;
-}
-
-/* ── 5. Clases propias de la página (antes estilos inline) ── */
-
-/* PendingOrders */
-:root .ppo-danger-btn {
-  padding: 8px 16px;
-  font-size: 0.875rem;
-}
-
-:root .ppo-danger-btn-active {
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
-  transition: all 0.2s ease;
-}
-
-:root .ppo-danger-btn-disabled:disabled {
-  opacity: 0.4;
-}
-
-:root .ppo-search-input {
-  padding-left: 36px;
-}
-
-:root .ppo-search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-:root .ppo-loading {
-  padding: 60px;
-}
-
-:root .ppo-faded {
-  opacity: 0.7;
-}
-
-:root .ppo-subtext {
-  font-size: 0.8em;
-  opacity: 0.6;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 :root .ppo-total-bss {
-  font-size: 0.95rem;
+  display: block;
+  color: var(--ent-text);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 :root .ppo-usd-sub {
-  font-size: 0.8em;
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
-:root .ppo-maxw220 {
-  max-width: 220px;
+:root .ppo-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+:root .ppo-eye-btn {
+  flex: 0 0 auto;
+}
+
+:root .ppo-eye-btn.is-open {
+  background: var(--ent-accent-soft);
+  border-color: var(--ent-accent);
+  color: var(--ent-accent);
+}
+
+:root .ppo-danger-btn-sm {
+  color: #b91c1c;
+}
+
+:root .ppo-danger-btn-sm:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+:root[data-theme="dark"] .ppo-danger-btn-sm {
+  color: #fca5a5;
+}
+
+/* ── Expanded detail row ────────────────────────────────────── */
+:root .ppo-detail-cell {
+  padding: 16px 20px;
+  background: var(--ent-surface-muted);
+  border-top: 1px solid var(--ent-border-soft);
+  border-bottom: 1px solid var(--ent-border-soft);
+}
+
+:root .ppo-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+:root .ppo-detail-h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ent-text-muted);
+}
+
+:root .ppo-detail-h4 svg {
+  color: var(--ent-accent);
+}
+
+:root .ppo-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+:root .ppo-detail-table th {
+  padding: 6px 6px 8px;
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ent-text-faint);
+  border-bottom: 1px solid var(--ent-border-soft);
+  white-space: nowrap;
+}
+
+:root .ppo-detail-table td {
+  padding: 7px 6px;
+  color: var(--ent-text-soft);
+  border-bottom: 1px solid var(--ent-border-soft);
+  vertical-align: middle;
+}
+
+:root .ppo-detail-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+:root .ppo-detail-table .text-right {
+  text-align: right;
+}
+
+:root .ppo-no-abonos {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--ent-text-muted);
+}
+
+/* ── Lock badge ─────────────────────────────────────────────── */
+:root .ppo-lock-badge {
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+}
+
+:root .ppo-lock-badge--mine {
+  color: var(--ent-text-muted);
+}
+
+/* ── Mobile cards ───────────────────────────────────────────── */
+:root .ppo-mobile-list {
+  gap: 12px;
+}
+
+:root .ppo-mobile-card {
+  gap: 12px;
+}
+
+:root .ppo-mobile-card-header {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ent-border-soft);
+}
+
+:root .ppo-mobile-order-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ent-text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root .ppo-mobile-date {
+  margin-top: 4px;
+}
+
+:root .ppo-mobile-customer {
+  padding: 10px 12px;
+  background: var(--ent-surface-muted);
+  border: 1px solid var(--ent-border-soft);
+  border-radius: 8px;
+}
+
+:root .ppo-mobile-summary {
+  padding: 12px 10px;
+  background: var(--ent-surface-muted);
+  border: 1px solid var(--ent-border-soft);
+  border-radius: 10px;
+}
+
+:root[data-theme="dark"] .ppo-mobile-customer,
+:root[data-theme="dark"] .ppo-mobile-summary {
+  background: var(--ent-surface-soft);
+  border-color: var(--ent-border);
+}
+
+:root .ppo-mobile-actions {
+  margin-top: 4px;
+}
+
+:root .ppo-btn-full {
+  width: 100%;
+}
+
+:root .ppo-mobile-detail {
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px dashed var(--ent-border);
 }
 
 :root .ppo-maxw100 {
   max-width: 100%;
-}
-
-:root .ppo-detail-border {
-  border-top: 1px dashed rgba(99, 102, 241, 0.25);
-}
-
-:root .ppo-detail-grid {
-  gap: 20px;
-}
-
-:root .ppo-detail-h4 {
-  margin: 0 0 10px 0;
-}
-
-:root .ppo-abonos-h4 {
-  gap: 6px;
-}
-
-:root .ppo-detail-h4-sm {
-  margin: 0 0 8px 0;
-  font-size: 0.9rem;
-}
-
-:root .ppo-abonos-h4-mobile {
-  gap: 4px;
-}
-
-:root .ppo-detail-table {
-  font-size: 0.9em;
-  border-collapse: collapse;
-}
-
-:root .ppo-detail-throw {
-  opacity: 0.7;
-}
-
-:root .ppo-cell-pad {
-  padding: 6px 0;
-}
-
-:root .ppo-no-abonos {
-  font-size: 0.9em;
-  opacity: 0.6;
-}
-
-:root .ppo-btn-tall {
-  height: 44px;
-  font-size: 0.95rem;
-}
-
-:root .ppo-btn-sm38 {
-  height: 38px;
-}
-
-:root .ppo-detail-mobile {
-  font-size: 0.85rem;
 }
 
 :root .ppo-items-list {
@@ -250,11 +437,7 @@
 }
 
 :root .ppo-item-row {
-  padding: 4px 0;
-}
-
-:root .ppo-payment-row {
-  font-size: 0.8rem;
+  padding: 6px 0;
 }
 
 :root .ppo-item-main {
@@ -266,10 +449,15 @@
   margin-left: auto;
 }
 
-:root .ppo-load-more {
-  min-width: 180px;
+:root .ppo-payment-row {
+  font-size: 12px;
 }
 
+:root .ppo-mobile-pagination {
+  margin-top: 12px;
+}
+
+/* ── Cancel confirmation modal ──────────────────────────────── */
 :root .ppo-cancel-icon {
   width: 48px;
   height: 48px;
@@ -286,35 +474,30 @@
   line-height: 1.5;
 }
 
-:root .ppo-lock-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--warning);
-  background-color: rgba(245, 158, 11, 0.12);
-  border: 1px solid var(--border);
+/* ── Responsive ─────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  :root .ppo-detail-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
 }
 
-:root .ppo-lock-badge--mine {
-  color: var(--text-muted);
-  background-color: rgba(148, 163, 184, 0.15);
-}
+@media (max-width: 768px) {
+  :root .pending-orders-container {
+    padding: 0;
+  }
 
-:root[data-theme="dark"] .ppo-lock-badge {
-  background-color: rgba(251, 191, 36, 0.14);
-  border-color: rgba(148, 163, 184, 0.35);
-}
+  :root .ppo-header-actions {
+    justify-content: flex-start;
+  }
 
-:root[data-theme="dark"] .ppo-lock-badge--mine {
-  background-color: rgba(148, 163, 184, 0.2);
-}
+  :root .ppo-page-total-pill,
+  :root .ppo-bcv-chip {
+    width: 100%;
+    justify-content: center;
+  }
 
-:root .ppo-row-expanded {
-  background-color: rgba(99, 102, 241, 0.06);
+  :root .ppo-table {
+    min-width: 0;
+  }
 }

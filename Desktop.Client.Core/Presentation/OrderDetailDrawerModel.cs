@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Core.DTOs;
+using Core.Entities;
+using Desktop.Client.Services;
+
+namespace Desktop.Client.Presentation;
+
+/// <summary>Tone used by the shared slide-over status pill.</summary>
+public enum OrderDetailStatusTone
+{
+    Info = 0,
+    Success = 1,
+    Warning = 2,
+    Danger = 3
+}
+
+/// <summary>One product line projected for the shared order-detail drawer.</summary>
+public sealed class OrderDetailLineItemModel
+{
+    public string ProductName { get; init; } = string.Empty;
+    public string QuantityFormatted { get; init; } = string.Empty;
+    public string UnitPriceFormatted { get; init; } = string.Empty;
+    public string SubtotalFormatted { get; init; } = string.Empty;
+    public string? UnitLabel { get; init; }
+}
+
+/// <summary>One payment line projected for the shared order-detail drawer.</summary>
+public sealed class OrderDetailPaymentItemModel
+{
+    public string MethodName { get; init; } = string.Empty;
+    public string AmountFormatted { get; init; } = string.Empty;
+    public string? Reference { get; init; }
+}
+
+/// <summary>
+/// Presentation-only contract consumed by <c>OrderDetailSlideOverControl</c>. It carries already
+/// formatted strings so the control stays free of financial arithmetic and currency knowledge.
+/// </summary>
+public sealed class OrderDetailDrawerModel
+{
+    public string Title { get; init; } = string.Empty;
+    public string Subtitle { get; init; } = string.Empty;
+    public string StatusLabel { get; init; } = string.Empty;
+    public OrderDetailStatusTone StatusTone { get; init; } = OrderDetailStatusTone.Info;
+
+    public string CustomerName { get; init; } = "Consumidor Final";
+    public string? CustomerDocument { get; init; }
+    public string OperatorLabel { get; init; } = "Cajero";
+    public string OperatorName { get; init; } = "Usuario Desconocido";
+
+    public IReadOnlyList<OrderDetailLineItemModel> Items { get; init; } = Array.Empty<OrderDetailLineItemModel>();
+    public IReadOnlyList<OrderDetailPaymentItemModel> Payments { get; init; } = Array.Empty<OrderDetailPaymentItemModel>();
+    public bool ShowPaymentsSection { get; init; }
+
+    public bool IsDualCurrency { get; init; }
+    public bool ShowRateRow { get; init; } = true;
+    public string? SummaryLabel { get; init; }
+    public string? SummaryValue { get; init; }
+    public string RateLabel { get; init; } = "Tasa aplicada";
+    public string RateFormatted { get; init; } = string.Empty;
+    public string SecondaryTotalLabel { get; init; } = "Total equivalente";
+    public string SecondaryTotalFormatted { get; init; } = string.Empty;
+    public string PrimaryTotalLabel { get; init; } = "Total Factura";
+    public string PrimaryTotalFormatted { get; init; } = string.Empty;
+
+    public string? Notes { get; init; }
+
+    // Loading/error slots keep the previous Historial feedback inside the shared body.
+    public bool IsLoading { get; init; }
+    public string? LoadingMessage { get; init; }
+    public string? ErrorMessage { get; init; }
+
+    public bool HasItems => Items.Count > 0;
+    public bool HasPayments => Payments.Count > 0;
+    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+    public bool HasSummary => !string.IsNullOrWhiteSpace(SummaryLabel);
+}
+
+/// <summary>
+/// Single source of truth for building <see cref="OrderDetailDrawerModel"/> instances from the
+/// two sale shapes already present in the client (history detail and held-order list rows).
+/// </summary>
+public static class OrderDetailProjection
+{
+    private const string CompletedStatus = "Completed";
+    private const string PaidStatus = "Pagado";
+    private const string CancelledStatus = "Cancelled";
+    private const string CancelledStatusLocalized = "Anulada";
+    private const string PendingStatus = "Pending";
+    private const string OnHoldStatus = "OnHold";
+
+    public static OrderDetailDrawerModel FromCompletedSale(
+        SaleHistoryDto sale,
+        IReadOnlyList<SaleItemHistoryDto>? items = null,
+        IReadOnlyList<PaymentDetailDto>? payments = null,
+        decimal? appliedRate = null,
+        decimal? primaryTotal = null,
+        decimal? localTotal = null,
+        bool isLoading = false,
+        string? loadingMessage = null,
+        string? errorMessage = null)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+
+        var (statusLabel, statusTone) = MapStatus(sale.Status);
+        var effectiveItems = items ?? sale.Items;
+        var effectivePayments = payments ?? sale.Payments;
+        var effectiveRate = appliedRate ?? sale.AppliedRate;
+        var effectivePrimaryTotal = primaryTotal ?? sale.EffectiveTotalUSD;
+        var effectiveLocalTotal = localTotal ?? sale.TotalBsS;
+
+        return new OrderDetailDrawerModel
+        {
+            Title = $"Factura N° {FormatInvoiceNumber(sale.InvoiceNumber)}",
+            Subtitle = $"Emitida: {sale.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
+            StatusLabel = statusLabel,
+            StatusTone = statusTone,
+            CustomerName = FirstNonEmpty(sale.CustomerName, "Consumidor Final"),
+            CustomerDocument = sale.CustomerCedula,
+            OperatorLabel = "Cajero",
+            OperatorName = FirstNonEmpty(sale.CashierName, "Usuario Desconocido"),
+            Items = effectiveItems.Select(MapHistoryItem).ToList(),
+            Payments = effectivePayments.Select(MapHistoryPayment).ToList(),
+            ShowPaymentsSection = true,
+            IsDualCurrency = !CurrencyDisplay.IsSingle,
+            RateLabel = "Tasa aplicada",
+            RateFormatted = FormatRate(effectiveRate),
+            SecondaryTotalLabel = "Total equivalente",
+            SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(effectivePrimaryTotal),
+            PrimaryTotalLabel = "Total Factura",
+            PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(effectiveLocalTotal),
+            IsLoading = isLoading,
+            LoadingMessage = loadingMessage,
+            ErrorMessage = errorMessage
+        };
+    }
+
+    public static OrderDetailDrawerModel FromPendingSale(SaleDto sale, decimal currentExchangeRate)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+
+        var items = sale.Items.Select(MapPendingItem).ToList();
+        var payments = sale.Payments
+            .Where(payment => payment.AmountBsS > 0m)
+            .Select(MapPendingPayment)
+            .ToList();
+
+        return new OrderDetailDrawerModel
+        {
+            Title = $"Pedido #{sale.Id}",
+            Subtitle = $"Guardado: {sale.Date.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
+            StatusLabel = "En espera",
+            StatusTone = OrderDetailStatusTone.Info,
+            CustomerName = FirstNonEmpty(sale.CustomerName, "Consumidor Final"),
+            CustomerDocument = sale.CustomerCedula,
+            OperatorLabel = "Atendido por",
+            OperatorName = FirstNonEmpty(sale.CashierName, "Usuario Desconocido"),
+            Items = items,
+            Payments = payments,
+            ShowPaymentsSection = payments.Count > 0,
+            IsDualCurrency = !CurrencyDisplay.IsSingle,
+            RateLabel = "Tasa vigente",
+            RateFormatted = FormatRate(currentExchangeRate),
+            SecondaryTotalLabel = "Total equivalente",
+            SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(sale.EffectiveTotalUSD),
+            PrimaryTotalLabel = "Total estimado",
+            PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(sale.TotalBsS)
+        };
+    }
+
+    public static OrderDetailDrawerModel FromPendingPickup(PendingPickupClientDto pickup)
+    {
+        ArgumentNullException.ThrowIfNull(pickup);
+
+        return new OrderDetailDrawerModel
+        {
+            Title = pickup.InvoiceNumber.HasValue
+                ? $"Factura N° {FormatInvoiceNumber(pickup.InvoiceNumber)}"
+                : $"Pedido #{pickup.SaleId}",
+            Subtitle = $"Pagado: {pickup.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
+            StatusLabel = pickup.DetailStatusLabel,
+            StatusTone = pickup.IsPartiallyDelivered
+                ? OrderDetailStatusTone.Info
+                : OrderDetailStatusTone.Warning,
+            CustomerName = FirstNonEmpty(pickup.CustomerName, "Consumidor Final"),
+            CustomerDocument = string.IsNullOrWhiteSpace(pickup.CustomerCedula)
+                ? null
+                : pickup.CustomerCedula.Trim(),
+            OperatorLabel = "TELÉFONO",
+            OperatorName = pickup.CustomerPhoneDisplay,
+            ShowPaymentsSection = false,
+            IsDualCurrency = !CurrencyDisplay.IsSingle,
+            ShowRateRow = false,
+            SummaryLabel = "Pendiente por entregar",
+            SummaryValue = pickup.PendingItemsCompactLabel,
+            RateFormatted = string.Empty,
+            SecondaryTotalLabel = "Total equivalente",
+            SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(pickup.PendingValueUSD),
+            PrimaryTotalLabel = "Valor en Custodia",
+            PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(pickup.PendingValueBsS)
+        };
+    }
+
+    private static OrderDetailLineItemModel MapHistoryItem(SaleItemHistoryDto item) => new()
+    {
+        ProductName = item.ProductName,
+        QuantityFormatted = item.Quantity.ToString("0.###", CultureInfo.CurrentCulture),
+        UnitPriceFormatted = CurrencyDisplay.FormatSecondary(item.UnitPriceBsS),
+        SubtotalFormatted = CurrencyDisplay.FormatSecondary(item.SubtotalBsS)
+    };
+
+    private static OrderDetailLineItemModel MapPendingItem(SaleItemDto item) => new()
+    {
+        ProductName = item.ProductName,
+        QuantityFormatted = item.Quantity.ToString("0.###", CultureInfo.CurrentCulture),
+        UnitPriceFormatted = CurrencyDisplay.FormatSecondary(item.UnitPriceBsS),
+        SubtotalFormatted = CurrencyDisplay.FormatSecondary(item.SubtotalBsS),
+        UnitLabel = item.UnitOfMeasure == UnitOfMeasureType.Und
+            ? null
+            : item.UnitOfMeasure.ToString()
+    };
+
+    private static OrderDetailPaymentItemModel MapHistoryPayment(PaymentDetailDto payment) => new()
+    {
+        MethodName = payment.MethodName,
+        AmountFormatted = CurrencyDisplay.FormatSecondary(payment.AmountBsS),
+        Reference = payment.Reference
+    };
+
+    private static OrderDetailPaymentItemModel MapPendingPayment(Core.DTOs.SalePaymentDto payment) => new()
+    {
+        MethodName = FirstNonEmpty(payment.PaymentMethodName, "Método de pago"),
+        AmountFormatted = CurrencyDisplay.FormatSecondary(payment.AmountBsS),
+        Reference = payment.ReferenceNumber
+    };
+
+    private static (string Label, OrderDetailStatusTone Tone) MapStatus(string? status) => status switch
+    {
+        CompletedStatus or PaidStatus => ("Completada", OrderDetailStatusTone.Success),
+        CancelledStatus or CancelledStatusLocalized => ("Anulada", OrderDetailStatusTone.Danger),
+        PendingStatus => ("Pendiente", OrderDetailStatusTone.Warning),
+        OnHoldStatus => ("En Espera", OrderDetailStatusTone.Warning),
+        null or "" => ("—", OrderDetailStatusTone.Info),
+        _ => (status, OrderDetailStatusTone.Info)
+    };
+
+    private static string FormatInvoiceNumber(int? invoiceNumber)
+        => invoiceNumber.HasValue
+            ? invoiceNumber.Value.ToString("D6", CultureInfo.InvariantCulture)
+            : "—";
+
+    private static string FormatRate(decimal rate)
+    {
+        var presenter = MonetaryProfilePresenter.Instance;
+        return $"1 {presenter.PrimaryCurrencyDisplayCode} = {CurrencyDisplay.Number(rate)} {presenter.LocalCurrencyDisplayCode}";
+    }
+
+    private static string FirstNonEmpty(string? value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback : value;
+}

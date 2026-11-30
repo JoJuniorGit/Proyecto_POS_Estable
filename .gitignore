@@ -457,3 +457,5 @@ Backend.API/secrets.json
 # Playwright (E2E web): reportes y resultados generados
 Web.Frontend/playwright-report/
 Web.Frontend/test-results/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

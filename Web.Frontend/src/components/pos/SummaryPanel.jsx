@@ -120,7 +120,7 @@ export default function SummaryPanel({ onCheckout, onHold }) {
           onClick={onHold}
         >
           <Clock size={18} />
-          GUARDAR EN ESPERA (F4)
+          GUARDAR (F4)
         </button>
       </div>
     </div>

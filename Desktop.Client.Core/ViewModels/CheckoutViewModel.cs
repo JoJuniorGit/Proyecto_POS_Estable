@@ -424,7 +424,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     {
         if (_dialogService == null) return;
 
-        var customer = await _dialogService.ShowCustomerPickerAsync();
+        var customer = await _dialogService.ShowCustomerPickerAsync(_sale.CustomerId);
         if (customer == null) return;
 
         try

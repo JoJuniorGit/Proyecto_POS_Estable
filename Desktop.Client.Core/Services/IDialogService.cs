@@ -102,6 +102,13 @@ public interface IDialogService
 
     void ShowInterruptedTransactionDialog(string title, string message);
     Task<CustomerDto?> ShowCustomerPickerAsync();
+
+    /// <summary>
+    /// Variante que recibe el cliente ya asignado a la venta para marcarlo como "Actual" en la lista.
+    /// La implementación por defecto conserva el contrato headless de la sobrecarga simple.
+    /// </summary>
+    Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId) => ShowCustomerPickerAsync();
+
     Task<(bool success, decimal requestedAmount, decimal commissionAmount, int paymentMethodId, string paymentMethodName, bool isTransfer)?> ShowCashAdvanceRegisterDialogAsync(System.Collections.Generic.List<PaymentMethodDto> paymentMethods, decimal? availableCashLocal);
 
     /// <summary>

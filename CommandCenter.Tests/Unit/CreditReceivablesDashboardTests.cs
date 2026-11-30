@@ -56,7 +56,10 @@ public class CreditReceivablesDashboardTests
         TotalOpenUSD = rows.Sum(r => r.BalanceUSD),
         TotalOverdueUSD = rows.Where(r => r.IsOverdue).Sum(r => r.BalanceUSD),
         OpenCount = rows.Length,
-        TodayRate = 40m
+        TodayRate = 40m,
+        TotalCount = rows.Length,
+        Page = 1,
+        PageSize = 25
     };
 
     private static (CreditReceivablesViewModel Vm, Mock<ISalesService> Sales, Mock<IPaymentService> Payments, Mock<IDialogService> Dialog) Create(
@@ -162,7 +165,7 @@ public class CreditReceivablesDashboardTests
     }
 
     [Fact]
-    public async Task OpenCountSubtitle_ReportsOverdueAndOnTimeRows()
+    public async Task OpenCountSubtitle_UsesTheServerTotalInsteadOfTheLoadedPage()
     {
         var (vm, sales, _, _) = Create();
         sales.Setup(s => s.GetCreditReceivablesAsync(It.IsAny<CreditReceivablesFilterClientDto>(), It.IsAny<CancellationToken>()))
@@ -172,7 +175,7 @@ public class CreditReceivablesDashboardTests
 
         await vm.EnsureLoadedAsync();
 
-        Assert.Equal("1 vencida · 1 al día", vm.OpenCountSubtitle);
+        Assert.Equal("2 obligaciones abiertas · con mora activa", vm.OpenCountSubtitle);
     }
 
     [Fact]
@@ -211,7 +214,12 @@ public class CreditReceivablesDashboardTests
         Assert.Equal("Todas las pendientes", vm.SelectedStatus);
         Assert.False(vm.OverdueOnly);
         sales.Verify(s => s.GetCreditReceivablesAsync(
-            It.Is<CreditReceivablesFilterClientDto>(f => f.Search == null && f.Status == null && !f.OverdueOnly),
+            It.Is<CreditReceivablesFilterClientDto>(f =>
+                f.Search == null
+                && f.Status == null
+                && !f.OverdueOnly
+                && f.Page == 1
+                && f.PageSize == 25),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

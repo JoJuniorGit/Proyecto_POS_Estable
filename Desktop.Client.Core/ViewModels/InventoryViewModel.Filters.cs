@@ -15,6 +15,9 @@ public class PageNumberItem
 public partial class InventoryViewModel
 {
     [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    [RelayCommand]
     public async Task Sort(string column)
     {
         if (string.IsNullOrWhiteSpace(column)) return;

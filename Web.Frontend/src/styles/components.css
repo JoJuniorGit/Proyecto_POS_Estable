@@ -73,7 +73,7 @@
   display: grid;
   grid-template-columns: 1fr 340px;
   gap: 1.25rem;
-  align-items: start;
+  align-items: stretch;
 }
 
 .pos-left-column {
@@ -81,11 +81,20 @@
   flex-direction: column;
   gap: 1.25rem;
   min-width: 0;
+  height: 100%;
+}
+
+.pos-left-column > .desktop-only,
+.pos-left-column > .mobile-only,
+.pos-left-column > .empty-cart-container,
+.pos-left-column .cart-table-wrapper {
+  height: 100%;
 }
 
 .pos-right-column {
   position: sticky;
   top: calc(var(--topbar-height) + 1.25rem);
+  align-self: start;
 }
 
 .search-bar-container {
@@ -474,19 +483,19 @@
 }
 
 .btn-pricelist-active {
-  background-color: var(--accent-primary, #6366f1) !important;
+  background-color: #7C3AED !important;
   color: #ffffff !important;
   font-weight: 700 !important;
-  border: 1px solid var(--accent-primary, #6366f1) !important;
-  box-shadow: 0 2px 6px rgba(99, 102, 241, 0.35);
+  border: 1px solid #6D28D9 !important;
+  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.35);
   border-radius: 6px;
   padding: 4px 12px;
 }
 
 .btn-pricelist-inactive {
-  background-color: rgba(148, 163, 184, 0.12) !important;
-  color: var(--text-main, #e2e8f0) !important;
-  border: 1px solid rgba(148, 163, 184, 0.3) !important;
+  background-color: #F8FAFC !important;
+  color: #475569 !important;
+  border: 1px solid #E2E8F0 !important;
   font-weight: 500 !important;
   border-radius: 6px;
   padding: 4px 12px;
@@ -494,9 +503,21 @@
 }
 
 .btn-pricelist-inactive:hover:not(:disabled) {
-  background-color: rgba(148, 163, 184, 0.25) !important;
-  color: #ffffff !important;
-  border-color: rgba(148, 163, 184, 0.5) !important;
+  background-color: #F1F5F9 !important;
+  color: #334155 !important;
+  border-color: #CBD5E1 !important;
+}
+
+[data-theme="dark"] .btn-pricelist-inactive {
+  background-color: #1E293B !important;
+  color: #CBD5E1 !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .btn-pricelist-inactive:hover:not(:disabled) {
+  background-color: #334155 !important;
+  color: #F1F5F9 !important;
+  border-color: #475569 !important;
 }
 
 .btn-hold-action {
@@ -525,6 +546,34 @@
 .btn-hold-action:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* POS: neutral, legible disabled state for the primary actions; full colors return with items. */
+.summary-actions .checkout-btn:disabled,
+.summary-actions .btn-hold-action:disabled {
+  background-color: #E2E8F0 !important;
+  color: #94A3B8 !important;
+  border: 1px solid #CBD5E1 !important;
+  box-shadow: none;
+  opacity: 1;
+}
+
+[data-theme="dark"] .summary-actions .checkout-btn:disabled,
+[data-theme="dark"] .summary-actions .btn-hold-action:disabled {
+  background-color: #1E293B !important;
+  color: #64748B !important;
+  border-color: #334155 !important;
+}
+
+/* Dark mode: the pale lavender accent loses white-text contrast; use the solid brand violet. */
+[data-theme="dark"] .summary-actions .checkout-btn:not(:disabled) {
+  background-color: #7C3AED;
+  border: 1px solid #7C3AED;
+}
+
+[data-theme="dark"] .summary-actions .checkout-btn:hover:not(:disabled) {
+  background-color: #6D28D9;
+  border-color: #6D28D9;
 }
 
 .checkout-btn {

@@ -1,230 +1,446 @@
-/* ══════════════════════════════════════════════════════════
-   PendingPickupsPage — Retiros Pendientes (Mercancía en Custodia)
-   Clases propias de la página (prefijo ppk-), antes estilos
-   inline. Prefijo :root para ganar en especificidad a index.css
-   / utilities.css / PendingOrdersPage.css sin importar el orden
-   de concatenación del bundle.
-   ══════════════════════════════════════════════════════════ */
+/*
+ * PendingPickupsPage — aligned with Desktop.Client/Views/PendingPickupsView.xaml.
+ * Desktop chrome uses the shared enterprise layer (`ent-*` / `--ent-*`) while the
+ * mobile card view and the partial-delivery modal keep their existing structure.
+ */
 
-/* PendingPickups */
-
-/* ── Barra de búsqueda ── */
-:root .ppk-search-wrapper {
-  height: 42px;
+/* ── KPI accents & compact density ──────────────────────────── */
+:root .ppk-container {
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
 }
 
-:root .ppk-search-input {
-  height: 42px;
-  padding-left: 36px;
-  box-sizing: border-box;
+:root .ppk-kpi-strip {
+  margin-bottom: 0;
 }
 
-:root .ppk-search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+:root .ppk-kpi-strip .ent-kpi {
+  padding: 0.55rem 0.85rem;
 }
 
-:root .ppk-bcv-badge {
+:root .ppk-kpi-accent.is-info {
+  background: #0284C7;
+}
+
+:root[data-theme="dark"] .ppk-kpi-accent.is-info {
+  background: #38BDF8;
+}
+
+/* ── Toolbar band ────────────────────────────────────────────── */
+:root .ppk-toolbar {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+:root .ppk-toolbar-card {
+  gap: 12px;
+}
+
+:root .ppk-search {
+  flex: 1 1 340px;
+  max-width: none;
+}
+
+:root .ppk-results-chip {
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* S2: estado y orden se resuelven en el servidor sobre todo el dataset. */
+:root .ppk-status-tabs {
+  flex: 0 0 auto;
+}
+
+:root .ppk-sort-select {
+  flex: 0 0 auto;
+  min-width: 210px;
+}
+
+/* Marca las celdas KPI que siguen calculándose con la página visible. */
+:root .ppk-kpi-scope {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--ent-border-soft);
+  border-radius: 999px;
+  background: var(--ent-surface-soft);
+  color: var(--ent-text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+/* ── Table card ─────────────────────────────────────────────── */
+:root .ppk-table-card {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+:root .ppk-table {
+  min-width: 1080px;
+}
+
+:root .ppk-table thead th {
+  height: 44px;
+}
+
+/* La vista WPF usa 60 px de alto de fila; el detalle expandido crece libremente. */
+:root .ppk-table tbody > tr > td {
+  height: 60px;
+}
+
+:root .ppk-table tbody > tr.ppk-detail-row > td {
+  height: auto;
+}
+
+:root .ppk-table tbody tr.ppk-detail-row:hover {
+  background: transparent;
+}
+
+:root .ppk-row {
+  cursor: pointer;
+}
+
+/* ── Factura + antigüedad ───────────────────────────────────── */
+:root .ppk-invoice-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root .ppk-row-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ent-text-faint);
+}
+
+:root .ppk-invoice-body {
+  min-width: 0;
+}
+
+:root .ppk-invoice-id {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Fecha de pago ──────────────────────────────────────────── */
+:root .ppk-date-main {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Cliente ────────────────────────────────────────────────── */
+:root .ppk-customer-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 280px;
+}
+
+:root .ppk-avatar {
   display: inline-flex;
   align-items: center;
-  box-sizing: border-box;
-  margin: 0;
-  height: 42px;
-}
-
-:root .ppk-bcv-count {
-  color: var(--primary-color, #818cf8);
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #EDE9FE;
+  color: #6D28D9;
+  font-size: 11.5px;
   font-weight: 700;
-  margin-left: 6px;
+  letter-spacing: 0.02em;
 }
 
-/* ── Aviso de éxito ── */
+:root[data-theme="dark"] .ppk-avatar {
+  background: #2E1065;
+  color: #C4B5FD;
+}
+
+:root .ppk-customer-body {
+  min-width: 0;
+}
+
+:root .ppk-customer-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ent-text);
+}
+
+:root .ppk-customer-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Pendiente: ratio + barra fina ──────────────────────────── */
+:root .ppk-pending-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+:root .ppk-pending-ratio {
+  font-size: 13px;
+  font-weight: 700;
+  color: #92400E;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root .ppk-pending-ratio.is-partial {
+  color: #1D4ED8;
+}
+
+:root[data-theme="dark"] .ppk-pending-ratio {
+  color: #FBBF24;
+}
+
+:root[data-theme="dark"] .ppk-pending-ratio.is-partial {
+  color: #60A5FA;
+}
+
+:root .ppk-progress-track {
+  display: block;
+  width: 110px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ent-border-soft);
+}
+
+:root .ppk-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ent-accent);
+}
+
+/* ── Valor ──────────────────────────────────────────────────── */
+:root .ppk-value-local {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root .ppk-value-primary {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ent-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Estado ─────────────────────────────────────────────────── */
+:root .ppk-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #F59E0B;
+  border-radius: 12px;
+  background: #FEF3C7;
+  color: #92400E;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+:root .ppk-status-pill.is-partial {
+  border-color: #3B82F6;
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+
+:root .ppk-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #D97706;
+}
+
+:root .ppk-status-pill.is-partial .ppk-status-dot {
+  background: #2563EB;
+}
+
+:root[data-theme="dark"] .ppk-status-pill {
+  border-color: #B45309;
+  background: #451A03;
+  color: #FBBF24;
+}
+
+:root[data-theme="dark"] .ppk-status-dot {
+  background: #FBBF24;
+}
+
+:root[data-theme="dark"] .ppk-status-pill.is-partial {
+  border-color: #2563EB;
+  background: #172554;
+  color: #93C5FD;
+}
+
+:root[data-theme="dark"] .ppk-status-pill.is-partial .ppk-status-dot {
+  background: #60A5FA;
+}
+
+/* ── Acciones ───────────────────────────────────────────────── */
+:root .ppk-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+:root .ppk-row-actions .ent-btn {
+  height: 32px;
+}
+
+:root .ppk-eye-btn {
+  flex: 0 0 auto;
+}
+
+:root .ppk-eye-btn.is-open {
+  background: var(--ent-accent-soft);
+  border-color: var(--ent-accent);
+  color: var(--ent-accent);
+}
+
+/* ── Detalle expandido ──────────────────────────────────────── */
+:root .ppk-detail-cell {
+  padding: 16px 20px;
+  background: var(--ent-surface-muted);
+  border-top: 1px solid var(--ent-border-soft);
+  border-bottom: 1px solid var(--ent-border-soft);
+}
+
+:root .ppk-detail-wrap {
+  min-width: 0;
+}
+
+:root .ppk-detail-h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ent-text-muted);
+}
+
+:root .ppk-detail-h4 svg {
+  color: var(--ent-accent);
+}
+
+:root .ppk-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+:root .ppk-detail-table th {
+  padding: 6px 6px 8px;
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ent-text-faint);
+  border-bottom: 1px solid var(--ent-border-soft);
+  white-space: nowrap;
+}
+
+:root .ppk-detail-table td {
+  padding: 7px 6px;
+  color: var(--ent-text-soft);
+  border-bottom: 1px solid var(--ent-border-soft);
+  vertical-align: middle;
+}
+
+:root .ppk-detail-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+:root .ppk-detail-table .is-right {
+  text-align: right;
+}
+
+:root .ppk-item-name {
+  font-weight: 600;
+  color: var(--ent-text);
+}
+
+:root .ppk-detail-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root .ppk-detail-strong {
+  font-weight: 700;
+  color: var(--ent-text);
+}
+
+/* ── Estados vacío / carga ─────────────────────────────────── */
+:root .ppk-empty {
+  padding: 44px 24px;
+}
+
+/* ── Aviso de éxito y errores ──────────────────────────────── */
 :root .ppk-success-alert {
+  flex-wrap: wrap;
   padding: 12px 16px;
-  border-radius: 8px;
-  background-color: rgba(16, 185, 129, 0.12);
-  border: 1px solid #10b981;
-  color: #10b981;
+  border: 1px solid var(--ent-success);
+  border-radius: 10px;
+  background: var(--ent-success-soft);
+  color: var(--ent-success);
+}
+
+:root .ppk-success-message {
+  flex: 1 1 220px;
+  color: var(--ent-text-soft);
 }
 
 :root .ppk-alert-close {
   margin-left: auto;
-  color: #10b981;
+  color: var(--ent-success);
   background: none;
   border: none;
   cursor: pointer;
-  font-weight: bold;
+  font-weight: 700;
 }
 
-/* ── Estados de carga / vacío ── */
-:root .ppk-loading {
-  padding: 60px;
+:root .ppk-print-button {
+  min-height: 34px;
 }
 
-:root .ppk-empty-card {
-  padding: 40px;
-}
-
-:root .ppk-empty-title {
-  font-size: 1.2rem;
-}
-
-:root .ppk-faded {
-  opacity: 0.7;
-}
-
-/* ── Tabla de escritorio ── */
-:root .ppk-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-:root .ppk-border-bottom {
-  border-bottom: 1px solid var(--border-color) !important;
-}
-
-:root .ppk-border-dashed {
-  border-bottom: 1px dashed var(--border-color);
-}
-
-:root .ppk-border-top-dashed {
-  border-top: 1px dashed var(--border-color);
-}
-
-:root .ppk-border-top-solid {
-  border-top: 1px solid var(--border-color);
-}
-
-:root .ppk-thead-bg {
-  background-color: var(--bg-secondary, rgba(255, 255, 255, 0.03));
-}
-
-:root .ppk-table-pad {
-  padding: 14px 16px !important;
-}
-
-:root .ppk-maxw240 {
-  max-width: 240px;
-}
-
-:root .ppk-maxw100 {
-  max-width: 100%;
-}
-
-:root .ppk-caret {
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-:root .ppk-caret-active {
-  color: var(--primary-color, #818cf8);
-}
-
-:root .ppk-caret-inactive {
-  opacity: 0.6;
-}
-
-:root .ppk-invoice-date {
-  font-size: 0.78rem;
-  opacity: 0.6;
-  margin-top: 2px;
-}
-
-:root .ppk-customer-meta {
-  font-size: 0.78rem;
-  opacity: 0.7;
-}
-
-:root .ppk-mt-2px {
-  margin-top: 2px;
-}
-
-:root .ppk-total-mono {
-  font-size: 0.95rem;
-  display: block;
-  text-align: right;
-}
-
-:root .ppk-custody-badge {
-  background-color: rgba(245, 158, 11, 0.15) !important;
-  color: #f59e0b !important;
-  border-radius: 12px;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-:root .ppk-custody-badge-xl {
-  padding: 4px 12px;
-}
-
-:root .ppk-custody-badge-md {
-  padding: 4px 10px;
-}
-
-:root .ppk-confirm-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #818cf8;
-  border-color: rgba(99, 102, 241, 0.4);
-  background-color: rgba(99, 102, 241, 0.08);
-  font-weight: 600;
-  font-size: 0.82rem;
-  padding: 6px 12px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-:root .ppk-detail-cell {
-  padding: 20px !important;
-  background-color: var(--bg-secondary, rgba(0, 0, 0, 0.2)) !important;
-}
-
-:root .ppk-detail-h4 {
-  margin: 0 0 10px 0;
-  font-size: 0.95rem;
-}
-
-:root .ppk-detail-table {
-  font-size: 0.9em;
-  border-collapse: collapse;
-}
-
-:root .ppk-detail-th-first {
-  padding: 8px 12px 8px 0;
-}
-
-:root .ppk-detail-th-mid {
-  text-align: right;
-  padding: 8px 12px;
-  white-space: nowrap;
-}
-
-:root .ppk-th-cant {
-  width: 80px;
-}
-
-:root .ppk-th-punit {
-  width: 160px;
-}
-
-:root .ppk-th-subtotal {
-  width: 180px;
-}
-
-:root .ppk-item-name {
-  padding: 6px 12px 6px 0;
-  font-weight: 500;
-}
-
-:root .ppk-item-cell {
-  padding: 6px 12px;
-}
-
-/* ── Vista móvil ── */
+/* ── Vista móvil (estructura y comportamiento existentes) ──── */
 :root .ppk-caret-mobile {
   margin-right: 4px;
 }
@@ -291,61 +507,24 @@
   padding-right: 12px;
 }
 
-:root .ppk-load-more {
-  min-width: 180px;
+:root .ppk-border-bottom {
+  border-bottom: 1px solid var(--border-color) !important;
 }
 
-/* ── Modal de confirmación de retiro ── */
-:root .ppk-modal-body {
-  padding: 10px 4px;
+:root .ppk-border-top-dashed {
+  border-top: 1px dashed var(--border-color);
 }
 
-:root .ppk-confirm-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background-color: rgba(99, 102, 241, 0.15);
-  color: var(--primary-color, #818cf8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 16px auto;
+:root .ppk-maxw100 {
+  max-width: 100%;
 }
 
-:root .ppk-modal-title {
-  font-size: 1.15rem;
-  line-height: 1.4;
+:root .ppk-mobile-pagination {
+  margin-top: 0;
+  overflow: hidden;
 }
 
-:root .ppk-customer-white {
-  color: #ffffff;
-  font-weight: 700;
-}
-
-:root .ppk-modal-text {
-  opacity: 0.85;
-  margin-bottom: 24px;
-  line-height: 1.5;
-}
-
-:root .ppk-modal-highlight {
-  color: var(--primary-color, #818cf8);
-}
-
-:root .ppk-modal-actions {
-  padding-top: 16px;
-}
-
-:root .ppk-btn-min110 {
-  min-width: 110px;
-}
-
-:root .ppk-btn-confirm {
-  gap: 8px;
-  min-width: 170px;
-}
-
-/* ── Entrega parcial: badge y progreso ── */
+/* ── Entrega parcial: badge y progreso (móvil) ─────────────── */
 :root .ppk-partial-state {
   display: flex;
   flex-direction: column;
@@ -364,6 +543,22 @@
 :root .ppk-partial-state-desktop {
   width: 180px;
   margin: 0 auto;
+}
+
+:root .ppk-custody-badge {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+  color: #f59e0b !important;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+:root .ppk-custody-badge-xl {
+  padding: 4px 12px;
+}
+
+:root .ppk-custody-badge-md {
+  padding: 4px 10px;
 }
 
 :root .ppk-partial-badge {
@@ -410,7 +605,7 @@
   white-space: nowrap;
 }
 
-/* ── Modal de despacho parcial ── */
+/* ── Modal de despacho parcial ─────────────────────────────── */
 :root .ppd-form {
   display: flex;
   flex-direction: column;
@@ -543,16 +738,36 @@
   border: 0;
 }
 
-:root .ppk-success-alert {
-  flex-wrap: wrap;
-}
+/* ── Responsive ────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  :root .ppk-toolbar-card {
+    padding: 12px;
+  }
 
-:root .ppk-success-message {
-  flex: 1 1 220px;
-}
+  :root .ppk-results-chip {
+    width: 100%;
+    justify-content: center;
+    margin-left: 0;
+  }
 
-:root .ppk-print-button {
-  min-height: 36px;
+  :root .ppk-status-tabs {
+    width: 100%;
+  }
+
+  :root .ppk-status-tabs .ent-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  :root .ppk-sort-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  :root .ppk-mobile-list {
+    gap: 12px;
+  }
 }
 
 @media (max-width: 600px) {

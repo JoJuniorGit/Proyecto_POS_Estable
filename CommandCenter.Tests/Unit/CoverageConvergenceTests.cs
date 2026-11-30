@@ -30,14 +30,14 @@ public class CoverageConvergenceTests
         return new SalesService(context, mockInventory.Object, mockMediator.Object, mockCashDrawer.Object, mockSettings.Object);
     }
 
-    private static Sale PendingPickupSale(int id, int invoice, string customerName, decimal total, DateTime? date = null, int? cashierId = null)
+    private static Sale PendingPickupSale(int id, int invoice, string customerName, decimal total, DateTime? date = null, int? cashierId = null, string cedula = "V-12345678")
     {
         return new Sale
         {
             Id = id,
             InvoiceNumber = invoice,
             CustomerName = customerName,
-            CustomerCedula = "V-12345678",
+            CustomerCedula = cedula,
             TotalUSD = total,
             TotalBsS = total * 40m,
             AppliedRate = 40m,
@@ -447,5 +447,155 @@ public class CoverageConvergenceTests
 
         Assert.Equal(6, created.DisplayOrder);
         Assert.True(created.Id > 0);
+    }
+
+    // ── S1: Pedidos Guardados search runs on the whole dataset ─────────────
+
+    [Fact]
+    public async Task GetPendingSalesAsync_SearchFiltersByNameCedulaAndSaleId()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        context.Sales.AddRange(
+            new Sale { Id = 1, Status = SaleStatus.OnHold, CustomerName = "Ana Torres", CustomerCedula = "V-11111111", Date = DateTime.UtcNow.AddMinutes(-4) },
+            new Sale { Id = 2, Status = SaleStatus.OnHold, CustomerName = "Luis Perez", CustomerCedula = "V-22222222", Date = DateTime.UtcNow.AddMinutes(-3) },
+            new Sale { Id = 3, Status = SaleStatus.OnHold, CustomerName = "Carla Ruiz", CustomerCedula = "J-33333333", Date = DateTime.UtcNow.AddMinutes(-2) },
+            // Matches the name but is not OnHold: must stay out of the operational list and its count.
+            new Sale { Id = 4, Status = SaleStatus.Completed, CustomerName = "Ana Torres", CustomerCedula = "V-11111111", Date = DateTime.UtcNow.AddMinutes(-1) });
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        var byName = (await service.GetPendingSalesAsync(search: "torres")).ToList();
+        Assert.Equal(new[] { 1 }, byName.Select(s => s.Id).ToArray());
+        Assert.Equal(1, await service.CountPendingSalesAsync(search: "torres"));
+
+        var byCedula = (await service.GetPendingSalesAsync(search: "j-3333")).ToList();
+        Assert.Equal(new[] { 3 }, byCedula.Select(s => s.Id).ToArray());
+        Assert.Equal(1, await service.CountPendingSalesAsync(search: "j-3333"));
+
+        var byId = (await service.GetPendingSalesAsync(search: "3")).ToList();
+        Assert.Equal(new[] { 3 }, byId.Select(s => s.Id).ToArray());
+        Assert.Equal(1, await service.CountPendingSalesAsync(search: "3"));
+    }
+
+    [Fact]
+    public async Task GetPendingSalesAsync_SearchMatchesCustomerNavigationWhenSnapshotIsMissing()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        context.Customers.Add(new Customer { Id = 9, Name = "Navegacion Cliente", CedulaOrRif = "J-99999999" });
+        context.Sales.Add(new Sale { Id = 5, Status = SaleStatus.OnHold, CustomerId = 9, Date = DateTime.UtcNow });
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        var byName = (await service.GetPendingSalesAsync(search: "navegacion")).ToList();
+        Assert.Equal(5, Assert.Single(byName).Id);
+        Assert.Equal(1, await service.CountPendingSalesAsync(search: "J-9999"));
+    }
+
+    [Fact]
+    public async Task GetPendingSalesAsync_SearchKeepsPagingAndDateOrder()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        context.Sales.AddRange(
+            new Sale { Id = 1, Status = SaleStatus.OnHold, CustomerName = "Ana Torres", Date = DateTime.UtcNow.AddMinutes(-3) },
+            new Sale { Id = 2, Status = SaleStatus.OnHold, CustomerName = "Ana Torres", Date = DateTime.UtcNow.AddMinutes(-1) },
+            new Sale { Id = 3, Status = SaleStatus.OnHold, CustomerName = "Ana Torres", Date = DateTime.UtcNow.AddMinutes(-2) },
+            new Sale { Id = 4, Status = SaleStatus.OnHold, CustomerName = "Luis Perez", Date = DateTime.UtcNow });
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+        var page = (await service.GetPendingSalesAsync(limit: 1, offset: 1, search: "ana")).ToList();
+
+        Assert.Equal(3, Assert.Single(page).Id);
+    }
+
+    // ── S2: Retiros Pendientes search/status/sort run on the whole dataset ─
+
+    [Fact]
+    public async Task GetPendingPickupsAsync_SearchFiltersByInvoiceCustomerAndCedula()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        context.Sales.AddRange(
+            PendingPickupSale(1, 5001, "Ana Torres", 10m, DateTime.UtcNow.AddMinutes(-3), cedula: "V-11111111"),
+            PendingPickupSale(2, 5002, "Luis Perez", 20m, DateTime.UtcNow.AddMinutes(-2), cedula: "V-22222222"),
+            PendingPickupSale(3, 5003, "Carla Ruiz", 30m, DateTime.UtcNow.AddMinutes(-1), cedula: "J-33333333"),
+            // Same customer but delivered: never part of the custody list nor its counts.
+            new Sale { Id = 4, InvoiceNumber = 5004, CustomerName = "Ana Torres", CustomerCedula = "V-11111111", Status = SaleStatus.Completed, DeliveryStatus = SaleDeliveryStatus.Delivered, Date = DateTime.UtcNow });
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        Assert.Equal(new[] { 1 }, (await service.GetPendingPickupsAsync(search: "torres")).Select(p => p.SaleId).ToArray());
+        Assert.Equal(new[] { 2 }, (await service.GetPendingPickupsAsync(search: "5002")).Select(p => p.SaleId).ToArray());
+        Assert.Equal(new[] { 3 }, (await service.GetPendingPickupsAsync(search: "j-3333")).Select(p => p.SaleId).ToArray());
+        Assert.Equal(1, await service.CountPendingPickupsAsync(search: "torres"));
+    }
+
+    [Fact]
+    public async Task GetPendingPickupsAsync_AppliesStatusFilterBeforePaging()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var notPickedUpOld = PendingPickupSale(1, 6001, "Ana", 10m, DateTime.UtcNow.AddMinutes(-3));
+        var notPickedUpNew = PendingPickupSale(2, 6002, "Luis", 20m, DateTime.UtcNow.AddMinutes(-2));
+        var partial = PendingPickupSale(3, 6003, "Carla", 30m, DateTime.UtcNow.AddMinutes(-1));
+        partial.DeliveryStatus = SaleDeliveryStatus.PartiallyDelivered;
+        context.Sales.AddRange(notPickedUpOld, notPickedUpNew, partial);
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        // The newest row overall is partial; a single-row NotPickedUp page proves the status
+        // filter runs before Skip/Take instead of filtering the page in memory.
+        var notPickedUp = (await service.GetPendingPickupsAsync(limit: 1, status: "NotPickedUp")).ToList();
+        Assert.Equal("PendingPickup", Assert.Single(notPickedUp).DeliveryStatus);
+        Assert.Equal(2, await service.CountPendingPickupsAsync(status: "NotPickedUp"));
+
+        var partialOnly = (await service.GetPendingPickupsAsync(status: "Partial")).ToList();
+        Assert.Equal(3, Assert.Single(partialOnly).SaleId);
+
+        var all = (await service.GetPendingPickupsAsync(status: "All")).ToList();
+        Assert.Equal(3, all.Count);
+    }
+
+    [Fact]
+    public async Task GetPendingPickupsAsync_AppliesSortBeforePaging()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var oldest = PendingPickupSale(1, 7001, "Ana", 10m, DateTime.UtcNow.AddHours(-3));
+        var middle = PendingPickupSale(2, 7002, "Luis", 20m, DateTime.UtcNow.AddHours(-2));
+        var newest = PendingPickupSale(3, 7003, "Carla", 30m, DateTime.UtcNow.AddHours(-1));
+        oldest.Items.Add(new SaleItem { Id = 1, SaleId = 1, ProductId = 1, ProductName = "P1", Quantity = 9m });
+        middle.Items.Add(new SaleItem { Id = 2, SaleId = 2, ProductId = 2, ProductName = "P2", Quantity = 4m });
+        newest.Items.Add(new SaleItem { Id = 3, SaleId = 3, ProductId = 3, ProductName = "P3", Quantity = 2m, DeliveredQuantity = 2m });
+        context.Sales.AddRange(oldest, middle, newest);
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        Assert.Equal(3, Assert.Single(await service.GetPendingPickupsAsync(limit: 1)).SaleId);
+        Assert.Equal(1, Assert.Single(await service.GetPendingPickupsAsync(limit: 1, sort: "OldestFirst")).SaleId);
+
+        var mostPending = (await service.GetPendingPickupsAsync(sort: "MostPendingUnits")).Select(p => p.SaleId).ToArray();
+        Assert.Equal(new[] { 1, 2, 3 }, mostPending);
+    }
+
+    [Fact]
+    public async Task GetPendingPickupStatusCountsAsync_IgnoresStatusFilterAndSplitsByDeliveryStatus()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var agePending = PendingPickupSale(1, 8001, "Ana Torres", 10m);
+        var anaPartial = PendingPickupSale(2, 8002, "Ana Torres", 20m);
+        anaPartial.DeliveryStatus = SaleDeliveryStatus.PartiallyDelivered;
+        var luisPending = PendingPickupSale(3, 8003, "Luis Perez", 30m);
+        context.Sales.AddRange(agePending, anaPartial, luisPending);
+        await context.SaveChangesAsync();
+
+        var service = CreateSalesService(context);
+
+        Assert.Equal((3, 2, 1), await service.GetPendingPickupStatusCountsAsync());
+        // Search-only: the chip split must not honor the status filter used by the page query.
+        Assert.Equal((1, 1, 0), await service.GetPendingPickupStatusCountsAsync(search: "luis"));
+        Assert.Equal((2, 1, 1), await service.GetPendingPickupStatusCountsAsync(search: "ana"));
     }
 }

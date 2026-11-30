@@ -23,34 +23,11 @@
                           Direction="270"
                           ShadowDepth="2"/>
 
-        <Style x:Key="EnterpriseCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="24,20"/>
-            <Setter Property="Effect" Value="{StaticResource EnterpriseCardShadow}"/>
-        </Style>
+        <Style x:Key="EnterpriseCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
 
-        <Style x:Key="HistoryCardStyle" TargetType="Border"
-               BasedOn="{StaticResource EnterpriseCardStyle}">
-            <Setter Property="Padding" Value="0"/>
-        </Style>
+        <Style x:Key="HistoryCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
 
-        <Style x:Key="RateInputBorderStyle" TargetType="Border">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="MinHeight" Value="42"/>
-            <Setter Property="Height" Value="42"/>
-            <Setter Property="Width" Value="240"/>
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                    <Setter Property="BorderBrush" Value="#6D28D9"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="RateInputBorderStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseSearchFrameStyle}"/>
 
         <Style x:Key="EnterpriseFocusVisualStyle">
             <Setter Property="Control.Template">
@@ -68,89 +45,18 @@
             </Setter>
         </Style>
 
-        <Style x:Key="HeaderSecondaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#334155"/>
-            <Setter Property="MinHeight" Value="36"/>
-            <Setter Property="Padding" Value="14,0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource EnterpriseFocusVisualStyle}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6" Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True" UseLayoutRounding="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              RecognizesAccessKey="True"
-                                              TextElement.Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="HeaderSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterpriseHeaderActionButtonStyle}"/>
 
-        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#6D28D9"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="42"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="FontSize" Value="10.5"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource EnterpriseFocusVisualStyle}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                                CornerRadius="8" Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True" UseLayoutRounding="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              RecognizesAccessKey="True"
-                                              TextElement.Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#5B21B6"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#4C1D95"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0"/>
-                                <Setter Property="Foreground" Value="#94A3B8"/>
-                                <Setter Property="Cursor" Value="Arrow"/>
-                                <Setter Property="Opacity" Value="1"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource EnterprisePrimaryButtonStyle}"/>
 
         <Style x:Key="AccentSecondaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#F5F3FF"/>
-            <Setter Property="BorderBrush" Value="#DDD6FE"/>
+            <Setter Property="Background" Value="#EDE9FE"/>
+            <Setter Property="BorderBrush" Value="#A78BFA"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#6D28D9"/>
+            <Setter Property="Foreground" Value="#4C1D95"/>
             <Setter Property="Height" Value="42"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource EnterpriseFocusVisualStyle}"/>
@@ -167,7 +73,9 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EDE9FE"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#6D28D9"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#DDD6FE"/>
@@ -182,115 +90,32 @@
             </Setter>
         </Style>
 
-        <Style x:Key="GridHeaderLeftStyle" TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="Foreground" Value="#64748B"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="BorderBrush" Value="#F1F5F9"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="GridHeaderLeftStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}"/>
 
-        <Style x:Key="GridHeaderRightStyle" TargetType="DataGridColumnHeader"
-               BasedOn="{StaticResource GridHeaderLeftStyle}">
-            <Setter Property="HorizontalContentAlignment" Value="Right"/>
-        </Style>
+        <Style x:Key="GridHeaderRightStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}"/>
 
-        <Style x:Key="GridHeaderUpdateStyle" TargetType="DataGridColumnHeader"
-               BasedOn="{StaticResource GridHeaderLeftStyle}">
-            <Setter Property="Padding" Value="16,0"/>
-        </Style>
+        <Style x:Key="GridHeaderUpdateStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}"/>
 
         <Style x:Key="GridCellTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Foreground" Value="#475569"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         </Style>
 
-        <Style x:Key="GridCellRateStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="FontFamily" Value="Consolas"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="#0F172A"/>
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="TextAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="GridCellRateStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableNumericTextStyle}"/>
 
-        <Style x:Key="GridCellVariationStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="FontFamily" Value="Consolas"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{Binding VariationForeground}"/>
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="TextAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
+        <Style x:Key="GridCellVariationStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableNumericTextStyle}"><Setter Property="Foreground" Value="{Binding VariationForeground}"/></Style>
 
         <Style x:Key="GridCellUpdateStyle" TargetType="TextBlock"
                BasedOn="{StaticResource GridCellTextStyle}">
             <Setter Property="Margin" Value="16,0,0,0"/>
         </Style>
 
-        <Style x:Key="HistoryRowStyle" TargetType="DataGridRow"
-               BasedOn="{StaticResource MaterialDesignDataGridRow}">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="Foreground" Value="#0F172A"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#F8FAFC"/>
-                </Trigger>
-                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                    <Setter Property="Background" Value="#F8FAFC"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+        <Style x:Key="HistoryRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
 
-        <Style x:Key="ExchangeScrollBarStyle" TargetType="ScrollBar">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="MinWidth" Value="6"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ScrollBar">
-                        <Grid Background="{TemplateBinding Background}">
-                            <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}"
-                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                  Opacity="0" Focusable="False" IsTabStop="False"/>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb MinHeight="24">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="ThumbBorder" Background="#CBD5E1"
-                                                        CornerRadius="3" Width="6"/>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ThumbBorder" Property="Background"
-                                                                Value="#94A3B8"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}"
-                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                                                  Opacity="0" Focusable="False" IsTabStop="False"/>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style x:Key="ExchangeScrollBarStyle" TargetType="ScrollBar" BasedOn="{StaticResource EnterpriseThinScrollBarStyle}"/>
 
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ExchangeScrollBarStyle}"/>
     </UserControl.Resources>
@@ -310,28 +135,31 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0">
-                <TextBlock Text="Tasa de Cambio"
-                           AutomationProperties.AutomationId="ExchangeRate_Title"
-                           FontSize="24" FontWeight="Bold" Foreground="#0F172A"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource EnterpriseViewBadgeStyle}">
+                        <materialDesign:PackIcon Kind="CurrencyUsd" Width="22" Height="22" Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Tasa de Cambio"
+                                       AutomationProperties.AutomationId="ExchangeRate_Title"
+                                       Style="{StaticResource EnterpriseViewTitleStyle}"/>
+                            <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
+                                    CornerRadius="999" Padding="10,3" Margin="10,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                                <TextBlock Text="Modo Híbrido" FontSize="10.5" FontWeight="SemiBold"
+                                           Foreground="#4C1D95"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente."
+                                   Style="{StaticResource EnterpriseViewSubtitleStyle}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </StackPanel>
 
                 <StackPanel Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                    <Grid Margin="0,5,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   Text="Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente."
-                                   FontSize="12" Foreground="#64748B" VerticalAlignment="Center"
-                                   TextWrapping="Wrap"/>
-                        <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1"
-                                CornerRadius="999" Padding="9,3" Margin="10,0,0,0"
-                                VerticalAlignment="Top">
-                            <TextBlock Text="Modo Híbrido" FontSize="10.5" FontWeight="SemiBold"
-                                       Foreground="#475569"/>
-                        </Border>
-                    </Grid>
-
                     <Border Visibility="{Binding IsRateOutdated, Converter={StaticResource BoolToVis}}"
                             Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
                             CornerRadius="6" Padding="12,10" Margin="0,12,0,0">
@@ -361,16 +189,16 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                <Button Style="{StaticResource SidebarMenuButtonStyle}" Margin="0,0,8,0"/>
                 <Button Style="{StaticResource HeaderSecondaryButtonStyle}"
                         Command="{Binding DataContext.NavigateToPosCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        VerticalAlignment="Top"
+                        VerticalAlignment="Top" Margin="0,0,8,0"
                         ToolTip="Volver al Punto de Venta">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon Kind="ArrowLeft" Width="16" Height="16" VerticalAlignment="Center"/>
                         <TextBlock Text="Volver al POS" Margin="6,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
+                <Button Style="{StaticResource EnterpriseHeaderMenuButtonStyle}" VerticalAlignment="Top"/>
             </StackPanel>
         </Grid>
 
@@ -420,7 +248,7 @@
                                 Background="{Binding LastUpdatedDotColor}"
                                 VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock Text="{Binding LastUpdatedStatusText}"
-                                   FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
+                                   FontSize="12.5" Foreground="#475569" VerticalAlignment="Center"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -489,7 +317,7 @@
                     </StackPanel>
 
                     <TextBlock Text="Escriba dígitos seguidos (ej. 92436 → 924,36)"
-                               FontSize="11" Foreground="#94A3B8" Margin="2,6,0,0"/>
+                               FontSize="11.5" Foreground="#475569" Margin="2,6,0,0"/>
 
                     <DockPanel Margin="0,10,0,0" LastChildFill="True">
                         <Button DockPanel.Dock="Right"
@@ -534,6 +362,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0" Background="#FFFFFF"
@@ -542,9 +371,8 @@
                     <DockPanel LastChildFill="True">
                         <TextBlock DockPanel.Dock="Right"
                                    Text="{Binding HistoryRows.Count, StringFormat={}{0} registros}"
-                                   FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
-                        <TextBlock Text="Historial de Tasas" FontSize="15" FontWeight="SemiBold"
-                                   Foreground="#0F172A" VerticalAlignment="Center"/>
+                                   Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
+                        <TextBlock Text="Historial de Tasas" Style="{StaticResource EnterpriseSectionTitleStyle}" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>
 
@@ -559,10 +387,10 @@
                                            SelectionMode="Single"
                                            SelectionUnit="FullRow"
                                            HeadersVisibility="Column"
-                                           ColumnHeaderHeight="42"
-                                           RowHeight="42"
+                                           ColumnHeaderHeight="44"
+                                           RowHeight="56"
                                            GridLinesVisibility="Horizontal"
-                                           HorizontalGridLinesBrush="#F1F5F9"
+                                           HorizontalGridLinesBrush="#E2E8F0"
                                            VerticalGridLinesBrush="Transparent"
                                            BorderThickness="0"
                                            Background="Transparent"
@@ -576,33 +404,34 @@
                     <controls:PerformantDataGrid.Columns>
                         <DataGridTextColumn Header="FECHA"
                                             Binding="{Binding DateDisplay}"
-                                            Width="160"
+                                            Width="1.2*"
                                             HeaderStyle="{StaticResource GridHeaderLeftStyle}"
                                             ElementStyle="{StaticResource GridCellTextStyle}"/>
                         <DataGridTextColumn Header="TASA"
                                             Binding="{Binding RateDisplay}"
-                                            Width="180"
+                                            Width="1.3*"
                                             HeaderStyle="{StaticResource GridHeaderRightStyle}"
                                             ElementStyle="{StaticResource GridCellRateStyle}"/>
                         <DataGridTextColumn Header="VARIACIÓN"
                                             Binding="{Binding VariationDisplay}"
-                                            Width="120"
+                                            Width="1*"
                                             HeaderStyle="{StaticResource GridHeaderRightStyle}"
                                             ElementStyle="{StaticResource GridCellVariationStyle}"/>
                         <DataGridTextColumn Header="ACTUALIZACIÓN"
                                             Binding="{Binding UpdatedAtDisplay}"
-                                            Width="200"
+                                            Width="1.5*"
                                             HeaderStyle="{StaticResource GridHeaderUpdateStyle}"
                                             ElementStyle="{StaticResource GridCellUpdateStyle}"/>
                         <DataGridTemplateColumn Header="ESTADO"
-                                                Width="*"
+                                                Width="1.2*"
                                                 MinWidth="110"
-                                                HeaderStyle="{StaticResource GridHeaderLeftStyle}">
+                                                HeaderStyle="{StaticResource GridHeaderUpdateStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Border Background="{Binding StatusBackground}"
-                                            CornerRadius="10" Padding="9,3"
-                                            HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            BorderBrush="#CBD5E1" BorderThickness="1"
+                                            CornerRadius="999" Padding="10,3"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding StatusLabel}"
                                                    Foreground="{Binding StatusForeground}"
                                                    FontSize="10.5" FontWeight="SemiBold"/>
@@ -623,8 +452,12 @@
                            Text="No hay registros de cambios de tasa."
                            Visibility="{Binding HasNoHistoryRecords, Converter={StaticResource BoolToVis}}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Margin="0,40" FontSize="12" Foreground="#64748B"/>
-            </Grid>
-        </Border>
+                           Margin="0,40" Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"/>
+                <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}">
+                    <TextBlock Style="{StaticResource EnterprisePaginationCountTextStyle}">
+                        <Run Text="Mostrando "/><Run Text="{Binding HistoryRows.Count, Mode=OneWay}" FontWeight="Bold"/><Run Text=" registros históricos"/>
+                    </TextBlock>
+                </Border>
+            </Grid>        </Border>
     </Grid>
 </UserControl>

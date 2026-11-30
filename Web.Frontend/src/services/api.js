@@ -343,7 +343,9 @@ export async function apiFetch(endpoint, options = {}) {
 
   // 204 No Content — no hay body que parsear
   if (response.status === 204) {
-    return _includeMeta ? { data: null, totalCount: 0 } : null;
+    return _includeMeta
+      ? { data: null, totalCount: 0, notPickedCount: 0, partialCount: 0 }
+      : null;
   }
 
   if (!response.ok) {
@@ -414,10 +416,41 @@ export async function apiFetch(endpoint, options = {}) {
       : await response.text();
 
   if (_includeMeta) {
-    const totalCount = Number(response.headers.get('X-Total-Count') || 0);
-    return { data, totalCount };
+    const readCountHeader = (name) => {
+      const value = Number(response.headers.get(name) || 0);
+      return Number.isFinite(value) ? value : 0;
+    };
+    return {
+      data,
+      totalCount: readCountHeader('X-Total-Count'),
+      // S2: chip counts travel only on the pending-pickups response; defaults keep
+      // the previous getWithMeta destructuring source-compatible elsewhere.
+      notPickedCount: readCountHeader('X-Not-Picked-Count'),
+      partialCount: readCountHeader('X-Partial-Count'),
+    };
   }
   return data;
+}
+
+/**
+ * Resolves the server-side pagination window for a page-based list. The requested
+ * page is clamped into [1, totalPages] so an out-of-range page (for example after
+ * a filter shrinks the dataset) is reloaded at the last page that still exists.
+ * @param {number} totalCount
+ * @param {number} currentPage
+ * @param {number} pageSize
+ * @returns {{totalCount: number, totalPages: number, currentPage: number}}
+ */
+export function resolvePaginationState(totalCount, currentPage, pageSize) {
+  const normalizedTotal = Math.max(0, Number(totalCount) || 0);
+  const normalizedSize = Math.max(1, Number(pageSize) || 1);
+  const totalPages = Math.max(1, Math.ceil(normalizedTotal / normalizedSize));
+  const requestedPage = Math.max(1, Number(currentPage) || 1);
+  return {
+    totalCount: normalizedTotal,
+    totalPages,
+    currentPage: Math.min(requestedPage, totalPages),
+  };
 }
 
 /**

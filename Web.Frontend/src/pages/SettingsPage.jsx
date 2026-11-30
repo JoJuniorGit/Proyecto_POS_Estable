@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { getAllPaymentMethods } from '../services/paymentApi';
-import { Settings, Power, Loader2, DollarSign, CreditCard, Wifi } from 'lucide-react';
+import { Settings, Power, Loader2 } from 'lucide-react';
 import { useCurrencyFormat } from '../context/CurrencyFormatContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import SettingsPairing from './SettingsPairing';
 import SettingsCurrencyFormat from './SettingsCurrencyFormat';
 import SettingsPaymentMethods from './SettingsPaymentMethods';
@@ -12,13 +13,6 @@ import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import RoleGuard from '../navigation/RoleGuard';
 import './SettingsPage.css';
-
-const SECTION_ICONS = {
-  currency: DollarSign,
-  payments: CreditCard,
-  network: Wifi,
-  system: Power,
-};
 
 export default function SettingsPage() {
   return (
@@ -38,7 +32,7 @@ function SettingsPageContent() {
   const [pairingInfo, setPairingInfo] = useState(null);
   const [activeSection, setActiveSection] = useState(SETTINGS_SECTIONS[0].id);
   const tabRefs = useRef([]);
-  const compactNav = useMediaQuery('(max-width: 980px)');
+  const compactNav = useMediaQuery('(max-width: 1024px)');
 
   const handleTabKeyDown = (event, index) => {
     const nextIndex = resolveTabIndex(index, event.key);
@@ -111,23 +105,12 @@ function SettingsPageContent() {
 
   return (
     <div className="settings-page set-page">
-      <header className="set-hero">
-        <div className="set-hero-main">
-          <span className="set-hero-badge" aria-hidden="true">
-            <Settings size={22} />
-          </span>
-          <div className="set-hero-copy">
-            <h2 className="set-hero-title">Configuración del Sistema</h2>
-            <p className="set-hero-subtitle">
-              Gestione las preferencias globales, conectividad, métodos de pago y mantenimiento del sistema.
-            </p>
-          </div>
-        </div>
-        <div className="set-meta-pill">
-          <span className="set-meta-dot" aria-hidden="true" />
-          Configuración global
-        </div>
-      </header>
+      <EnterprisePageHeader
+        icon={Settings}
+        badgeSize="lg"
+        title="Configuración del Sistema"
+        subtitle="Gestione las preferencias globales, conectividad, métodos de pago y mantenimiento del sistema."
+      />
 
       {message && (
         <div className={`set-alert set-alert--${message.type}`} role="status">
@@ -137,11 +120,6 @@ function SettingsPageContent() {
 
       <div className="set-layout">
         <nav className="set-nav" aria-label="Navegación de configuración">
-          <div className="set-nav-head">
-            <span className="set-nav-kicker">SECCIONES</span>
-            <span className="set-nav-count">{String(SETTINGS_SECTIONS.length).padStart(2, '0')}</span>
-          </div>
-
           <div
             className="set-nav-tabs"
             role="tablist"
@@ -149,7 +127,6 @@ function SettingsPageContent() {
             aria-orientation={compactNav ? 'horizontal' : 'vertical'}
           >
             {SETTINGS_SECTIONS.map((section, index) => {
-              const Icon = SECTION_ICONS[section.icon];
               const isActive = activeSection === section.id;
 
               return (
@@ -163,24 +140,24 @@ function SettingsPageContent() {
                   id={`settings-tab-${section.id}`}
                   aria-selected={isActive}
                   aria-controls={`settings-panel-${section.id}`}
+                  aria-label={section.label}
+                  aria-describedby={`settings-tab-desc-${section.id}`}
                   tabIndex={isActive ? 0 : -1}
                   className={`set-tab${isActive ? ' is-active' : ''}`}
                   onClick={() => setActiveSection(section.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                 >
-                  <span className="set-tab-icon" aria-hidden="true">
-                    <Icon size={16} />
-                  </span>
-                  <span className="set-tab-copy">
-                    <span className="set-tab-label">{section.label}</span>
-                    <span className="set-tab-desc">{section.description}</span>
+                  <span className="set-tab-label">{section.label}</span>
+                  <span
+                    id={`settings-tab-desc-${section.id}`}
+                    className="set-tab-desc set-visually-hidden"
+                  >
+                    {section.description}
                   </span>
                 </button>
               );
             })}
           </div>
-
-          <p className="set-nav-foot">Los cambios se aplican de inmediato en este equipo.</p>
         </nav>
 
         <div className="set-panels">
@@ -242,7 +219,7 @@ function SettingsPageContent() {
                 <div className="set-critical-copy">
                   <div className="set-critical-title-row">
                     <h3 className="set-card-title">Reiniciar Sistema</h3>
-                    <span className="set-status-pill set-status-pill--warning">Acción crítica</span>
+                    <span className="ent-pill is-warning">Acción crítica</span>
                   </div>
                   <p className="set-card-subtitle">
                     Reinicie el servicio del sistema POS cuando presente lentitud o comportamiento anómalo.

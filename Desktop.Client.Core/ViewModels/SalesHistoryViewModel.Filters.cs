@@ -96,10 +96,35 @@ public partial class SalesHistoryViewModel
     }
 
     [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    [RelayCommand]
     private void ClearSecondaryFilterDrafts()
     {
         DraftCashierFilterText = string.Empty;
         DraftHideTestTransactions = false;
+    }
+
+    /// <summary>Resets the visible filters and returns to today's Venezuela business day.</summary>
+    [RelayCommand]
+    private async System.Threading.Tasks.Task ClearFiltersAsync()
+    {
+        _searchText = string.Empty;
+        OnPropertyChanged(nameof(SearchText));
+        CashierFilterText = string.Empty;
+        HideTestTransactions = false;
+        DraftCashierFilterText = string.Empty;
+        DraftHideTestTransactions = false;
+        IsFilterFlyoutOpen = false;
+
+        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
+        _startDate = today;
+        _endDate = today;
+        OnPropertyChanged(nameof(StartDate));
+        OnPropertyChanged(nameof(EndDate));
+
+        CurrentPage = 1;
+        await LoadHistoryAsync();
     }
 
     private int _hiddenByFilterCount;

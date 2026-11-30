@@ -69,6 +69,11 @@ public class CreditReceivablesFilterClientDto
     public string? Status { get; set; }
     public bool OverdueOnly { get; set; }
     public string? Search { get; set; }
+
+    /// <summary>1-based page; the pending portfolio always pages server-side at 25 rows.</summary>
+    public int Page { get; set; } = 1;
+
+    public int PageSize { get; set; } = 25;
 }
 
 /// <summary>Cartera global con proyección Bs.S del saldo a la tasa del día y totales abiertos/vencidos.</summary>
@@ -79,6 +84,13 @@ public class CreditReceivablesClientDto
     public decimal TotalOverdueUSD { get; set; }
     public int OpenCount { get; set; }
     public decimal TodayRate { get; set; }
+
+    /// <summary>Total obligations of the filtered set, before paging.</summary>
+    public int TotalCount { get; set; }
+
+    public int? Page { get; set; }
+    public int? PageSize { get; set; }
+    public bool HasMore { get; set; }
 }
 
 /// <summary>Obligación CxC con snapshot de emisión y equivalente Bs.S del saldo a la tasa del día.</summary>

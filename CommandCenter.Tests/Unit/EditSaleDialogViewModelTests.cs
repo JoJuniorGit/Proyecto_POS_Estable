@@ -1,10 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 using Core.DTOs;
+using Core.Entities;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
+using Desktop.Client.Views;
 using Moq;
 using Xunit;
 
@@ -12,7 +17,12 @@ namespace CommandCenter.Tests.Unit;
 
 public class EditSaleDialogViewModelTests
 {
-    private static SaleDto CreateSale(decimal totalPaid, decimal? itemUnitPrice = null)
+    private static SaleDto CreateSale(
+        decimal totalPaid,
+        decimal? itemUnitPrice = null,
+        decimal paidBsS = 0m,
+        bool isFractional = false,
+        UnitOfMeasureType unitOfMeasure = UnitOfMeasureType.Und)
     {
         var items = new List<SaleItemDto>();
         if (itemUnitPrice.HasValue)
@@ -23,6 +33,8 @@ public class EditSaleDialogViewModelTests
                 ProductId = 100,
                 ProductName = "Producto A",
                 Quantity = 1m,
+                IsFractional = isFractional,
+                UnitOfMeasure = unitOfMeasure,
                 UnitPrice = itemUnitPrice.Value,
                 Subtotal = itemUnitPrice.Value,
                 UnitPriceBsS = itemUnitPrice.Value * 50m,
@@ -35,10 +47,19 @@ public class EditSaleDialogViewModelTests
             Id = 1,
             Status = "OnHold",
             TotalUSD = items.Sum(i => i.Subtotal),
+            TotalBsS = items.Sum(i => i.SubtotalBsS),
             TotalPaidUSD = totalPaid,
             AppliedRate = 50m,
             PriceListType = "Retail",
-            Items = items
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12354444",
+            Items = items,
+            Payments = paidBsS > 0m
+                ? new List<Core.DTOs.SalePaymentDto>
+                {
+                    new() { Amount = totalPaid, AmountBsS = paidBsS, ExchangeRate = 50m }
+                }
+                : new List<Core.DTOs.SalePaymentDto>()
         };
     }
 
@@ -52,9 +73,14 @@ public class EditSaleDialogViewModelTests
         Assert.Equal("Producto A", vm.Items[0].ProductName);
         Assert.Equal(5m, vm.Items[0].UnitPrice);
         Assert.Equal(5m, vm.Items[0].Subtotal);
+        Assert.Equal("María Rodríguez · V-12354444", vm.Subheader);
+        Assert.DoesNotContain("Total Abonado", vm.Subheader);
         Assert.False(string.IsNullOrWhiteSpace(vm.NewTotalText));
         Assert.False(string.IsNullOrWhiteSpace(vm.TotalPaidText));
         Assert.False(string.IsNullOrWhiteSpace(vm.RemainingText));
+        Assert.Equal(250m, vm.NewTotalBsS);
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.SaveCommand.CanExecute(null));
         vm.Dispose();
     }
 
@@ -78,6 +104,11 @@ public class EditSaleDialogViewModelTests
         var vm = new EditSaleDialogViewModel();
         vm.LoadSale(CreateSale(totalPaid: 2m, itemUnitPrice: 5m), exchangeRate: 50m);
 
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        vm.Items[0].Quantity = 2m;
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.SaveCommand.CanExecute(null));
+
         vm.SaveCommand.Execute(null);
 
         Assert.False(vm.HasValidationError);
@@ -85,7 +116,7 @@ public class EditSaleDialogViewModelTests
         Assert.NotNull(vm.ModifiedItems);
         var item = Assert.Single(vm.ModifiedItems!);
         Assert.Equal(100, item.ProductId);
-        Assert.Equal(1m, item.Quantity);
+        Assert.Equal(2m, item.Quantity);
         vm.Dispose();
     }
 
@@ -124,5 +155,236 @@ public class EditSaleDialogViewModelTests
         Assert.Equal(200, item.ProductId);
         Assert.Equal(1m, item.Quantity);
         vm.Dispose();
+    }
+
+    [Fact]
+    public void RefreshSummary_ClassifiesZeroPaidPositiveRemaining()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+
+        Assert.False(vm.HasPaid);
+        Assert.Equal(0m, vm.TotalPaidBsS);
+        Assert.True(vm.RemainingIsPositive);
+        Assert.False(vm.RemainingIsZero);
+        Assert.False(vm.RemainingIsNegative);
+        Assert.Equal(250m, vm.RemainingBsS);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void RefreshSummary_ClassifiesPaidAndZeroRemaining()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 5m, itemUnitPrice: 5m, paidBsS: 250m), exchangeRate: 50m);
+
+        Assert.True(vm.HasPaid);
+        Assert.True(vm.RemainingIsZero);
+        Assert.False(vm.RemainingIsPositive);
+        Assert.Equal(0m, vm.RemainingBsS);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void RefreshSummary_ClassifiesNegativeRemainingAsCustomerCredit()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 6m, itemUnitPrice: 5m, paidBsS: 300m), exchangeRate: 50m);
+
+        Assert.True(vm.RemainingIsNegative);
+        Assert.False(vm.RemainingIsZero);
+        Assert.Equal(-50m, vm.RemainingBsS);
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void QuantityChange_TracksDeltaDirtyAndSaveCanExecute()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.HasTotalDelta);
+        Assert.False(vm.SaveCommand.CanExecute(null));
+
+        vm.Items[0].Quantity = 2m;
+
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.HasTotalDelta);
+        Assert.True(vm.DeltaIsPositive);
+        Assert.Equal(250m, vm.DeltaBsS);
+        Assert.StartsWith("+", vm.DeltaText);
+        Assert.True(vm.SaveCommand.CanExecute(null));
+
+        vm.Items[0].Quantity = 1m;
+
+        Assert.False(vm.IsDirty);
+        Assert.False(vm.HasTotalDelta);
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void FractionalItem_UsesFractionalStepAndRespectsMinimum()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(
+            CreateSale(totalPaid: 0m, itemUnitPrice: 5m, isFractional: true, unitOfMeasure: UnitOfMeasureType.Kg),
+            exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        Assert.True(item.IsFractional);
+        Assert.Equal(0.100m, item.StepAmount);
+        Assert.True(item.CanDecrease);
+
+        item.DecreaseQuantityCommand.Execute(null);
+        Assert.Equal(0.900m, item.Quantity);
+
+        item.Quantity = 0.100m;
+        Assert.False(item.CanDecrease);
+        item.DecreaseQuantityCommand.Execute(null);
+        Assert.Equal(0.100m, item.Quantity);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void Cancel_WithSearchText_ClearsBeforeClosing()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+        bool closed = false;
+        vm.CloseRequested += (_, _) => closed = true;
+
+        vm.SearchText = "harina";
+        vm.CancelCommand.Execute(null);
+
+        Assert.False(closed);
+        Assert.Equal(string.Empty, vm.SearchText);
+
+        vm.CancelCommand.Execute(null);
+        Assert.True(closed);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void RemoveAllItems_ShowsEmptyStateAndDisablesSave()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+
+        vm.Items[0].RemoveItemCommand.Execute(null);
+
+        Assert.True(vm.IsOrderEmpty);
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        Assert.Contains("0 productos", vm.ProductCountText);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public async Task SubmitSearchOrScanAsync_ClearsSearchIncrementsOnRescanAndNeverTriggersSave()
+    {
+        var productServiceMock = new Mock<IProductService>();
+        var scannedProduct = new ProductQuickInfoDto
+        {
+            Id = 205,
+            SKU = "7591234567890",
+            Name = "Harina Budare 900gr",
+            PriceUSD = 1.50m,
+            StockQuantity = 20m
+        };
+
+        productServiceMock
+            .Setup(s => s.GetSuggestionsAsync("7591234567890", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ProductQuickInfoDto> { scannedProduct });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m, productServiceMock.Object);
+
+        int focusCount = 0;
+        vm.FocusSearchRequested += (_, _) => focusCount++;
+
+        // First scan via Enter
+        vm.SearchText = "7591234567890";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.Equal(string.Empty, vm.SearchText);
+        Assert.False(vm.IsSuggestionsOpen);
+        Assert.False(vm.HasChanges);
+        Assert.Equal(2, vm.Items.Count);
+        Assert.Equal(1m, vm.Items.Single(i => i.ProductId == 205).Quantity);
+        Assert.Equal(1, focusCount);
+
+        // Second scan of the same product increments quantity
+        vm.SearchText = "7591234567890";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.Equal(string.Empty, vm.SearchText);
+        Assert.Equal(2m, vm.Items.Single(i => i.ProductId == 205).Quantity);
+        Assert.False(vm.HasChanges);
+        Assert.Equal(2, focusCount);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public async Task SubmitSearchOrScanAsync_WhenNotFound_SetsInlineMessageAndRequestsSelectAll()
+    {
+        var productServiceMock = new Mock<IProductService>();
+        productServiceMock
+            .Setup(s => s.GetSuggestionsAsync("999999", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ProductQuickInfoDto>());
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m, productServiceMock.Object);
+
+        bool selectAllRequested = false;
+        vm.SelectAllSearchRequested += (_, _) => selectAllRequested = true;
+
+        vm.SearchText = "999999";
+        await vm.SubmitSearchOrScanAsync();
+
+        Assert.True(vm.HasSearchNotFound);
+        Assert.Equal("No se encontró ningún producto para ese código.", vm.SearchNotFoundMessage);
+        Assert.True(selectAllRequested);
+        Assert.False(vm.HasChanges);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void EditSaleDialog_Calculates85PercentSizeAndLoadsInStaWithSearchFocus()
+    {
+        var size100 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1920, 1040));
+        Assert.Equal(1600d, size100.Width);
+        Assert.Equal(884d, size100.Height);
+
+        var size125 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1536, 824));
+        Assert.Equal(1536d * 0.85d, size125.Width, 2);
+        Assert.Equal(824d * 0.85d, size125.Height, 2);
+
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var dialog = new EditSaleDialog();
+                dialog.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
+                var searchBox = Assert.IsType<TextBox>(dialog.FindName("SearchTextBox"));
+                Assert.NotNull(searchBox);
+                dialog.Close();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failure is not null)
+        {
+            throw new Xunit.Sdk.XunitException(failure.ToString());
+        }
     }
 }

@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.DTOs;
 using Desktop.Client.Services;
+using Desktop.Client.Validation;
 
 namespace Desktop.Client.ViewModels;
 
@@ -20,12 +21,14 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _searchCts;
 
     private readonly ObservableCollection<EditableSaleItemVm> _items = new();
+    private readonly Dictionary<int, decimal> _originalQuantities = new();
+    private decimal _originalTotalBsS;
 
     [ObservableProperty]
     private string _title = "Editar Productos del Pedido";
 
     [ObservableProperty]
-    private string _subheader = "Cliente: - | Abonado: $0.00 USD";
+    private string _subheader = "-";
 
     [ObservableProperty]
     private string _newTotalText = "$0.00 (Bs.S 0,00)";
@@ -35,6 +38,54 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private string _remainingText = "$0.00";
+
+    [ObservableProperty]
+    private decimal _newTotalBsS;
+
+    [ObservableProperty]
+    private decimal _newTotalUsd;
+
+    [ObservableProperty]
+    private decimal _totalPaidBsS;
+
+    [ObservableProperty]
+    private decimal _totalPaidUsd;
+
+    [ObservableProperty]
+    private decimal _remainingBsS;
+
+    [ObservableProperty]
+    private decimal _remainingUsd;
+
+    [ObservableProperty]
+    private decimal _deltaBsS;
+
+    [ObservableProperty]
+    private string _deltaText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTotalDelta;
+
+    [ObservableProperty]
+    private bool _deltaIsPositive;
+
+    [ObservableProperty]
+    private bool _hasPaid;
+
+    [ObservableProperty]
+    private bool _remainingIsPositive;
+
+    [ObservableProperty]
+    private bool _remainingIsZero;
+
+    [ObservableProperty]
+    private bool _remainingIsNegative;
+
+    [ObservableProperty]
+    private bool _isDirty;
+
+    [ObservableProperty]
+    private string _productCountText = "0 productos · 0 unidades";
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -54,7 +105,25 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private ProductQuickInfoDto? _selectedSuggestion;
 
+    [ObservableProperty]
+    private string _searchNotFoundMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasSearchNotFound;
+
+    public event EventHandler<EditableSaleItemVm>? ProductAddedOrUpdated;
+    public event EventHandler? FocusSearchRequested;
+    public event EventHandler? SelectAllSearchRequested;
+
     public bool HasChanges { get; private set; }
+
+    public bool IsOrderEmpty => _items.Count == 0;
+
+    /// <summary>
+    /// The confirmation button only enables for a real, savable edit: at least one line, a dirty
+    /// order and a new total that does not fall below the amount already paid.
+    /// </summary>
+    public bool CanSave => _items.Count > 0 && IsDirty && RemainingBsS >= -0.01m;
 
     public IEnumerable<UpdateSaleItemDto>? ModifiedItems { get; private set; }
 
@@ -73,7 +142,18 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         Title = $"Editar Productos del Pedido #{sale.Id}";
         string customerName = sale.CustomerName ?? sale.Customer?.Name ?? "Consumidor Final";
         string customerCedula = sale.CustomerCedula ?? sale.Customer?.CedulaOrRif ?? "-";
-        Subheader = $"Cliente: {customerName} ({customerCedula}) | Total Abonado: ${CurrencyDisplay.Number(sale.TotalPaidUSD)} USD";
+        Subheader = $"{customerName} · {customerCedula}";
+
+        _originalQuantities.Clear();
+        foreach (var group in (sale.Items ?? new List<SaleItemDto>())
+                     .GroupBy(item => item.ProductId))
+        {
+            _originalQuantities[group.Key] = group.Sum(item => item.Quantity);
+        }
+
+        _originalTotalBsS = sale.TotalBsS > 0m
+            ? sale.TotalBsS
+            : (sale.Items ?? new List<SaleItemDto>()).Sum(item => item.SubtotalBsS);
 
         _items.Clear();
         if (sale.Items != null)
@@ -85,6 +165,8 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
                     SaleItemId = item.Id,
                     ProductId = item.ProductId,
                     ProductName = item.ProductName,
+                    IsFractional = item.IsFractional,
+                    UnitOfMeasure = item.UnitOfMeasure,
                     UnitPriceRetailUSD = item.UnitPrice,
                     UnitPriceWholesaleUSD = item.UnitPrice,
                     Quantity = item.Quantity,
@@ -98,6 +180,7 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
             }
         }
 
+        OnPropertyChanged(nameof(IsOrderEmpty));
         RefreshSummary();
     }
 
@@ -115,16 +198,90 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     private void SelectSuggestion()
     {
         if (SelectedSuggestion == null) return;
+        AddOrIncrementProduct(SelectedSuggestion);
+    }
 
-        var selectedProduct = SelectedSuggestion;
+    public async Task SubmitSearchOrScanAsync()
+    {
+        if (IsSuggestionsOpen && SelectedSuggestion != null)
+        {
+            AddOrIncrementProduct(SelectedSuggestion);
+            return;
+        }
+
+        if (IsSuggestionsOpen && Suggestions.Count > 0)
+        {
+            var exact = FindExactSkuMatch(Suggestions, SearchText);
+            AddOrIncrementProduct(exact ?? Suggestions[0]);
+            return;
+        }
+
+        var query = SearchText?.Trim();
+        if (string.IsNullOrWhiteSpace(query) || _productService == null)
+        {
+            return;
+        }
+
+        CancelPendingSearch();
+        try
+        {
+            var results = await _productService.GetSuggestionsAsync(query, activeOnly: true, CancellationToken.None);
+            var valid = results?.Where(s => s.Id > 0).ToList() ?? new List<ProductQuickInfoDto>();
+
+            if (valid.Count == 0)
+            {
+                HasSearchNotFound = true;
+                SearchNotFoundMessage = "No se encontró ningún producto para ese código.";
+                IsSuggestionsOpen = false;
+                Suggestions = Array.Empty<ProductQuickInfoDto>();
+                SelectAllSearchRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            var exactMatch = FindExactSkuMatch(valid, query);
+            if (exactMatch != null || valid.Count == 1)
+            {
+                AddOrIncrementProduct(exactMatch ?? valid[0]);
+                return;
+            }
+
+            Suggestions = valid;
+            SelectedSuggestion = valid[0];
+            IsSuggestionsOpen = true;
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.AppLogger.LogCrash(ex, "EditSaleDialogViewModel.SubmitSearchOrScanAsync");
+        }
+    }
+
+    private static ProductQuickInfoDto? FindExactSkuMatch(IEnumerable<ProductQuickInfoDto> candidates, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        var trimmed = query.Trim();
+        return candidates.FirstOrDefault(p =>
+            !string.IsNullOrWhiteSpace(p.SKU)
+            && string.Equals(p.SKU.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void AddOrIncrementProduct(ProductQuickInfoDto selectedProduct)
+    {
+        CancelPendingSearch();
         IsSuggestionsOpen = false;
+        Suggestions = Array.Empty<ProductQuickInfoDto>();
         SearchText = string.Empty;
         SelectedSuggestion = null;
+        HasSearchNotFound = false;
+        SearchNotFoundMessage = string.Empty;
 
+        EditableSaleItemVm targetItem;
         var existing = _items.FirstOrDefault(i => i.ProductId == selectedProduct.Id);
         if (existing != null)
         {
-            existing.Quantity += 1m;
+            existing.Quantity += existing.StepAmount;
+            targetItem = existing;
         }
         else
         {
@@ -132,7 +289,10 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
             {
                 SaleItemId = 0,
                 ProductId = selectedProduct.Id,
+                SKU = selectedProduct.SKU,
                 ProductName = selectedProduct.Name,
+                IsFractional = selectedProduct.IsFractional,
+                UnitOfMeasure = selectedProduct.UnitOfMeasure,
                 UnitPriceRetailUSD = selectedProduct.PriceUSD,
                 UnitPriceWholesaleUSD = selectedProduct.PriceWholesaleUSD > 0 ? selectedProduct.PriceWholesaleUSD : selectedProduct.PriceUSD,
                 MinWholesaleQuantity = selectedProduct.MinWholesaleQuantity,
@@ -144,14 +304,37 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
 
             AttachItemEvents(newItem);
             _items.Add(newItem);
+            targetItem = newItem;
         }
 
+        OnPropertyChanged(nameof(IsOrderEmpty));
         RefreshSummary();
+        ProductAddedOrUpdated?.Invoke(this, targetItem);
+        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnSearchTextChanged(string value)
     {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
+        }
+
         SearchProductsAsync(value).SafeFireAndForget("EditSaleDialogViewModel.SearchTextChanged");
+    }
+
+    private void CancelPendingSearch()
+    {
+        try
+        {
+            var cts = Interlocked.Exchange(ref _searchCts, null);
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private async Task SearchProductsAsync(string query)
@@ -196,18 +379,47 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void Cancel()
+    private void ClearSearch()
+    {
+        SearchText = string.Empty;
+        Suggestions = Array.Empty<ProductQuickInfoDto>();
+        IsSuggestionsOpen = false;
+        HasSearchNotFound = false;
+        SearchNotFoundMessage = string.Empty;
+        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void Close()
     {
         HasChanges = false;
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
+    private void Cancel()
+    {
+        // Esc/atrás: primero limpia el buscador y el desplegable; luego cierra el modal.
+        if (IsSuggestionsOpen || !string.IsNullOrWhiteSpace(SearchText) || HasSearchNotFound)
+        {
+            ClearSearch();
+            return;
+        }
+
+        Close();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
         if (_sale == null)
         {
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            Close();
+            return;
+        }
+
+        if (_items.Count == 0)
+        {
             return;
         }
 
@@ -252,13 +464,63 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         decimal paidBsS = _sale.Payments?.Sum(p => p.AmountBsS > 0m
             ? p.AmountBsS
             : p.Amount * (p.ExchangeRate > 0m ? p.ExchangeRate : rate)) ?? 0m;
-        decimal remainingUsd = newTotalBsS > 0m && rate > 0m
-            ? Core.Helpers.PricingCalculator.ToUSD(Math.Max(0m, newTotalBsS - paidBsS), rate)
-            : Math.Max(0m, newTotalUsd - _sale.TotalPaidUSD);
+        decimal remainingBsS = newTotalBsS - paidBsS;
+        decimal remainingUsd = rate > 0m
+            ? Core.Helpers.PricingCalculator.ToUSD(remainingBsS, rate)
+            : newTotalUsd - _sale.TotalPaidUSD;
 
-        NewTotalText = $"${CurrencyDisplay.Number(effectiveTotalUsd)} (Bs.S {CurrencyDisplay.Number(newTotalBsS)})";
-        TotalPaidText = $"${CurrencyDisplay.Number(_sale.TotalPaidUSD)}";
-        RemainingText = $"${CurrencyDisplay.Number(remainingUsd)}";
+        NewTotalBsS = newTotalBsS;
+        NewTotalUsd = effectiveTotalUsd;
+        TotalPaidBsS = paidBsS;
+        TotalPaidUsd = _sale.TotalPaidUSD;
+        RemainingBsS = remainingBsS;
+        RemainingUsd = remainingUsd;
+        DeltaBsS = newTotalBsS - _originalTotalBsS;
+        HasTotalDelta = Math.Abs(DeltaBsS) >= 0.01m;
+        DeltaIsPositive = DeltaBsS > 0m;
+        DeltaText = HasTotalDelta
+            ? $"{(DeltaIsPositive ? "+" : "-")}{CurrencyDisplay.FormatSecondary(Math.Abs(DeltaBsS))}"
+            : string.Empty;
+        HasPaid = paidBsS > 0.005m;
+        RemainingIsPositive = remainingBsS > 0.005m;
+        RemainingIsZero = Math.Abs(remainingBsS) <= 0.005m;
+        RemainingIsNegative = remainingBsS < -0.005m;
+
+        IsDirty = ComputeIsDirty();
+        ProductCountText = BuildProductCountText();
+
+        NewTotalText = $"{CurrencyDisplay.FormatPrimary(effectiveTotalUsd)} ({CurrencyDisplay.FormatSecondary(newTotalBsS)})";
+        TotalPaidText = CurrencyDisplay.FormatPrimary(_sale.TotalPaidUSD);
+        RemainingText = CurrencyDisplay.FormatPrimary(remainingUsd);
+
+        OnPropertyChanged(nameof(IsOrderEmpty));
+        OnPropertyChanged(nameof(CanSave));
+        SaveCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool ComputeIsDirty()
+    {
+        if (_items.Count != _originalQuantities.Count) return true;
+
+        foreach (var item in _items)
+        {
+            if (!_originalQuantities.TryGetValue(item.ProductId, out var originalQuantity)
+                || originalQuantity != item.Quantity)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private string BuildProductCountText()
+    {
+        int products = _items.Count;
+        decimal units = _items.Sum(item => item.Quantity);
+        string productLabel = products == 1 ? "producto" : "productos";
+        string unitLabel = units == 1m ? "unidad" : "unidades";
+        return $"{products} {productLabel} · {QuantityInputParser.Format(units)} {unitLabel}";
     }
 
     public event EventHandler? CloseRequested;

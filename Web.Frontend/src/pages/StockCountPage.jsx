@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ScanLine,
+  Search,
   Trash2,
   X,
   XCircle,
@@ -32,9 +33,11 @@ import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
 import RoleGuard from '../navigation/RoleGuard';
 import BarcodeScannerModal from '../components/pos/BarcodeScannerModal';
+import { useTopbarConfig } from '../context/TopbarContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import ProductPickerModal from '../components/stockcount/ProductPickerModal';
 import { formatDate, formatQuantity, formatTime, formatUSD } from '../utils/formatters';
+import { resolveUserFacingError } from '../utils/userFacingError';
 import './StockCountPage.css';
 
 /**
@@ -188,6 +191,7 @@ function StockCountPageContent() {
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [sessionSearch, setSessionSearch] = useState('');
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [items, setItems] = useState([]);
@@ -220,6 +224,14 @@ function StockCountPageContent() {
   const statusMeta = buildStatusMeta(selectedSession);
   const categoryOptions = useMemo(() => toCategoryOptions(categories), [categories]);
 
+  // WPF `SessionSearchText`: filtra la lista ya cargada; el estado sigue resolviéndose en el backend.
+  const normalizedSessionSearch = sessionSearch.trim().toLowerCase();
+  const visibleSessions = useMemo(() => {
+    const list = Array.isArray(sessions) ? sessions : [];
+    if (!normalizedSessionSearch) return list;
+    return list.filter((session) => String(session?.name || '').toLowerCase().includes(normalizedSessionSearch));
+  }, [sessions, normalizedSessionSearch]);
+
   const loadSessions = useCallback(async (filter) => {
     setSessionsLoading(true);
     setSessionsError(null);
@@ -227,7 +239,7 @@ function StockCountPageContent() {
       setSessions(await listStockCounts(filter || undefined));
     } catch (err) {
       console.error('[StockCountPage] Error cargando sesiones:', err);
-      setSessionsError(err?.message || 'No se pudieron cargar las sesiones de conteo.');
+      setSessionsError(resolveUserFacingError(err, 'No se pudieron cargar las sesiones de conteo.'));
     } finally {
       setSessionsLoading(false);
     }
@@ -548,88 +560,113 @@ function StockCountPageContent() {
     void runSessionAction(state.kind);
   };
 
-  return (
-    <div className="sc-page">
-      {sessionsError && (
-        <div className="alert alert-danger sc-list-alert">
-          <span>{sessionsError}</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => loadSessions(statusFilter)}>
-            Reintentar
-          </button>
-        </div>
-      )}
+  const sessionsErrorBlock = sessionsError ? (
+    <div className="alert alert-danger sc-list-alert" role="alert">
+      <span>{sessionsError}</span>
+      <button
+        type="button"
+        className="ent-btn ent-btn-secondary ent-btn-sm"
+        onClick={() => loadSessions(statusFilter)}
+      >
+        Reintentar
+      </button>
+    </div>
+  ) : null;
 
+  useTopbarConfig(() => {
+    if (selectedSessionId) {
+      return {
+        icon: ClipboardList,
+        title: 'Conteo Físico',
+        subtitle: 'Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión.',
+      };
+    }
+
+    return {
+      icon: ClipboardList,
+      title: 'Conteo Físico',
+      subtitle: 'Conteo ciego por escáner: producto y cantidad contada. El descuadre se revisa al cerrar la sesión.',
+      actions: (
+        <button
+          type="button"
+          className="ent-btn ent-btn-secondary ent-btn-sm"
+          onClick={() => loadSessions(statusFilter)}
+          disabled={sessionsLoading}
+        >
+          <RefreshCw size={15} className={sessionsLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+        </button>
+      ),
+    };
+  }, [selectedSessionId, sessionsLoading, statusFilter, loadSessions]);
+
+  return (
+    <div className="ent-page sc-page">
       {!selectedSessionId ? (
         <>
-          <div className="sc-header">
-            <div>
-              <h1 className="sc-title">
-                <ClipboardList size={24} /> Conteo físico
-              </h1>
-              <p className="sc-subtitle">
-                Conteo ciego por escáner: solo producto y cantidad contada. El descuadre se revisa al cerrar la sesión.
-              </p>
-            </div>
-            <div className="sc-header-actions">
-              {isElevated && (
-                <button type="button" className="btn btn-primary" onClick={handleOpenCreate}>
-                  <Plus size={16} /> Nueva sesión
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => loadSessions(statusFilter)}
-                disabled={sessionsLoading}
-              >
-                <RefreshCw size={16} className={sessionsLoading ? 'spin' : ''} /> Actualizar
-              </button>
-            </div>
-          </div>
+          {sessionsErrorBlock}
 
           {isElevated && isCreateOpen && (
-            <form className="card sc-create-form" onSubmit={handleCreateSession}>
+            <form className="ent-card sc-create-form" onSubmit={handleCreateSession}>
               <h2 className="sc-section-title">
-                <ClipboardList size={18} /> Nueva sesión de conteo
+                <ClipboardList size={18} aria-hidden="true" /> Nueva sesión de conteo
               </h2>
-              <div className="form-group">
-                <label className="form-label" htmlFor="sc-create-name">
-                  Nombre
-                </label>
-                <input
-                  id="sc-create-name"
-                  type="text"
-                  className="form-input"
-                  maxLength={80}
-                  value={createForm.name}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Ej: Conteo octubre 2026"
-                  required
-                />
+
+              <div className="sc-create-grid">
+                <div className="sc-create-field">
+                  <label className="ent-field-label" htmlFor="sc-create-name">
+                    Nombre
+                  </label>
+                  <input
+                    id="sc-create-name"
+                    type="text"
+                    className="ent-input"
+                    maxLength={80}
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="Ej: Conteo octubre 2026"
+                    required
+                  />
+                </div>
+
+                <div className="sc-create-field">
+                  <label className="ent-field-label" htmlFor="sc-create-scope-type">
+                    Alcance
+                  </label>
+                  <select
+                    id="sc-create-scope-type"
+                    className="ent-select"
+                    value={createScopeType}
+                    onChange={(e) => setCreateScopeType(Number(e.target.value))}
+                  >
+                    <option value={STOCK_COUNT_SCOPE.All}>Todo el inventario</option>
+                    <option value={STOCK_COUNT_SCOPE.Category}>Por categoría</option>
+                    <option value={STOCK_COUNT_SCOPE.Products}>Productos seleccionados</option>
+                  </select>
+                </div>
+
+                <div className="sc-create-field">
+                  <label className="ent-field-label" htmlFor="sc-create-notes">
+                    Notas (opcional)
+                  </label>
+                  <textarea
+                    id="sc-create-notes"
+                    className="ent-input sc-create-textarea"
+                    rows={2}
+                    maxLength={300}
+                    value={createForm.notes}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  />
+                </div>
               </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="sc-create-scope-type">
-                  Alcance
-                </label>
-                <select
-                  id="sc-create-scope-type"
-                  className="form-select"
-                  value={createScopeType}
-                  onChange={(e) => setCreateScopeType(Number(e.target.value))}
-                >
-                  <option value={STOCK_COUNT_SCOPE.All}>Todo el inventario</option>
-                  <option value={STOCK_COUNT_SCOPE.Category}>Por categoría</option>
-                  <option value={STOCK_COUNT_SCOPE.Products}>Productos seleccionados</option>
-                </select>
-              </div>
+
               {createScopeType === STOCK_COUNT_SCOPE.Category && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="sc-create-scope">
+                <div className="sc-create-field sc-create-field--category">
+                  <label className="ent-field-label" htmlFor="sc-create-scope">
                     Categoría (incluye subcategorías)
                   </label>
                   <select
                     id="sc-create-scope"
-                    className="form-select"
+                    className="ent-select"
                     value={createForm.scopeCategoryId}
                     onChange={(e) => setCreateForm((prev) => ({ ...prev, scopeCategoryId: e.target.value }))}
                   >
@@ -642,65 +679,61 @@ function StockCountPageContent() {
                   </select>
                 </div>
               )}
+
               {createScopeType === STOCK_COUNT_SCOPE.Products && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="sc-create-products">
+                <div className="sc-create-field">
+                  <label className="ent-field-label" htmlFor="sc-create-products">
                     Productos seleccionados ({scopeProducts.length} / {MAX_SCOPE_PRODUCTS})
                   </label>
-                  <div className="sc-scope-toolbar">
-                    <button
-                      id="sc-create-products"
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={() => setIsProductPickerOpen(true)}
-                    >
-                      <ListChecks size={16} /> Seleccionar productos
-                    </button>
-                    <span className="sc-scope-hint">
-                      Solo los productos elegidos podrán escanearse en esta sesión.
-                    </span>
-                  </div>
-                  {scopeProducts.length > 0 ? (
-                    <div className="sc-scope-chips">
-                      {scopeProducts.map((product) => (
-                        <span key={product.id} className="sc-scope-chip">
-                          <span className="sc-scope-chip-name">{product.name}</span>
-                          <span className="sc-scope-chip-sku">{product.sku}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setScopeProducts((prev) => prev.filter((item) => item.id !== product.id))
-                            }
-                            aria-label={`Quitar ${product.name}`}
-                          >
-                            <X size={12} />
-                          </button>
-                        </span>
-                      ))}
+                  <div className="sc-scope-panel">
+                    <div className="sc-scope-toolbar">
+                      <button
+                        id="sc-create-products"
+                        type="button"
+                        className="ent-btn ent-btn-secondary ent-btn-sm"
+                        onClick={() => setIsProductPickerOpen(true)}
+                      >
+                        <ListChecks size={16} aria-hidden="true" /> Seleccionar productos
+                      </button>
+                      <span className="sc-scope-hint">
+                        Solo los productos elegidos podrán escanearse en esta sesión.
+                      </span>
                     </div>
-                  ) : (
-                    <p className="sc-scope-empty">Seleccione al menos un producto para continuar.</p>
-                  )}
+                    {scopeProducts.length > 0 ? (
+                      <div className="sc-scope-chips">
+                        {scopeProducts.map((product) => (
+                          <span key={product.id} className="ent-chip is-accent sc-scope-chip">
+                            <span className="sc-scope-chip-name">{product.name}</span>
+                            <span className="sc-scope-chip-sku">{product.sku}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setScopeProducts((prev) => prev.filter((item) => item.id !== product.id))
+                              }
+                              aria-label={`Quitar ${product.name}`}
+                            >
+                              <X size={12} aria-hidden="true" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="sc-scope-empty">Seleccione al menos un producto para continuar.</p>
+                    )}
+                  </div>
                 </div>
               )}
-              <div className="form-group">
-                <label className="form-label" htmlFor="sc-create-notes">
-                  Notas (opcional)
-                </label>
-                <textarea
-                  id="sc-create-notes"
-                  className="form-input"
-                  rows={2}
-                  maxLength={300}
-                  value={createForm.notes}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, notes: e.target.value }))}
-                />
-              </div>
-              {createError && <div className="sc-feedback sc-feedback--error">{createError}</div>}
-              <div className="sc-form-actions">
+
+              {createError && (
+                <div className="sc-feedback sc-feedback--error" role="alert">
+                  {createError}
+                </div>
+              )}
+
+              <div className="sc-create-footer">
                 <button
                   type="button"
-                  className="btn btn-outline"
+                  className="ent-btn ent-btn-secondary ent-btn-sm"
                   onClick={() => {
                     setIsCreateOpen(false);
                     setIsProductPickerOpen(false);
@@ -709,22 +742,42 @@ function StockCountPageContent() {
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={isCreating}>
+                <button type="submit" className="ent-btn ent-btn-primary ent-btn-sm" disabled={isCreating}>
                   {isCreating ? <Loader2 size={16} className="spin" /> : <CheckCircle2 size={16} />} Crear sesión
                 </button>
               </div>
             </form>
           )}
 
-          <div className="sc-filter-row">
-            <label className="form-label" htmlFor="sc-status-filter">
-              Estado
-            </label>
+          <div className="ent-toolbar-card sc-toolbar">
+            <div className="ent-search sc-session-search">
+              <Search size={16} className="ent-search-icon" aria-hidden="true" />
+              <input
+                type="text"
+                value={sessionSearch}
+                onChange={(e) => setSessionSearch(e.target.value)}
+                placeholder="Buscar por nombre..."
+                aria-label="Buscar sesión por nombre"
+              />
+              {sessionSearch && (
+                <button
+                  type="button"
+                  className="ent-search-clear"
+                  onClick={() => setSessionSearch('')}
+                  title="Limpiar búsqueda"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
             <select
               id="sc-status-filter"
-              className="form-select sc-filter-select"
+              className="ent-select sc-status-filter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filtrar sesiones por estado"
             >
               {STATUS_FILTERS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -732,66 +785,176 @@ function StockCountPageContent() {
                 </option>
               ))}
             </select>
+
+            {isElevated && (
+              <button type="button" className="ent-btn ent-btn-primary sc-toolbar-new" onClick={handleOpenCreate}>
+                <Plus size={16} aria-hidden="true" /> Nueva sesión
+              </button>
+            )}
           </div>
 
-          {sessionsLoading && sessions.length === 0 ? (
-            <div className="sc-loading">
-              <Loader2 size={36} className="spin" />
-              <p>Cargando sesiones…</p>
+          <section className="ent-table-card sc-sessions-card">
+            <div className="ent-table-header-strip">
+              <div>
+                <h3>Sesiones de conteo</h3>
+              </div>
+              <span className="ent-pill sc-count-pill">{visibleSessions.length} sesiones</span>
             </div>
-          ) : sessions.length === 0 ? (
-            <div className="card sc-empty">
-              <ClipboardList size={28} />
-              <p>No hay sesiones de conteo {statusFilter ? 'con ese estado' : 'registradas'}.</p>
-            </div>
-          ) : (
-            <div className="sc-session-list">
-              {sessions.map((session) => {
-                const meta = buildStatusMeta(session);
-                return (
+
+            {sessionsLoading && sessions.length === 0 ? (
+              <div className="ent-loading" role="status">
+                <Loader2 size={20} className="spin" aria-hidden="true" />
+                Cargando sesiones...
+              </div>
+            ) : sessions.length === 0 && !sessionsError ? (
+              <div className="ent-empty">
+                <span className="ent-empty-icon" aria-hidden="true">
+                  <ClipboardList size={26} />
+                </span>
+                <p className="ent-empty-title">
+                  {statusFilter ? 'No hay sesiones con ese estado' : 'Aún no hay sesiones de conteo'}
+                </p>
+                <p className="ent-empty-subtitle">
+                  {statusFilter
+                    ? 'Cambia el filtro de estado o crea una nueva sesión para iniciar el conteo.'
+                    : 'Crea una nueva sesión para iniciar el conteo ciego por escáner.'}
+                </p>
+              </div>
+            ) : visibleSessions.length === 0 && !sessionsError ? (
+              <div className="ent-empty">
+                <span className="ent-empty-icon" aria-hidden="true">
+                  <Search size={26} />
+                </span>
+                <p className="ent-empty-title">Sin coincidencias</p>
+                <p className="ent-empty-subtitle">Prueba con otro nombre o limpia la búsqueda.</p>
+                <div className="ent-empty-actions">
                   <button
-                    key={session.id}
                     type="button"
-                    className="sc-session-card"
-                    onClick={() => setSelectedSessionId(session.id)}
+                    className="ent-btn ent-btn-secondary ent-btn-sm"
+                    onClick={() => setSessionSearch('')}
                   >
-                    <span className="sc-session-card-main">
-                      <span className="sc-session-name">{session.name}</span>
-                      <span className="sc-session-meta">
-                        {resolveStockCountScopeDisplay(session)} · {session.itemsCount} ítem(s)
-                      </span>
-                      <span className="sc-session-meta">Creada {formatDate(session.createdAt)}</span>
-                    </span>
-                    <span className={`sc-badge sc-badge--${meta.tone}`}>{meta.label}</span>
-                    {meta.context && <span className="sc-session-context">{meta.context}</span>}
+                    <X size={14} aria-hidden="true" /> Limpiar búsqueda
                   </button>
-                );
-              })}
+                </div>
+              </div>
+            ) : (
+              <div className="ent-table-scroll">
+                <table className="ent-table ent-table--caps sc-sessions-table">
+                  <thead>
+                    <tr>
+                      <th>Nombre</th>
+                      <th>Alcance</th>
+                      <th>Estado</th>
+                      <th className="is-right">Ítems</th>
+                      <th>Creada</th>
+                      <th className="is-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleSessions.map((session) => {
+                      const meta = buildStatusMeta(session);
+                      const scope = resolveStockCountScopeDisplay(session);
+                      return (
+                        <tr
+                          key={session.id}
+                          className="is-clickable"
+                          tabIndex={0}
+                          onClick={() => setSelectedSessionId(session.id)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedSessionId(session.id);
+                            }
+                          }}
+                        >
+                          <td>
+                            <span className="ent-cell-main sc-row-name" title={session.name}>
+                              {session.name}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="sc-scope-cell" title={scope}>
+                              {scope}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`ent-pill sc-status-pill sc-status-pill--${meta.tone}`}>
+                              {meta.label}
+                            </span>
+                            {meta.context && <span className="ent-cell-meta sc-status-context">{meta.context}</span>}
+                          </td>
+                          <td className="ent-cell-num">{Number(session.itemsCount) || 0}</td>
+                          <td>
+                            <span className="sc-created-date">{formatDate(session.createdAt)}</span>
+                            <span className="ent-cell-meta">{formatTime(session.createdAt)}</span>
+                          </td>
+                          <td className="ent-cell-actions">
+                            <button
+                              type="button"
+                              className="ent-btn ent-btn-secondary ent-btn-sm sc-open-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedSessionId(session.id);
+                              }}
+                            >
+                              Abrir
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="ent-pagination sc-table-footer">
+              <div className="ent-pagination-info">
+                <span className="ent-pagination-count">
+                  Mostrando <strong>{visibleSessions.length}</strong> sesiones
+                </span>
+              </div>
             </div>
-          )}
+          </section>
         </>
       ) : (
         <>
-          <div className="sc-header">
+          <div className="sc-detail-header">
             <div className="sc-detail-head">
-              <button type="button" className="btn btn-outline btn-sm sc-back-btn" onClick={handleBackToList}>
-                <ArrowLeft size={15} /> Volver a la lista
+              <button
+                type="button"
+                className="ent-btn ent-btn-secondary ent-btn-sm sc-back-btn"
+                onClick={handleBackToList}
+              >
+                <ArrowLeft size={15} aria-hidden="true" /> Volver a la lista
               </button>
-              <h1 className="sc-title">
-                <ClipboardList size={22} /> {selectedSession?.name || `Sesión #${selectedSessionId}`}
-              </h1>
-              <span className={`sc-badge sc-badge--${statusMeta.tone}`}>
-                {statusMeta.label}
-                {statusMeta.context ? ` · ${statusMeta.context}` : ''}
-              </span>
-              <span className="sc-session-meta">{resolveStockCountScopeDisplay(selectedSession)}</span>
+              <div className="sc-detail-title-row">
+                <h1 className="sc-title">
+                  <ClipboardList size={20} aria-hidden="true" />{' '}
+                  {selectedSession?.name || `Sesión #${selectedSessionId}`}
+                </h1>
+                <span className={`ent-pill sc-status-pill sc-status-pill--${statusMeta.tone}`}>
+                  {statusMeta.label}
+                </span>
+              </div>
+              <div className="sc-detail-meta">
+                {statusMeta.context && <span className="sc-status-context">{statusMeta.context}</span>}
+                <span className="sc-detail-scope">{resolveStockCountScopeDisplay(selectedSession)}</span>
+              </div>
             </div>
-            <button type="button" className="btn btn-outline" onClick={refreshDetail} disabled={detailLoading}>
-              <RefreshCw size={16} className={detailLoading ? 'spin' : ''} /> Actualizar
+            <button type="button" className="ent-btn ent-btn-secondary" onClick={refreshDetail} disabled={detailLoading}>
+              <RefreshCw size={16} className={detailLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
             </button>
           </div>
 
-          {detailError && <div className="alert alert-danger">{detailError}</div>}
+          {sessionsErrorBlock}
+
+          {detailError && (
+            <div className="alert alert-danger" role="alert">
+              {detailError}
+            </div>
+          )}
 
           {scanFeedback && (
             <div
@@ -805,90 +968,124 @@ function StockCountPageContent() {
           )}
 
           {detailLoading && !detail ? (
-            <div className="sc-loading">
-              <Loader2 size={32} className="spin" />
-              <p>Cargando detalle…</p>
+            <div className="ent-card">
+              <div className="ent-loading" role="status">
+                <Loader2 size={20} className="spin" aria-hidden="true" />
+                Cargando detalle...
+              </div>
             </div>
           ) : (
             <>
               {selectedSession?.status === 0 && (
-                <form className="sc-scan-bar" onSubmit={handleManualSubmit}>
+                <form className="ent-toolbar-card sc-scan-bar" onSubmit={handleManualSubmit}>
                   <input
                     ref={manualInputRef}
                     type="text"
-                    className="form-input sc-scan-input"
+                    className="ent-input sc-scan-input"
                     placeholder="Escanea o escribe el SKU / código de barras y presiona Enter"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
                     aria-label="Código de producto a contar"
                     autoFocus
                   />
-                  <button type="submit" className="btn btn-primary sc-scan-add" disabled={!manualCode.trim()}>
-                    <Plus size={16} /> Contar
+                  <button type="submit" className="ent-btn ent-btn-primary sc-scan-add" disabled={!manualCode.trim()}>
+                    <Plus size={16} aria-hidden="true" /> Contar
                   </button>
                   <button
                     type="button"
-                    className="btn btn-outline sc-scan-camera"
+                    className="ent-btn ent-btn-secondary sc-scan-camera"
                     onClick={() => setIsScannerOpen(true)}
                     aria-label="Escanear código de barras con la cámara"
                     title="Escanear código de barras con la cámara"
                   >
-                    <ScanLine size={18} />
+                    <ScanLine size={18} aria-hidden="true" />
                   </button>
                 </form>
               )}
 
-              {items.length === 0 ? (
-                <div className="card sc-empty">
-                  <ScanLine size={26} />
-                  <p>Sin ítems contados todavía. Escanea o escribe un código para comenzar.</p>
-                </div>
-              ) : (
-                <ul className="sc-item-list">
-                  {items.map((item) => {
-                    const busy = itemPendingId === item.productId;
-                    const isOpen = selectedSession?.status === 0;
-                    return (
-                      <li key={item.productId} className="sc-item-row">
-                        <span className="sc-item-main">
-                          <span className="sc-item-name">{item.productName}</span>
-                          <span className="sc-item-sku">{item.sku}</span>
-                        </span>
-                        <span className="sc-item-stepper">
-                          <button
-                            type="button"
-                            className="sc-stepper-btn"
-                            aria-label={`Restar una unidad a ${item.productName}`}
-                            disabled={!isOpen || busy}
-                            onClick={() => handleAdjustItem(item, -1)}
-                          >
-                            <Minus size={14} />
-                          </button>
-                          <CountedQuantityInput item={item} disabled={!isOpen || busy} onCommit={updateItemQuantity} />
-                          <button
-                            type="button"
-                            className="sc-stepper-btn"
-                            aria-label={`Sumar una unidad a ${item.productName}`}
-                            disabled={!isOpen || busy}
-                            onClick={() => handleAdjustItem(item, 1)}
-                          >
-                            <Plus size={14} />
-                          </button>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-danger-text sc-item-remove"
-                          aria-label={`Quitar ${item.productName} del conteo`}
-                          disabled={!isOpen || busy}
-                          onClick={() => requestRemoveItem(item)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              <section className="ent-table-card sc-items-card">
+                {items.length === 0 ? (
+                  <div className="ent-empty">
+                    <span className="ent-empty-icon" aria-hidden="true">
+                      <ScanLine size={26} />
+                    </span>
+                    <p className="ent-empty-title">Aún no hay ítems contados</p>
+                    <p className="ent-empty-subtitle">Escanea o escribe un código para comenzar el conteo.</p>
+                  </div>
+                ) : (
+                  <div className="ent-table-scroll">
+                    <table className="ent-table ent-table--caps sc-items-table">
+                      <thead>
+                        <tr>
+                          <th>SKU</th>
+                          <th>Producto</th>
+                          <th className="is-right">Contado</th>
+                          <th>Actualizado</th>
+                          <th className="is-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((item) => {
+                          const busy = itemPendingId === item.productId;
+                          const isOpen = selectedSession?.status === 0;
+                          return (
+                            <tr key={item.productId}>
+                              <td>
+                                <span className="sc-item-sku">{item.sku}</span>
+                              </td>
+                              <td>
+                                <span className="ent-cell-main">{item.productName}</span>
+                              </td>
+                              <td className="is-right">
+                                <span className="sc-item-stepper">
+                                  <button
+                                    type="button"
+                                    className="ent-btn ent-btn-icon sc-stepper-btn"
+                                    aria-label={`Restar una unidad a ${item.productName}`}
+                                    disabled={!isOpen || busy}
+                                    onClick={() => handleAdjustItem(item, -1)}
+                                  >
+                                    <Minus size={14} aria-hidden="true" />
+                                  </button>
+                                  <CountedQuantityInput
+                                    item={item}
+                                    disabled={!isOpen || busy}
+                                    onCommit={updateItemQuantity}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="ent-btn ent-btn-icon sc-stepper-btn"
+                                    aria-label={`Sumar una unidad a ${item.productName}`}
+                                    disabled={!isOpen || busy}
+                                    onClick={() => handleAdjustItem(item, 1)}
+                                  >
+                                    <Plus size={14} aria-hidden="true" />
+                                  </button>
+                                </span>
+                              </td>
+                              <td>
+                                <span className="sc-created-date">{formatDate(item.updatedAt)}</span>
+                                <span className="ent-cell-meta">{formatTime(item.updatedAt)}</span>
+                              </td>
+                              <td className="ent-cell-actions">
+                                <button
+                                  type="button"
+                                  className="ent-btn ent-btn-secondary ent-btn-sm sc-danger-btn"
+                                  aria-label={`Quitar ${item.productName} del conteo`}
+                                  disabled={!isOpen || busy}
+                                  onClick={() => requestRemoveItem(item)}
+                                >
+                                  <Trash2 size={14} aria-hidden="true" /> Quitar
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
 
               {selectedSession && selectedSession.status !== 0 && (
                 <div className="sc-terminal-note">{getStatusMeta(selectedSession.status).hint}</div>
@@ -898,145 +1095,182 @@ function StockCountPageContent() {
 
           {/* REVIEW_PANEL_START — único punto de la vista que expone teórico/costo (solo Admin/Manager). */}
           {isElevated && selectedSession && (selectedSession.status === 0 || selectedSession.status === 1) && (
-            <section className="card sc-review">
-              <div className="sc-review-head">
-                <h2 className="sc-section-title">
-                  <Eye size={18} /> Descuadre (Admin/Manager)
-                </h2>
+            <section className="ent-table-card sc-review">
+              <div className="ent-table-header-strip sc-review-head">
+                <div className="sc-review-title">
+                  <Eye size={17} aria-hidden="true" />
+                  <h3>Descuadre (Admin/Manager)</h3>
+                </div>
                 <button
                   type="button"
-                  className="btn btn-outline"
+                  className="ent-btn ent-btn-secondary ent-btn-sm"
                   onClick={handleLoadReview}
                   disabled={reviewLoading || pendingAction !== null}
                 >
-                  {reviewLoading ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+                  {reviewLoading ? (
+                    <Loader2 size={15} className="spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw size={15} aria-hidden="true" />
+                  )}
                   {review ? 'Actualizar revisión' : 'Revisar descuadre'}
                 </button>
               </div>
 
-              {reviewError && <div className="sc-feedback sc-feedback--error">{reviewError}</div>}
+              <div className="sc-review-body">
+                {reviewError && (
+                  <div className="sc-feedback sc-feedback--error" role="alert">
+                    {reviewError}
+                  </div>
+                )}
 
-              {review && (
-                <>
-                  {review.theoreticalIsPreview && (
-                    <div className="sc-preview-note">
-                      <AlertTriangle size={15} />
-                      Teórico EN VIVO (sesión abierta): los valores pueden cambiar hasta cerrar la sesión.
+                {review && (
+                  <>
+                    {review.theoreticalIsPreview && (
+                      <div className="sc-preview-note">
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>Teórico EN VIVO (sesión abierta): los valores pueden cambiar hasta cerrar la sesión.</span>
+                      </div>
+                    )}
+
+                    <div className="ent-kpi-grid is-4 sc-kpi-grid">
+                      <div className="ent-kpi-card is-success">
+                        <span className="ent-kpi-label">Sobrantes</span>
+                        <span className="ent-kpi-value sc-kpi-value--success">
+                          {formatUSD(review.totalSurplusValueUsd)}
+                        </span>
+                        <span className="ent-kpi-sub">{formatQuantity(review.totalSurplusQuantity)} und</span>
+                      </div>
+                      <div className="ent-kpi-card is-danger">
+                        <span className="ent-kpi-label">Faltantes</span>
+                        <span className="ent-kpi-value sc-kpi-value--danger">
+                          {formatUSD(review.totalShortageValueUsd)}
+                        </span>
+                        <span className="ent-kpi-sub">{formatQuantity(review.totalShortageQuantity)} und</span>
+                      </div>
+                      <div className="ent-kpi-card is-muted">
+                        <span className="ent-kpi-label">Neto</span>
+                        <span className="ent-kpi-value sc-kpi-value--neutral">{formatUSD(review.netValueUsd)}</span>
+                        <span className="ent-kpi-sub">Sobrantes − Faltantes</span>
+                      </div>
+                      <div className="ent-kpi-card is-warning">
+                        <span className="ent-kpi-label">No escaneados</span>
+                        <span className="ent-kpi-value sc-kpi-value--warning">{review.unscannedInScopeCount}</span>
+                        <span className="ent-kpi-sub">del alcance</span>
+                      </div>
                     </div>
-                  )}
 
-                  {review.items.length === 0 ? (
-                    <p className="sc-empty-note">Sin productos contados en esta sesión.</p>
-                  ) : (
-                    <div className="sc-table-wrap">
-                      <table className="sc-review-table">
-                        <thead>
-                          <tr>
-                            <th>Producto</th>
-                            <th className="text-right">Contado</th>
-                            <th className="text-right">Teórico</th>
-                            <th className="text-right">Δ</th>
-                            <th className="text-right">Costo USD</th>
-                            <th className="text-right">Valor USD</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {review.items.map((row) => (
-                            <tr key={row.productId}>
-                              <td>
-                                <span className="sc-review-name">{row.productName}</span>
-                                <span className="sc-item-sku">{row.sku}</span>
-                              </td>
-                              <td className="text-right">{formatQuantity(row.countedQuantity)}</td>
-                              <td className="text-right">
-                                {formatQuantity(row.theoreticalStock)}
-                                {row.theoreticalIsPreview && <span className="sc-preview-chip">preview</span>}
-                              </td>
-                              <td className={`text-right sc-diff-${getDifferenceTone(row.difference)}`}>
-                                {formatSignedQuantity(row.difference)}
-                              </td>
-                              <td className="text-right">{formatUSD(row.unitCostUSD)}</td>
-                              <td className={`text-right sc-diff-${getDifferenceTone(row.differenceValueUsd)}`}>
-                                {formatUSD(row.differenceValueUsd)}
-                              </td>
+                    {review.items.length === 0 ? (
+                      <div className="ent-empty sc-review-empty">
+                        <span className="ent-empty-icon" aria-hidden="true">
+                          <ListChecks size={24} />
+                        </span>
+                        <p className="ent-empty-title">Sin productos contados</p>
+                        <p className="ent-empty-subtitle">Escanee productos para ver el descuadre de la sesión.</p>
+                      </div>
+                    ) : (
+                      <div className="ent-table-scroll sc-table-wrap">
+                        <table className="ent-table ent-table--caps sc-review-table">
+                          <thead>
+                            <tr>
+                              <th>SKU</th>
+                              <th>Producto</th>
+                              <th className="is-right">Contado</th>
+                              <th className="is-right">Teórico</th>
+                              <th className="is-right">Δ</th>
+                              <th className="is-right">Costo</th>
+                              <th className="is-right">Valor Δ</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {review.items.map((row) => (
+                              <tr key={row.productId}>
+                                <td>
+                                  <span className="sc-item-sku">{row.sku}</span>
+                                </td>
+                                <td>
+                                  <span className="ent-cell-main">{row.productName}</span>
+                                </td>
+                                <td className="ent-cell-num">{formatQuantity(row.countedQuantity)}</td>
+                                <td className="ent-cell-num">
+                                  {formatQuantity(row.theoreticalStock)}
+                                  {row.theoreticalIsPreview && (
+                                    <span className="ent-chip is-accent sc-preview-chip">preview</span>
+                                  )}
+                                </td>
+                                <td className={`ent-cell-num sc-diff-${getDifferenceTone(row.difference)}`}>
+                                  {formatSignedQuantity(row.difference)}
+                                </td>
+                                <td className="ent-cell-num">{formatUSD(row.unitCostUSD)}</td>
+                                <td className={`ent-cell-num sc-diff-${getDifferenceTone(row.differenceValueUsd)}`}>
+                                  {formatUSD(row.differenceValueUsd)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {review.unscannedInScopeCount > 0 && (
+                      <div className="sc-warn-note" role="status">
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>
+                          {review.unscannedInScopeCount} producto(s) del alcance sin escanear: no se aplicarán ajustes
+                          sobre ellos (conteo rotativo parcial).
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="sc-review-actions">
+                  {selectedSession.status === 0 && (
+                    <button
+                      type="button"
+                      className="ent-btn ent-btn-primary"
+                      onClick={requestClose}
+                      disabled={pendingAction !== null}
+                    >
+                      {pendingAction === 'close' ? (
+                        <Loader2 size={16} className="spin" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 size={16} aria-hidden="true" />
+                      )}
+                      Cerrar conteo
+                    </button>
                   )}
-
-                  <div className="sc-totals">
-                    <div className="sc-total-card sc-diff-surplus">
-                      <span className="sc-total-label">Sobrantes</span>
-                      <span className="sc-total-value">{formatQuantity(review.totalSurplusQuantity)} und</span>
-                      <span className="sc-total-sub">{formatUSD(review.totalSurplusValueUsd)}</span>
-                    </div>
-                    <div className="sc-total-card sc-diff-shortage">
-                      <span className="sc-total-label">Faltantes</span>
-                      <span className="sc-total-value">{formatQuantity(review.totalShortageQuantity)} und</span>
-                      <span className="sc-total-sub">{formatUSD(review.totalShortageValueUsd)}</span>
-                    </div>
-                    <div className={`sc-total-card sc-diff-${getDifferenceTone(review.netValueUsd)}`}>
-                      <span className="sc-total-label">Neto</span>
-                      <span className="sc-total-value">{formatUSD(review.netValueUsd)}</span>
-                      <span className="sc-total-sub">Sobrantes − Faltantes</span>
-                    </div>
-                  </div>
-
-                  {review.unscannedInScopeCount > 0 && (
-                    <div className="sc-warn-note">
-                      <AlertTriangle size={15} />
-                      {review.unscannedInScopeCount} producto(s) del alcance sin escanear: no se aplicarán ajustes sobre
-                      ellos (conteo rotativo parcial).
-                    </div>
+                  {selectedSession.status === 1 && (
+                    <button
+                      type="button"
+                      className="ent-btn ent-btn-primary"
+                      onClick={requestApply}
+                      disabled={pendingAction !== null}
+                    >
+                      {pendingAction === 'apply' ? (
+                        <Loader2 size={16} className="spin" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 size={16} aria-hidden="true" />
+                      )}
+                      Aplicar ajustes
+                    </button>
                   )}
-
-                  <div className="sc-review-actions">
-                    {selectedSession.status === 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={requestClose}
-                        disabled={pendingAction !== null}
-                      >
-                        {pendingAction === 'close' ? (
-                          <Loader2 size={16} className="spin" />
-                        ) : (
-                          <CheckCircle2 size={16} />
-                        )}{' '}
-                        Cerrar conteo
-                      </button>
-                    )}
-                    {selectedSession.status === 1 && (
-                      <button
-                        type="button"
-                        className="btn btn-success"
-                        onClick={requestApply}
-                        disabled={pendingAction !== null}
-                      >
-                        {pendingAction === 'apply' ? (
-                          <Loader2 size={16} className="spin" />
-                        ) : (
-                          <CheckCircle2 size={16} />
-                        )}{' '}
-                        Aplicar ajustes
-                      </button>
-                    )}
-                    {(selectedSession.status === 0 || selectedSession.status === 1) && (
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={requestCancel}
-                        disabled={pendingAction !== null}
-                      >
-                        {pendingAction === 'cancel' ? <Loader2 size={16} className="spin" /> : <XCircle size={16} />}{' '}
-                        Cancelar sesión
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
+                  {(selectedSession.status === 0 || selectedSession.status === 1) && (
+                    <button
+                      type="button"
+                      className="ent-btn ent-btn-secondary sc-danger-btn"
+                      onClick={requestCancel}
+                      disabled={pendingAction !== null}
+                    >
+                      {pendingAction === 'cancel' ? (
+                        <Loader2 size={16} className="spin" aria-hidden="true" />
+                      ) : (
+                        <XCircle size={16} aria-hidden="true" />
+                      )}
+                      Cancelar sesión
+                    </button>
+                  )}
+                </div>
+              </div>
             </section>
           )}
         </>
@@ -1108,7 +1342,7 @@ function CountedQuantityInput({ item, disabled, onCommit }) {
   return (
     <input
       type="number"
-      className="sc-qty-input form-input"
+      className="sc-qty-input ent-input"
       min="0"
       step="1"
       value={draft}

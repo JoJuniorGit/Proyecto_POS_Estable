@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import RoleGuard from '../navigation/RoleGuard';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
@@ -9,7 +9,13 @@ import {
   getCreditReceivables,
   getCreditSaleReceipt,
 } from '../services/creditApi';
+import { getSaleHistoryDetail } from '../services/historyApi';
+import { resolvePaginationState } from '../services/api';
 import Modal from '../components/ui/Modal';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import RowActionsMenu from '../components/shared/RowActionsMenu';
+import OrderDetailModal from '../components/shared/OrderDetailModal';
+import { useTopbarConfig } from '../context/TopbarContext';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
 import CreditReturnModal from '../components/credit/CreditReturnModal';
@@ -28,10 +34,25 @@ import {
   saveReceiptBlob,
 } from '../components/credit/receipts';
 import { formatNumberEs } from '../utils/formatters';
+import { resolveUserFacingError } from '../utils/userFacingError';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
-import { AlertTriangle, CheckCircle2, Download, HandCoins, Loader2, RefreshCw, Search, Trash2, Undo2, Wallet } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  HandCoins,
+  Loader2,
+  RefreshCw,
+  Search,
+  Trash2,
+  Undo2,
+  Wallet,
+  X,
+} from 'lucide-react';
 import '../components/credit/credit.css';
 
 /**
@@ -46,6 +67,45 @@ export function resolveCreditReceivablesCurrencyLabels(profile) {
     primaryLabel: displayCurrencyCode(profile?.primaryCurrencyCode) || 'USD',
     localLabel: local.label || 'Bs.S',
   };
+}
+
+function customerInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  return (parts.length === 1 ? parts[0].slice(0, 2) : `${parts[0][0]}${parts[1][0]}`).toUpperCase();
+}
+
+/** WPF `StatusDisplay`: una obligación vencida se presenta como "En mora", no como "Vencida". */
+function receivableStatusDisplay(row) {
+  const status = String(row?.status || '');
+  if (row?.isOverdue || status.toLowerCase() === 'vencida') return 'En mora';
+  return status;
+}
+
+function receivableStatusTone(row) {
+  switch (receivableStatusDisplay(row).toLowerCase()) {
+    case 'parcial':
+      return 'parcial';
+    case 'en mora':
+      return 'mora';
+    case 'pagada':
+      return 'pagada';
+    case 'anulada':
+      return 'anulada';
+    default:
+      return 'vigente';
+  }
+}
+
+/** WPF `PaidAmountUSD`/`CollectionProgressPercent`: abonado = original − saldo. */
+function collectionProgress(row) {
+  const originalUSD = Number(row?.originalUSD ?? row?.balanceUSD ?? 0);
+  const balanceUSD = Number(row?.balanceUSD ?? 0);
+  const paidUSD = Math.max(0, originalUSD - balanceUSD);
+  const percent = originalUSD > 0
+    ? Math.min(100, Math.max(0, (paidUSD / originalUSD) * 100))
+    : 0;
+  return { originalUSD, paidUSD, percent };
 }
 
 /**
@@ -65,7 +125,7 @@ export default function CreditReceivablesPage() {
 function CreditReceivablesPageContent() {
   const { user } = useAuth();
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
-  const { isDual, primaryLabel, localLabel } = resolveCreditReceivablesCurrencyLabels(monetaryProfile);
+  const { isDual, primaryLabel } = resolveCreditReceivablesCurrencyLabels(monetaryProfile);
   const normalizedRole = normalizeRole(user?.role);
   const isElevated = normalizedRole === 'Admin' || normalizedRole === 'Manager';
 
@@ -78,6 +138,24 @@ function CreditReceivablesPageContent() {
   const [status, setStatus] = useState('Todas las pendientes');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const debouncedSearch = useDebounce(searchQuery, 300);
+
+  // La tira KPI muestra el total abierto de TODO el conjunto filtrado (no solo la página).
+  // `todayRate` viene del servidor y es la misma tasa con la que cada fila proyecta
+  // `balanceTodayBsS`; no se inventa una tasa distinta.
+  const totalOpenLocal = Number(totals.totalOpenUSD || 0) * Number(totals.todayRate || 0);
+
+  // S3/S5: server-side page of 25 with filter changes resetting to page 1.
+  const pageSize = 25;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    setAppliedSearch(debouncedSearch.trim());
+    setCurrentPage(1);
+  }, [debouncedSearch]);
 
   const [successMessage, setSuccessMessage] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -93,37 +171,125 @@ function CreditReceivablesPageContent() {
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [orderDetail, setOrderDetail] = useState(null);
+  const orderDetailRequestRef = useRef(0);
+
+  const openOrderDetail = useCallback(async (row, sourceType = 'pending') => {
+    if (!row?.saleId) return;
+    const reqId = ++orderDetailRequestRef.current;
+    const isPaid = sourceType === 'paid';
+    const docLabel = row.invoiceNumber ? `Factura N° ${String(row.invoiceNumber).padStart(6, '0')}` : `Venta #${row.saleId}`;
+    const issuedDate = isPaid ? row.issuedAt : row.issuedAtUtc;
+    const placeholderPrimary = isPaid ? (row.originalAmountUsd ?? 0) : (row.originalUSD ?? 0);
+    const placeholderLocal = isPaid ? (row.totalPaidLocalHistorical ?? 0) : (row.originalBsS ?? 0);
+    const placeholderRate = isPaid ? 0 : (row.historicalRate ?? 0);
+
+    setOrderDetail({
+      saleId: row.saleId,
+      receivableId: isPaid ? null : row.receivableId,
+      title: docLabel,
+      subtitle: issuedDate ? `Emitida: ${formatDateVe(issuedDate)}` : undefined,
+      statusLabel: isPaid ? 'Pagada' : receivableStatusDisplay(row),
+      statusTone: isPaid ? 'success' : receivableStatusTone(row),
+      customerName: row.customerName || 'Consumidor Final',
+      customerDocument: (isPaid ? row.customerDocument : row.customerCedulaOrRif) || null,
+      operatorLabel: 'Cajero',
+      operatorName: 'Cargando...',
+      items: [],
+      isLoading: true,
+      loadingMessage: 'Obteniendo datos...',
+      errorMessage: null,
+      rateLabel: 'Tasa aplicada',
+      rateValue: placeholderRate,
+      primaryTotal: placeholderPrimary,
+      localTotal: placeholderLocal,
+      primaryTotalLabel: 'Total Factura',
+    });
+
+    try {
+      const detail = await getSaleHistoryDetail(row.saleId);
+      if (reqId !== orderDetailRequestRef.current) return;
+      setOrderDetail((prev) => {
+        if (!prev || prev.saleId !== row.saleId) return prev;
+        return {
+          ...prev,
+          subtitle: detail?.date ? `Emitida: ${formatDateVe(detail.date)}` : prev.subtitle,
+          operatorName: detail?.cashierName || 'Usuario Desconocido',
+          items: (detail?.items || []).map((item, idx) => ({
+            id: item.id ?? idx,
+            productName: item.productName,
+            quantity: item.quantity,
+            unitPriceLocal: item.unitPriceBsS,
+            unitPricePrimary: item.unitPriceUSD,
+            subtotalLocal: item.subtotalBsS,
+            subtotalPrimary: item.subtotalUSD,
+          })),
+          rateValue: detail?.appliedRate ?? prev.rateValue,
+          primaryTotal: detail?.effectiveTotalUSD ?? prev.primaryTotal,
+          localTotal: detail?.totalBsS ?? prev.localTotal,
+          isLoading: false,
+          errorMessage: null,
+        };
+      });
+    } catch {
+      if (reqId !== orderDetailRequestRef.current) return;
+      setOrderDetail((prev) => (prev ? { ...prev, isLoading: false, errorMessage: 'No se pudo cargar el detalle del pedido.' } : prev));
+    }
+  }, []);
 
   const loadList = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setLoadError(null);
     try {
       const result = await getCreditReceivables({
         status: status === 'Todas las pendientes' ? null : (status === 'En mora' ? 'Vencida' : status),
         overdueOnly,
-        search: debouncedSearch,
+        search: appliedSearch,
+        page: currentPage,
+        pageSize,
       });
-      setItems(result?.items || []);
+      if (requestId !== requestIdRef.current) return [];
+
+      const loadedItems = result?.items || [];
+      const pagination = resolvePaginationState(
+        result?.totalCount ?? loadedItems.length,
+        currentPage,
+        pageSize
+      );
+      setTotalCount(pagination.totalCount);
+      setTotalPages(pagination.totalPages);
       setTotals({
         totalOpenUSD: Number(result?.totalOpenUSD || 0),
         totalOverdueUSD: Number(result?.totalOverdueUSD || 0),
         openCount: Number(result?.openCount || 0),
         todayRate: Number(result?.todayRate || 0),
       });
-      return result?.items || [];
+
+      // S5: clamp an out-of-range page after the reload (the new page refetches).
+      if (pagination.currentPage !== currentPage) {
+        setCurrentPage(pagination.currentPage);
+        return null;
+      }
+
+      setItems(loadedItems);
+      return loadedItems;
     } catch (err) {
+      if (requestId !== requestIdRef.current) return [];
       console.error('[CreditReceivablesPage] Error al cargar la cartera CxC:', err);
-      setLoadError(err?.message || 'No se pudo cargar la cartera de cuentas por cobrar.');
+      setLoadError(resolveUserFacingError(err, 'No se pudo cargar la cartera de cuentas por cobrar.'));
       setItems([]);
       return [];
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
-  }, [status, overdueOnly, debouncedSearch]);
+  }, [status, overdueOnly, appliedSearch, currentPage]);
 
   useEffect(() => {
+    // Wait for the debounced search to be applied to page 1 before requesting.
+    if (appliedSearch !== debouncedSearch.trim()) return;
     loadList();
-  }, [loadList]);
+  }, [loadList, appliedSearch, debouncedSearch]);
 
   const overdueAlert = hasOverdueAlert(totals.totalOverdueUSD);
 
@@ -131,6 +297,43 @@ function CreditReceivablesPageContent() {
     setSearchQuery('');
     setStatus('Todas las pendientes');
     setOverdueOnly(false);
+    setCurrentPage(1);
+  };
+
+  const handleStatusChange = (value) => {
+    setStatus(value);
+    setCurrentPage(1);
+  };
+
+  const handleOverdueChange = (checked) => {
+    setOverdueOnly(checked);
+    setCurrentPage(1);
+  };
+
+  // La web auto-aplica búsqueda/estado/mora; "Aplicar" adelanta la búsqueda pendiente del
+  // debounce o refresca la página actual, manteniendo ese comportamiento.
+  const handleApplyFilters = () => {
+    const nextSearch = searchQuery.trim();
+    if (nextSearch !== appliedSearch) {
+      setAppliedSearch(nextSearch);
+      setCurrentPage(1);
+      return;
+    }
+    if (currentPage !== 1) {
+      setCurrentPage(1);
+      return;
+    }
+    loadList();
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setAppliedSearch('');
+    setCurrentPage(1);
+  };
+
+  const handlePageChange = (page) => {
+    setCurrentPage(page);
   };
 
   const handlePaymentSuccess = async (result) => {
@@ -139,7 +342,8 @@ function CreditReceivablesPageContent() {
     const loadedItems = await loadList();
     setPaidRefreshKey((current) => current + 1);
     const settled = Boolean(rowBeingPaid)
-      && !(loadedItems || []).some((item) => item.receivableId === rowBeingPaid.receivableId);
+      && Array.isArray(loadedItems)
+      && !loadedItems.some((item) => item.receivableId === rowBeingPaid.receivableId);
     setSettledNotice(settled
       ? `Factura ${invoiceLabel(rowBeingPaid)} saldada al 100%. Disponible en Deudas Pagadas.`
       : null);
@@ -223,399 +427,542 @@ function CreditReceivablesPageContent() {
 
   const invoiceLabel = (row) => (row.invoiceNumber ? `F${String(row.invoiceNumber).padStart(5, '0')}` : `V${row.saleId}`);
 
-  const statusBadgeClass = (row) => {
-    const key = String(row?.status || '').toLowerCase();
-    return `credit-status-badge credit-status-badge--${key}`;
-  };
-
-  return (
-    <div className="pending-orders-container credit-page">
-      {/* ── 1. Encabezado ── */}
-      <div className="pending-orders-header">
-        <div>
-          <h1 className="pending-orders-title">
-            <HandCoins className="color-primary" size={26} /> Cuentas por Cobrar (CxC)
-          </h1>
-          <p className="pending-orders-desc">
-            Cartera de ventas a crédito con deuda denominada en {primaryLabel}: abonos FIFO o por factura, anulación sin pagos, devoluciones con reembolso y comprobantes.
-          </p>
-        </div>
-
-        <button className="btn btn-outline flex-align-center gap-2" onClick={loadList} disabled={isLoading}>
-          <RefreshCw size={16} className={isLoading ? 'spin' : ''} /> Actualizar
-        </button>
+  const pendingTable = (
+    <>
+      <div className="ent-table-scroll cxc-table-scroll">
+        <table className="ent-table ent-table--caps cxc-table">
+          <thead>
+            <tr>
+              <th>Pedido / Fecha</th>
+              <th>CLIENTE</th>
+              <th className="is-right">TOTAL</th>
+              <th className="is-right">DEUDA</th>
+              <th className="is-center">ESTADO</th>
+              <th className="is-right">ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row) => {
+              const { originalUSD, paidUSD, percent } = collectionProgress(row);
+              const statusLabel = receivableStatusDisplay(row);
+              const statusTone = receivableStatusTone(row);
+              return (
+                <tr key={row.receivableId}>
+                  <td>
+                    <span className="cxc-doc-main">{invoiceLabel(row)}</span>
+                    <span className="ent-cell-meta">Venta #{row.saleId} · Emisión: {formatDateVe(row.issuedAtUtc)}</span>
+                    <span className={`ent-cell-meta cxc-due${row.isOverdue ? ' is-overdue' : ''}`}>
+                      Vence: {formatDateVe(row.dueDateUtc)}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="cxc-customer">
+                      <span className="cxc-avatar" aria-hidden="true">{customerInitials(row.customerName)}</span>
+                      <div className="cxc-customer-body">
+                        <span className="ent-cell-main cxc-customer-name" title={row.customerName}>{row.customerName}</span>
+                        <span className="ent-cell-meta">{row.customerCedulaOrRif || '—'}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="is-right">
+                    <span className="cxc-total-original">{formatPrimary(originalUSD)}</span>
+                    <span className="ent-cell-meta">Abonado: {formatPrimary(paidUSD)}</span>
+                    <div
+                      className="cxc-progress"
+                      role="progressbar"
+                      aria-label={`Progreso de cobro de ${invoiceLabel(row)}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(percent)}
+                    >
+                      <span className="cxc-progress-fill" style={{ width: `${percent}%` }} />
+                    </div>
+                  </td>
+                  <td className="is-right">
+                    <span className={`cxc-balance${row.isOverdue ? ' is-overdue' : ''}`}>{formatPrimary(row.balanceUSD)}</span>
+                    {isDual && (
+                      <span className="ent-cell-meta">{formatSecondary(row.balanceTodayBsS || 0)}</span>
+                    )}
+                  </td>
+                  <td className="is-center">
+                    <span className={`ent-pill cxc-status cxc-status--${statusTone}`}>● {statusLabel}</span>
+                  </td>
+                  <td className="is-right">
+                    <div className="cxc-row-actions">
+                      <button
+                        type="button"
+                        className="ent-btn ent-btn-primary ent-btn-sm"
+                        onClick={() => setPaymentRow(row)}
+                        disabled={!isReceivableOpen(row)}
+                        title={isReceivableOpen(row) ? `Registrar abono a ${invoiceLabel(row)}` : 'La obligación ya está liquidada o anulada'}
+                      >
+                        <Wallet size={14} aria-hidden="true" /> Cobrar
+                      </button>
+                      <RowActionsMenu
+                        buttonLabel={`Más opciones para ${invoiceLabel(row)}`}
+                        items={[
+                          {
+                            key: 'detail',
+                            label: 'Ver detalle del pedido',
+                            icon: <Eye size={15} />,
+                            onClick: () => openOrderDetail(row, 'pending'),
+                          },
+                          {
+                            key: 'statement',
+                            label: 'Ver estado de cuenta',
+                            icon: <FileText size={15} />,
+                            onClick: () => setStatementRow(row),
+                          },
+                          {
+                            key: 'receipt',
+                            label: 'Descargar comprobante',
+                            icon: <Download size={15} />,
+                            disabled: isDownloading,
+                            onClick: () => handleDownloadCreditSaleReceipt(row),
+                          },
+                          {
+                            key: 'return',
+                            label: 'Registrar devolución',
+                            icon: <Undo2 size={15} />,
+                            hidden: !isElevated,
+                            disabled: !canReturnReceivable(row),
+                            onClick: () => setReturnRow(row),
+                          },
+                          {
+                            key: 'cancel',
+                            label: 'Anular venta',
+                            icon: <Trash2 size={15} />,
+                            danger: true,
+                            dividerBefore: true,
+                            disabled: !isReceivableCancelable(row),
+                            title: isReceivableCancelable(row)
+                              ? 'Anular la venta sin abonos (restituye stock y cupo)'
+                              : 'La anulación simple solo procede cuando la obligación no tiene abonos',
+                            onClick: () => { setCancelReason(''); setCancelRow(row); },
+                          },
+                        ]}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
 
-      <div className="credit-sections" role="tablist" aria-label="Secciones de cuentas por cobrar">
+      <div className="credit-mobile-list cxc-mobile-list">
+        {items.map((row) => {
+          const statusTone = receivableStatusTone(row);
+          return (
+            <article key={`m-${row.receivableId}`} className="ent-card credit-mobile-card">
+              <div className="credit-mobile-card-head">
+                <div className="cxc-customer">
+                  <span className="cxc-avatar" aria-hidden="true">{customerInitials(row.customerName)}</span>
+                  <div className="cxc-customer-body">
+                    <span className="ent-cell-main cxc-customer-name">{row.customerName}</span>
+                    <span className="ent-cell-meta">{row.customerCedulaOrRif} · {invoiceLabel(row)}</span>
+                  </div>
+                </div>
+                <span className={`ent-pill cxc-status cxc-status--${statusTone}`}>● {receivableStatusDisplay(row)}</span>
+              </div>
+              <div className="credit-mobile-card-grid">
+                <div className="cxc-mobile-row">
+                  <span className="text-muted">Saldo {primaryLabel}</span>
+                  <span className="credit-amount-stack">
+                    <strong className={`cxc-balance${row.isOverdue ? ' is-overdue' : ''}`}>{formatPrimary(row.balanceUSD)}</strong>
+                    {isDual && (
+                      <span className="credit-amount-secondary">{formatSecondary(row.balanceTodayBsS || 0)}</span>
+                    )}
+                  </span>
+                </div>
+                <div className="cxc-mobile-row">
+                  <span className="text-muted">Vencimiento</span>
+                  <span className={row.isOverdue ? 'cxc-due is-overdue' : 'cxc-due'}>
+                    {formatDateVe(row.dueDateUtc)}{row.isOverdue ? ' · En mora' : ''}
+                  </span>
+                </div>
+              </div>
+              <div className="cxc-row-actions cxc-mobile-actions">
+                <button
+                  type="button"
+                  className="ent-btn ent-btn-primary ent-btn-sm flex-1"
+                  onClick={() => setPaymentRow(row)}
+                  disabled={!isReceivableOpen(row)}
+                >
+                  <Wallet size={14} aria-hidden="true" /> Cobrar
+                </button>
+                <RowActionsMenu
+                  buttonLabel={`Más opciones para ${invoiceLabel(row)}`}
+                  buttonClassName="ent-btn ent-btn-secondary"
+                  items={[
+                    {
+                      key: 'detail',
+                      label: 'Ver detalle del pedido',
+                      icon: <Eye size={15} />,
+                      onClick: () => openOrderDetail(row, 'pending'),
+                    },
+                    {
+                      key: 'statement',
+                      label: 'Ver estado de cuenta',
+                      icon: <FileText size={15} />,
+                      onClick: () => setStatementRow(row),
+                    },
+                    {
+                      key: 'receipt',
+                      label: 'Descargar comprobante',
+                      icon: <Download size={15} />,
+                      disabled: isDownloading,
+                      onClick: () => handleDownloadCreditSaleReceipt(row),
+                    },
+                    {
+                      key: 'return',
+                      label: 'Registrar devolución',
+                      icon: <Undo2 size={15} />,
+                      hidden: !isElevated,
+                      disabled: !canReturnReceivable(row),
+                      onClick: () => setReturnRow(row),
+                    },
+                    {
+                      key: 'cancel',
+                      label: 'Anular venta',
+                      icon: <Trash2 size={15} />,
+                      danger: true,
+                      dividerBefore: true,
+                      disabled: !isReceivableCancelable(row),
+                      onClick: () => { setCancelReason(''); setCancelRow(row); },
+                    },
+                  ]}
+                />
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+
+  let pendingBody;
+  if (isLoading && items.length === 0) {
+    pendingBody = (
+      <div className="ent-loading" role="status">
+        <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+        Cargando cartera de cuentas por cobrar...
+      </div>
+    );
+  } else if (items.length === 0 && !loadError) {
+    pendingBody = (
+      <div className="ent-empty">
+        <span className="ent-empty-icon" aria-hidden="true">
+          <Wallet size={26} />
+        </span>
+        <p className="ent-empty-title">Sin obligaciones para los filtros seleccionados.</p>
+        <p className="ent-empty-subtitle">
+          Ajuste los filtros o actualice la cartera para volver a intentarlo.
+        </p>
+      </div>
+    );
+  } else {
+    pendingBody = pendingTable;
+  }
+
+  useTopbarConfig(() => ({
+    icon: HandCoins,
+    title: 'Cuentas por Cobrar',
+    subtitle: `Cartera de ventas a crédito con deuda denominada en ${primaryLabel}: abonos FIFO o por factura, anulación sin pagos, devoluciones con reembolso y comprobantes.`,
+    tabs: (
+      <span className="ent-tabs cxc-section-tabs" role="tablist" aria-label="Secciones de cuentas por cobrar">
         <button
           type="button"
           role="tab"
           aria-selected={activeSection === 'pending'}
-          className={`credit-section-tab${activeSection === 'pending' ? ' is-active' : ''}`}
+          className={`ent-tab cxc-section-tab${activeSection === 'pending' ? ' is-active' : ''}`}
           onClick={() => setActiveSection('pending')}
         >
-          Deudas Pendientes <span>{totals.openCount}</span>
+          Deudas Pendientes <span className="ent-tab-count">{totals.openCount}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeSection === 'paid'}
-          className={`credit-section-tab${activeSection === 'paid' ? ' is-active' : ''}`}
+          className={`ent-tab cxc-section-tab${activeSection === 'paid' ? ' is-active' : ''}`}
           onClick={() => setActiveSection('paid')}
         >
-          Deudas Pagadas <span>{paidCount}</span>
+          Deudas Pagadas <span className="ent-tab-count">{paidCount}</span>
         </button>
-      </div>
+      </span>
+    ),
+    actions: (
+      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList} disabled={isLoading}>
+        <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+      </button>
+    ),
+  }), [primaryLabel, activeSection, totals.openCount, paidCount, loadList, isLoading]);
 
+  return (
+    <div className="ent-page pending-orders-container credit-page cxc-page">
       {activeSection === 'pending' && (
         <>
-      {/* ── 2. Métricas de la cartera filtrada ── */}
-      <div className="credit-metrics">
-        <div className="credit-metric-card">
-          <span className="credit-metric-label">Cartera abierta</span>
-          <span className="credit-metric-value">{formatPrimary(totals.totalOpenUSD)}</span>
-          <span className="credit-metric-sub">{totals.openCount} {totals.openCount === 1 ? 'obligación' : 'obligaciones'} abiertas</span>
-        </div>
-        <div className={`credit-metric-card${overdueAlert ? ' credit-metric-card--danger' : ''}`}>
-          <span className="credit-metric-label">En mora (fuera de gracia)</span>
-          <span className="credit-metric-value">{formatPrimary(totals.totalOverdueUSD)}</span>
-          <span className="credit-metric-sub">
-            {overdueAlert ? 'Alerta de mora en la cartera filtrada' : 'Sin obligaciones vencidas'}
-          </span>
-        </div>
-        {isDual && (
-          <div className="credit-metric-card">
-            <span className="credit-metric-label">Tasa del día</span>
-            <span className="credit-metric-value">{formatSecondary(totals.todayRate)}</span>
-            <span className="credit-metric-sub">{localLabel} por {primaryLabel} (proyección de saldos)</span>
+          {/* Tira KPI compacta: cartera abierta, vencido y obligaciones (WPF CxcKpiStrip). */}
+          <div className="ent-kpi-strip cxc-kpi-strip">
+            <div className="ent-kpi">
+              <span className="ent-kpi-accent" aria-hidden="true" />
+              <div className="ent-kpi-body cxc-kpi-inline">
+                <span className="ent-kpi-label">Cartera abierta</span>
+                <span className="ent-kpi-value is-sm">{formatPrimary(totals.totalOpenUSD)}</span>
+                {isDual && (
+                  <span className="cxc-kpi-local">{formatSecondary(totalOpenLocal)}</span>
+                )}
+                <span className="ent-kpi-sub">
+                  {totals.openCount} {totals.openCount === 1 ? 'obligación abierta' : 'obligaciones abiertas'}
+                </span>
+              </div>
+            </div>
+            <div className="ent-kpi">
+              <span className={`ent-kpi-accent${overdueAlert ? ' is-danger' : ' is-muted'}`} aria-hidden="true" />
+              <div className="ent-kpi-body cxc-kpi-inline">
+                <span className="ent-kpi-label">En mora (fuera de gracia)</span>
+                <span className={`ent-kpi-value is-sm${overdueAlert ? ' cxc-kpi-value--danger' : ''}`}>
+                  {formatPrimary(totals.totalOverdueUSD)}
+                </span>
+                <span className="ent-kpi-sub">
+                  {overdueAlert ? 'Alerta de mora en la cartera filtrada' : 'Sin obligaciones vencidas'}
+                </span>
+              </div>
+            </div>
+            <div className="ent-kpi">
+              <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
+              <div className="ent-kpi-body cxc-kpi-inline">
+                <span className="ent-kpi-label">Obligaciones</span>
+                <span className="ent-kpi-value is-sm">{totals.openCount}</span>
+                <span className="ent-kpi-sub">{totals.openCount === 1 ? 'abierta' : 'abiertas'}</span>
+              </div>
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* ── 3. Filtros server-side ── */}
-      <div className="credit-toolbar">
-        <div className="credit-toolbar-search">
-          <input
-            id="credit-search-input"
-            type="text"
-            className="input-field"
-            placeholder="Buscar por cliente, cédula/RIF o factura..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Buscar en la cartera de cuentas por cobrar"
-          />
-          <Search size={18} />
-        </div>
-
-        <div className="form-group mb-0">
-          <select
-            id="credit-status-filter"
-            className="form-select"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            aria-label="Estado de la obligación"
-          >
-            {RECEIVABLE_STATUS_OPTIONS.map((option) => (
-              <option key={option} value={option}>{option === 'Todas las pendientes' ? 'Todas las pendientes' : option}</option>
-            ))}
-          </select>
-        </div>
-
-        <label className="credit-toolbar-check" htmlFor="credit-overdue-filter">
-          <input
-            id="credit-overdue-filter"
-            type="checkbox"
-            checked={overdueOnly}
-            onChange={(e) => setOverdueOnly(e.target.checked)}
-          />
-          Solo en mora
-        </label>
-
-        <button type="button" className="btn btn-outline" onClick={handleCancelFilters}>
-          Limpiar filtros
-        </button>
-      </div>
-
-      {successMessage && (
-        <div className="credit-alert-inline" role="status">
-          <span><CheckCircle2 size={16} /> {successMessage.text}</span>
-          {successMessage.paymentId && (
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => handleDownloadPaymentReceipt(successMessage.paymentId)}
-              disabled={isDownloading}
-            >
-              <Download size={14} /> Descargar comprobante de abono
-            </button>
+          {successMessage && (
+            <div className="credit-alert-inline" role="status">
+              <span><CheckCircle2 size={16} /> {successMessage.text}</span>
+              {successMessage.paymentId && (
+                <button
+                  type="button"
+                  className="ent-btn ent-btn-secondary ent-btn-sm"
+                  onClick={() => handleDownloadPaymentReceipt(successMessage.paymentId)}
+                  disabled={isDownloading}
+                >
+                  <Download size={14} /> Descargar comprobante de abono
+                </button>
+              )}
+              {settledNotice && (
+                <>
+                  <span className="text-xs">{settledNotice}</span>
+                  <button
+                    type="button"
+                    className="ent-btn ent-btn-secondary ent-btn-sm"
+                    onClick={() => { setActiveSection('paid'); setSettledNotice(null); }}
+                  >
+                    Ver en Pagadas
+                  </button>
+                </>
+              )}
+            </div>
           )}
-          {settledNotice && (
-            <>
-              <span className="text-xs">{settledNotice}</span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => { setActiveSection('paid'); setSettledNotice(null); }}
+
+          {actionError && (
+            <div className="credit-alert-inline credit-alert-inline--error" role="alert">
+              <span><AlertTriangle size={16} /> {actionError}</span>
+            </div>
+          )}
+
+          {loadError && (
+            <div className="credit-alert-inline credit-alert-inline--error" role="alert">
+              <span><AlertTriangle size={16} /> {loadError}</span>
+              <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList}>Reintentar</button>
+            </div>
+          )}
+
+          <section className="ent-table-card cxc-table-card">
+            {/* Toolbar server-side integrada en la cabecera de la tarjeta de tabla. */}
+            <div className="cxc-table-toolbar cxc-toolbar">
+              <div className="ent-search cxc-search">
+                <Search size={16} className="ent-search-icon" aria-hidden="true" />
+                <input
+                  id="credit-search-input"
+                  type="text"
+                  placeholder="Buscar por cliente, cédula/RIF o factura..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Buscar en la cartera de cuentas por cobrar"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="ent-search-clear"
+                    onClick={handleClearSearch}
+                    title="Limpiar búsqueda"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                id="credit-status-filter"
+                className="ent-select cxc-status-select"
+                value={status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                aria-label="Estado de la obligación"
               >
-                Ver en Pagadas
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {actionError && (
-        <div className="credit-alert-inline credit-alert-inline--error" role="alert">
-          <span><AlertTriangle size={16} /> {actionError}</span>
-        </div>
-      )}
-
-      {loadError && (
-        <div className="credit-alert-inline credit-alert-inline--error" role="alert">
-          <span><AlertTriangle size={16} /> {loadError}</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={loadList}>Reintentar</button>
-        </div>
-      )}
-
-      {/* ── 4. Cartera ── */}
-      {isLoading && items.length === 0 ? (
-        <div className="credit-state" role="status">
-          <Loader2 size={36} className="animate-spin color-primary mb-2" />
-          <p>Cargando cartera de cuentas por cobrar...</p>
-        </div>
-      ) : items.length === 0 ? (
-        <div className="credit-state">
-          <p>No hay cuentas por cobrar que coincidan con los filtros.</p>
-        </div>
-      ) : (
-        <>
-          <div className="credit-table-wrap">
-            <table className="credit-table">
-              <thead>
-                <tr>
-                  <th>Cliente</th>
-                  <th>Factura</th>
-                  <th>Emisión</th>
-                  <th>Vencimiento</th>
-                  <th className="text-right">Saldo {primaryLabel}</th>
-                  <th>Estado</th>
-                  <th className="text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((row) => (
-                  <tr key={row.receivableId}>
-                    <td>
-                      <span className="credit-customer-name">{row.customerName}</span>
-                      <span className="credit-customer-sub">{row.customerCedulaOrRif}</span>
-                    </td>
-                    <td>{invoiceLabel(row)}</td>
-                    <td>{formatDateVe(row.issuedAtUtc)}</td>
-                    <td>
-                      {formatDateVe(row.dueDateUtc)}
-                      {row.isOverdue && <span className="credit-overdue-badge">En mora</span>}
-                    </td>
-                    <td className="text-right credit-amount">
-                      <span className="credit-amount-stack">
-                        <span className="credit-amount-primary">{formatPrimary(row.balanceUSD)}</span>
-                        {isDual && (
-                          <span className="credit-amount-secondary">{formatSecondary(row.balanceTodayBsS || 0)}</span>
-                        )}
-                      </span>
-                    </td>
-                    <td><span className={statusBadgeClass(row)}>{row.status}</span></td>
-                    <td>
-                      <div className="credit-row-actions">
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => setPaymentRow(row)}
-                          disabled={!isReceivableOpen(row)}
-                          title={isReceivableOpen(row) ? `Registrar abono a ${invoiceLabel(row)}` : 'La obligación ya está liquidada o anulada'}
-                        >
-                          <Wallet size={14} /> Abonar
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setStatementRow(row)}
-                          title="Ver estado de cuenta del cliente"
-                        >
-                          Estado de cuenta
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => handleDownloadCreditSaleReceipt(row)}
-                          disabled={isDownloading}
-                          title="Descargar comprobante de venta a crédito"
-                        >
-                          <Download size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-text"
-                          onClick={() => { setCancelReason(''); setCancelRow(row); }}
-                          disabled={!isReceivableCancelable(row)}
-                          title={isReceivableCancelable(row)
-                            ? 'Anular la venta sin abonos (restituye stock y cupo)'
-                            : 'La anulación simple solo procede cuando la obligación no tiene abonos'}
-                        >
-                          <Trash2 size={14} /> Anular
-                        </button>
-                        {isElevated && (
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            onClick={() => setReturnRow(row)}
-                            disabled={!canReturnReceivable(row)}
-                            title="Registrar devolución total o parcial"
-                          >
-                            <Undo2 size={14} /> Devolver
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                {RECEIVABLE_STATUS_OPTIONS.map((option) => (
+                  <option key={option} value={option}>{option === 'Todas las pendientes' ? 'Todas las pendientes' : option}</option>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </select>
 
-          {/* Vista móvil (misma data, tarjetas) */}
-          <div className="credit-mobile-list">
-            {items.map((row) => (
-              <div key={`m-${row.receivableId}`} className="credit-mobile-card">
-                <div className="credit-mobile-card-head">
-                  <div>
-                    <span className="credit-customer-name">{row.customerName}</span>
-                    <span className="credit-customer-sub">{row.customerCedulaOrRif} · {invoiceLabel(row)}</span>
-                  </div>
-                  <span className={statusBadgeClass(row)}>{row.status}</span>
+              <label className="cxc-overdue-toggle" htmlFor="credit-overdue-filter">
+                <input
+                  id="credit-overdue-filter"
+                  type="checkbox"
+                  className="cxc-overdue-input"
+                  checked={overdueOnly}
+                  onChange={(e) => handleOverdueChange(e.target.checked)}
+                />
+                <span className="cxc-overdue-pill">Solo en mora</span>
+              </label>
+
+              <div className="cxc-toolbar-actions">
+                <button type="button" className="ent-btn ent-btn-primary" onClick={handleApplyFilters}>
+                  Aplicar
+                </button>
+                <button type="button" className="ent-btn ent-btn-secondary" onClick={handleCancelFilters}>
+                  Limpiar
+                </button>
+              </div>
+            </div>
+
+            {pendingBody}
+            <EnterprisePagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalCount={totalCount}
+              onPageChange={handlePageChange}
+              loading={isLoading}
+              itemLabel="deudas"
+              pageSize={pageSize}
+            />
+          </section>
+
+          {paymentRow && (
+            <CreditPaymentModal
+              isOpen={Boolean(paymentRow)}
+              onClose={() => setPaymentRow(null)}
+              customerId={paymentRow.customerId}
+              customerName={paymentRow.customerName}
+              customerDocument={paymentRow.customerCedulaOrRif}
+              todayRate={totals.todayRate}
+              onSuccess={handlePaymentSuccess}
+            />
+          )}
+
+          {statementRow && (
+            <CreditStatementModal
+              isOpen={Boolean(statementRow)}
+              onClose={() => setStatementRow(null)}
+              customerId={statementRow.customerId}
+              customerName={statementRow.customerName}
+            />
+          )}
+
+          {returnRow && (
+            <CreditReturnModal
+              isOpen={Boolean(returnRow)}
+              onClose={() => setReturnRow(null)}
+              row={returnRow}
+              onSuccess={handleReturnSuccess}
+            />
+          )}
+
+          {cancelRow && (
+            <Modal
+              isOpen={Boolean(cancelRow)}
+              onClose={() => setCancelRow(null)}
+              title="Anular Venta a Crédito"
+              maxWidth="480px"
+            >
+              <div className="text-center py-2">
+                <div className="credit-cancel-icon">
+                  <AlertTriangle size={24} />
                 </div>
-                <div className="credit-mobile-card-grid">
-                  <div className="d-flex justify-between">
-                    <span className="text-muted">Saldo {primaryLabel}</span>
-                    <span className="credit-amount-stack">
-                      <strong className="credit-amount-primary">{formatPrimary(row.balanceUSD)}</strong>
-                      {isDual && (
-                        <span className="credit-amount-secondary">{formatSecondary(row.balanceTodayBsS || 0)}</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="d-flex justify-between">
-                    <span className="text-muted">Vencimiento</span>
-                    <span>{formatDateVe(row.dueDateUtc)}{row.isOverdue ? ' ⚠️' : ''}</span>
-                  </div>
+                <h3 className="font-bold text-base mb-2 text-primary">
+                  ¿Anular la venta a crédito {invoiceLabel(cancelRow)}?
+                </h3>
+                <p className="text-xs text-muted mb-3 credit-modal-message">
+                  La anulación simple solo procede sin abonos registrados: restituye el stock y el cupo del cliente, sin movimientos de caja. Esta acción no se puede deshacer.
+                </p>
+
+                <div className="form-group text-left">
+                  <label htmlFor="credit-cancel-reason">Motivo (opcional)</label>
+                  <textarea
+                    id="credit-cancel-reason"
+                    className="form-control"
+                    maxLength={500}
+                    rows={2}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    disabled={isCancelling}
+                  />
                 </div>
-                <div className="credit-row-actions mt-2">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setPaymentRow(row)}
-                    disabled={!isReceivableOpen(row)}
-                  >
-                    <Wallet size={14} /> Abonar
+
+                <div className="credit-modal-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => setCancelRow(null)} disabled={isCancelling}>
+                    Cancelar
                   </button>
-                  <button type="button" className="btn btn-outline" onClick={() => setStatementRow(row)}>
-                    Estado de cuenta
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => handleDownloadCreditSaleReceipt(row)}
-                    disabled={isDownloading}
-                    title="Descargar comprobante de venta a crédito"
-                  >
-                    <Download size={14} />
+                  <button type="button" className="btn btn-danger" onClick={handleConfirmCancel} disabled={isCancelling}>
+                    {isCancelling ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />} Sí, Anular Venta
                   </button>
                 </div>
               </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* ── 5. Modales ── */}
-      {paymentRow && (
-        <CreditPaymentModal
-          isOpen={Boolean(paymentRow)}
-          onClose={() => setPaymentRow(null)}
-          customerId={paymentRow.customerId}
-          customerName={paymentRow.customerName}
-          todayRate={totals.todayRate}
-          onSuccess={handlePaymentSuccess}
-        />
-      )}
-
-      {statementRow && (
-        <CreditStatementModal
-          isOpen={Boolean(statementRow)}
-          onClose={() => setStatementRow(null)}
-          customerId={statementRow.customerId}
-          customerName={statementRow.customerName}
-        />
-      )}
-
-      {returnRow && (
-        <CreditReturnModal
-          isOpen={Boolean(returnRow)}
-          onClose={() => setReturnRow(null)}
-          row={returnRow}
-          onSuccess={handleReturnSuccess}
-        />
-      )}
-
-      {cancelRow && (
-        <Modal
-          isOpen={Boolean(cancelRow)}
-          onClose={() => setCancelRow(null)}
-          title="Anular Venta a Crédito"
-          maxWidth="480px"
-        >
-          <div className="text-center py-2">
-            <div className="credit-cancel-icon">
-              <AlertTriangle size={24} />
-            </div>
-            <h3 className="font-bold text-base mb-2 text-primary">
-              ¿Anular la venta a crédito {invoiceLabel(cancelRow)}?
-            </h3>
-            <p className="text-xs text-muted mb-3 credit-modal-message">
-              La anulación simple solo procede sin abonos registrados: restituye el stock y el cupo del cliente, sin movimientos de caja. Esta acción no se puede deshacer.
-            </p>
-
-            <div className="form-group text-left">
-              <label htmlFor="credit-cancel-reason">Motivo (opcional)</label>
-              <textarea
-                id="credit-cancel-reason"
-                className="form-control"
-                maxLength={500}
-                rows={2}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                disabled={isCancelling}
-              />
-            </div>
-
-            <div className="credit-modal-actions">
-              <button type="button" className="btn btn-outline" onClick={() => setCancelRow(null)} disabled={isCancelling}>
-                Cancelar
-              </button>
-              <button type="button" className="btn btn-danger" onClick={handleConfirmCancel} disabled={isCancelling}>
-                {isCancelling ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />} Sí, Anular Venta
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+            </Modal>
+          )}
         </>
       )}
 
       <div className={activeSection === 'paid' ? 'credit-paid-section' : 'credit-section-hidden'}>
-        <CreditReceivablesPaidSection refreshKey={paidRefreshKey} onCountChange={setPaidCount} />
+        <CreditReceivablesPaidSection
+          refreshKey={paidRefreshKey}
+          onCountChange={setPaidCount}
+          isActive={activeSection === 'paid'}
+          onViewOrderDetail={(row) => openOrderDetail(row, 'paid')}
+        />
       </div>
+
+      <OrderDetailModal
+        isOpen={Boolean(orderDetail)}
+        onClose={() => {
+          orderDetailRequestRef.current += 1;
+          setOrderDetail(null);
+        }}
+        detail={orderDetail}
+        canGoPrevious={
+          orderDetail?.receivableId != null
+          && items.findIndex((r) => r.receivableId === orderDetail.receivableId) > 0
+        }
+        canGoNext={
+          orderDetail?.receivableId != null
+          && (() => {
+            const idx = items.findIndex((r) => r.receivableId === orderDetail.receivableId);
+            return idx >= 0 && idx < items.length - 1;
+          })()
+        }
+        onPrevious={() => {
+          const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
+          if (idx > 0) openOrderDetail(items[idx - 1], 'pending');
+        }}
+        onNext={() => {
+          const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
+          if (idx >= 0 && idx < items.length - 1) openOrderDetail(items[idx + 1], 'pending');
+        }}
+      />
     </div>
   );
 }
-
-
