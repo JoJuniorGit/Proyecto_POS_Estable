@@ -1,3 +1,5 @@
+import { getClaimSessionId, getClaimTerminalLabel } from '../utils/claimSession';
+
 /**
  * Resuelve la URL base del Backend dinámicamente con la siguiente precedencia:
  * 1. Modo Kestrel integrado en puerto 5000 o 5001 -> window.location.origin.
@@ -325,6 +327,8 @@ export async function apiFetch(endpoint, options = {}) {
       'Accept': 'application/json',
       'X-Client-Platform': 'Web',
       'X-Client-Version': '1.0.0',
+      'X-Claim-Session': getClaimSessionId(),
+      'X-Claim-Terminal': getClaimTerminalLabel(),
       ...customHeaders,
     },
   };

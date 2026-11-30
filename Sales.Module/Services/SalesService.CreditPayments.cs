@@ -1,4 +1,5 @@
 using Core.Common;
+using Core.DTOs;
 using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -24,9 +25,16 @@ public partial class SalesService
     /// origen CreditPayment). Todo corre en UNA transacción bajo advisory lock por cliente
     /// (clase 3 = cartera CxC) y la clave de idempotencia replica el cobro sin nuevos movimientos.
     /// </summary>
-    public async Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(
+    public Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(
         CreditPaymentRequest request,
         int? actingUserId = null,
+        CancellationToken cancellationToken = default)
+        => RegisterCreditPaymentAsync(request, actingUserId, claimContext: null, cancellationToken);
+
+    public async Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(
+        CreditPaymentRequest request,
+        int? actingUserId,
+        ClaimExecutionContext? claimContext,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -46,9 +54,10 @@ public partial class SalesService
             throw new ArgumentException("El número de referencia del abono excede la longitud máxima permitida (100 caracteres).");
         }
 
+        var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
         int retryAttempt = 0;
         var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        var result = await strategy.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -95,6 +104,22 @@ public partial class SalesService
                     .AsNoTracking()
                     .FirstOrDefaultAsync(candidate => candidate.Id == request.CustomerId, cancellationToken)
                     ?? throw new KeyNotFoundException($"Cliente {request.CustomerId} no encontrado.");
+
+                await ManagementClaimService.ValidateAndConsumeInContextAsync(
+                    _context,
+                    ClaimResourceTypes.CreditCustomer,
+                    request.CustomerId,
+                    effectiveClaimContext,
+                    consumeOnCommit: true,
+                    cancellationToken: cancellationToken);
+
+                if (_context.Database.IsNpgsql())
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "SELECT 1 FROM \"Receivables\" WHERE \"CustomerId\" = {0} FOR UPDATE",
+                        new object[] { request.CustomerId },
+                        cancellationToken);
+                }
 
                 var paymentMethod = await _context.PaymentMethods
                     .AsNoTracking()
@@ -266,6 +291,9 @@ public partial class SalesService
                 throw;
             }
         });
+
+        await NotifyCreditReceivablesChangedAsync(cancellationToken);
+        return result;
     }
 
     /// <summary>

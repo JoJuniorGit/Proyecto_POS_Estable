@@ -20,6 +20,9 @@ public partial class SalesController : ControllerBase
 {
     private const string PriceOverrideForbiddenMessage = "Modificación de precios no autorizada. Se requiere rol de Administrador o Supervisor.";
     private const string AuthorizationTokenHeader = "X-Authorization-Token";
+    private const string ClaimTokenHeader = "X-Claim-Token";
+    private const string ClaimSessionHeader = "X-Claim-Session";
+    private const string ClaimTerminalHeader = "X-Claim-Terminal";
 
     // 8.150 (T5, design D5): extensiones exactas del contrato 403 del gate de precio manual.
     private static readonly System.Collections.Generic.IReadOnlyDictionary<string, object?> ManualPriceOverrideExtensions =
@@ -41,19 +44,22 @@ public partial class SalesController : ControllerBase
     private readonly ICheckoutCalculationService? _checkoutCalculator;
     // 8.149 (SRE-02): resolutor compartido extraído del método privado histórico.
     private readonly IdempotencyRequestResolver _idempotencyResolver;
+    private readonly IManagementClaimService? _claimService;
 
     public SalesController(
         ISalesService salesService, 
         Core.Interfaces.ICurrentUserService currentUserService,
         Core.Interfaces.IIdempotencyService? idempotencyService = null,
         IAuthorizationCoordinator? authorizationCoordinator = null,
-        ICheckoutCalculationService? checkoutCalculationService = null)
+        ICheckoutCalculationService? checkoutCalculationService = null,
+        IManagementClaimService? claimService = null)
     {
         _salesService = salesService;
         _currentUserService = currentUserService;
         _idempotencyService = idempotencyService;
         _authorizationCoordinator = authorizationCoordinator;
         _checkoutCalculator = checkoutCalculationService;
+        _claimService = claimService;
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 

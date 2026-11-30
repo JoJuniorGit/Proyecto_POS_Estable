@@ -5,16 +5,24 @@ import { normalizeRole } from '../navigation/roleViews';
 import useDebounce from '../hooks/useDebounce';
 import {
   cancelCreditSale,
+  claimCustomerCredit,
   getCreditPaymentReceipt,
   getCreditReceivables,
   getCreditSaleReceipt,
+  heartbeatCustomerCredit,
+  releaseCustomerCredit,
 } from '../services/creditApi';
 import { getSaleHistoryDetail } from '../services/historyApi';
 import { resolvePaginationState } from '../services/api';
 import Modal from '../components/ui/Modal';
+import ConfirmModal from '../components/ui/ConfirmModal';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RowActionsMenu from '../components/shared/RowActionsMenu';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
+import ResourceLockBadge from '../components/shared/ResourceLockBadge';
+import ResourceLockBanner from '../components/shared/ResourceLockBanner';
+import { useClaimLease } from '../hooks/useClaimLease';
+import { formatLockTooltip, isClaimConflictError, isLockedByOther } from '../utils/resourceLock';
 import { useTopbarConfig } from '../context/TopbarContext';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
@@ -50,6 +58,7 @@ import {
   Search,
   Trash2,
   Undo2,
+  Unlock,
   Wallet,
   X,
 } from 'lucide-react';
@@ -172,6 +181,8 @@ function CreditReceivablesPageContent() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [orderDetail, setOrderDetail] = useState(null);
+  const [forceReleaseTarget, setForceReleaseTarget] = useState(null);
+  const [isForcingRelease, setIsForcingRelease] = useState(false);
   const orderDetailRequestRef = useRef(0);
 
   const openOrderDetail = useCallback(async (row, sourceType = 'pending') => {
@@ -291,6 +302,129 @@ function CreditReceivablesPageContent() {
     loadList();
   }, [loadList, appliedSearch, debouncedSearch]);
 
+  useEffect(() => {
+    const handleCreditUpdate = () => loadList();
+    window.addEventListener('onCreditReceivablesUpdated', handleCreditUpdate);
+    return () => window.removeEventListener('onCreditReceivablesUpdated', handleCreditUpdate);
+  }, [loadList]);
+
+  const creditLease = useClaimLease({
+    claimFn: claimCustomerCredit,
+    heartbeatFn: heartbeatCustomerCredit,
+    releaseFn: releaseCustomerCredit,
+    onConflict: (_customerId, err) => {
+      setActionError(err?.message || 'La cartera del cliente está siendo gestionada por otra caja.');
+      loadList();
+    },
+    onLeaseLost: (_customerId, err) => {
+      setPaymentRow(null);
+      setReturnRow(null);
+      setCancelRow(null);
+      setActionError(err?.message || 'Perdiste el control de gestión sobre la cartera del cliente.');
+      loadList();
+    },
+  });
+
+  const openPaymentWithClaim = async (row) => {
+    if (!row || !isReceivableOpen(row)) return;
+    if (isLockedByOther(row)) {
+      setActionError(formatLockTooltip(row.activeClaim));
+      return;
+    }
+
+    setActionError(null);
+    try {
+      await creditLease.acquire(row.customerId);
+      setPaymentRow(row);
+    } catch (err) {
+      if (!isClaimConflictError(err)) {
+        setActionError(err?.message || 'No se pudo reclamar la cartera del cliente.');
+      }
+    }
+  };
+
+  const closePaymentModal = async () => {
+    setPaymentRow(null);
+    await creditLease.releaseActive();
+  };
+
+  const openReturnWithClaim = async (row) => {
+    if (!row || !canReturnReceivable(row)) return;
+    if (isLockedByOther(row)) {
+      setActionError(formatLockTooltip(row.activeClaim));
+      return;
+    }
+
+    setActionError(null);
+    try {
+      await creditLease.acquire(row.customerId);
+      setReturnRow(row);
+    } catch (err) {
+      if (!isClaimConflictError(err)) {
+        setActionError(err?.message || 'No se pudo reclamar la cartera del cliente.');
+      }
+    }
+  };
+
+  const closeReturnModal = async () => {
+    setReturnRow(null);
+    await creditLease.releaseActive();
+  };
+
+  const openCancelWithClaim = async (row) => {
+    if (!row || !isReceivableCancelable(row)) return;
+    if (isLockedByOther(row)) {
+      setActionError(formatLockTooltip(row.activeClaim));
+      return;
+    }
+
+    setActionError(null);
+    try {
+      await creditLease.acquire(row.customerId);
+      setCancelReason('');
+      setCancelRow(row);
+    } catch (err) {
+      if (!isClaimConflictError(err)) {
+        setActionError(err?.message || 'No se pudo reclamar la cartera del cliente.');
+      }
+    }
+  };
+
+  const closeCancelModal = async () => {
+    setCancelRow(null);
+    setCancelReason('');
+    await creditLease.releaseActive();
+  };
+
+  const handleModalClaimConflict = async (err) => {
+    creditLease.clearAfterCompletion();
+    setPaymentRow(null);
+    setReturnRow(null);
+    setCancelRow(null);
+    setActionError(err?.message || 'Perdiste el control de gestión sobre este registro porque fue liberado o tomado por otra caja.');
+    await loadList();
+  };
+
+  const handleConfirmForceRelease = async () => {
+    if (!forceReleaseTarget || isForcingRelease) return;
+    const target = forceReleaseTarget;
+    setIsForcingRelease(true);
+    setActionError(null);
+    try {
+      await creditLease.forceRelease(target.customerId);
+      setForceReleaseTarget(null);
+      await loadList();
+      setSuccessMessage({
+        text: `Bloqueo sobre la cartera CxC de ${target.customerName} liberado correctamente.`,
+        paymentId: null,
+      });
+    } catch (err) {
+      setActionError(err?.message || 'No se pudo liberar el bloqueo.');
+    } finally {
+      setIsForcingRelease(false);
+    }
+  };
+
   const overdueAlert = hasOverdueAlert(totals.totalOverdueUSD);
 
   const handleCancelFilters = () => {
@@ -338,6 +472,7 @@ function CreditReceivablesPageContent() {
 
   const handlePaymentSuccess = async (result) => {
     const rowBeingPaid = paymentRow;
+    creditLease.clearAfterCompletion(rowBeingPaid?.customerId);
     setPaymentRow(null);
     const loadedItems = await loadList();
     setPaidRefreshKey((current) => current + 1);
@@ -359,6 +494,7 @@ function CreditReceivablesPageContent() {
   };
 
   const handleReturnSuccess = async (result) => {
+    creditLease.clearAfterCompletion(returnRow?.customerId);
     setReturnRow(null);
     await loadList();
     setActionError(null);
@@ -375,21 +511,33 @@ function CreditReceivablesPageContent() {
   const handleConfirmCancel = async () => {
     if (!cancelRow || isCancelling) return;
 
+    const targetRow = cancelRow;
     setIsCancelling(true);
     setActionError(null);
     try {
-      await cancelCreditSale(cancelRow.saleId, cancelReason);
+      await cancelCreditSale(targetRow.saleId, cancelReason, {
+        claimToken: creditLease.getTokenFor(targetRow.customerId),
+      });
+      creditLease.clearAfterCompletion(targetRow.customerId);
       setCancelRow(null);
       setCancelReason('');
       await loadList();
       setSuccessMessage({
-        text: `Venta a crédito ${cancelRow.invoiceDisplay || `V${cancelRow.saleId}`} anulada correctamente. El stock y el cupo fueron restituidos sin movimientos de caja.`,
+        text: `Venta a crédito ${targetRow.invoiceDisplay || `V${targetRow.saleId}`} anulada correctamente. El stock y el cupo fueron restituidos sin movimientos de caja.`,
         paymentId: null,
       });
     } catch (err) {
-      console.error('[CreditReceivablesPage] Error al anular la venta a crédito:', err);
-      setActionError(err?.message || 'No se pudo anular la venta a crédito.');
-      setCancelRow(null);
+      if (isClaimConflictError(err)) {
+        creditLease.clearAfterCompletion(targetRow.customerId);
+        setCancelRow(null);
+        setActionError(err?.message || 'Perdiste el control de gestión sobre este registro.');
+        await loadList();
+      } else {
+        console.error('[CreditReceivablesPage] Error al anular la venta a crédito:', err);
+        setActionError(err?.message || 'No se pudo anular la venta a crédito.');
+        setCancelRow(null);
+        await creditLease.releaseActive();
+      }
     } finally {
       setIsCancelling(false);
     }
@@ -461,6 +609,7 @@ function CreditReceivablesPageContent() {
                       <div className="cxc-customer-body">
                         <span className="ent-cell-main cxc-customer-name" title={row.customerName}>{row.customerName}</span>
                         <span className="ent-cell-meta">{row.customerCedulaOrRif || '—'}</span>
+                        <ResourceLockBadge activeClaim={row.activeClaim} />
                       </div>
                     </div>
                   </td>
@@ -492,9 +641,11 @@ function CreditReceivablesPageContent() {
                       <button
                         type="button"
                         className="ent-btn ent-btn-primary ent-btn-sm"
-                        onClick={() => setPaymentRow(row)}
-                        disabled={!isReceivableOpen(row)}
-                        title={isReceivableOpen(row) ? `Registrar abono a ${invoiceLabel(row)}` : 'La obligación ya está liquidada o anulada'}
+                        onClick={() => openPaymentWithClaim(row)}
+                        disabled={!isReceivableOpen(row) || isLockedByOther(row)}
+                        title={isLockedByOther(row)
+                          ? formatLockTooltip(row.activeClaim)
+                          : (isReceivableOpen(row) ? `Registrar abono a ${invoiceLabel(row)}` : 'La obligación ya está liquidada o anulada')}
                       >
                         <Wallet size={14} aria-hidden="true" /> Cobrar
                       </button>
@@ -525,8 +676,8 @@ function CreditReceivablesPageContent() {
                             label: 'Registrar devolución',
                             icon: <Undo2 size={15} />,
                             hidden: !isElevated,
-                            disabled: !canReturnReceivable(row),
-                            onClick: () => setReturnRow(row),
+                            disabled: !canReturnReceivable(row) || isLockedByOther(row),
+                            onClick: () => openReturnWithClaim(row),
                           },
                           {
                             key: 'cancel',
@@ -534,11 +685,21 @@ function CreditReceivablesPageContent() {
                             icon: <Trash2 size={15} />,
                             danger: true,
                             dividerBefore: true,
-                            disabled: !isReceivableCancelable(row),
-                            title: isReceivableCancelable(row)
-                              ? 'Anular la venta sin abonos (restituye stock y cupo)'
-                              : 'La anulación simple solo procede cuando la obligación no tiene abonos',
-                            onClick: () => { setCancelReason(''); setCancelRow(row); },
+                            disabled: !isReceivableCancelable(row) || isLockedByOther(row),
+                            title: isLockedByOther(row)
+                              ? formatLockTooltip(row.activeClaim)
+                              : (isReceivableCancelable(row)
+                                ? 'Anular la venta sin abonos (restituye stock y cupo)'
+                                : 'La anulación simple solo procede cuando la obligación no tiene abonos'),
+                            onClick: () => openCancelWithClaim(row),
+                          },
+                          {
+                            key: 'force-release',
+                            label: 'Forzar liberación',
+                            icon: <Unlock size={15} />,
+                            dividerBefore: true,
+                            hidden: !isElevated || !isLockedByOther(row),
+                            onClick: () => setForceReleaseTarget(row),
                           },
                         ]}
                       />
@@ -562,6 +723,7 @@ function CreditReceivablesPageContent() {
                   <div className="cxc-customer-body">
                     <span className="ent-cell-main cxc-customer-name">{row.customerName}</span>
                     <span className="ent-cell-meta">{row.customerCedulaOrRif} · {invoiceLabel(row)}</span>
+                    <ResourceLockBadge activeClaim={row.activeClaim} />
                   </div>
                 </div>
                 <span className={`ent-pill cxc-status cxc-status--${statusTone}`}>● {receivableStatusDisplay(row)}</span>
@@ -587,8 +749,9 @@ function CreditReceivablesPageContent() {
                 <button
                   type="button"
                   className="ent-btn ent-btn-primary ent-btn-sm flex-1"
-                  onClick={() => setPaymentRow(row)}
-                  disabled={!isReceivableOpen(row)}
+                  onClick={() => openPaymentWithClaim(row)}
+                  disabled={!isReceivableOpen(row) || isLockedByOther(row)}
+                  title={isLockedByOther(row) ? formatLockTooltip(row.activeClaim) : undefined}
                 >
                   <Wallet size={14} aria-hidden="true" /> Cobrar
                 </button>
@@ -620,8 +783,8 @@ function CreditReceivablesPageContent() {
                       label: 'Registrar devolución',
                       icon: <Undo2 size={15} />,
                       hidden: !isElevated,
-                      disabled: !canReturnReceivable(row),
-                      onClick: () => setReturnRow(row),
+                      disabled: !canReturnReceivable(row) || isLockedByOther(row),
+                      onClick: () => openReturnWithClaim(row),
                     },
                     {
                       key: 'cancel',
@@ -629,8 +792,16 @@ function CreditReceivablesPageContent() {
                       icon: <Trash2 size={15} />,
                       danger: true,
                       dividerBefore: true,
-                      disabled: !isReceivableCancelable(row),
-                      onClick: () => { setCancelReason(''); setCancelRow(row); },
+                      disabled: !isReceivableCancelable(row) || isLockedByOther(row),
+                      onClick: () => openCancelWithClaim(row),
+                    },
+                    {
+                      key: 'force-release',
+                      label: 'Forzar liberación',
+                      icon: <Unlock size={15} />,
+                      dividerBefore: true,
+                      hidden: !isElevated || !isLockedByOther(row),
+                      onClick: () => setForceReleaseTarget(row),
                     },
                   ]}
                 />
@@ -855,12 +1026,14 @@ function CreditReceivablesPageContent() {
           {paymentRow && (
             <CreditPaymentModal
               isOpen={Boolean(paymentRow)}
-              onClose={() => setPaymentRow(null)}
+              onClose={closePaymentModal}
               customerId={paymentRow.customerId}
               customerName={paymentRow.customerName}
               customerDocument={paymentRow.customerCedulaOrRif}
               todayRate={totals.todayRate}
+              claimToken={creditLease.getTokenFor(paymentRow.customerId)}
               onSuccess={handlePaymentSuccess}
+              onClaimConflict={handleModalClaimConflict}
               onViewOrderDetail={(row) => openOrderDetail(row, 'pending')}
             />
           )}
@@ -877,16 +1050,18 @@ function CreditReceivablesPageContent() {
           {returnRow && (
             <CreditReturnModal
               isOpen={Boolean(returnRow)}
-              onClose={() => setReturnRow(null)}
+              onClose={closeReturnModal}
               row={returnRow}
+              claimToken={creditLease.getTokenFor(returnRow.customerId)}
               onSuccess={handleReturnSuccess}
+              onClaimConflict={handleModalClaimConflict}
             />
           )}
 
           {cancelRow && (
             <Modal
               isOpen={Boolean(cancelRow)}
-              onClose={() => setCancelRow(null)}
+              onClose={closeCancelModal}
               title="Anular Venta a Crédito"
               maxWidth="480px"
             >
@@ -915,7 +1090,7 @@ function CreditReceivablesPageContent() {
                 </div>
 
                 <div className="credit-modal-actions">
-                  <button type="button" className="btn btn-outline" onClick={() => setCancelRow(null)} disabled={isCancelling}>
+                  <button type="button" className="btn btn-outline" onClick={closeCancelModal} disabled={isCancelling}>
                     Cancelar
                   </button>
                   <button type="button" className="btn btn-danger" onClick={handleConfirmCancel} disabled={isCancelling}>
@@ -944,6 +1119,21 @@ function CreditReceivablesPageContent() {
           setOrderDetail(null);
         }}
         detail={orderDetail}
+        lockBanner={(() => {
+          const detailRow = orderDetail?.receivableId != null
+            ? items.find((r) => r.receivableId === orderDetail.receivableId)
+            : null;
+          if (!detailRow || !isLockedByOther(detailRow)) return null;
+          return (
+            <ResourceLockBanner
+              activeClaim={detailRow.activeClaim}
+              title="Cartera en gestión por otra caja · Solo lectura"
+              canForceRelease={isElevated}
+              onForceRelease={() => setForceReleaseTarget(detailRow)}
+              busy={isForcingRelease}
+            />
+          );
+        })()}
         canGoPrevious={
           orderDetail?.receivableId != null
           && items.findIndex((r) => r.receivableId === orderDetail.receivableId) > 0
@@ -963,6 +1153,19 @@ function CreditReceivablesPageContent() {
           const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
           if (idx >= 0 && idx < items.length - 1) openOrderDetail(items[idx + 1], 'pending');
         }}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(forceReleaseTarget)}
+        onClose={() => { if (!isForcingRelease) setForceReleaseTarget(null); }}
+        onConfirm={handleConfirmForceRelease}
+        title="Forzar liberación de cartera"
+        message={forceReleaseTarget
+          ? `¿Desea liberar el control activo sobre la cartera CxC de '${forceReleaseTarget.customerName}'? El cajero actual perderá el bloqueo de gestión.`
+          : ''}
+        confirmText={isForcingRelease ? 'Liberando...' : 'Sí, liberar'}
+        cancelText="Cancelar"
+        variant="warning"
       />
     </div>
   );

@@ -46,6 +46,18 @@ public class UserSessionHeaderHandler : DelegatingHandler
         request.Headers.Remove("X-Client-Platform");
         request.Headers.Add("X-Client-Platform", "Desktop");
 
+        if (!string.IsNullOrWhiteSpace(_userSession.ClaimSessionId))
+        {
+            request.Headers.Remove("X-Claim-Session");
+            request.Headers.Add("X-Claim-Session", _userSession.ClaimSessionId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_userSession.ClaimTerminalName))
+        {
+            request.Headers.Remove("X-Claim-Terminal");
+            request.Headers.Add("X-Claim-Terminal", _userSession.ClaimTerminalName);
+        }
+
         if (!string.IsNullOrWhiteSpace(_userSession.Token))
         {
             bool isLoopback = request.RequestUri != null && request.RequestUri.IsLoopback;

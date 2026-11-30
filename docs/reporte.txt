@@ -19868,3 +19868,53 @@ B5. Bundle web regenerado e incluido en Backend.API/wwwroot (index.html y
 
 C. COMMITS
 C1. feat(ui): topbar unica web, CxC enterprise y retiros en el detalle.
+
+-------------------------------------------------------------------------------
+ANEXO CV: RECLAMO EXCLUSIVO DE GESTION EN RETIROS PENDIENTES Y CXC (2026-11-30)
+-------------------------------------------------------------------------------
+Objetivo: extender el mecanismo de reclamo exclusivo (lease por terminal, sesion,
+usuario, TTL, heartbeat, liberacion automatica y liberacion forzada auditada)
+hacia Retiros Pendientes (custodia por SaleId) y Cuentas por Cobrar / CxC
+(granularidad por CustomerId para impedir colisiones FIFO vs factura).
+
+A. IMPLEMENTACION
+A1. Persistencia y Backend (.NET + PostgreSQL):
+    - Tabla unificada ManagementClaims (UNIQUE(ResourceType, ResourceId), xmin) y
+      ManagementClaimAudits (migracion AddManagementClaims).
+    - DTO unificado Core.DTOs.ResourceClaimDto, ResourceLockedException -> 409
+      Conflict (ResourceLockedProblemDetails en SalesController y
+      GlobalExceptionHandlerMiddleware), pg_advisory_xact_lock + FOR UPDATE en
+      DeliverPartialAsync, ConfirmPickupAsync, RegisterCreditPaymentAsync,
+      CancelCreditSaleAsync y RegisterCreditReturnAsync.
+    - Endpoints RBAC [Authorize(Roles="Admin,Manager,Cashier")] (Driver
+      bloqueado; force/takeover exclusivo Admin/Manager -> 403 si Cashier):
+      pending-pickups/{saleId}/claim|heartbeat|release y
+      customers/{customerId}/credit-claim|credit-heartbeat|credit-release.
+    - LogoutAsync libera reclamos activos por X-Claim-Session; SignalR
+      ExchangeRateHub emite PendingPickupsUpdated y CreditReceivablesUpdated.
+A2. Desktop WPF (Desktop.Client.Core + Desktop.Client):
+    - UserSession rotativo con ClaimSessionId + X-Claim-Session / X-Claim-Terminal
+      en UserSessionHeaderHandler y X-Claim-Token en SalesService.Claims.cs.
+    - ClaimLeaseController con heartbeat cada 25s, liberacion al cerrar detalle /
+      navegar <-> / salir de vista / Logout / Dispose, banners de solo lectura,
+      badges de fila y Forzar liberacion en PendingPickupsView y CreditReceivablesView.
+A3. Web POS (Web.Frontend):
+    - claimSession.js, resourceLock.js, useClaimLease.js, ResourceLockBadge y
+      ResourceLockBanner (modo claro/oscuro con tokens --ent-*) integrados en
+      PendingPickupsPage, PartialDeliveryModal, CreditReceivablesPage,
+      CreditPaymentModal, CreditReturnModal, OrderDetailModal y AuthContext.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion: dotnet build CommandCenter.slnx -c Release -> 0 errors, 0 warnings.
+B2. Carril PostgreSQL real (pwsh -NoProfile -File scripts/test-postgres-lane.ps1
+    -Cleanup): 53/53 superadas en 1m 43s (incluye ManagementClaimPostgresTests:
+    exclusividad custodia, carrera doble entrega concurrente, colision CxC FIFO
+    vs factura/anulacion/devolucion, heartbeat/release, expiracion TTL y takeover
+    auditado + regresiones de Pedidos Guardados en HoldOrderClaimTestsPostgres).
+B3. Suite .NET unitaria/SQLite: 4705/4705 superadas (incluye
+    ManagementClaimControllerTests y PickupAndCreditClaimViewModelTests).
+B4. Web Frontend: oxlint 0 warnings/0 errors (297 archivos), npm test 883/883
+    (206 suites) y npm run build exitoso hacia Backend.API/wwwroot.
+
+C. COMMITS
+C1. Pendiente de commit final tras cierre de ANEXO CV.

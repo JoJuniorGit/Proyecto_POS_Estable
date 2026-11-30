@@ -44,6 +44,8 @@ public interface ISalesService
     /// de idempotencia replica el cobro existente sin nuevos movimientos.
     /// </summary>
     Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(CreditPaymentRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(CreditPaymentRequest request, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
+        => RegisterCreditPaymentAsync(request, actingUserId, cancellationToken);
 
     /// <summary>
     /// T3b2 (F2b, S5/S7): anula una venta a crédito SIN abonos (saldo vigente igual al original,
@@ -53,6 +55,8 @@ public interface ISalesService
     /// devoluciones previas la anulación simple queda bloqueada.
     /// </summary>
     Task<CreditCancelResultDto> CancelCreditSaleAsync(int saleId, string? reason, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<CreditCancelResultDto> CancelCreditSaleAsync(int saleId, string? reason, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
+        => CancelCreditSaleAsync(saleId, reason, actingUserId, cancellationToken);
 
     /// <summary>
     /// T3b2 (F2b, S5/S7): registra la devolución total o parcial de una venta a crédito. El valor
@@ -63,6 +67,8 @@ public interface ISalesService
     /// movimientos.
     /// </summary>
     Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
+        => RegisterCreditReturnAsync(saleId, request, actingUserId, cancellationToken);
 
     /// <summary>
     /// 8.152 (SEC-08): resuelve la tasa efectiva del checkout-preview con el MISMO anclaje del
@@ -81,8 +87,21 @@ public interface ISalesService
         string? idempotencyKey = null,
         byte[]? idempotencyPayloadHash = null,
         string? requestPath = null);
+    Task<DeliveryReceiptDto> DeliverPartialAsync(
+        int saleId,
+        IReadOnlyList<(int SaleItemId, decimal Quantity)> items,
+        string? notes,
+        int? actingUserId,
+        ClaimExecutionContext? claimContext,
+        System.Threading.CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null)
+        => DeliverPartialAsync(saleId, items, notes, actingUserId, cancellationToken, idempotencyKey, idempotencyPayloadHash, requestPath);
     Task<byte[]> GetDeliveryNotePdfAsync(int saleId, int deliveryId, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
+        => ConfirmPickupAsync(saleId, actingUserId, cancellationToken);
     Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, string? status = null, string? sort = null, System.Threading.CancellationToken cancellationToken = default);
     Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate, System.DateTime? endDate, string? search = null, int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);

@@ -20,16 +20,21 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
     private readonly CreditReceivableClientItemDto _receivable;
+    private readonly Guid? _claimToken;
+
+    public ClaimConflictException? LostClaimConflict { get; private set; }
 
     public CreditReturnDialogViewModel(
         ISalesService salesService,
         IDialogService dialogService,
         CreditReceivableClientItemDto receivable,
-        SaleDto sale)
+        SaleDto sale,
+        Guid? claimToken = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _receivable = receivable ?? throw new ArgumentNullException(nameof(receivable));
+        _claimToken = claimToken;
 
         CustomerName = string.IsNullOrWhiteSpace(receivable.CustomerName) ? "Cliente" : receivable.CustomerName;
         InvoiceDisplay = receivable.InvoiceDisplay;
@@ -96,8 +101,16 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
                 IdempotencyKey = Guid.NewGuid().ToString("N")
             };
 
-            Result = await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request);
+            Result = _claimToken.HasValue
+                ? await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request, _claimToken)
+                : await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request);
             _dialogService.CloseCurrentModal(Result);
+        }
+        catch (ClaimConflictException ex)
+        {
+            LostClaimConflict = ex;
+            _dialogService.ShowError("Conflicto de gestión", ex.Message);
+            _dialogService.CloseCurrentModal(null);
         }
         catch (Exception ex)
         {

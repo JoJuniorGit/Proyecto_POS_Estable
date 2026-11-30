@@ -268,6 +268,8 @@
                               HorizontalScrollBarVisibility="Disabled"
                               Padding="24,18">
                     <StackPanel>
+                        <ContentPresenter x:Name="BannerPresenter"
+                                          Content="{Binding BannerContent, ElementName=Root}"/>
                         <StackPanel Margin="0,0,0,8"
                                     Visibility="{Binding Model.IsLoading, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
                             <StackPanel Orientation="Horizontal">

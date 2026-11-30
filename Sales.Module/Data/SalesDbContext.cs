@@ -37,6 +37,8 @@ public class SalesDbContext : DbContext
     public DbSet<CreditReturn> CreditReturns { get; set; } = null!;
     public DbSet<CreditReturnItem> CreditReturnItems { get; set; } = null!;
     public DbSet<PettyCashExpense> PettyCashExpenses { get; set; } = null!;
+    public DbSet<ManagementClaim> ManagementClaims { get; set; } = null!;
+    public DbSet<ManagementClaimAudit> ManagementClaimAudits { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -564,6 +566,14 @@ modelBuilder.Entity<User>().HasData(
 
             // Paso 14 (S7): las reglas de comision se editan desde Configuracion mientras las
             // ventas las resuelven; xmin evita pisar una vigencia recien cambiada.
+            // Paso 14 (S7): las reglas de comision se editan desde Configuracion mientras las
+            // ventas las resuelven; xmin evita pisar una vigencia recien cambiada.
+            modelBuilder.Entity<ManagementClaim>()
+                .Property<uint>("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
+
             modelBuilder.Entity<PaymentMethodFeeRule>()
                 .Property<uint>("xmin")
                 .HasColumnType("xid")
@@ -872,6 +882,39 @@ modelBuilder.Entity<User>().HasData(
         // T1 (Paso 13 / 8.188, S2/S6): gastos operativos de caja chica. El gasto pertenece a la
         // sesion de caja (FK Restrict obligatoria) y su libro transaccional vive en CashTransaction
         // (PettyCashExpenseId); sin cascade delete: la anulacion es logica y auditada.
+        modelBuilder.Entity<ManagementClaim>(entity =>
+        {
+            entity.Property(claim => claim.ResourceType).IsRequired().HasMaxLength(40);
+            entity.Property(claim => claim.SessionId).IsRequired().HasMaxLength(120);
+            entity.Property(claim => claim.ClaimedByUserName).IsRequired().HasMaxLength(150);
+            entity.Property(claim => claim.ClaimedByTerminal).IsRequired().HasMaxLength(120);
+            entity.Property(claim => claim.ClaimAction).IsRequired().HasMaxLength(40);
+
+            entity.HasIndex(claim => new { claim.ResourceType, claim.ResourceId })
+                .IsUnique()
+                .HasDatabaseName("IX_ManagementClaims_ResourceType_ResourceId");
+
+            entity.HasIndex(claim => claim.ExpiresAtUtc)
+                .HasDatabaseName("IX_ManagementClaims_ExpiresAtUtc");
+
+            entity.HasIndex(claim => new { claim.ClaimedByUserId, claim.SessionId })
+                .HasDatabaseName("IX_ManagementClaims_UserId_SessionId");
+        });
+
+        modelBuilder.Entity<ManagementClaimAudit>(entity =>
+        {
+            entity.Property(audit => audit.ResourceType).IsRequired().HasMaxLength(40);
+            entity.Property(audit => audit.EventType).IsRequired().HasMaxLength(40);
+            entity.Property(audit => audit.ActorUserName).IsRequired().HasMaxLength(150);
+            entity.Property(audit => audit.ActorTerminal).HasMaxLength(120);
+            entity.Property(audit => audit.PreviousUserName).HasMaxLength(150);
+            entity.Property(audit => audit.PreviousTerminal).HasMaxLength(120);
+            entity.Property(audit => audit.Reason).HasMaxLength(300);
+
+            entity.HasIndex(audit => new { audit.ResourceType, audit.ResourceId, audit.OccurredAtUtc })
+                .HasDatabaseName("IX_ManagementClaimAudits_Resource_OccurredAt");
+        });
+
         modelBuilder.Entity<PettyCashExpense>(entity =>
         {
             entity.HasOne(expense => expense.Session)

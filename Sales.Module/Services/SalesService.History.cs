@@ -11,7 +11,10 @@ namespace Sales.Module.Services;
 
 public partial class SalesService
 {
-    public async Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
+    public Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
+        => ConfirmPickupAsync(saleId, actingUserId, claimContext: null, cancellationToken);
+
+    public async Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
     {
         // PERF-R03: proyección liviana para la validación previa. No se materializa el grafo
         // completo de la venta; DeliverPartialAsync hace su propia carga transaccional.
@@ -66,7 +69,7 @@ public partial class SalesService
             throw new InvalidOperationException(invalidPickupMessage);
         }
 
-        await DeliverPartialAsync(saleId, pendingItems, null, actingUserId, cancellationToken);
+        await DeliverPartialAsync(saleId, pendingItems, null, actingUserId, claimContext, cancellationToken);
 
         var updatedSale = await _context.Sales
             .AsNoTracking()

@@ -313,6 +313,33 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
+        if (exception is Sales.Module.Exceptions.ResourceLockedException lockedEx)
+        {
+            AppLogger.LogWarn($"Handled ResourceLockedException (409) in Request: {requestPath} - {lockedEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
+            var payload = new Dictionary<string, object?>
+            {
+                ["type"] = "https://httpstatuses.com/409",
+                ["title"] = "Conflict",
+                ["status"] = StatusCodes.Status409Conflict,
+                ["error"] = lockedEx.IsLostClaim ? "ClaimLost" : "ResourceLocked",
+                ["message"] = lockedEx.Message,
+                ["detail"] = lockedEx.Message,
+                ["instance"] = requestPath,
+                ["traceId"] = traceId,
+                ["claimedByUserId"] = lockedEx.ClaimedByUserId,
+                ["claimedByUser"] = lockedEx.ClaimedByUser,
+                ["claimedByTerminal"] = lockedEx.ClaimedByTerminal,
+                ["claimAction"] = lockedEx.ClaimAction,
+                ["claimedAt"] = lockedEx.ClaimedAtUtc,
+                ["expiresAt"] = lockedEx.ExpiresAtUtc,
+                ["isLostClaim"] = lockedEx.IsLostClaim
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
+            return;
+        }
+
         if (exception is InvalidOperationException)
         {
             AppLogger.LogWarn($"Handled InvalidOperationException (409) in Request: {requestPath} - {exception.Message}", nameof(GlobalExceptionHandlerMiddleware));

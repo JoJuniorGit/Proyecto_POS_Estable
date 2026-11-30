@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getSale } from '../../services/salesApi';
 import { registerCreditReturn } from '../../services/creditApi';
+import { isClaimConflictError } from '../../utils/resourceLock';
 import { parseCreditAmount } from './creditLogic';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
@@ -27,7 +28,7 @@ export function resolveCreditReturnCurrencyLabels(profile) {
  * Las cantidades se validan contra lo vendido; el valor por línea y el reembolso del overpago
  * los calcula el servidor sobre la base efectiva (el excedente pagado lo devuelve la caja).
  */
-export default function CreditReturnModal({ isOpen, onClose, row, onSuccess }) {
+export default function CreditReturnModal({ isOpen, onClose, row, claimToken = null, onSuccess, onClaimConflict = null }) {
   const uid = useId();
   const { profile: monetaryProfile, formatPrimary } = useMonetaryProfile();
   const { primaryLabel } = resolveCreditReturnCurrencyLabels(monetaryProfile);
@@ -111,9 +112,13 @@ export default function CreditReturnModal({ isOpen, onClose, row, onSuccess }) {
       const result = await registerCreditReturn(row.saleId, {
         items,
         reason: reason.trim() || null,
-      });
+      }, null, { claimToken });
       onSuccess?.(result);
     } catch (err) {
+      if (isClaimConflictError(err) && onClaimConflict) {
+        onClaimConflict(err);
+        return;
+      }
       setSubmitError(err?.message || 'No se pudo registrar la devolución.');
     } finally {
       setIsProcessing(false);

@@ -19,6 +19,7 @@ export default function OrderDetailModal({
   canGoPrevious = false,
   canGoNext = false,
   footerActions = null,
+  lockBanner = null,
   ariaLabel = '',
 }) {
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
@@ -134,6 +135,7 @@ export default function OrderDetailModal({
 
       {/* Body */}
       <div className="odm-body">
+        {lockBanner}
         <div className="odm-context-card">
           <div className="odm-context-col">
             <span className="odm-context-label">CLIENTE</span>

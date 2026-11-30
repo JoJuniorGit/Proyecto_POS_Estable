@@ -25,8 +25,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         get => _currentViewModel;
         set
         {
+            var previous = _currentViewModel;
             if (SetProperty(ref _currentViewModel, value))
             {
+                if (ReferenceEquals(previous, _pendingPickupsViewModel) && !ReferenceEquals(value, _pendingPickupsViewModel))
+                {
+                    _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LeavePendingPickups");
+                }
+                else if (ReferenceEquals(previous, _creditReceivablesViewModel) && !ReferenceEquals(value, _creditReceivablesViewModel))
+                {
+                    _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LeaveCreditReceivables");
+                }
+
                 StartupTimeline.Mark($"Wpf.View.{value?.GetType().Name ?? "null"}");
             }
         }
@@ -348,6 +358,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Logout()
     {
+        _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutPendingPickups");
+        _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutCreditReceivables");
         _posViewModel?.ResetSession();
         UserSession?.Logout();
     }

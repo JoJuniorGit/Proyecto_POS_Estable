@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Core.DTOs;
 
 namespace Sales.Module.DTOs;
 
@@ -29,5 +30,6 @@ public class PendingPickupDto
     public decimal DeliveredUnits { get; set; }
     public string DeliveryStatus { get; set; } = "PendingPickup";
     public DateTime? PickupDate { get; set; }
+    public ResourceClaimDto? ActiveClaim { get; set; }
     public List<PendingPickupItemDto> Items { get; set; } = new();
 }

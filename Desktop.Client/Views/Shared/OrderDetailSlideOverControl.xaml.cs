@@ -78,6 +78,12 @@ public partial class OrderDetailSlideOverControl : UserControl
         typeof(OrderDetailSlideOverControl),
         new FrameworkPropertyMetadata(null));
 
+    public static readonly DependencyProperty BannerContentProperty = DependencyProperty.Register(
+        nameof(BannerContent),
+        typeof(object),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(null));
+
     private Window? _hostWindow;
 
     public OrderDetailSlideOverControl()
@@ -151,6 +157,12 @@ public partial class OrderDetailSlideOverControl : UserControl
     {
         get => GetValue(OperatorActionContentProperty);
         set => SetValue(OperatorActionContentProperty, value);
+    }
+
+    public object? BannerContent
+    {
+        get => GetValue(BannerContentProperty);
+        set => SetValue(BannerContentProperty, value);
     }
 
     private static void OnIsOpenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

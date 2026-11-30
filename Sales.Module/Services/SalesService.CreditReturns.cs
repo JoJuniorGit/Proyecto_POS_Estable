@@ -44,10 +44,18 @@ public partial class SalesService
     /// Cancelada; no genera movimientos de caja y el cupo se restituye implícitamente al dejar de
     /// computar la deuda. Con pago inicial el camino correcto es la devolución (reembolso por caja).
     /// </summary>
-    public async Task<CreditCancelResultDto> CancelCreditSaleAsync(
+    public Task<CreditCancelResultDto> CancelCreditSaleAsync(
         int saleId,
         string? reason,
         int? actingUserId = null,
+        CancellationToken cancellationToken = default)
+        => CancelCreditSaleAsync(saleId, reason, actingUserId, claimContext: null, cancellationToken);
+
+    public async Task<CreditCancelResultDto> CancelCreditSaleAsync(
+        int saleId,
+        string? reason,
+        int? actingUserId,
+        ClaimExecutionContext? claimContext,
         CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrWhiteSpace(reason) && reason.Trim().Length > 500)
@@ -55,9 +63,10 @@ public partial class SalesService
             throw new ArgumentException("El motivo de la anulación excede la longitud máxima permitida (500 caracteres).");
         }
 
+        var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
         int retryAttempt = 0;
         var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        var result = await strategy.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -99,7 +108,19 @@ public partial class SalesService
                         "SELECT pg_advisory_xact_lock({0}, {1})",
                         new object[] { 3, receivableRef.CustomerId },
                         cancellationToken);
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "SELECT 1 FROM \"Receivables\" WHERE \"Id\" = {0} FOR UPDATE",
+                        new object[] { receivableRef.Id },
+                        cancellationToken);
                 }
+
+                await ManagementClaimService.ValidateAndConsumeInContextAsync(
+                    _context,
+                    ClaimResourceTypes.CreditCustomer,
+                    receivableRef.CustomerId,
+                    effectiveClaimContext,
+                    consumeOnCommit: true,
+                    cancellationToken: cancellationToken);
 
                 var receivable = await _context.Receivables.FirstAsync(
                     candidate => candidate.Id == receivableRef.Id,
@@ -171,6 +192,9 @@ public partial class SalesService
                 throw;
             }
         });
+
+        await NotifyCreditReceivablesChangedAsync(cancellationToken);
+        return result;
     }
 
     /// <summary>
@@ -183,18 +207,27 @@ public partial class SalesService
     /// (SalePayment) más reciente de la venta mixta. El replay por <c>IdempotencyKey</c> replica
     /// sin nuevos movimientos.
     /// </summary>
-    public async Task<CreditReturnResultDto> RegisterCreditReturnAsync(
+    public Task<CreditReturnResultDto> RegisterCreditReturnAsync(
         int saleId,
         CreditReturnRequest request,
         int? actingUserId = null,
+        CancellationToken cancellationToken = default)
+        => RegisterCreditReturnAsync(saleId, request, actingUserId, claimContext: null, cancellationToken);
+
+    public async Task<CreditReturnResultDto> RegisterCreditReturnAsync(
+        int saleId,
+        CreditReturnRequest request,
+        int? actingUserId,
+        ClaimExecutionContext? claimContext,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateCreditReturnRequest(request);
 
+        var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
         int retryAttempt = 0;
         var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        var result = await strategy.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -250,6 +283,22 @@ public partial class SalesService
                         }
                     }
                     return replay;
+                }
+
+                await ManagementClaimService.ValidateAndConsumeInContextAsync(
+                    _context,
+                    ClaimResourceTypes.CreditCustomer,
+                    receivableRef.CustomerId,
+                    effectiveClaimContext,
+                    consumeOnCommit: true,
+                    cancellationToken: cancellationToken);
+
+                if (_context.Database.IsNpgsql())
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "SELECT 1 FROM \"Receivables\" WHERE \"Id\" = {0} FOR UPDATE",
+                        new object[] { receivableRef.Id },
+                        cancellationToken);
                 }
 
                 var receivable = await _context.Receivables.FirstAsync(
@@ -516,6 +565,9 @@ public partial class SalesService
                 throw;
             }
         });
+
+        await NotifyCreditReceivablesChangedAsync(cancellationToken);
+        return result;
     }
 
     /// <summary>

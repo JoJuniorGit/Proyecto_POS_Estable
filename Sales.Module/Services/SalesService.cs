@@ -30,6 +30,7 @@ public partial class SalesService : ISalesService
     private readonly Microsoft.Extensions.Logging.ILogger<SalesService>? _logger;
     private readonly Sales.Module.Receipts.IReceiptPrintQueue? _receiptPrintQueue;
     private readonly Sales.Module.Interfaces.IHoldOrderNotifier? _holdOrderNotifier;
+    private readonly Sales.Module.Interfaces.ISalesClaimNotifier? _salesClaimNotifier;
     // 8.205: vertical de consultas de historial/entregas extraída para reducir la fachada.
     private readonly SalesHistoryService _history;
     // 8.205 (C-01): política de anclaje de tasa compartida con CashDrawerController.
@@ -62,7 +63,8 @@ public partial class SalesService : ISalesService
         Sales.Module.Receipts.IReceiptPrintQueue? receiptPrintQueue = null,
         ICreditService? creditService = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null)
     {
         _context = context;
         _history = new SalesHistoryService(context);
@@ -84,7 +86,35 @@ public partial class SalesService : ISalesService
         _holdOrderNotifier = holdOrderNotifier;
         _logger = logger;
         _receiptPrintQueue = receiptPrintQueue;
+        _receiptPrintQueue = receiptPrintQueue;
         _creditService = creditService;
+        _salesClaimNotifier = salesClaimNotifier;
+    }
+
+    private async Task NotifyPendingPickupsChangedAsync(System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (_salesClaimNotifier == null) return;
+        try
+        {
+            await _salesClaimNotifier.NotifyPendingPickupsChangedAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Notificación de retiros pendientes falló.");
+        }
+    }
+
+    private async Task NotifyCreditReceivablesChangedAsync(System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (_salesClaimNotifier == null) return;
+        try
+        {
+            await _salesClaimNotifier.NotifyCreditReceivablesChangedAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Notificación de cuentas por cobrar falló.");
+        }
     }
 
     private async Task NotifyHoldOrdersChangedAsync()

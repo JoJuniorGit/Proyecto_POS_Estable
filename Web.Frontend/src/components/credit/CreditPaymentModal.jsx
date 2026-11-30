@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditReceivables, registerCreditPayment } from '../../services/creditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
+import { isClaimConflictError } from '../../utils/resourceLock';
 import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
@@ -50,7 +51,9 @@ export default function CreditPaymentModal({
   customerName,
   customerDocument = '',
   todayRate = 0,
+  claimToken = null,
   onSuccess,
+  onClaimConflict = null,
   onViewOrderDetail: _onViewOrderDetail,
 }) {
   const uid = useId();
@@ -197,9 +200,13 @@ export default function CreditPaymentModal({
         paymentMethodId: selectedMethod.id,
         referenceNumber: reference.trim() || null,
         receivableIds: isExplicitAllocation ? selectedIds : [],
-      });
+      }, null, { claimToken });
       onSuccess?.(result);
     } catch (err) {
+      if (isClaimConflictError(err) && onClaimConflict) {
+        onClaimConflict(err);
+        return;
+      }
       setSubmitError(err?.message || 'No se pudo registrar el abono.');
     } finally {
       setIsProcessing(false);

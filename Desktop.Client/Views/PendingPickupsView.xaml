@@ -415,6 +415,26 @@
                                                     <TextBlock Text="{Binding CustomerMetaLabel}"
                                                                FontSize="12" Foreground="#475569" Margin="0,1,0,0"
                                                                TextTrimming="CharacterEllipsis"/>
+                                                    <Border Margin="0,4,0,0" Padding="7,2" CornerRadius="999"
+                                                            HorizontalAlignment="Left"
+                                                            Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1"
+                                                            Visibility="{Binding IsLockedByMe, Converter={StaticResource BoolToVis}}"
+                                                            ToolTip="{Binding LockTooltipText}">
+                                                        <TextBlock Text="En gestión (tú)" FontSize="10" FontWeight="SemiBold" Foreground="#6D28D9"/>
+                                                    </Border>
+                                                    <Border Margin="0,4,0,0" Padding="7,2" CornerRadius="999"
+                                                            HorizontalAlignment="Left"
+                                                            Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                                                            Visibility="{Binding IsLockedByOther, Converter={StaticResource BoolToVis}}"
+                                                            ToolTip="{Binding LockTooltipText}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <materialDesign:PackIcon Kind="LockOutline" Width="11" Height="11"
+                                                                                     Foreground="#B45309" VerticalAlignment="Center"
+                                                                                     Margin="0,0,4,0"/>
+                                                            <TextBlock Text="{Binding LockBadgeText}" FontSize="10" FontWeight="SemiBold"
+                                                                       Foreground="#92400E" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </Border>
                                                 </StackPanel>
                                             </Grid>
                                         </DataTemplate>
@@ -505,20 +525,41 @@
                                 </DataGridTemplateColumn>
 
                                 <!-- 5. ACCIONES: única acción de fila, abre el detalle -->
-                                <DataGridTemplateColumn Header="" Width="90" IsReadOnly="True"
+                                <DataGridTemplateColumn Header="" Width="110" IsReadOnly="True"
                                                         HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <Button Command="{Binding Data.OpenDetailCommand, Source={StaticResource Proxy}}"
-                                                    CommandParameter="{Binding}"
-                                                    AutomationProperties.AutomationId="PendingPickups_ViewButton"
-                                                    AutomationProperties.Name="Ver detalle del retiro"
-                                                    Style="{StaticResource EnterpriseIconButtonStyle}"
-                                                    ToolTip="Ver detalle"
-                                                    HorizontalAlignment="Right"
-                                                    Margin="0,0,10,0">
-                                                <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
-                                            </Button>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <Button Command="{Binding Data.ForceReleasePickupClaimCommand, Source={StaticResource Proxy}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="PendingPickups_ForceReleaseButton"
+                                                        ToolTip="Forzar liberación de reclamo"
+                                                        Margin="0,0,4,0">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource EnterpriseIconButtonStyle}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding IsLockedByOther}" Value="True"/>
+                                                                        <Condition Binding="{Binding Data.CanForceRelease, Source={StaticResource Proxy}}" Value="True"/>
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <materialDesign:PackIcon Kind="LockOpenVariantOutline" Width="15" Height="15" Foreground="#B45309"/>
+                                                </Button>
+                                                <Button Command="{Binding Data.OpenDetailCommand, Source={StaticResource Proxy}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="PendingPickups_ViewButton"
+                                                        AutomationProperties.Name="Ver detalle del retiro"
+                                                        Style="{StaticResource EnterpriseIconButtonStyle}"
+                                                        ToolTip="Ver detalle">
+                                                    <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
+                                                </Button>
+                                            </StackPanel>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
@@ -695,6 +736,36 @@
                     </Button>
                 </StackPanel>
             </shared:OrderDetailSlideOverControl.OperatorActionContent>
+
+            <shared:OrderDetailSlideOverControl.BannerContent>
+                <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                        CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
+                        Visibility="{Binding IsDetailReadOnlyByLock, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.AutomationId="PendingPickups_DetailLockBanner">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Grid.Column="0" Kind="LockAlertOutline" Width="18" Height="18"
+                                                 Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Modo solo lectura · En gestión por otra caja"
+                                       FontSize="12" FontWeight="Bold" Foreground="#92400E"/>
+                            <TextBlock Text="{Binding DetailLockBannerText}"
+                                       FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="Forzar liberación"
+                                Command="{Binding ForceReleaseDetailClaimCommand}"
+                                Visibility="{Binding CanForceReleaseDetail, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="30" Padding="10,0" Margin="10,0,0,0"
+                                Foreground="#92400E" BorderBrush="#D97706"
+                                AutomationProperties.AutomationId="PendingPickups_DetailForceReleaseButton"/>
+                    </Grid>
+                </Border>
+            </shared:OrderDetailSlideOverControl.BannerContent>
 
             <shared:OrderDetailSlideOverControl.BodyContent>
                 <StackPanel>

@@ -164,6 +164,9 @@ public class CreditReceivableListItemDto
 
     /// <summary>true cuando está abierta y superó vencimiento + días de gracia del cliente.</summary>
     public bool IsOverdue { get; set; }
+
+    /// <summary>Reclamo exclusivo activo sobre la cartera CxC del cliente (si existe).</summary>
+    public ResourceClaimDto? ActiveClaim { get; set; }
 }
 
 /// <summary>

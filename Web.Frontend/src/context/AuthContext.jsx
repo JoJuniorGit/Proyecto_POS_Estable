@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../services/api';
+import { resetClaimSessionId } from '../utils/claimSession';
+import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
 const AuthContext = createContext(null);
 
@@ -70,6 +72,7 @@ export function AuthProvider({ children }) {
       throw new Error('La respuesta del servidor no contiene un perfil de usuario válido.');
     }
 
+    resetClaimSessionId();
     setUser(sessionUser);
     sessionStorage.setItem('pos_user_profile', JSON.stringify(sessionUser));
     localStorage.removeItem('pos_token');
@@ -86,6 +89,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    runShutdownCleanups();
     // 8.5-WEB3: El logout nunca debe ser silencioso en el servidor. Se intenta revocar la cookie
     // (una vez con timeout); si falla, se limpia el estado local y se advierte que el re-login puede
     // chocar hasta que el servidor revoque la sesión por expiración.
@@ -101,6 +105,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('pos_user');
     localStorage.removeItem('pos_token');
     sessionStorage.clear();
+    resetClaimSessionId();
 
     if (!serverLogoutSucceeded) {
       console.warn('[AuthContext] No se pudo confirmar la revocación de la sesión en el servidor.');

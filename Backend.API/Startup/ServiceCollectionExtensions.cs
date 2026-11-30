@@ -117,6 +117,15 @@ public static class ServiceCollectionExtensions
         // configurar un perfil Single en una instalación nueva (idempotente, caché y SignalR).
         builder.Services.AddScoped<IMonetaryPaymentMethodSeeder, Sales.Module.Services.MonetaryPaymentMethodSeeder>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IHoldOrderNotifier, Backend.API.Services.SignalRHoldOrderNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesClaimNotifier, Backend.API.Services.SignalRSalesClaimNotifier>();
+        var managementClaimLeaseSeconds = builder.Configuration.GetValue<int?>("Claims:LeaseSeconds") ?? 90;
+        var managementClaimLeaseDuration = TimeSpan.FromSeconds(Math.Max(15, managementClaimLeaseSeconds));
+        builder.Services.AddScoped<Sales.Module.Interfaces.IManagementClaimService>(sp =>
+            new Sales.Module.Services.ManagementClaimService(
+                sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
+                sp.GetService<Sales.Module.Interfaces.ISalesClaimNotifier>(),
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<Sales.Module.Services.ManagementClaimService>>(),
+                managementClaimLeaseDuration));
         // 8.150-T4 (design D6): fuente unica de los tiempos de autorizaciones remotas. El mismo
         // TTL se inyecta en el token service, el coordinator y el servicio de estado, de modo que
         // la ventana de consumo no pueda divergir de la expiracion del token.

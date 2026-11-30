@@ -265,10 +265,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.RegisterCreditPaymentAsync(
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? default);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? default;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditPaymentAsync(request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditPaymentAsync(request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -282,6 +283,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -359,11 +364,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.CancelCreditSaleAsync(
-                id,
-                request?.Reason,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, claimContext, abortToken)
+                : await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -377,6 +382,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -439,11 +448,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.RegisterCreditReturnAsync(
-                id,
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -457,6 +466,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -525,6 +538,29 @@ public partial class SalesController
             var receivables = await creditService.GetCreditReceivablesAsync(
                 filter ?? new CreditReceivablesFilterDto(),
                 cancellationToken);
+
+            if (_claimService != null && receivables.Items.Count > 0)
+            {
+                var customerIds = System.Linq.Enumerable.ToArray(
+                    System.Linq.Enumerable.Distinct(
+                        System.Linq.Enumerable.Select(receivables.Items, item => item.CustomerId)));
+
+                var claimsMap = await _claimService.GetActiveClaimsMapAsync(
+                    ClaimResourceTypes.CreditCustomer,
+                    customerIds,
+                    GetActorUserId(),
+                    ResolveClaimSessionId(),
+                    cancellationToken);
+
+                foreach (var item in receivables.Items)
+                {
+                    if (claimsMap.TryGetValue(item.CustomerId, out var claim))
+                    {
+                        item.ActiveClaim = claim;
+                    }
+                }
+            }
+
             return Ok(receivables);
         }
         catch (System.ArgumentException ex)

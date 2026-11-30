@@ -26,9 +26,12 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
+    private readonly Guid? _claimToken;
     private string _inputCurrencyCode;
     private CancellationTokenSource? _orderDetailCts;
     private CreditPaymentAllocationOption? _orderDetailOption;
+
+    public ClaimConflictException? LostClaimConflict { get; private set; }
 
     public CreditPaymentDialogViewModel(
         ISalesService salesService,
@@ -38,10 +41,12 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         IEnumerable<CreditReceivableClientItemDto> openReceivables,
         IEnumerable<PaymentMethodDto> methods,
         decimal todayRate,
-        string? customerCedulaOrRif = null)
+        string? customerCedulaOrRif = null,
+        Guid? claimToken = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+        _claimToken = claimToken;
         CustomerId = customerId;
         CustomerName = string.IsNullOrWhiteSpace(customerName) ? "Cliente" : customerName;
         CustomerCedulaOrRif = string.IsNullOrWhiteSpace(customerCedulaOrRif) ? string.Empty : customerCedulaOrRif.Trim();
@@ -337,9 +342,18 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 IdempotencyKey = Guid.NewGuid().ToString("N")
             };
 
-            Result = await _salesService.RegisterCreditPaymentAsync(request);
+            Result = _claimToken.HasValue
+                ? await _salesService.RegisterCreditPaymentAsync(request, _claimToken)
+                : await _salesService.RegisterCreditPaymentAsync(request);
             DialogResult = true;
             _dialogService.CloseCurrentModal(Result);
+        }
+        catch (ClaimConflictException ex)
+        {
+            LostClaimConflict = ex;
+            _dialogService.ShowError("Conflicto de gestión", ex.Message);
+            DialogResult = false;
+            _dialogService.CloseCurrentModal(null);
         }
         catch (Exception ex)
         {

@@ -111,6 +111,19 @@ public class CreditReceivableClientItemDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+    public ResourceClaimClientDto? ActiveClaim { get; set; }
+
+    [JsonIgnore]
+    public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
+
+    [JsonIgnore]
+    public bool IsLockedByMe => ActiveClaim?.HasOwnLock == true;
+
+    [JsonIgnore]
+    public string LockBadgeText => ActiveClaim?.LockBadgeText ?? string.Empty;
+
+    [JsonIgnore]
+    public string LockTooltipText => ActiveClaim?.LockTooltipText ?? string.Empty;
 
     [JsonIgnore]
     public bool IsOpen => BalanceUSD > 0.005m
@@ -211,6 +224,19 @@ public class CreditStatementReceivableClientDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+    public ResourceClaimClientDto? ActiveClaim { get; set; }
+
+    [JsonIgnore]
+    public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
+
+    [JsonIgnore]
+    public bool IsLockedByMe => ActiveClaim?.HasOwnLock == true;
+
+    [JsonIgnore]
+    public string LockBadgeText => ActiveClaim?.LockBadgeText ?? string.Empty;
+
+    [JsonIgnore]
+    public string LockTooltipText => ActiveClaim?.LockTooltipText ?? string.Empty;
 
     [JsonIgnore]
     public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
