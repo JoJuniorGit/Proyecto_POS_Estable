@@ -157,58 +157,6 @@
   cursor: pointer;
 }
 
-.hold-toggle-row {
-  user-select: none;
-}
-
-.hold-toggle-title {
-  font-size: 0.95rem;
-  line-height: 24px;
-  display: inline-block;
-}
-
-.hold-toggle-track {
-  width: 44px;
-  height: 24px;
-  border-radius: 12px;
-  padding: 2px;
-  transition: background-color 0.25s ease;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  flex-shrink: 0;
-  background-color: rgba(148, 163, 184, 0.3);
-}
-
-.hold-toggle-track--on {
-  background-color: #6366f1;
-}
-
-.hold-toggle-knob {
-  width: 20px;
-  height: 20px;
-  background-color: #ffffff;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.25s ease;
-  transform: translateX(0);
-}
-
-.hold-toggle-knob--on {
-  transform: translateX(20px);
-}
-
-.hold-cash-hint {
-  margin-top: 2px;
-}
-
-.hold-subtext {
-  font-size: 0.8rem;
-  margin-top: 2px;
-  text-align: center;
-}
-
 .hold-summary-row {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -219,10 +167,6 @@
 
 .hold-total-lg {
   font-size: 1.15rem;
-}
-
-.hold-total-md {
-  font-size: 1.05rem;
 }
 
 .hold-footer-btn {

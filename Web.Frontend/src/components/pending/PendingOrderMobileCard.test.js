@@ -12,67 +12,45 @@ function render(overrides) {
   return renderToString(
     React.createElement(PendingOrderMobileCard, {
       sale,
-      isExpanded: false,
       lockInfo,
-      isElevated: overrides?.isElevated ?? false,
       exchangeRate: 847.44,
-      onToggle: () => {},
-      onCheckout: () => {},
-      onEdit: () => {},
-      onForceRelease: () => {},
+      onViewDetail: () => {},
     })
-  );
+  ).replace(/<!-- -->/g, '');
 }
 
 describe('PendingOrderMobileCard renderToString', () => {
-  test('Render_ConBloqueoAjeno_MuestraBadgeYDeshabilitaAcciones', () => {
+  test('solo expone el ojo como acción de la tarjeta', () => {
+    const html = render();
+
+    assert.match(html, /aria-label="Ver detalle del pedido"/);
+    assert.match(html, /data-testid="PendingOrders_ViewDetailButton"/);
+    assert.match(html, /Pedido #1/);
+    assert.match(html, /Juan Pérez/);
+
+    assert.doesNotMatch(html, /Cobrar/);
+    assert.doesNotMatch(html, /Editar/);
+    assert.doesNotMatch(html, /Más opciones/);
+    assert.doesNotMatch(html, /Ver detalle \(/);
+  });
+
+  test('muestra el badge de bloqueo sin deshabilitar la consulta por ojo', () => {
     const html = render({
       claimedByUserId: 99,
       claimedByUserName: 'María Pérez',
       claimAction: 'Checkout',
-      isElevated: false,
     });
+
     assert.match(html, /Bloqueado por María Pérez/);
-    assert.match(html, /disabled/);
+    assert.match(html, /aria-label="Ver detalle del pedido"/);
+    assert.doesNotMatch(html, /disabled/);
   });
 
-  test('Render_ConBloqueoPropio_MuestraBloqueadoPorTiYHabilitaAcciones', () => {
-    const html = render({
-      claimedByUserId: 1,
-      claimedByUserName: 'Test User',
-      claimAction: 'Checkout',
-    });
-    assert.match(html, /Bloqueado por ti/);
-    assert.ok(!html.includes('disabled'), 'buttons should not be disabled for own lock');
-  });
+  test('no renderiza detalle inline ni acciones de caja', () => {
+    const html = render();
 
-  test('Render_SinReclamo_NoMuestraBadgeYHabilitaAcciones', () => {
-    const html = render({
-      claimedByUserId: null,
-      claimedByUserName: null,
-      claimAction: null,
-    });
-    assert.ok(!html.includes('Bloqueado'), 'should not show badge when free');
-    assert.ok(!html.includes('disabled'), 'buttons should not be disabled when free');
-  });
-
-  test('Render_ConAdminYBloqueoAjeno_MuestraLiberar', () => {
-    const html = render({
-      claimedByUserId: 99,
-      claimedByUserName: 'María',
-      claimAction: 'Checkout',
-      isElevated: true,
-    });
-    assert.match(html, /Liberar Pedido/);
-  });
-
-  test('Render_ConCajeroYBloqueoAjeno_NoMuestraLiberar', () => {
-    const html = render({
-      claimedByUserId: 99,
-      claimedByUserName: 'María',
-      claimAction: 'Checkout',
-      isElevated: false,
-    });
-    assert.ok(!html.includes('Liberar'), 'Cashier should not see Liberar button');
+    assert.doesNotMatch(html, /Productos del Pedido/);
+    assert.doesNotMatch(html, /Historial de Abonos/);
+    assert.doesNotMatch(html, /ppo-mobile-detail/);
   });
 });

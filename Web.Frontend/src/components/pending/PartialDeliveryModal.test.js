@@ -2,7 +2,18 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
-import PartialDeliveryModal from './PartialDeliveryModal.jsx';
+import PartialDeliveryModal, {
+  NOTES_MAX_LENGTH,
+  calculateDispatchSummary,
+  calculateRemaining,
+  clampNotes,
+  clearAllQuantities,
+  createDeliveryRows,
+  fillAllWithPending,
+  fillRowWithPending,
+  getInvoiceContextLabel,
+} from './PartialDeliveryModal.jsx';
+import { isConfirmEnabled } from '../../utils/deliveryProgress.js';
 import { deliverPartialPickup, getDeliveryNoteBlob } from '../../services/pendingPickupApi.js';
 
 async function withFetch(fetchImplementation, action) {
@@ -22,7 +33,7 @@ describe('PartialDeliveryModal and delivery API', () => {
         saleId: 42,
         invoiceNumber: 123,
         customerName: 'Cliente de prueba',
-        items: [{ saleItemId: 7, productName: 'Producto fraccionable', totalQuantity: 4, deliveredQuantity: 1, pendingQuantity: 3 }],
+        items: [{ saleItemId: 7, productName: 'Producto en unidades', totalQuantity: 4, deliveredQuantity: 1, pendingQuantity: 3 }],
       },
       onClose: () => {},
       onConfirm: async () => {},
@@ -30,19 +41,32 @@ describe('PartialDeliveryModal and delivery API', () => {
 
     assert.match(html, /role="dialog"/);
     assert.match(html, /aria-modal="true"/);
-    assert.match(html, /Factura N°/);
-    assert.match(html, /123/);
-    assert.match(html, /Producto fraccionable/);
+    assert.match(html, /aria-label="Registrar Retiro Parcial"/);
+    assert.match(html, /Registrar Retiro Parcial/);
+    assert.match(html, /Indique las cantidades físicas que se entregan hoy al cliente\./);
+    assert.match(html, /Factura N° 000123 · Cliente de prueba/);
+    assert.match(html, /Producto en unidades/);
     assert.match(html, /Pendiente: <!-- -->3/);
-    assert.match(html, /step="any"/);
+    assert.match(html, /PRODUCTO/);
+    assert.match(html, /PENDIENTE/);
+    assert.match(html, /ENTREGAR HOY/);
+    assert.match(html, /QUEDARÍA/);
+    assert.match(html, /Entregar todo/);
+    assert.match(html, /Poner en 0/);
+    assert.match(html, /step="1"/);
+    assert.doesNotMatch(html, /Fraccionado/);
     assert.match(html, /Cantidad a retirar hoy/);
     assert.match(html, /Notas \(opcional\)/);
+    assert.match(html, /0 \/ 300/);
+    assert.match(html, /maxLength="300"/);
+    assert.match(html, /Ej\. Retira un tercero autorizado, entrega parcial en empaque\.\.\./);
+    assert.match(html, /Indique al menos 1 unidad para confirmar el retiro/);
 
     const submitButton = html.match(/<button\b[^>]*>/g)?.find((button) => button.includes('type="submit"'));
     assert.ok(submitButton?.includes('disabled'), 'dispatch confirmation starts disabled');
   });
 
-  test('prefillPending starts every quantity at its pending amount and enables confirmation', () => {
+  test('prefillPending starts every fractional quantity at its pending amount and enables confirmation', () => {
     const html = renderToString(React.createElement(PartialDeliveryModal, {
       pickup: {
         saleId: 42,
@@ -50,7 +74,7 @@ describe('PartialDeliveryModal and delivery API', () => {
         customerName: 'Cliente de prueba',
         items: [
           { saleItemId: 7, productName: 'Producto fraccionable', totalQuantity: 4, deliveredQuantity: 2.5, pendingQuantity: 1.5 },
-          { saleItemId: 8, productName: 'Producto en unidades', totalQuantity: 2, deliveredQuantity: 1.625, pendingQuantity: 0.375 },
+          { saleItemId: 8, productName: 'Producto en unidades', totalQuantity: 2.5, deliveredQuantity: 1.625, pendingQuantity: 0.875 },
         ],
       },
       prefillPending: true,
@@ -61,11 +85,95 @@ describe('PartialDeliveryModal and delivery API', () => {
     const quantityInputs = html.match(/<input\b[^>]*class="input-field ppd-quantity-input"[^>]*>/g) || [];
     assert.equal(quantityInputs.length, 2);
     assert.match(quantityInputs[0], /value="1\.5"/);
-    assert.match(quantityInputs[1], /value="0\.375"/);
+    assert.match(quantityInputs[1], /value="0\.875"/);
+    assert.match(quantityInputs[0], /step="any"/);
     assert.match(quantityInputs[0], /aria-invalid="false"/);
+    assert.match(html, /Fraccionado/);
+    assert.match(html, /Entregando 2\.375 de 2\.375 unidades · Retiro total/);
+    assert.match(html, /✓ Completo/);
 
     const submitButton = html.match(/<button\b[^>]*>/g)?.find((button) => button.includes('type="submit"'));
     assert.ok(submitButton && !submitButton.includes('disabled'), 'prefilled dispatch is ready to confirm');
+  });
+
+  test('quick actions fill pending, clear all, and maximize a single row', () => {
+    const rows = createDeliveryRows([
+      { saleItemId: 7, totalQuantity: 5, deliveredQuantity: 2, pendingQuantity: 3 },
+      { saleItemId: 8, totalQuantity: 3, deliveredQuantity: 1, pendingQuantity: 2 },
+    ]);
+
+    assert.deepEqual(rows.map((row) => row.quantity), [0, 0]);
+    assert.deepEqual(rows.map((row) => row.allowsDecimals), [false, false]);
+
+    const filled = fillAllWithPending(rows);
+    assert.deepEqual(filled.map((row) => row.quantity), [3, 2]);
+    assert.ok(filled.every((row) => row.isInvalid === false));
+
+    const cleared = clearAllQuantities(filled);
+    assert.deepEqual(cleared.map((row) => row.quantity), [0, 0]);
+
+    const singleMax = fillRowWithPending(cleared, 8);
+    assert.deepEqual(singleMax.map((row) => row.quantity), [0, 2]);
+  });
+
+  test('remaining badge switches between complete, partial and untouched states', () => {
+    assert.deepEqual(calculateRemaining({ pendingQuantity: 3, quantity: 0 }), {
+      kind: 'pending',
+      remaining: 3,
+      label: '3 pend.',
+    });
+    assert.deepEqual(calculateRemaining({ pendingQuantity: 3, quantity: 1 }), {
+      kind: 'partial',
+      remaining: 2,
+      label: 'Quedan 2',
+    });
+    assert.deepEqual(calculateRemaining({ pendingQuantity: 3, quantity: 3 }), {
+      kind: 'complete',
+      remaining: 0,
+      label: '✓ Completo',
+    });
+  });
+
+  test('footer summary distinguishes empty, partial and full dispatch with pluralization', () => {
+    const empty = calculateDispatchSummary([
+      { pendingQuantity: 3, quantity: 0 },
+      { pendingQuantity: 2, quantity: 0 },
+    ]);
+    assert.equal(empty.kind, 'empty');
+    assert.equal(empty.text, 'Indique al menos 1 unidad para confirmar el retiro');
+
+    const partial = calculateDispatchSummary([
+      { pendingQuantity: 3, quantity: 1 },
+      { pendingQuantity: 2, quantity: 0 },
+    ]);
+    assert.equal(partial.kind, 'partial');
+    assert.equal(partial.text, 'Entregando 1 de 5 unidades · Retiro parcial');
+
+    const full = calculateDispatchSummary([
+      { pendingQuantity: 3, quantity: 3 },
+      { pendingQuantity: 2, quantity: 2 },
+    ]);
+    assert.equal(full.kind, 'full');
+    assert.equal(full.text, 'Entregando 5 de 5 unidades · Retiro total');
+
+    const single = calculateDispatchSummary([{ pendingQuantity: 1, quantity: 1 }]);
+    assert.equal(single.kind, 'full');
+    assert.equal(single.text, 'Entregando 1 de 1 unidad · Retiro total');
+  });
+
+  test('confirm stays blocked for zero totals or lines above their pending quantity', () => {
+    assert.equal(isConfirmEnabled([{ quantity: 0, pendingQuantity: 3 }]), false);
+    assert.equal(isConfirmEnabled([{ quantity: 4, pendingQuantity: 3 }]), false);
+    assert.equal(isConfirmEnabled([{ quantity: 1, pendingQuantity: 3 }]), true);
+  });
+
+  test('notes are capped at 300 characters and the invoice context is formatted', () => {
+    assert.equal(NOTES_MAX_LENGTH, 300);
+    assert.equal(clampNotes('x'.repeat(320)).length, 300);
+    assert.equal(
+      getInvoiceContextLabel({ invoiceNumber: 290, customerName: 'Maria Rodriguez' }),
+      'Factura N° 000290 · Maria Rodriguez'
+    );
   });
 
   test('deliverPartialPickup sends the full line payload and idempotency header', async () => {

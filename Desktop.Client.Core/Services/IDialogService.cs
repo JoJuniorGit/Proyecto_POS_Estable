@@ -109,6 +109,14 @@ public interface IDialogService
     /// </summary>
     Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId) => ShowCustomerPickerAsync();
 
+    /// <summary>
+    /// Confirmación de "Guardar Pedido en Espera": muestra cliente y total, permite cambiarlo y
+    /// exige un cliente real antes de confirmar. Devuelve el cliente confirmado o null si el
+    /// operador cancela. La implementación headless devuelve null (nunca confirma sola).
+    /// </summary>
+    Task<CustomerDto?> ShowHoldSaleDialogAsync(CustomerDto? currentCustomer, decimal totalLocal, decimal totalPrimary) =>
+        Task.FromResult<CustomerDto?>(null);
+
     Task<(bool success, decimal requestedAmount, decimal commissionAmount, int paymentMethodId, string paymentMethodName, bool isTransfer)?> ShowCashAdvanceRegisterDialogAsync(System.Collections.Generic.List<PaymentMethodDto> paymentMethods, decimal? availableCashLocal);
 
     /// <summary>

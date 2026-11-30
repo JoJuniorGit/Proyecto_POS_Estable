@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
 using Desktop.Client.Helpers;
+using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -15,7 +17,8 @@ namespace Desktop.Client.ViewModels;
 /// T4 (F3, S3/S6): modal de abono CxC. La deuda vive en USD, pero la captura por defecto es la
 /// moneda local (Bs.S en Dual) y sólo cambia a USD cuando el método elegido opera en divisas.
 /// La conversión hacia el servicio se hace en USD y el saldo exacto se liquida sin residuo de
-/// redondeo. La imputación es FIFO de cartera o explícita por factura.
+/// redondeo. La imputación es FIFO de cartera o explícita por factura. El monto de captura
+/// arranca en cero: el operador lo digita y nunca se precarga el saldo de la deuda.
 /// </summary>
 public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposable
 {
@@ -24,6 +27,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
     private string _inputCurrencyCode;
+    private CancellationTokenSource? _orderDetailCts;
+    private CreditPaymentAllocationOption? _orderDetailOption;
 
     public CreditPaymentDialogViewModel(
         ISalesService salesService,
@@ -33,7 +38,6 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         IEnumerable<CreditReceivableClientItemDto> openReceivables,
         IEnumerable<PaymentMethodDto> methods,
         decimal todayRate,
-        decimal? suggestedAmountUSD = null,
         string? customerCedulaOrRif = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
@@ -49,8 +53,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 .Select(row => new CreditPaymentAllocationOption(row, todayRate, OnAllocationSelectionChanged)));
 
         _inputCurrencyCode = DefaultInputCurrencyCode;
-        decimal initialUsd = suggestedAmountUSD ?? TotalOpenUSD;
-        _amountText = FormatInputAmount(initialUsd);
+        _amountText = FormatInputAmount(0m);
         _reference = string.Empty;
     }
 
@@ -65,6 +68,31 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     public ObservableCollection<PaymentMethodDto> AvailableMethods { get; }
 
     public ObservableCollection<CreditPaymentAllocationOption> OpenReceivables { get; }
+
+    [ObservableProperty]
+    private bool _isOrderDetailOpen;
+
+    [ObservableProperty]
+    private OrderDetailDrawerModel? _orderDetailModel;
+
+    public bool CanGoPreviousOrderDetail
+    {
+        get
+        {
+            if (_orderDetailOption is null) return false;
+            return OpenReceivables.IndexOf(_orderDetailOption) > 0;
+        }
+    }
+
+    public bool CanGoNextOrderDetail
+    {
+        get
+        {
+            if (_orderDetailOption is null) return false;
+            var index = OpenReceivables.IndexOf(_orderDetailOption);
+            return index >= 0 && index < OpenReceivables.Count - 1;
+        }
+    }
 
     public decimal TotalOpenUSD => OpenReceivables.Sum(option => option.Receivable.BalanceUSD);
 
@@ -109,7 +137,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     /// <summary>Prefijo interno del campo Monto: "Bs.S" por defecto, "USD" para métodos USD.</summary>
     public string InputCurrencyLabel => IsInputUsd ? "USD" : DisplayCode(_inputCurrencyCode);
 
-    public string ReferencePlaceholder => SelectedMethod?.RequiresReference == true
+    public string ReferencePlaceholder => CreditPaymentReferencePolicy.RequiresReference(SelectedMethod)
         ? "N° de referencia / comprobante (obligatorio)"
         : "Referencia / comprobante (opcional)";
 
@@ -191,7 +219,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         {
             if (AmountUSD <= 0m) return "Ingrese un monto de abono mayor a cero.";
             if (SelectedMethod == null) return "Seleccione el método de pago del abono.";
-            if (SelectedMethod.RequiresReference && string.IsNullOrWhiteSpace(Reference))
+            if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
                 return "El método de pago seleccionado exige número de referencia.";
             if (IsExplicitAllocation && !OpenReceivables.Any(option => option.IsSelected))
                 return "Seleccione al menos una factura para imputar el abono.";
@@ -264,7 +292,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        if (SelectedMethod.RequiresReference && string.IsNullOrWhiteSpace(Reference))
+        if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
         {
             _dialogService.ShowWarning("Abono CxC", "El método de pago seleccionado exige número de referencia.");
             return;
@@ -331,6 +359,102 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     private void OnAllocationSelectionChanged() => NotifyDerived();
 
+    /// <summary>
+    /// Abre el detalle del pedido en el mismo slide-over compartido que usan Historial y CxC.
+    /// Carga el encabezado placeholder y luego reemplaza el modelo con el detalle real.
+    /// </summary>
+    [RelayCommand]
+    public async Task OpenOrderDetailAsync(CreditPaymentAllocationOption? option)
+    {
+        if (option is null) return;
+
+        var receivable = option.Receivable;
+        _orderDetailOption = option;
+        OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
+        OnPropertyChanged(nameof(CanGoNextOrderDetail));
+
+        var placeholderSale = new SaleHistoryDto
+        {
+            Id = receivable.SaleId,
+            InvoiceNumber = receivable.InvoiceNumber,
+            Date = receivable.IssuedAtUtc,
+            CustomerName = receivable.CustomerName,
+            CustomerCedula = receivable.CustomerCedulaOrRif,
+            TotalUSD = receivable.OriginalUSD,
+            TotalBsS = receivable.OriginalBsS,
+            AppliedRate = receivable.HistoricalRate,
+            Status = "Completed"
+        };
+
+        _orderDetailCts?.Cancel();
+        _orderDetailCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _orderDetailCts = cts;
+
+        IsOrderDetailOpen = true;
+        OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+            placeholderSale,
+            isLoading: true,
+            loadingMessage: "Obteniendo datos...");
+
+        try
+        {
+            var detail = await _salesService.GetSaleHistoryDetailAsync(receivable.SaleId, cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+
+            OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+                detail,
+                detail.Items,
+                detail.Payments,
+                detail.AppliedRate,
+                detail.EffectiveTotalUSD,
+                detail.TotalBsS);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested)
+            {
+                OrderDetailModel = OrderDetailProjection.FromCompletedSale(
+                    placeholderSale,
+                    isLoading: false,
+                    errorMessage: $"Error al cargar detalle del pedido: {ex.Message}");
+            }
+        }
+    }
+
+    [RelayCommand]
+    public void CloseOrderDetail()
+    {
+        _orderDetailCts?.Cancel();
+        IsOrderDetailOpen = false;
+        OrderDetailModel = null;
+        _orderDetailOption = null;
+        OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
+        OnPropertyChanged(nameof(CanGoNextOrderDetail));
+    }
+
+    [RelayCommand]
+    public async Task PreviousOrderDetailAsync()
+    {
+        if (!CanGoPreviousOrderDetail || _orderDetailOption is null) return;
+        var index = OpenReceivables.IndexOf(_orderDetailOption);
+        if (index > 0)
+            await OpenOrderDetailAsync(OpenReceivables[index - 1]);
+    }
+
+    [RelayCommand]
+    public async Task NextOrderDetailAsync()
+    {
+        if (!CanGoNextOrderDetail || _orderDetailOption is null) return;
+        var index = OpenReceivables.IndexOf(_orderDetailOption);
+        if (index >= 0 && index < OpenReceivables.Count - 1)
+            await OpenOrderDetailAsync(OpenReceivables[index + 1]);
+    }
+
     private bool ExceedsInputBalance(decimal dueUsd)
     {
         decimal typed = ParseAmount(AmountText);
@@ -363,18 +487,13 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     private string ResolveInputCurrency(PaymentMethodDto? method)
     {
+        // Regla del modal: la captura es local salvo que el método opere en USD. No se adopta
+        // la moneda arbitraria del método (un método local con código legacy sigue capturando
+        // en la moneda local del perfil).
         string code = NormalizeCurrencyCode(method?.Currency);
-        if (string.Equals(code, "USD", StringComparison.OrdinalIgnoreCase))
-        {
-            return "USD";
-        }
-
-        if (!string.IsNullOrWhiteSpace(code) && TodayRate > 0m)
-        {
-            return code;
-        }
-
-        return DefaultInputCurrencyCode;
+        return string.Equals(code, "USD", StringComparison.OrdinalIgnoreCase)
+            ? "USD"
+            : DefaultInputCurrencyCode;
     }
 
     private string FormatInputAmount(decimal usd) => CurrencyDisplay.Number(ConvertUsdToInput(usd, _inputCurrencyCode));
@@ -472,6 +591,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        _orderDetailCts?.Cancel();
+        _orderDetailCts?.Dispose();
     }
 }
 

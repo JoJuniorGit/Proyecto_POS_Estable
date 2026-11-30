@@ -48,6 +48,7 @@ public sealed class OrderDetailDrawerModel
 
     public string CustomerName { get; init; } = "Consumidor Final";
     public string? CustomerDocument { get; init; }
+    public string? CustomerPhone { get; init; }
     public string OperatorLabel { get; init; } = "Cajero";
     public string OperatorName { get; init; } = "Usuario Desconocido";
 
@@ -156,6 +157,7 @@ public static class OrderDetailProjection
             StatusTone = OrderDetailStatusTone.Info,
             CustomerName = FirstNonEmpty(sale.CustomerName, "Consumidor Final"),
             CustomerDocument = sale.CustomerCedula,
+            CustomerPhone = string.IsNullOrWhiteSpace(sale.Customer?.Phone) ? null : sale.Customer.Phone.Trim(),
             OperatorLabel = "Atendido por",
             OperatorName = FirstNonEmpty(sale.CashierName, "Usuario Desconocido"),
             Items = items,

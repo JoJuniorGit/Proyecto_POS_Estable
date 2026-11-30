@@ -176,22 +176,6 @@ function formatPickupTime(value) {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/**
- * Equivalente de `PendingPickupClientDto.AgeLabel` (días completos desde la fecha de pago).
- * @param {string|Date} value
- */
-function getCustodyAgeLabel(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const start = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  const today = new Date();
-  const end = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const days = Math.max(0, Math.round((end - start) / 86_400_000));
-  if (days === 0) return 'Hoy';
-  if (days === 1) return 'Hace 1 día';
-  return `Hace ${days} días`;
-}
-
 function PickupStatus({ pickup, size }) {
   if (pickup.deliveryStatus !== 'PartiallyDelivered') {
     const sizeClass = size === 'mobile' ? 'ppk-custody-badge-md' : 'ppk-custody-badge-xl';
@@ -639,7 +623,7 @@ function PendingPickupsPageContent() {
                 <th>Cliente</th>
                 <th className="is-center">Pendiente</th>
                 <th className="is-center">Estado</th>
-                <th className="is-right">Acciones</th>
+                <th className="is-right" />
               </tr>
             </thead>
             <tbody>
@@ -665,7 +649,7 @@ function PendingPickupsPageContent() {
                               {getInvoiceLabel(pickup)}
                             </span>
                             <span className="ent-cell-meta">
-                              {formatPickupDate(pickup.date)} · {formatPickupTime(pickup.date)} · {getCustodyAgeLabel(pickup.date)}
+                              {formatPickupDate(pickup.date)}
                             </span>
                           </div>
                         </div>

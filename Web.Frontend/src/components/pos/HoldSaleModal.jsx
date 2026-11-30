@@ -2,10 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Modal from '../ui/Modal';
 import useDebounce from '../../hooks/useDebounce';
 import { getCustomers, createCustomer } from '../../services/customerApi';
-import { getActivePaymentMethods } from '../../services/paymentApi';
 import { holdSale } from '../../services/salesApi';
 import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
-import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { Search, UserPlus, Clock, Loader2, RefreshCw, X } from 'lucide-react';
@@ -13,10 +11,9 @@ import './HoldSaleModal.css';
 
 export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer, saleTotalUSD, saleTotalBsS = 0, exchangeRate, onSuccess }) {
   // 8.211-T4b2b1 (S9): el hold normal opera en Dual; las etiquetas locales y la referencia
-  // primaria salen del perfil. El payload y los cálculos de abono no cambian.
-  const { mode, primaryCurrencyCode, primaryCurrencySymbol, secondaryCurrencySymbol, formatPrimary, formatSecondary } = useMonetaryProfile();
+  // primaria salen del perfil. Este modal solo asigna cliente y guarda el pedido.
+  const { mode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
-  const localCurrencySymbol = (isDual && secondaryCurrencySymbol) || primaryCurrencySymbol;
 
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 250);
@@ -33,14 +30,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ cedulaOrRif: '', name: '', phone: '' });
 
-  // Initial Payment state
-  const [enablePayment, setEnablePayment] = useState(false);
-  const [paymentMethods, setPaymentMethods] = useState([]);
-  const [paymentMethodId, setPaymentMethodId] = useState('');
-  const [cents, setCents] = useState(0);
-  const [isFreshFocus, setIsFreshFocus] = useState(true);
-  const [reference, setReference] = useState('');
-
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -51,27 +40,8 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    let retryTimer = null;
-    let cancelled = false;
     if (isOpen) {
       loadCustomers('');
-      // 8.5-WEB3: reintento ante fallo transitorio de payment-methods.
-      const loadMethods = (attempt) => {
-        getActivePaymentMethods()
-          .then(res => {
-            if (cancelled) return;
-            setPaymentMethods(res || []);
-            if (res && res.length > 0) setPaymentMethodId(res[0].id.toString());
-          })
-          .catch(err => {
-            if (cancelled) return;
-            console.error('[HoldSaleModal] Error al cargar métodos de pago:', err);
-            if (attempt < 1) {
-              retryTimer = setTimeout(() => loadMethods(attempt + 1), 800);
-            }
-          });
-      };
-      loadMethods(0);
 
       const nextCustomer = (currentCustomer && !currentCustomer.isDefault && currentCustomer.cedulaOrRif !== 'V-00000000')
         ? currentCustomer
@@ -79,9 +49,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
       setSelectedCustomer(prev => (prev?.id === nextCustomer?.id && prev?.cedulaOrRif === nextCustomer?.cedulaOrRif ? prev : nextCustomer));
 
       setError(null);
-      setCents(0);
-      setEnablePayment(false);
-      setReference('');
       setIsCreatingCustomer(false);
       setIsDropdownOpen(false);
       setQuery('');
@@ -89,10 +56,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
       setQuery('');
       customerAbortRef.current?.abort();
     }
-    return () => {
-      cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, currentCustomer?.id, currentCustomer?.cedulaOrRif, currentCustomer?.isDefault]);
 
@@ -176,41 +139,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
     }
   };
 
-  // ATM Input Handlers for Initial Payment
-  const initialBsS = cents / 100;
-  const initialUsd = exchangeRate > 0 ? initialBsS / exchangeRate : 0;
-  const remainingUsd = Math.max(0, saleTotalUSD - (enablePayment ? initialUsd : 0));
-  const remainingBsS = Math.max(0, (saleTotalBsS > 0 ? saleTotalBsS : remainingUsd * exchangeRate) - (enablePayment ? initialBsS : 0));
-
-  const handleKeyDown = (e) => {
-    if (['Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) return;
-    if (['e', 'E', '+', '-', '.', ','].includes(e.key)) { e.preventDefault(); return; }
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      if (isFreshFocus) { setCents(0); setIsFreshFocus(false); }
-      else setCents(prev => Math.floor(prev / 10));
-      return;
-    }
-    if (e.key === 'Delete') { e.preventDefault(); setCents(0); setIsFreshFocus(false); return; }
-    if (/^[0-9]$/.test(e.key)) {
-      e.preventDefault();
-      const digit = parseInt(e.key, 10);
-      if (isFreshFocus) { setCents(digit); setIsFreshFocus(false); }
-      else setCents(prev => (prev * 10 + digit > 999999999 ? prev : prev * 10 + digit));
-    }
-  };
-
-  const handlePaste = (e) => {
-    e.preventDefault();
-    const raw = e.clipboardData.getData('text').replace(/\D/g, '');
-    if (raw) { setCents(parseInt(raw, 10)); setIsFreshFocus(false); }
-  };
-
-  const selectedMethod = paymentMethods.find(m => m.id.toString() === paymentMethodId);
-  const isCashSelected = !!selectedMethod?.isCash;
-  // El efectivo solo acepta montos enteros (sin centavos): se normaliza antes de enviar.
-  const finalPaymentBsS = isCashSelected ? Math.trunc(initialBsS) : initialBsS;
-
   const handleCancel = () => {
     holdKeyHolderRef.current.reset();
     onClose?.();
@@ -227,27 +155,14 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
       return;
     }
 
-    if (enablePayment && initialBsS > 0 && selectedMethod?.requiresReference && !reference.trim()) {
-      setError(`El método de pago (${selectedMethod.name}) requiere número de referencia.`);
-      return;
-    }
-
     setSubmitting(true);
     setError(null);
 
     try {
-      const initialPaymentsList = (enablePayment && finalPaymentBsS > 0) ? [{
-        paymentMethodId: parseInt(paymentMethodId, 10),
-        amountBsS: finalPaymentBsS,
-        amountUSD: exchangeRate > 0 ? Math.round((finalPaymentBsS / exchangeRate) * 100) / 100 : 0,
-        exchangeRate: exchangeRate,
-        referenceNumber: reference.trim() || null
-      }] : null;
-
+      // Este modal no registra abonos: solo vincula el cliente y deja la venta en espera.
       const request = {
         customerId: selectedCustomer.id,
         exchangeRate: exchangeRate,
-        initialPayments: initialPaymentsList
       };
 
       await holdSale(saleId, request, 0, null, holdKeyHolderRef.current.getOrCreateKey());
@@ -385,81 +300,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
           )}
         </div>
 
-        {/* Initial Payment — section title left, toggle right */}
-        <div className="mb-4 border hold-card">
-          <div
-            onClick={() => setEnablePayment(!enablePayment)}
-            className="d-flex flex-between flex-align-center w-full cursor-pointer hold-toggle-row"
-          >
-            <span className="font-bold text-primary hold-toggle-title">
-              Registrar Abono
-            </span>
-
-            {/* Toggle Switch */}
-            <div
-              className={`hold-toggle-track${enablePayment ? ' hold-toggle-track--on' : ''}`}
-            >
-              <div
-                className={`hold-toggle-knob${enablePayment ? ' hold-toggle-knob--on' : ''}`}
-              />
-            </div>
-          </div>
-
-          {enablePayment && (
-            <div className="mt-3 pt-3 border-top">
-              <div className="form-group mb-2 text-left">
-                <label className="form-label text-primary font-semibold">Método de Pago</label>
-                <select
-                  className="form-select text-center hold-field"
-                  value={paymentMethodId}
-                  onChange={(e) => setPaymentMethodId(e.target.value)}
-                >
-                  {paymentMethods.map(m => (
-                    <option key={m.id} value={m.id}>{m.name} {m.isCash ? '(Efectivo)' : ''}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group mb-2 text-left">
-                <label className="form-label text-primary font-semibold">Monto de Abono ({localCurrencySymbol}) - Entrada ATM</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  className="form-input font-bold text-center hold-field"
-                  value={formatNumberEs(initialBsS)}
-                  onKeyDown={handleKeyDown}
-                  onPaste={handlePaste}
-                  onFocus={(e) => { setIsFreshFocus(true); e.target.select(); }}
-                  onChange={() => {}}
-                />
-                {isCashSelected && (
-                  <div className="text-muted text-xs text-center color-primary hold-cash-hint">
-                    El pago en efectivo solo acepta montos enteros.
-                  </div>
-                )}
-                {isDual && (
-                  <div className="text-muted hold-subtext text-center">
-                    ≈ {formatPrimary(initialUsd)} (Tasa: {formatNumberEs(exchangeRate)} {secondaryCurrencySymbol}/{primaryCurrencyCode})
-                  </div>
-                )}
-              </div>
-
-              {selectedMethod?.requiresReference && (
-                <div className="form-group mb-2 text-left">
-                  <label className="form-label text-primary font-semibold">Número de Referencia *</label>
-                  <input
-                    type="text"
-                    className="form-input text-center hold-field"
-                    placeholder="Ingrese el N° de referencia"
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value)}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
         {/* Summary Box — moneda local destacada sobre la referencia primaria en Dual */}
         <div className="checkout-summary-box mb-4">
           <div className="checkout-summary-row hold-summary-row">
@@ -471,34 +311,6 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
               {isDual && (
                 <div className="text-xs text-muted font-medium">
                   Ref: {formatPrimary(saleTotalBsS > 0 && exchangeRate > 0 ? Math.round((saleTotalBsS / exchangeRate) * 100) / 100 : saleTotalUSD)}
-                </div>
-              )}
-            </div>
-          </div>
-          {enablePayment && initialBsS > 0 && (
-            <div className="checkout-summary-row text-success hold-summary-row">
-              <span>Abono Inicial:</span>
-              <div className="text-right">
-                <div className="font-bold text-nowrap hold-total-md">
-                  {formatSecondary(initialBsS)}
-                </div>
-                {isDual && (
-                  <div className="text-xs text-muted font-medium">
-                    Ref: {formatPrimary(initialUsd)}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-          <div className="checkout-summary-row highlight hold-summary-row">
-            <span>Deuda Restante Resultante:</span>
-            <div className="text-right">
-              <div className="font-bold hold-sale-debt text-nowrap hold-total-lg">
-                {formatSecondary(remainingBsS)}
-              </div>
-              {isDual && (
-                <div className="text-xs text-muted font-medium">
-                  Ref: {formatPrimary(exchangeRate > 0 ? Math.round((remainingBsS / exchangeRate) * 100) / 100 : remainingUsd)}
                 </div>
               )}
             </div>
@@ -518,7 +330,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
           <button
             type="button"
             onClick={handleConfirmHold}
-            disabled={!selectedCustomer || submitting || (enablePayment && isCashSelected && cents % 100 !== 0)}
+            disabled={!selectedCustomer || submitting}
             className="hold-confirm-btn"
           >
             {submitting ? <Loader2 className="animate-spin" size={16} /> : <Clock size={16} />}

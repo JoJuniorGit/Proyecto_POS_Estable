@@ -28,9 +28,9 @@ describe('Operational lists — server pagination wiring', () => {
     assert.doesNotMatch(ordersSource, /loadMore|hasMore|pageOffset/);
   });
 
-  it('2. Pending Orders resets to page 1 and clears the expanded selection on page changes', () => {
+  it('2. Pending Orders resets to page 1 and closes the detail on page changes', () => {
     assert.match(ordersSource, /setAppliedSearch\(debouncedSearch\.trim\(\)\);\s*setCurrentPage\(1\);/);
-    assert.match(ordersSource, /setExpandedSaleId\(null\);\s*setSelectedSaleId\(null\);\s*setCurrentPage\(page\);/);
+    assert.match(ordersSource, /setDetailSaleId\(null\);\s*setCurrentPage\(page\);/);
   });
 
   it('3. Pending Pickups requests page 25, shows the server total and renders "retiros"', () => {

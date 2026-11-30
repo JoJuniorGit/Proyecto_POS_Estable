@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditReceivables, registerCreditPayment } from '../../services/creditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import {
+  creditPaymentAmountFromUsd,
+  creditPaymentAmountToUsd,
   creditPaymentRemaining,
   formatDateVe,
   isReceivableOpen,
   parseCreditAmount,
   receivableBsSProyeccion,
+  requiresCreditPaymentReference,
+  resolveCreditPaymentInputCurrency,
   validateCreditPaymentInput,
 } from './creditLogic';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { formatNumberEs } from '../../utils/formatters';
-import { AlertCircle, Banknote, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, X } from 'lucide-react';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el abono CxC. La deuda se
@@ -27,6 +31,9 @@ export function resolveCreditPaymentCurrencyLabels(profile) {
     isDual: local.isDual,
     primaryLabel: displayCurrencyCode(profile?.primaryCurrencyCode) || 'USD',
     localLabel: local.label || 'Bs.S',
+    localCode: local.code || 'VES',
+    localSymbol: local.symbol || local.label || 'Bs.S',
+    primarySymbol: profile?.primaryCurrencySymbol || displayCurrencyCode(profile?.primaryCurrencyCode) || 'USD',
   };
 }
 
@@ -44,22 +51,22 @@ export default function CreditPaymentModal({
   customerDocument = '',
   todayRate = 0,
   onSuccess,
+  onViewOrderDetail: _onViewOrderDetail,
 }) {
   const uid = useId();
-  const { profile: monetaryProfile, primaryCurrencySymbol, formatPrimary, formatSecondary } = useMonetaryProfile();
-  const { isDual, primaryLabel, localLabel } = resolveCreditPaymentCurrencyLabels(monetaryProfile);
+  const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { isDual, primaryLabel, localLabel, localSymbol, primarySymbol } = resolveCreditPaymentCurrencyLabels(monetaryProfile);
   const [invoices, setInvoices] = useState([]);
   const [methods, setMethods] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const [amountText, setAmountText] = useState('');
+  const [amountText, setAmountText] = useState(() => formatNumberEs(0));
   const [methodId, setMethodId] = useState('');
   const [reference, setReference] = useState('');
   const [allocationMode, setAllocationMode] = useState('fifo');
   const [selectedIds, setSelectedIds] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState(null);
-  const hasPrefilledRef = useRef(false);
 
   const loadData = useCallback(async (id) => {
     setIsLoading(true);
@@ -72,13 +79,6 @@ export default function CreditPaymentModal({
       const openInvoices = (book?.items || []).filter((item) => isReceivableOpen(item));
       setInvoices(openInvoices);
       setMethods(activeMethods || []);
-      if (!hasPrefilledRef.current) {
-        const total = openInvoices.reduce((acc, item) => acc + Number(item.balanceUSD || 0), 0);
-        if (total > 0) {
-          setAmountText(total.toFixed(2));
-        }
-        hasPrefilledRef.current = true;
-      }
     } catch (err) {
       setInvoices([]);
       setMethods([]);
@@ -90,8 +90,7 @@ export default function CreditPaymentModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    hasPrefilledRef.current = false;
-    setAmountText('');
+    setAmountText(formatNumberEs(0));
     setMethodId('');
     setReference('');
     setAllocationMode('fifo');
@@ -106,7 +105,6 @@ export default function CreditPaymentModal({
     [methods, methodId]
   );
 
-  const amountUSD = parseCreditAmount(amountText);
   const totalOpenUSD = useMemo(
     () => invoices.reduce((acc, item) => acc + Number(item.balanceUSD || 0), 0),
     [invoices]
@@ -119,6 +117,21 @@ export default function CreditPaymentModal({
   );
 
   const isExplicitAllocation = allocationMode === 'explicit';
+  const dueUSD = isExplicitAllocation ? selectedTotalUSD : totalOpenUSD;
+  const inputCurrencyCode = useMemo(
+    () => resolveCreditPaymentInputCurrency({ method: selectedMethod, profile: monetaryProfile, todayRate }),
+    [selectedMethod, monetaryProfile, todayRate]
+  );
+  const isUsdInput = inputCurrencyCode === 'USD';
+  const amountUSD = creditPaymentAmountToUsd(
+    parseCreditAmount(amountText),
+    inputCurrencyCode,
+    todayRate,
+    dueUSD
+  );
+  const inputLabel = isUsdInput ? primaryLabel : localLabel;
+  const inputSymbol = isUsdInput ? (primarySymbol || primaryLabel) : (localSymbol || localLabel);
+  const referenceRequired = requiresCreditPaymentReference(selectedMethod);
   const validationMessage = validateCreditPaymentInput({
     amountUSD,
     method: selectedMethod,
@@ -130,8 +143,7 @@ export default function CreditPaymentModal({
   });
 
   const remainingUSD = creditPaymentRemaining(totalOpenUSD, amountUSD);
-  const maxAllowedUSD = isExplicitAllocation ? selectedTotalUSD : totalOpenUSD;
-  const exceedsBalance = amountUSD > maxAllowedUSD + 0.01 && maxAllowedUSD > 0;
+  const exceedsBalance = amountUSD > dueUSD + 0.01 && dueUSD > 0;
   const isSettled = !exceedsBalance && totalOpenUSD > 0 && remainingUSD <= 0.005 && amountUSD > 0;
 
   const totalOpenLocal = receivableBsSProyeccion(totalOpenUSD, todayRate);
@@ -143,6 +155,29 @@ export default function CreditPaymentModal({
     setSelectedIds((prev) => (prev.includes(receivableId)
       ? prev.filter((id) => id !== receivableId)
       : [...prev, receivableId]));
+  };
+
+  const handleMethodChange = (event) => {
+    const nextMethodId = event.target.value;
+    const nextMethod = methods.find((m) => String(m.id) === String(nextMethodId)) || null;
+    const nextCurrency = resolveCreditPaymentInputCurrency({
+      method: nextMethod,
+      profile: monetaryProfile,
+      todayRate,
+    });
+
+    if (nextCurrency !== inputCurrencyCode) {
+      const currentUsd = creditPaymentAmountToUsd(
+        parseCreditAmount(amountText),
+        inputCurrencyCode,
+        todayRate
+      );
+      const nextAmount = creditPaymentAmountFromUsd(currentUsd, nextCurrency, todayRate);
+      setAmountText(formatNumberEs(nextAmount > 0 ? nextAmount : 0));
+    }
+
+    setMethodId(nextMethodId);
+    setSubmitError(null);
   };
 
   const handleSubmit = async () => {
@@ -316,7 +351,8 @@ export default function CreditPaymentModal({
                 <h3 className="cxc-pay-card-title">Datos del abono</h3>
                 {isDual && (
                   <span className="cxc-pay-live-conv">
-                    Equivalente {localLabel}: <strong>≈ {formatSecondary(amountLocal)}</strong>
+                    Equivalente {isUsdInput ? localLabel : primaryLabel}:{' '}
+                    <strong>≈ {isUsdInput ? formatSecondary(amountLocal) : formatPrimary(amountUSD)}</strong>
                   </span>
                 )}
               </div>
@@ -330,10 +366,7 @@ export default function CreditPaymentModal({
                     id={`${uid}-method`}
                     className="cxc-pay-select"
                     value={methodId}
-                    onChange={(e) => {
-                      setMethodId(e.target.value);
-                      setSubmitError(null);
-                    }}
+                    onChange={handleMethodChange}
                     disabled={isProcessing || methods.length === 0}
                   >
                     <option value="">Seleccione método de pago</option>
@@ -347,11 +380,11 @@ export default function CreditPaymentModal({
 
                 <div className="cxc-pay-field">
                   <label className="cxc-pay-field-label" htmlFor={`${uid}-amount`}>
-                    Monto del abono ({primaryLabel})
+                    Monto del abono ({inputLabel})
                   </label>
                   <div className="cxc-pay-amount-wrap">
                     <span className="cxc-pay-amount-prefix" aria-hidden="true">
-                      {primaryCurrencySymbol || primaryLabel}
+                      {inputSymbol || inputLabel}
                     </span>
                     <input
                       id={`${uid}-amount`}
@@ -373,13 +406,13 @@ export default function CreditPaymentModal({
 
               <div className="cxc-pay-field cxc-pay-ref-field">
                 <label className="cxc-pay-field-label" htmlFor={`${uid}-reference`}>
-                  Referencia / comprobante {selectedMethod?.requiresReference ? '*' : '(opcional)'}
+                  Referencia / comprobante {referenceRequired ? '*' : '(opcional)'}
                 </label>
                 <input
                   id={`${uid}-reference`}
                   type="text"
                   className="cxc-pay-input"
-                  placeholder={selectedMethod?.requiresReference ? 'Ingrese el N° de referencia requerido' : 'Ej: transferencia, recibo o nota'}
+                  placeholder={referenceRequired ? 'Ingrese el N° de referencia requerido' : 'Ej: transferencia, recibo o nota'}
                   value={reference}
                   onChange={(e) => {
                     setReference(e.target.value);
@@ -414,35 +447,50 @@ export default function CreditPaymentModal({
                       : `V${invoice.saleId}`;
                     const invoiceLocal = receivableBsSProyeccion(invoice.balanceUSD, todayRate);
                     return (
-                      <label
+                      <div
                         key={invoice.receivableId}
-                        className={`cxc-pay-invoice-row${isExplicitAllocation && isChecked ? ' is-selected' : ''}${!isExplicitAllocation ? ' is-fifo' : ''}`}
+                        className={`cxc-pay-invoice-item${isExplicitAllocation && isChecked ? ' is-selected' : ''}${!isExplicitAllocation ? ' is-fifo' : ''}`}
                       >
-                        <div className="cxc-pay-invoice-left">
-                          <input
-                            type="checkbox"
-                            className="cxc-pay-checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleInvoice(invoice.receivableId)}
-                            disabled={!isExplicitAllocation || isProcessing}
-                          />
-                          <strong className="cxc-pay-invoice-num">{invoiceNum}</strong>
-                          <span className={`cxc-pay-status-pill${invoice.isOverdue ? ' is-overdue' : ' is-vigente'}`}>
-                            {invoice.isOverdue ? 'Vencida' : 'Vigente'}
-                          </span>
-                          <span className="cxc-pay-invoice-due">
-                            Vence: {formatDateVe(invoice.dueDateUtc)}
-                          </span>
-                        </div>
-                        <div className="cxc-pay-invoice-right">
-                          <strong className="cxc-pay-invoice-local">
-                            {isDual ? formatSecondary(invoiceLocal) : formatPrimary(invoice.balanceUSD)}
-                          </strong>
-                          {isDual && (
-                            <span className="cxc-pay-invoice-usd">{formatPrimary(invoice.balanceUSD)}</span>
+                        <div className="cxc-pay-invoice-row">
+                          <label className="cxc-pay-invoice-main">
+                            <div className="cxc-pay-invoice-left">
+                              <input
+                                type="checkbox"
+                                className="cxc-pay-checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleInvoice(invoice.receivableId)}
+                                disabled={!isExplicitAllocation || isProcessing}
+                              />
+                              <strong className="cxc-pay-invoice-num">{invoiceNum}</strong>
+                              <span className={`cxc-pay-status-pill${invoice.isOverdue ? ' is-overdue' : ' is-vigente'}`}>
+                                {invoice.isOverdue ? 'Vencida' : 'Vigente'}
+                              </span>
+                              <span className="cxc-pay-invoice-due">
+                                Vence: {formatDateVe(invoice.dueDateUtc)}
+                              </span>
+                            </div>
+                            <div className="cxc-pay-invoice-right">
+                              <strong className="cxc-pay-invoice-local">
+                                {isDual ? formatSecondary(invoiceLocal) : formatPrimary(invoice.balanceUSD)}
+                              </strong>
+                              {isDual && (
+                                <span className="cxc-pay-invoice-usd">{formatPrimary(invoice.balanceUSD)}</span>
+                              )}
+                            </div>
+                          </label>
+                          {onViewOrderDetail && (
+                            <button
+                              type="button"
+                              className="cxc-pay-detail-toggle"
+                              onClick={() => onViewOrderDetail(invoice)}
+                              disabled={isProcessing}
+                            >
+                              <Eye size={13} aria-hidden="true" />
+                              Ver detalle
+                            </button>
                           )}
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>

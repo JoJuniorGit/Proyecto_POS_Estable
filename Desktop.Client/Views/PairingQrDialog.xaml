@@ -5,201 +5,499 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
-        Title="Vincular Dispositivo Móvil / Terminal Auxiliar" 
-        Height="540" Width="820"
+        Title="Vincular Dispositivo Móvil / Comandera"
+        SizeToContent="WidthAndHeight"
+        MinWidth="788"
+        MinHeight="520"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
 
     <Window.Resources>
-        <Style x:Key="ModernOutlinedComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource MaterialDesignOutlinedComboBox}">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Setter Property="materialDesign:TextFieldAssist.UnderlineBrush" Value="#5E35B1"/>
-            <Setter Property="materialDesign:ColorZoneAssist.Mode" Value="Standard"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/Desktop.Client;component/Styles/EnterpriseTableSystem.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+            <!-- Cierre limpio de cabecera (34x34) -->
+            <Style x:Key="PairingCloseButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="34"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="CloseBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter TargetName="CloseBorder" Property="BorderBrush" Value="#94A3B8"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#CBD5E1"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Botón de copiado: ancho uniforme, feedback verde transitorio -->
+            <Style x:Key="PairingCopyButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="116"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Background" Value="#EDE9FE"/>
+                <Setter Property="BorderBrush" Value="#A78BFA"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#4C1D95"/>
+                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="CopyBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="CopyBorder" Property="Background" Value="#6D28D9"/>
+                                    <Setter TargetName="CopyBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="CopyBorder" Property="Background" Value="#5B21B6"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="CopyBorder" Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Cierre neutro del pie (hover claro, sin acento violeta) -->
+            <Style x:Key="PairingFooterCloseButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="MinWidth" Value="112"/>
+                <Setter Property="Padding" Value="20,0"/>
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1.2"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="FooterCloseBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="FooterCloseBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter TargetName="FooterCloseBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="FooterCloseBorder" Property="Background" Value="#CBD5E1"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Píldora de seguridad HTTPS / HTTP -->
+            <Style x:Key="PairingSecurityPillStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FEF3C7"/>
+                <Setter Property="BorderBrush" Value="#F59E0B"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding UseHttps}" Value="True">
+                        <Setter Property="Background" Value="#DCFCE7"/>
+                        <Setter Property="BorderBrush" Value="#34D399"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="PairingSecurityDotStyle" TargetType="Ellipse">
+                <Setter Property="Fill" Value="#D97706"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding UseHttps}" Value="True">
+                        <Setter Property="Fill" Value="#059669"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="PairingSecurityTextStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="#92400E"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding UseHttps}" Value="True">
+                        <Setter Property="Foreground" Value="#065F46"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Border CornerRadius="14" 
-            Background="{DynamicResource MaterialDesignPaper}" 
-            BorderBrush="#5E35B1" 
-            BorderThickness="1.5"
-            Effect="{DynamicResource MaterialDesignShadowDepth4}">
+    <!-- Sombra ambiental suave; el margen deja espacio para que no se recorte -->
+    <Border x:Name="RootShell"
+            Margin="14"
+            Width="820"
+            MinWidth="760"
+            Background="#FFFFFF"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="16"
+            UseLayoutRounding="True"
+            SnapsToDevicePixels="True">
+        <Border.Effect>
+            <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="3" Direction="270" Opacity="0.16"/>
+        </Border.Effect>
+
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header: Purple corporate header with crisp contrast -->
-            <Border Grid.Row="0" Background="#5E35B1" CornerRadius="12,12,0,0" Padding="18,14">
+            <!-- BANDA 1: Cabecera enterprise -->
+            <Border Grid.Row="0"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,0,0,1.5"
+                    CornerRadius="16,16,0,0"
+                    Padding="24,16">
                 <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="QrcodeScan" Width="26" Height="26" Foreground="White" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <TextBlock Text="VINCULAR DISPOSITIVO MÓVIL / COMANDERA" FontSize="16" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="40" Height="40"
+                            CornerRadius="10"
+                            Background="#EDE9FE"
+                            BorderBrush="#DDD6FE"
+                            BorderThickness="1">
+                        <materialDesign:PackIcon Kind="QrcodeScan"
+                                                 Width="22" Height="22"
+                                                 Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1"
+                                Margin="14,0,12,0"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="Vincular Dispositivo Móvil / Comandera"
+                                   FontSize="19"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="Escanea el código QR o ingresa la dirección local para conectar una tablet o celular al POS."
+                                   FontSize="13"
+                                   Foreground="#475569"
+                                   Margin="0,3,0,0"
+                                   TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Button HorizontalAlignment="Right" Style="{StaticResource MaterialDesignFlatButton}" 
+
+                    <Button Grid.Column="2"
+                            Style="{StaticResource PairingCloseButtonStyle}"
+                            Click="Close_Click"
                             IsCancel="True"
-                            Foreground="White" Width="36" Height="36" Padding="0" Click="Close_Click">
-                        <materialDesign:PackIcon Kind="Close" Width="20" Height="20"/>
+                            ToolTip="Cerrar"
+                            AutomationProperties.AutomationId="PairingQr_HeaderCloseButton"
+                            AutomationProperties.Name="Cerrar">
+                        <materialDesign:PackIcon Kind="Close"
+                                                 Width="16" Height="16"
+                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
                 </Grid>
             </Border>
 
-            <!-- Content Area (Dual Column) -->
-            <Grid Grid.Row="1" Margin="24,18,24,20">
+            <!-- BANDA 2: Contenido en dos columnas -->
+            <Grid Grid.Row="1" Margin="24,20,24,20">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="320"/>
-                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="20"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Column: QR Code & Quick Scan -->
-                <Border Grid.Column="0" Background="#FFFFFF" 
-                        CornerRadius="10" Padding="16"
-                        BorderBrush="#E2E8F0" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Direction="270" Opacity="0.06"/>
-                    </Border.Effect>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                <!-- Columna izquierda: escaneo rápido -->
+                <Border Grid.Column="0"
+                        Background="#F8FAFC"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="20"
+                        VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="ESCANEO RÁPIDO"
+                                   FontSize="11.5"
+                                   FontWeight="Bold"
+                                   Foreground="#475569"
+                                   HorizontalAlignment="Center"/>
 
-                        <TextBlock Grid.Row="0" Text="ESCANEO RÁPIDO" FontWeight="Bold" FontSize="12" 
-                                   Foreground="#475569" HorizontalAlignment="Center" Margin="0,0,0,8"/>
-
-                        <!-- Tech Scanner QR Frame with Corner Framing Marks -->
-                        <Grid Grid.Row="1" Width="224" Height="224" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <!-- Top-Left Framing Corner -->
-                            <Path Data="M 2,16 L 2,2 L 16,2" Stroke="#5E35B1" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Left" VerticalAlignment="Top"/>
-                            <!-- Top-Right Framing Corner -->
-                            <Path Data="M 0,2 L 14,2 L 14,16" Stroke="#5E35B1" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Right" VerticalAlignment="Top"/>
-                            <!-- Bottom-Left Framing Corner -->
-                            <Path Data="M 2,0 L 2,14 L 16,14" Stroke="#5E35B1" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Left" VerticalAlignment="Bottom"/>
-                            <!-- Bottom-Right Framing Corner -->
-                            <Path Data="M 0,14 L 14,14 L 14,0" Stroke="#5E35B1" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
-
-                            <!-- Inner QR Card -->
-                            <Border Background="White" CornerRadius="6" Padding="8" Margin="7"
-                                    BorderBrush="#E2E8F0" BorderThickness="1">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="6" ShadowDepth="1" Direction="270" Opacity="0.04"/>
-                                </Border.Effect>
-                                <Image x:Name="QrImageControl" Stretch="Uniform"/>
+                        <!-- Marco QR nítido con esquinas guía -->
+                        <Grid Width="248" Height="248"
+                              Margin="0,14,0,10"
+                              HorizontalAlignment="Center"
+                              SnapsToDevicePixels="True">
+                            <Border Background="#FFFFFF"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="14"
+                                    SnapsToDevicePixels="True">
+                                <Image x:Name="QrImageControl"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                       SnapsToDevicePixels="True"/>
                             </Border>
+
+                            <Path Data="M 2,16 L 2,2 L 16,2"
+                                  Stroke="#6D28D9" StrokeThickness="2.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Left" VerticalAlignment="Top"
+                                  IsHitTestVisible="False"/>
+                            <Path Data="M 0,2 L 14,2 L 14,16"
+                                  Stroke="#6D28D9" StrokeThickness="2.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Right" VerticalAlignment="Top"
+                                  IsHitTestVisible="False"/>
+                            <Path Data="M 2,0 L 2,14 L 16,14"
+                                  Stroke="#6D28D9" StrokeThickness="2.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                  IsHitTestVisible="False"/>
+                            <Path Data="M 0,14 L 14,14 L 14,0"
+                                  Stroke="#6D28D9" StrokeThickness="2.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                  IsHitTestVisible="False"/>
                         </Grid>
 
-                        <TextBlock Grid.Row="2" Text="Apunta con la cámara de tu celular o tablet para abrir el POS." 
-                                   FontSize="11" Foreground="#64748B" 
-                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,8"/>
+                        <TextBlock Text="Apunta con la cámara de tu celular o tablet para abrir el POS."
+                                   FontSize="12.5"
+                                   Foreground="#475569"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   LineHeight="18"/>
 
-                        <!-- Interface selector and server-advertised transport status -->
-                        <StackPanel Grid.Row="3">
-                            <TextBlock Text="Adaptador de Red:" FontSize="10" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,3"/>
-                            <ComboBox ItemsSource="{Binding AvailableInterfaces}" 
-                                      SelectedItem="{Binding SelectedInterface}"
-                                      DisplayMemberPath="DisplayName"
-                                      FontSize="11" Margin="0,0,0,6"
-                                      Height="40"
-                                      Style="{StaticResource ModernOutlinedComboBoxStyle}"/>
-                            
-                            <TextBlock Text="{Binding HttpsStatusText}"
-                                       FontSize="11" Margin="0,2,0,0"
-                                       Foreground="#334155"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Grid>
+                        <TextBlock Text="Adaptador de red"
+                                   FontSize="12.5"
+                                   FontWeight="Bold"
+                                   Foreground="#1E293B"
+                                   Margin="0,14,0,6"/>
+
+                        <ComboBox x:Name="AdapterComboBox"
+                                  ItemsSource="{Binding AvailableInterfaces}"
+                                  SelectedItem="{Binding SelectedInterface}"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
+                                  Height="40"
+                                  Padding="12,0"
+                                  VerticalContentAlignment="Center"
+                                  FontSize="13"
+                                  Foreground="#0F172A"
+                                  Background="#FFFFFF"
+                                  BorderBrush="#94A3B8"
+                                  FocusVisualStyle="{x:Null}"
+                                  ToolTip="{Binding SelectedInterface.DisplayName}"
+                                  AutomationProperties.AutomationId="PairingQr_AdapterCombo"
+                                  AutomationProperties.Name="Adaptador de red">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               ToolTip="{Binding DisplayName}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
                 </Border>
 
-                <!-- Separator -->
-                <Rectangle Grid.Column="1" Width="1" Fill="#E2E8F0" HorizontalAlignment="Center" Margin="0,10"/>
+                <!-- Columna derecha: datos de conexión manual -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                    <TextBlock Text="DATOS PARA CONEXIÓN MANUAL"
+                               FontSize="11.5"
+                               FontWeight="Bold"
+                               Foreground="#475569"
+                               Margin="0,0,0,10"/>
 
-                <!-- Right Column: Manual Connection Details -->
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Grid.Row="0" Text="DATOS PARA CONEXIÓN MANUAL" FontWeight="Bold" FontSize="12" 
-                               Foreground="#475569" Margin="0,0,0,12"/>
-
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Border Background="#FFFFFF"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            ClipToBounds="True"
+                            SnapsToDevicePixels="True">
                         <StackPanel>
-                            <!-- Hostname -->
-                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12,8" Margin="0,0,0,8"
-                                    BorderBrush="#E2E8F0" BorderThickness="1">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Kind="ServerNetwork" Width="20" Height="20" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <StackPanel Grid.Column="1">
-                                        <TextBlock Text="Nombre del Servidor / Hostname" FontSize="10" Foreground="#64748B"/>
-                                        <TextBlock Text="{Binding ServerName}" FontSize="13" FontWeight="Bold" Foreground="#1E293B"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                            <!-- Fila 1: servidor + puerto -->
+                            <Grid Margin="16,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="1"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
 
-                            <!-- IP Address with Copy Action -->
-                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12,8" Margin="0,0,0,8"
-                                    BorderBrush="#E2E8F0" BorderThickness="1">
+                                <StackPanel Grid.Column="0"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="ServerNetwork"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,10,0"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Servidor / Hostname"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding ServerName}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#0F172A"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Border Grid.Column="1"
+                                        Background="#E2E8F0"
+                                        Margin="0,2"/>
+
+                                <StackPanel Grid.Column="2"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="16,0,0,0">
+                                    <materialDesign:PackIcon Kind="LanConnect"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,10,0"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Puerto activo"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding ActivePort}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#0F172A"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Fila 2: IP local + Copiar IP -->
+                            <Border BorderBrush="#E2E8F0"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="16,12">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Kind="IpNetwork" Width="20" Height="20" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                                    <materialDesign:PackIcon Kind="IpNetwork"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,10,0"/>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Dirección IP Local" FontSize="10" Foreground="#64748B"/>
-                                        <TextBlock Text="{Binding IpAddress}" FontSize="14" FontWeight="Bold" Foreground="#5E35B1"/>
+                                        <TextBlock Text="Dirección IP local"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding IpAddress}"
+                                                   FontSize="15.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#6D28D9"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Command="{Binding CopyIpCommand}" 
-                                            Height="30" Padding="10,0" FontSize="11"
-                                            materialDesign:ButtonAssist.CornerRadius="6">
+
+                                    <Button x:Name="CopyIpButton"
+                                            Grid.Column="2"
+                                            Command="{Binding CopyIpCommand}"
+                                            ToolTip="Copiar dirección IP"
+                                            AutomationProperties.AutomationId="PairingQr_CopyIpButton"
+                                            AutomationProperties.Name="Copiar IP">
                                         <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignOutlinedButton}">
-                                                <Setter Property="BorderBrush" Value="#7C3AED"/>
-                                                <Setter Property="Foreground" Value="#6D28D9"/>
-                                                <Setter Property="Background" Value="Transparent"/>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PairingCopyButtonStyle}">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsIpCopied}" Value="True">
                                                         <Setter Property="Background" Value="#DCFCE7"/>
-                                                        <Setter Property="BorderBrush" Value="#16A34A"/>
+                                                        <Setter Property="BorderBrush" Value="#34D399"/>
                                                         <Setter Property="Foreground" Value="#15803D"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </Button.Style>
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Width="14" Height="14" Margin="0,0,4,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <materialDesign:PackIcon Kind="ContentCopy"
+                                                                     Width="14" Height="14"
+                                                                     Margin="0,0,6,0"
+                                                                     VerticalAlignment="Center"
+                                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
-                                                        <Setter Property="Kind" Value="ContentCopy"/>
+                                                        <Setter Property="Visibility" Value="Visible"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsIpCopied}" Value="True">
-                                                                <Setter Property="Kind" Value="Check"/>
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </materialDesign:PackIcon.Style>
                                             </materialDesign:PackIcon>
-                                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold">
+                                            <TextBlock VerticalAlignment="Center">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Text" Value="Copiar IP"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsIpCopied}" Value="True">
-                                                                <Setter Property="Text" Value="¡Copiado!"/>
+                                                                <Setter Property="Text" Value="✓ Copiado"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -210,73 +508,76 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Port -->
-                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12,8" Margin="0,0,0,8"
-                                    BorderBrush="#E2E8F0" BorderThickness="1">
+                            <!-- Fila 3: URL completa + Copiar URL -->
+                            <Border BorderBrush="#E2E8F0"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="16,12">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Kind="LanConnect" Width="20" Height="20" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <StackPanel Grid.Column="1">
-                                        <TextBlock Text="Puerto de Servicio Activo" FontSize="10" Foreground="#64748B"/>
-                                        <TextBlock Text="{Binding ActivePort}" FontSize="13" FontWeight="Bold" Foreground="#1E293B"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
 
-                            <!-- Full URL with Copy Action -->
-                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12,8" Margin="0,0,0,10"
-                                    BorderBrush="#E2E8F0" BorderThickness="1">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Kind="Web" Width="20" Height="20" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-                                        <TextBlock Text="URL Completa para Navegador" FontSize="10" Foreground="#64748B"/>
-                                        <TextBlock Text="{Binding FullUrl}" FontSize="13" FontWeight="Bold" TextWrapping="Wrap" Foreground="#1E293B"/>
+                                    <materialDesign:PackIcon Kind="Web"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,10,0"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="URL completa para navegador"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding FullUrl}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#0F172A"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Command="{Binding CopyUrlCommand}" 
-                                            Height="32" Padding="12,0" FontSize="11"
-                                            materialDesign:ButtonAssist.CornerRadius="6">
+
+                                    <Button x:Name="CopyUrlButton"
+                                            Grid.Column="2"
+                                            Command="{Binding CopyUrlCommand}"
+                                            ToolTip="Copiar URL completa"
+                                            AutomationProperties.AutomationId="PairingQr_CopyUrlButton"
+                                            AutomationProperties.Name="Copiar URL">
                                         <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignOutlinedButton}">
-                                                <Setter Property="BorderBrush" Value="#7C3AED"/>
-                                                <Setter Property="Foreground" Value="#6D28D9"/>
-                                                <Setter Property="Background" Value="Transparent"/>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PairingCopyButtonStyle}">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsUrlCopied}" Value="True">
                                                         <Setter Property="Background" Value="#DCFCE7"/>
-                                                        <Setter Property="BorderBrush" Value="#16A34A"/>
+                                                        <Setter Property="BorderBrush" Value="#34D399"/>
                                                         <Setter Property="Foreground" Value="#15803D"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </Button.Style>
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Width="14" Height="14" Margin="0,0,4,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <materialDesign:PackIcon Kind="ContentCopy"
+                                                                     Width="14" Height="14"
+                                                                     Margin="0,0,6,0"
+                                                                     VerticalAlignment="Center"
+                                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
                                                 <materialDesign:PackIcon.Style>
                                                     <Style TargetType="materialDesign:PackIcon">
-                                                        <Setter Property="Kind" Value="ContentCopy"/>
+                                                        <Setter Property="Visibility" Value="Visible"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsUrlCopied}" Value="True">
-                                                                <Setter Property="Kind" Value="Check"/>
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </materialDesign:PackIcon.Style>
                                             </materialDesign:PackIcon>
-                                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold">
+                                            <TextBlock VerticalAlignment="Center">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Text" Value="Copiar URL"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsUrlCopied}" Value="True">
-                                                                <Setter Property="Text" Value="¡Copiado!"/>
+                                                                <Setter Property="Text" Value="✓ Copiado"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -286,35 +587,80 @@
                                     </Button>
                                 </Grid>
                             </Border>
-
-                            <!-- Wi-Fi Alert Box: Clean High-Contrast Palette -->
-                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="12,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Kind="InformationOutline" Width="18" Height="18" Foreground="#3B82F6" VerticalAlignment="Top" Margin="0,1,10,0"/>
-                                    <TextBlock Grid.Column="1" 
-                                               Text="Asegúrese de que el celular o terminal esté conectado a la misma red Wi-Fi que esta caja." 
-                                               FontSize="11.5" Foreground="#1E3A8A" LineHeight="17" TextWrapping="Wrap"/>
-                                </Grid>
-                            </Border>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Border>
 
-                    <!-- Footer Action -->
-                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
-                        <Button Style="{StaticResource MaterialDesignOutlinedButton}" 
-                                Content="Cerrar" Width="100" 
-                                BorderBrush="#94A3B8"
-                                Foreground="#475569"
-                                Click="Close_Click" 
-                                IsCancel="True"
-                                HorizontalAlignment="Right"/>
-                    </StackPanel>
-                </Grid>
+                    <!-- Aviso de red Wi-Fi en tuteo -->
+                    <Border Background="#EFF6FF"
+                            BorderBrush="#93C5FD"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="14,12"
+                            Margin="0,12,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Kind="InformationOutline"
+                                                     Width="18" Height="18"
+                                                     Foreground="#1D4ED8"
+                                                     VerticalAlignment="Top"
+                                                     Margin="0,1,10,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja."
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="#1E3A8A"
+                                       LineHeight="18"
+                                       TextWrapping="Wrap"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
             </Grid>
+
+            <!-- BANDA 3: Pie fijo con estado de seguridad y Cerrar -->
+            <Border Grid.Row="2"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1.5,0,0"
+                    CornerRadius="0,0,16,16"
+                    Padding="24,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Style="{StaticResource PairingSecurityPillStyle}"
+                            Height="30"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            Padding="10,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="PairingQr_HttpsStatus">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7"
+                                     Style="{StaticResource PairingSecurityDotStyle}"
+                                     Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding HttpsStatusText}"
+                                       Style="{StaticResource PairingSecurityTextStyle}"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Grid.Column="1"
+                            Content="Cerrar"
+                            Style="{StaticResource PairingFooterCloseButtonStyle}"
+                            Click="Close_Click"
+                            IsCancel="True"
+                            AutomationProperties.AutomationId="PairingQr_CloseButton"/>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </Window>

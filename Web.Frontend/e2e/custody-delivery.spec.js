@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { loginAsAdmin } from './helpers/auth';
 
-function createPickup(firstItemPendingQuantity = 3) {
+function createPickup(firstItemPendingQuantity = 3, { fractional = false } = {}) {
   return {
     saleId: 301,
     invoiceNumber: 'FAC-00301',
@@ -17,9 +17,9 @@ function createPickup(firstItemPendingQuantity = 3) {
         saleItemId: 701,
         productId: 1,
         productName: 'Harina PAN 1Kg',
-        quantity: 5,
-        totalQuantity: 5,
-        deliveredQuantity: 5 - firstItemPendingQuantity,
+        quantity: fractional ? 5.5 : 5,
+        totalQuantity: fractional ? 5.5 : 5,
+        deliveredQuantity: fractional ? 2.5 : 5 - firstItemPendingQuantity,
         pendingQuantity: firstItemPendingQuantity,
         unitPriceUSD: 1,
         unitPriceBsS: 45.5,
@@ -31,9 +31,9 @@ function createPickup(firstItemPendingQuantity = 3) {
         saleItemId: 702,
         productId: 2,
         productName: 'Arroz 1Kg',
-        quantity: 3,
-        totalQuantity: 3,
-        deliveredQuantity: 1,
+        quantity: fractional ? 2.5 : 3,
+        totalQuantity: fractional ? 2.5 : 3,
+        deliveredQuantity: fractional ? 0.5 : 1,
         pendingQuantity: 2,
         unitPriceUSD: 1,
         unitPriceBsS: 45.5,
@@ -106,7 +106,7 @@ test.describe('Partial custody delivery', () => {
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Retiro Completo (100%)' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
     await expect(modal).toBeVisible();
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     await expect(quantities).toHaveCount(2);
@@ -126,7 +126,7 @@ test.describe('Partial custody delivery', () => {
   });
 
   test('shows progress, validates quantities, and submits a normalized delivery', async ({ page }) => {
-    await mockPendingPickups(page, () => createPickup());
+    await mockPendingPickups(page, () => createPickup(3, { fractional: true }));
 
     let postedBody;
     await page.route('**/api/sales/301/deliveries', async (route) => {
@@ -152,7 +152,7 @@ test.describe('Partial custody delivery', () => {
 
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
-    const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
     await expect(modal).toBeVisible();
 
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
@@ -184,10 +184,10 @@ test.describe('Partial custody delivery', () => {
     let conflictSubmitted = false;
     let postConflictRefreshCount = 0;
     const getPendingRequestCount = await mockPendingPickups(page, () => {
-      if (!conflictSubmitted) return createPickup(3);
+      if (!conflictSubmitted) return createPickup(3, { fractional: true });
 
       postConflictRefreshCount += 1;
-      return createPickup(postConflictRefreshCount === 1 ? 2 : 3);
+      return createPickup(postConflictRefreshCount === 1 ? 2 : 3, { fractional: true });
     });
 
     await page.route('**/api/sales/301/deliveries', async (route) => {
@@ -206,7 +206,7 @@ test.describe('Partial custody delivery', () => {
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Despachar mercancía' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     await quantities.nth(0).fill('2.5');
     await quantities.nth(1).fill('0.75');
@@ -229,5 +229,49 @@ test.describe('Partial custody delivery', () => {
     await expect(modal.getByText('La cantidad debe estar entre 0 y 2.', { exact: true })).toHaveCount(0);
     await expect(modal.getByRole('button', { name: 'Confirmar Retiro' })).toBeEnabled();
     await expect(modal).toBeVisible();
+  });
+
+  test('quick actions update remainder and summary, and notes stop at 300 characters', async ({ page }) => {
+    await mockPendingPickups(page, () => createPickup(3, { fractional: true }));
+
+    await navigateToPendingPickups(page);
+    const detail = await openPickupDetail(page);
+    await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
+
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
+    const quantities = modal.getByLabel('Cantidad a retirar hoy');
+    const remaining = modal.locator('.ppd-remaining');
+    const summary = modal.locator('.ppd-summary');
+
+    await expect(remaining.nth(0)).toHaveText('3 pend.');
+    await expect(remaining.nth(1)).toHaveText('2 pend.');
+    await expect(summary).toHaveText('Indique al menos 1 unidad para confirmar el retiro');
+
+    await modal.getByRole('button', { name: 'Entregar todo' }).click();
+    await expect(quantities.nth(0)).toHaveValue('3');
+    await expect(quantities.nth(1)).toHaveValue('2');
+    await expect(remaining.nth(0)).toHaveText('✓ Completo');
+    await expect(remaining.nth(1)).toHaveText('✓ Completo');
+    await expect(summary).toHaveText('Entregando 5 de 5 unidades · Retiro total');
+
+    await modal.getByRole('button', { name: 'Poner en 0' }).click();
+    await expect(quantities.nth(0)).toHaveValue('0');
+    await expect(quantities.nth(1)).toHaveValue('0');
+    await expect(summary).toHaveText('Indique al menos 1 unidad para confirmar el retiro');
+    await expect(modal.getByRole('button', { name: 'Confirmar Retiro' })).toBeDisabled();
+
+    await modal.getByRole('button', { name: 'Máx' }).first().click();
+    await expect(quantities.nth(0)).toHaveValue('3');
+    await expect(remaining.nth(0)).toHaveText('✓ Completo');
+    await expect(remaining.nth(1)).toHaveText('2 pend.');
+    await expect(summary).toHaveText('Entregando 3 de 5 unidades · Retiro parcial');
+
+    const notes = modal.locator('textarea');
+    await notes.fill('x'.repeat(301));
+    await expect(notes).toHaveValue('x'.repeat(300));
+    await expect(modal.locator('.ppd-notes-count')).toHaveText('300 / 300');
+
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(modal).toBeHidden();
   });
 });

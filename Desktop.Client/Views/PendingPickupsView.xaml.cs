@@ -58,11 +58,11 @@ public partial class PendingPickupsView : UserControl
 
     private void PickupsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (sender is DataGrid grid && grid.Columns.Count >= 7)
+        if (sender is DataGrid grid && grid.Columns.Count >= 5)
         {
             // Keep CLIENTE column filling available width without horizontal scrollbars.
-            grid.Columns[2].Width = new DataGridLength(
-                Math.Max(220d, e.NewSize.Width - 135d - 140d - 155d - 150d - 130d - 90d - 12d),
+            grid.Columns[1].Width = new DataGridLength(
+                Math.Max(220d, e.NewSize.Width - 160d - 155d - 130d - 90d - 12d),
                 DataGridLengthUnitType.Pixel);
         }
     }

@@ -315,7 +315,7 @@ export default function CreditReceivablesPaidSection({
               <th className="is-center">ABONOS</th>
               <th className="is-right">TOTAL SALDADO</th>
               <th className="is-center">ESTADO</th>
-              <th className="is-right">ACCIONES</th>
+              <th className="is-right" />
             </tr>
           </thead>
           <tbody>
@@ -386,7 +386,7 @@ export default function CreditReceivablesPaidSection({
               <th>MÉTODO / REF.</th>
               <th className="is-right">MONTO COBRADO</th>
               {isDual && <th className="is-right">ACREDITADO</th>}
-              <th className="is-right">ACCIONES</th>
+              <th className="is-right" />
             </tr>
           </thead>
           <tbody>

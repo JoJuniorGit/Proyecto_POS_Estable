@@ -150,6 +150,77 @@ public class CreditCheckoutUxTests
     }
 
     [Fact]
+    public async Task CreditMode_IsAvailableForPendingOrdersInOverrideCheckout()
+    {
+        var sales = PreviewMock();
+        sales.Setup(s => s.GetCreditProfileAsync(7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Profile());
+        var sale = Sale();
+        sale.Status = "OnHold";
+        sale.RemainingBalanceUSD = 200m;
+        var methods = new System.Collections.ObjectModel.ObservableCollection<PaymentMethodDto>
+        {
+            new() { Id = 1, Name = "Efectivo Bs.S", IsCash = false, Currency = "Bs.S" }
+        };
+        var dialog = new Mock<IDialogService>();
+
+        using var vm = new CheckoutViewModel(
+            sale,
+            methods,
+            sales.Object,
+            Rate,
+            Session(),
+            overrideSale: sale,
+            dialogService: dialog.Object);
+
+        await (vm.PendingPreview ?? Task.CompletedTask);
+        Assert.True(vm.CanUseCreditMode);
+
+        vm.IsCreditMode = true;
+        await (vm.PendingCreditProfile ?? Task.CompletedTask);
+
+        Assert.True(vm.IsCreditMode);
+        Assert.True(vm.CanFinalize);
+    }
+
+    [Fact]
+    public async Task CreditMode_WhenPaymentFullyCoversTheSale_SwitchesToCashAutomatically()
+    {
+        var sales = PreviewMock();
+        var dialog = new Mock<IDialogService>();
+        using var vm = await CreateCreditVmAsync(sales, dialog, Profile());
+
+        vm.SelectedMethod = vm.AvailableMethods.First();
+        vm.AmountBsSText = "7300.00";
+        vm.AddPaymentCommand.Execute(null);
+        await (vm.PendingPreview ?? Task.CompletedTask);
+
+        Assert.False(vm.IsCreditMode);
+        Assert.True(vm.CanFinalize);
+        Assert.False(vm.CanUseCreditMode);
+        Assert.Equal("Cobrar y Finalizar", vm.FinalizeSaleButtonLabel);
+    }
+
+    [Fact]
+    public async Task CreditMode_CannotBeSelectedWhenTheSaleIsAlreadyFullyPaid()
+    {
+        var sales = PreviewMock();
+        var dialog = new Mock<IDialogService>();
+        using var vm = await CreateCreditVmAsync(sales, dialog, Profile());
+
+        vm.SelectedMethod = vm.AvailableMethods.First();
+        vm.AmountBsSText = "7300.00";
+        vm.AddPaymentCommand.Execute(null);
+        await (vm.PendingPreview ?? Task.CompletedTask);
+
+        Assert.False(vm.CanUseCreditMode);
+
+        vm.IsCreditMode = true;
+
+        Assert.False(vm.IsCreditMode);
+    }
+
+    [Fact]
     public async Task CreditMode_WithoutRegisteredCustomer_BlocksFinalizeWithExplicitMessage()
     {
         var sales = PreviewMock();

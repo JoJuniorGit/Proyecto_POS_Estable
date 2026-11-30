@@ -331,7 +331,6 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 openReceivables,
                 methods,
                 book.TodayRate,
-                row.BalanceUSD,
                 row.CustomerCedulaOrRif);
 
             var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreditPaymentResultClientDto;

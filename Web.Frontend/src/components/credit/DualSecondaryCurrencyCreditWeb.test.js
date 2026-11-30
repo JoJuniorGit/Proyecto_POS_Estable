@@ -104,7 +104,7 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
     );
   });
 
-  it('2. CreditPaymentModal in Dual USD/COP shows primary USD and the COP projection', () => {
+  it('2. CreditPaymentModal in Dual USD/COP captures in COP and shows the USD projection', () => {
     useProfile(DUAL_USD_COP);
     const html = renderModal(CreditPaymentModal, {
       isOpen: true,
@@ -113,8 +113,8 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
       todayRate: 4000,
     });
 
-    assert.match(html, /Monto del abono \(USD\)/);
-    assert.match(html, /Equivalente COP/);
+    assert.match(html, /Monto del abono \(COP\)/);
+    assert.match(html, /Equivalente USD/);
     assert.match(html, /Tasa del día: 1 USD = 4\.000,00 COP/);
     assert.match(html, /Saldo resultante del cliente/);
   });

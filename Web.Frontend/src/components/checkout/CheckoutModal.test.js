@@ -2,7 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import CheckoutModal from './CheckoutModal.jsx';
+import CheckoutModal, { shouldSwitchCreditToCash } from './CheckoutModal.jsx';
 import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
 import { CartProvider } from '../../context/CartContext';
 import { ExchangeRateProvider } from '../../context/ExchangeRateContext';
@@ -157,5 +157,14 @@ describe('CheckoutModal monetary profile labels [8.211-T4b2b1]', () => {
 
     assert.match(html, /chk-font-total">Bs\.S 315,35/);
     assert.match(html, /Ref: \$ 7,50 USD/);
+  });
+});
+
+describe('checkout credit auto-switch', () => {
+  it('switches credit to cash only when the payment fully covers the sale', () => {
+    assert.strictEqual(shouldSwitchCreditToCash({ isCreditMode: true, isFullLiquidation: true }), true);
+    assert.strictEqual(shouldSwitchCreditToCash({ isCreditMode: true, isFullLiquidation: false }), false);
+    assert.strictEqual(shouldSwitchCreditToCash({ isCreditMode: false, isFullLiquidation: true }), false);
+    assert.strictEqual(shouldSwitchCreditToCash(), false);
   });
 });

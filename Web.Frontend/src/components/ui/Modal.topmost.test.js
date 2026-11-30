@@ -1,0 +1,18 @@
+// Escape debe cerrar solo el modal que está realmente encima (hijo antes que detalle).
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const read = (name) => fs.readFileSync(path.resolve(__dirname, name), 'utf-8');
+
+describe('Modal / ConfirmModal — Escape topmost', () => {
+  it('ambos listeners consultan si su registro es el topmost', () => {
+    for (const source of [read('./Modal.jsx'), read('./ConfirmModal.jsx')]) {
+      assert.match(source, /registrationRef\.current\?\.isTopmost\(\)/);
+      assert.match(source, /if \(registrationRef\.current\?\.isTopmost\(\)\) \{\s*onClose\?\.\(\);/);
+    }
+  });
+});

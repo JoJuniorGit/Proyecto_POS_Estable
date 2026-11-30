@@ -87,6 +87,9 @@ public class PendingOrdersClaimTests : IDisposable
         var sale = CreateSale(10);
         var vm = CreateViewModel(session, sale);
         _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
             .Setup(s => s.CancelSaleAsync(10, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         _dialogServiceMock
@@ -96,8 +99,59 @@ public class PendingOrdersClaimTests : IDisposable
         await vm.EnsureLoadedAsync();
         await vm.AnularPedidoCommand.ExecuteAsync(vm.PendingSales.First());
 
+        _salesServiceMock.Verify(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()), Times.Once);
         _salesServiceMock.Verify(s => s.CancelSaleAsync(10, It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("anulado", vm.SuccessMessage);
+    }
+
+    [Fact]
+    public async Task AnularPedido_WhenClaimRejected_ShowsLockAndDoesNotCancel()
+    {
+        var session = CreateSession(3, UserRole.Manager);
+        var sale = CreateSale(10);
+        var vm = CreateViewModel(session, sale);
+        _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("El pedido está bloqueado por otro usuario."));
+        _dialogServiceMock
+            .Setup(d => d.ShowConfirm("Anular pedido", It.IsAny<string>()))
+            .Returns(true);
+
+        await vm.EnsureLoadedAsync();
+        await vm.AnularPedidoCommand.ExecuteAsync(vm.PendingSales.First());
+
+        _salesServiceMock.Verify(s => s.CancelSaleAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _dialogServiceMock.Verify(
+            d => d.ShowError("Pedido bloqueado", It.Is<string>(m => m.Contains("bloqueado"))),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AnularPedido_WhenCancelFails_ReleasesClaim()
+    {
+        var session = CreateSession(3, UserRole.Manager);
+        var sale = CreateSale(10);
+        var vm = CreateViewModel(session, sale);
+        _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
+            .Setup(s => s.CancelSaleAsync(10, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("El pedido posee abonos acumulados."));
+        _salesServiceMock
+            .Setup(s => s.ReleaseSaleAsync(10, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _dialogServiceMock
+            .Setup(d => d.ShowConfirm("Anular pedido", It.IsAny<string>()))
+            .Returns(true);
+
+        await vm.EnsureLoadedAsync();
+        await vm.AnularPedidoCommand.ExecuteAsync(vm.PendingSales.First());
+
+        _salesServiceMock.Verify(s => s.ReleaseSaleAsync(10, false, It.IsAny<CancellationToken>()), Times.Once);
+        _dialogServiceMock.Verify(
+            d => d.ShowError("Anular pedido", It.Is<string>(m => m.Contains("abonos"))),
+            Times.Once);
     }
     [Fact]
     public async Task LiquidarAbonar_WhenOrderUnclaimed_ClaimsCheckoutOpensModalAndReleases()

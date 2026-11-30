@@ -337,7 +337,10 @@ public partial class WpfDialogService
     public async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync()
         => await ShowCustomerPickerAsync(null);
 
-    public async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId)
+    public System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId)
+        => ShowCustomerPickerAsync(currentCustomerId, owner: null);
+
+    private async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync(int? currentCustomerId, Window? owner)
     {
         if (Application.Current == null) return null;
 
@@ -349,7 +352,16 @@ public partial class WpfDialogService
         Action openDialog = () =>
         {
             var dialog = new CustomerPickerDialog(vm);
-            dialog.Owner = Application.Current.MainWindow;
+            var targetOwner = owner is { IsVisible: true }
+                ? owner
+                : (Application.Current.MainWindow != null && Application.Current.MainWindow.IsVisible
+                    ? Application.Current.MainWindow
+                    : null);
+            if (targetOwner != null)
+            {
+                dialog.Owner = targetOwner;
+            }
+
             if (dialog.ShowDialog() == true)
                 result = dialog.SelectedCustomer;
         };
@@ -358,6 +370,49 @@ public partial class WpfDialogService
         else Application.Current.Dispatcher.Invoke(openDialog);
 
         return result;
+    }
+
+    /// <summary>
+    /// Confirmación previa al hold: muestra cliente y total, permite cambiar el cliente con el
+    /// selector existente y solo devuelve un cliente real cuando el operador confirma.
+    /// </summary>
+    public System.Threading.Tasks.Task<CustomerDto?> ShowHoldSaleDialogAsync(
+        CustomerDto? currentCustomer,
+        decimal totalLocal,
+        decimal totalPrimary)
+    {
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.FromResult<CustomerDto?>(null);
+        }
+
+        using var _ = TrackModal();
+        Window? holdDialog = null;
+        var viewModel = new ViewModels.HoldSaleDialogViewModel(
+            currentCustomer,
+            totalLocal,
+            totalPrimary,
+            currentCustomerId => ShowCustomerPickerAsync(currentCustomerId, holdDialog));
+
+        CustomerDto? result = null;
+        Action openDialog = () =>
+        {
+            holdDialog = new HoldSaleDialog(viewModel);
+            if (Application.Current.MainWindow != null && Application.Current.MainWindow.IsVisible)
+            {
+                holdDialog.Owner = Application.Current.MainWindow;
+            }
+
+            if (holdDialog.ShowDialog() == true)
+            {
+                result = viewModel.Result;
+            }
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
     }
 
     public async System.Threading.Tasks.Task<(bool success, decimal requestedAmount, decimal commissionAmount, int paymentMethodId, string paymentMethodName, bool isTransfer)?> ShowCashAdvanceRegisterDialogAsync(

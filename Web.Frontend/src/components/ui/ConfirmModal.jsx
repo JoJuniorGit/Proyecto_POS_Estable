@@ -22,16 +22,33 @@ export default function ConfirmModal({
   icon = null,
 }) {
   const modalRef = useRef(null);
+  const registrationRef = useRef(null);
   const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const registration = registerOpenModal();
+    registrationRef.current = registration;
+    return () => {
+      registrationRef.current = null;
+      registration();
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
-        onClose?.();
+        if (registrationRef.current?.isTopmost()) {
+          onClose?.();
+        }
         return;
       }
+
+      // Solo el modal que está encima captura foco y atajos.
+      if (!registrationRef.current?.isTopmost()) return;
 
       if (e.key === 'Tab' && modalRef.current) {
         const focusableElements = modalRef.current.querySelectorAll(
@@ -69,11 +86,6 @@ export default function ConfirmModal({
       clearTimeout(timer);
     };
   }, [isOpen, onClose]);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    return registerOpenModal();
-  }, [isOpen]);
 
   if (!isOpen) return null;
 

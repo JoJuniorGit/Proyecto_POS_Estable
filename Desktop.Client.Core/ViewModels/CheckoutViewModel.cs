@@ -261,7 +261,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
     }
 
-    public bool CanUseCreditMode => !IsOverrideMode;
+    // Los pedidos guardados (override) también pueden cerrarse como crédito total o mixto;
+    // el backend ya acepta OnHold en CompleteCreditSaleAsync.
+    public bool CanUseCreditMode => !IsFullLiquidation;
 
     private CreditProfileClientDto? _creditProfile;
     public CreditProfileClientDto? CreditProfile
@@ -444,6 +446,14 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     private void OnIsCreditModeChanged(bool value)
     {
+        // Si el cobro ya cubre el 100%, la operación es contado: no se permite registrarla
+        // como crédito ni siquiera seleccionando el modo manualmente.
+        if (value && IsFullLiquidation)
+        {
+            IsCreditMode = false;
+            return;
+        }
+
         if (value)
         {
             IsPendingPickup = false;
@@ -718,6 +728,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _previewFailed = true;
         }
 
+        // Regla de negocio: si el pago cubrió el total del pedido, el modo Crédito se corrige a
+        // Contado automáticamente antes de notificar el nuevo estado a la vista.
+        if (IsCreditMode && IsPreviewFresh && _preview?.IsFullyPaid == true)
+        {
+            IsCreditMode = false;
+        }
+
         NotifyPreviewDependentProperties();
     }
 
@@ -726,6 +743,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(IsPreviewFresh));
         OnPropertyChanged(nameof(IsFullLiquidation));
         OnPropertyChanged(nameof(IsCustodyAllowed));
+        OnPropertyChanged(nameof(CanUseCreditMode));
         OnPropertyChanged(nameof(CanFinalize));
         OnPropertyChanged(nameof(RoundingAdjustment));
         OnPropertyChanged(nameof(TotalAmountLocal));

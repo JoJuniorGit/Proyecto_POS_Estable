@@ -81,6 +81,17 @@ export function computeCheckoutGate({
 }
 
 /**
+ * Regla de negocio: si el pago ya cubre el 100% del pedido, la operación es Contado aunque el
+ * operador haya seleccionado Crédito por error. El modo Crédito solo aplica cuando queda un
+ * remanente por financiar.
+ * @param {{ isCreditMode?: boolean, isFullLiquidation?: boolean }} input
+ * @returns {boolean}
+ */
+export function shouldSwitchCreditToCash({ isCreditMode = false, isFullLiquidation = false } = {}) {
+  return Boolean(isCreditMode) && Boolean(isFullLiquidation);
+}
+
+/**
  * 8.186-T4 (S2/S3): USD EFECTIVO del TOTAL exhibido ("Ref: $") — server-first y sin matemática
  * de política en JS. Prioridad: 1) `effectiveTotalUSD` del preview fresco (misma firma que la
  * petición vigente; T3 garantiza la identidad con el TotalBsS devuelto); 2) `effectiveTotalUSD`
@@ -162,6 +173,105 @@ export function resolveCheckoutCreditView({
   };
 }
 
+/**
+ * Paridad visual con el card de crédito del CheckoutDialog WPF: encabezado con el cliente y la
+ * acción para cambiarlo, y cuatro métricas en una sola fila. Todos los importes y el estado
+ * llegan resueltos desde el servidor/perfil; este componente solo los presenta.
+ */
+export function CheckoutCreditPanel({
+  customerName,
+  creditProfile,
+  creditView,
+  isCreditProfileLoading,
+  isDual,
+  formatPrimary,
+  formatSecondary,
+  onChangeCustomer,
+  disabled = false,
+  hasValidPayments = false,
+}) {
+  const hasProfile = creditProfile != null;
+  const showFullCreditNote = !hasValidPayments
+    && !isCreditProfileLoading
+    && !creditView.overLimitMessage
+    && !creditView.profileBlockMessage;
+
+  return (
+    <section className="credit-checkout-panel" aria-label="Crédito del cliente">
+      <div className="credit-checkout-head">
+        <div className="credit-checkout-customer">
+          <Wallet size={17} aria-hidden="true" />
+          <span className="credit-checkout-customer-name" title={customerName}>{customerName}</span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm credit-checkout-change-btn"
+          onClick={onChangeCustomer}
+          disabled={disabled}
+        >
+          Cambiar cliente
+        </button>
+      </div>
+
+      <dl className="credit-checkout-stats">
+        <div className="credit-checkout-stat">
+          <dt className="credit-checkout-stat-label">CRÉDITO DISPONIBLE</dt>
+          <dd className="credit-checkout-stat-value credit-checkout-stat-value--available">
+            {hasProfile ? formatPrimary(creditProfile.availableCreditUSD) : '—'}
+          </dd>
+        </div>
+        <div className="credit-checkout-stat">
+          <dt className="credit-checkout-stat-label">MONTO FINANCIADO</dt>
+          <dd className="credit-checkout-stat-value" data-testid="credit-financed-usd">
+            {formatPrimary(creditView.financedUSD)}
+          </dd>
+          {isDual && (
+            <dd className="credit-checkout-stat-sub">{formatSecondary(creditView.financedBsS)}</dd>
+          )}
+        </div>
+        <div className="credit-checkout-stat">
+          <dt className="credit-checkout-stat-label">VENCIMIENTO</dt>
+          <dd className="credit-checkout-stat-value" data-testid="credit-due-date">
+            {formatDueDateDisplay(creditView.dueDate)}
+          </dd>
+        </div>
+        <div className="credit-checkout-stat">
+          <dt className="credit-checkout-stat-label">ESTADO CREDITICIO</dt>
+          <dd className="credit-checkout-stat-status">
+            {hasProfile ? creditStatusLabel(creditProfile.creditStatus) : '—'}
+          </dd>
+        </div>
+      </dl>
+
+      {hasProfile && (
+        <p className="credit-checkout-terms">
+          Plazo / gracia: {creditProfile.paymentTermDays} días / {creditProfile.creditGraceDays} días
+        </p>
+      )}
+
+      {isCreditProfileLoading && (
+        <p className="credit-checkout-loading">Consultando perfil crediticio...</p>
+      )}
+
+      {creditView.overLimitMessage && (
+        <div className="alert alert-warning chk-alert-note credit-checkout-alert" role="alert">
+          <AlertTriangle size={16} /> {creditView.overLimitMessage}
+        </div>
+      )}
+      {!isCreditProfileLoading && !creditView.overLimitMessage && creditView.profileBlockMessage && (
+        <div className="alert alert-warning chk-alert-note credit-checkout-alert" role="status">
+          {creditView.profileBlockMessage}
+        </div>
+      )}
+      {showFullCreditNote && (
+        <p className="credit-checkout-note">
+          Crédito total: se financia el 100% de la venta. Cargue un pago inicial para registrar un crédito mixto.
+        </p>
+      )}
+    </section>
+  );
+}
+
 const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuccess, overrideSale = null, onCompleteSale = null }, ref) {
   const { currentSale, totalBsS: cartTotalBsS, totalUSD: cartTotalUSD, effectiveTotalUSD: cartEffectiveTotalUSD, resetCart, updateCustomer } = useCart();
   const { exchangeRate } = useExchangeRate();
@@ -189,6 +299,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const [creditSuccess, setCreditSuccess] = useState(null);
   const [isDownloadingReceipt, setIsDownloadingReceipt] = useState(false);
   const checkoutKeyHolderRef = useRef(null);
+  const customerSelectorRef = useRef(null);
   if (!checkoutKeyHolderRef.current) {
     checkoutKeyHolderRef.current = createCheckoutKeyHolder();
   }
@@ -364,11 +475,21 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     isPendingPickup,
   });
 
-  // T5 (S2/S4): modo Crédito solo en ventas nuevas del POS (las cuentas abiertas no se financian).
-  const isCreditMode = paymentMode === 'credit' && !overrideSale;
+  // T5 (S2/S4): el crédito también aplica al cierre de pedidos guardados; el backend acepta
+  // OnHold en CompleteCreditSaleAsync y financia el remanente del pedido.
+  const isCreditMode = paymentMode === 'credit';
+  // Un pago completo convierte la operación a Contado de inmediato, incluso antes de que el
+  // efecto sincronice el segmented control.
+  const effectiveCreditMode = isCreditMode && !isFullLiquidation;
+
+  useEffect(() => {
+    if (shouldSwitchCreditToCash({ isCreditMode, isFullLiquidation })) {
+      setPaymentMode('cash');
+    }
+  }, [isCreditMode, isFullLiquidation]);
 
   const creditView = resolveCheckoutCreditView({
-    isCreditMode,
+    isCreditMode: effectiveCreditMode,
     hasRegisteredCustomer,
     isCreditProfileLoading,
     creditProfileError,
@@ -382,7 +503,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   // T5 (S1/S4): perfil crediticio del cliente registrado cuando se activa el modo Crédito.
   // El disponible, la mora y la utilización son cálculos del servidor: acá solo se consumen.
   useEffect(() => {
-    if (!isOpen || !isCreditMode || creditSuccess || !activeSale?.customerId || isDefaultCust) {
+    if (!isOpen || !effectiveCreditMode || creditSuccess || !activeSale?.customerId || isDefaultCust) {
       setCreditProfile(null);
       setCreditProfileError(null);
       setIsCreditProfileLoading(false);
@@ -409,9 +530,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       });
 
     return () => { cancelled = true; };
-  }, [isOpen, isCreditMode, creditSuccess, activeSale?.customerId, isDefaultCust]);
+  }, [isOpen, effectiveCreditMode, creditSuccess, activeSale?.customerId, isDefaultCust]);
 
-  const effectiveIsPendingPickup = isCreditMode ? false : (isPendingPickup && isCustodyAllowed);
+  const effectiveIsPendingPickup = effectiveCreditMode ? false : (isPendingPickup && isCustodyAllowed);
 
   const handleSelectCustomer = async (cust) => {
     if (!cust?.id) return;
@@ -425,11 +546,11 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // T5 (S1/S4): escritura administrativa del perfil desde la búsqueda de clientes del POS no
   // aplica acá: el modo Crédito solo lee el perfil y bloquea la venta si no es elegible.
-  const pendingPickupError = (!isCreditMode && isPendingPickup && isDefaultCust)
+  const pendingPickupError = (!effectiveCreditMode && isPendingPickup && isDefaultCust)
     ? 'Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Use el selector de la parte superior.'
     : null;
 
-  const noPaymentsNotice = isCreditMode
+  const noPaymentsNotice = effectiveCreditMode
     ? (previewFailed
         ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
         : null)
@@ -526,9 +647,15 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const handleFinalizeSale = async () => {
-    if (isCreditMode) {
+    if (effectiveCreditMode) {
       await handleFinalizeCreditSale();
       return;
+    }
+
+    // Si el preview ya confirmó el 100% del pedido, la venta se cierra por el camino de contado
+    // aunque el segmented control todavía marque Crédito en este render.
+    if (isCreditMode) {
+      setPaymentMode('cash');
     }
 
     if (!activeSale?.id || !canFinalize || !hasValidPayments) {
@@ -604,7 +731,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const finalizeDisabled = isProcessing
-    || (isCreditMode
+    || (effectiveCreditMode
       ? !creditView.canFinalize
       : (!canFinalize || (isPendingPickup && isDefaultCust)));
 
@@ -682,6 +809,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         maxWidth="560px"
       >
       <CustomerSelectorCard
+        ref={customerSelectorRef}
         currentCustomer={activeSale?.customer || (activeSale?.customerName ? { id: activeSale.customerId, name: activeSale.customerName, cedulaOrRif: activeSale.customerCedula } : null)}
         isPendingPickup={effectiveIsPendingPickup}
         onSelectCustomer={handleSelectCustomer}
@@ -689,31 +817,29 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         readOnly={!!overrideSale}
       />
 
-      {/* T5 (S2): modalidad de cobro — las cuentas abiertas (overrideSale) siguen siendo contado/abono. */}
-      {!overrideSale && (
-        <div className="checkout-section">
-          <div className="checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
-            <button
-              type="button"
-              className={`btn ${paymentMode === 'cash' ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setPaymentMode('cash')}
-              disabled={isProcessing}
-              aria-pressed={paymentMode === 'cash'}
-            >
-              Contado
-            </button>
-            <button
-              type="button"
-              className={`btn ${paymentMode === 'credit' ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setPaymentMode('credit')}
-              disabled={isProcessing}
-              aria-pressed={paymentMode === 'credit'}
-            >
-              <Wallet size={16} /> Crédito (CxC)
-            </button>
-          </div>
+      {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
+      <div className="checkout-section">
+        <div className="checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
+          <button
+            type="button"
+            className={`btn ${!effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setPaymentMode('cash')}
+            disabled={isProcessing}
+            aria-pressed={!effectiveCreditMode}
+          >
+            Contado
+          </button>
+          <button
+            type="button"
+            className={`btn ${effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => setPaymentMode('credit')}
+            disabled={isProcessing || isFullLiquidation}
+            aria-pressed={effectiveCreditMode}
+          >
+            <Wallet size={16} /> Crédito (CxC)
+          </button>
         </div>
-      )}
+      </div>
 
       <div className="checkout-summary-box">
         <div className="checkout-summary-row">
@@ -747,57 +873,19 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         </div>
       </div>
 
-      {isCreditMode && (
-        <div className="checkout-section credit-checkout-panel">
-          <h4 className="credit-checkout-title">
-            <Wallet size={16} /> Crédito del cliente
-          </h4>
-          <dl className="credit-detail-grid">
-            <div className="credit-detail-row">
-              <dt>Cliente:</dt>
-              <dd>{hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}</dd>
-            </div>
-            <div className="credit-detail-row">
-              <dt>Estado:</dt>
-              <dd>{creditProfile ? creditStatusLabel(creditProfile.creditStatus) : (isCreditProfileLoading ? 'Consultando...' : '—')}</dd>
-            </div>
-            <div className="credit-detail-row">
-              <dt>Crédito disponible:</dt>
-              <dd>{creditProfile ? formatPrimary(creditProfile.availableCreditUSD) : '—'}</dd>
-            </div>
-            <div className="credit-detail-row">
-              <dt>Monto a financiar:</dt>
-              <dd>
-                <strong data-testid="credit-financed-usd">{formatPrimary(creditView.financedUSD)}</strong>
-                {isDual && <span className="text-muted"> ({formatSecondary(creditView.financedBsS)})</span>}
-              </dd>
-            </div>
-            <div className="credit-detail-row">
-              <dt>Vencimiento estimado:</dt>
-              <dd data-testid="credit-due-date">{formatDueDateDisplay(creditView.dueDate)}</dd>
-            </div>
-            <div className="credit-detail-row">
-              <dt>Plazo / gracia:</dt>
-              <dd>{creditProfile ? `${creditProfile.paymentTermDays} días / ${creditProfile.creditGraceDays} días` : '—'}</dd>
-            </div>
-          </dl>
-
-          {creditView.overLimitMessage && (
-            <div className="alert alert-danger mt-2 chk-alert-note" role="alert">
-              <AlertTriangle size={16} /> {creditView.overLimitMessage}
-            </div>
-          )}
-          {!creditView.overLimitMessage && creditView.profileBlockMessage && (
-            <div className="alert alert-warning mt-2 chk-alert-note" role="status">
-              {creditView.profileBlockMessage}
-            </div>
-          )}
-          {!hasValidPayments && !creditView.overLimitMessage && !creditView.profileBlockMessage && (
-            <div className="text-xs text-muted mt-2 chk-info-note">
-              Crédito total: se financia el 100% de la venta. Cargue un pago inicial para registrar un crédito mixto.
-            </div>
-          )}
-        </div>
+      {effectiveCreditMode && (
+        <CheckoutCreditPanel
+          customerName={hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}
+          creditProfile={creditProfile}
+          creditView={creditView}
+          isCreditProfileLoading={isCreditProfileLoading}
+          isDual={isDual}
+          formatPrimary={formatPrimary}
+          formatSecondary={formatSecondary}
+          onChangeCustomer={() => customerSelectorRef.current?.openPicker()}
+          disabled={isProcessing}
+          hasValidPayments={hasValidPayments}
+        />
       )}
 
       <div className="checkout-section">
@@ -813,7 +901,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
       </div>
 
-      {!isCreditMode && (
+      {!effectiveCreditMode && (
       <div className="checkout-section mt-3">
         <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${(!isFullLiquidation || isDefaultCust) ? ' chk-pickup-box--disabled' : ''}`}
         >
@@ -868,7 +956,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             </>
           ) : (
             <>
-              {isCreditMode ? (
+              {effectiveCreditMode ? (
                 <>
                   <Wallet size={20} /> Registrar Venta a Crédito
                 </>

@@ -943,7 +943,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="ACCIONES" MinWidth="140" Width="SizeToCells"
+                        <DataGridTemplateColumn Header="" MinWidth="140" Width="SizeToCells"
                                                 HeaderStyle="{StaticResource CxcRightColumnHeaderStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>

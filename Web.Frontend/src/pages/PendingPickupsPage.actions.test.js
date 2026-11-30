@@ -26,6 +26,16 @@ describe('Retiros Pendientes — single row action and detail actions', () => {
     );
   });
 
+  it('renders only the purchase date in the Pedido / Fecha cell', () => {
+    const dateCell = pickupsSource.match(
+      /<span className="ent-cell-meta">[\s\S]*?<\/span>/
+    )?.[0] ?? '';
+
+    assert.match(dateCell, /formatPickupDate\(pickup\.date\)/);
+    assert.doesNotMatch(dateCell, /formatPickupTime\(pickup\.date\)/);
+    assert.doesNotMatch(dateCell, /getCustodyAgeLabel/);
+  });
+
   it('wires every custody action from the detail modal footer', () => {
     assert.match(pickupsSource, /footerActions=/);
     assert.match(pickupsSource, /Retiro Completo \(100%\)/);

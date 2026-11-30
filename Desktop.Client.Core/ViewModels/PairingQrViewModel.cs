@@ -45,8 +45,8 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
     private bool _useHttps = true;
 
     public string HttpsStatusText => UseHttps
-        ? $"HTTPS activo (puerto {HttpsPort}); las conexiones remotas usan canal cifrado."
-        : "HTTPS no disponible; se deshabilitó el QR remoto por seguridad.";
+        ? $"HTTPS activo · Canal cifrado (puerto {HttpsPort})"
+        : "HTTPS no disponible · QR remoto deshabilitado";
 
     [ObservableProperty]
     private string _fullUrl = "https://127.0.0.1:5001";
@@ -219,7 +219,7 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
         var token = _copyIpCts.Token;
         try
         {
-            await Task.Delay(2000, token);
+            await Task.Delay(1800, token);
         }
         catch (OperationCanceledException)
         {
@@ -244,7 +244,7 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
         var token = _copyUrlCts.Token;
         try
         {
-            await Task.Delay(2000, token);
+            await Task.Delay(1800, token);
         }
         catch (OperationCanceledException)
         {

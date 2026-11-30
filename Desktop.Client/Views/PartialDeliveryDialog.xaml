@@ -6,6 +6,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
+        xmlns:conv="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:PartialDeliveryDialogViewModel}"
         d:DesignHeight="620"
@@ -34,6 +35,7 @@
             </ResourceDictionary.MergedDictionaries>
 
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+            <conv:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
 
             <DropShadowEffect x:Key="ModalShadow"
                               Color="#0F172A"
@@ -128,7 +130,7 @@
                 <Setter Property="Height" Value="28"/>
                 <Setter Property="Padding" Value="10,0"/>
                 <Setter Property="Background" Value="#F8FAFC"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="Foreground" Value="#475569"/>
                 <Setter Property="FontSize" Value="12"/>
@@ -169,7 +171,7 @@
                 <Setter Property="Height" Value="30"/>
                 <Setter Property="Padding" Value="8,0"/>
                 <Setter Property="Background" Value="#F8FAFC"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="Foreground" Value="#475569"/>
                 <Setter Property="FontSize" Value="11"/>
@@ -231,18 +233,18 @@
                 <Style.Triggers>
                     <Trigger Property="IsKeyboardFocusWithin" Value="True">
                         <Setter Property="BorderBrush" Value="#6D28D9"/>
-                        <Setter Property="BorderThickness" Value="1.5"/>
+                        <Setter Property="BorderThickness" Value="2"/>
                     </Trigger>
                     <DataTrigger Binding="{Binding IsValid}" Value="False">
                         <Setter Property="BorderBrush" Value="#DC2626"/>
-                        <Setter Property="BorderThickness" Value="1.5"/>
+                        <Setter Property="BorderThickness" Value="2"/>
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
 
             <Style x:Key="NotesFrameStyle" TargetType="Border">
                 <Setter Property="Background" Value="#F8FAFC"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="8"/>
                 <Setter Property="MinHeight" Value="68"/>
@@ -259,8 +261,8 @@
 
             <Style x:Key="TableHeaderTextStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="11"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Foreground" Value="#1E293B"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
             </Style>
 
@@ -322,18 +324,21 @@
                                            Foreground="#64748B"
                                            Margin="0,3,0,0"
                                            TextTrimming="CharacterEllipsis"/>
-                                <Border Background="#FFFFFF"
-                                        BorderBrush="#E2E8F0"
+                                <Border Height="24"
+                                        Background="#FFFFFF"
+                                        BorderBrush="#CBD5E1"
                                         BorderThickness="1"
-                                        CornerRadius="999"
-                                        Padding="10,3"
+                                        CornerRadius="12"
+                                        Padding="10,0"
                                         Margin="0,6,0,0"
                                         MaxWidth="480"
                                         HorizontalAlignment="Left"
                                         Visibility="{Binding HasInvoiceContext, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="{Binding InvoiceContextLabel}"
-                                               FontSize="11.5"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
                                                Foreground="#334155"
+                                               VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
                                 </Border>
                             </StackPanel>
@@ -403,9 +408,9 @@
                             </Grid.RowDefinitions>
 
                             <Border Grid.Row="0"
-                                    Background="#F8FAFC"
-                                    BorderBrush="#E2E8F0"
-                                    BorderThickness="0,0,0,1">
+                                    Background="#F1F5F9"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="0,0,0,1.5">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" MinWidth="240"/>
@@ -501,8 +506,12 @@
                                                                          IsEnabled="{Binding CanDeliver}"
                                                                          AutomationProperties.AutomationId="PartialDelivery_QuantityInput"
                                                                          TextAlignment="Right"
+                                                                         VerticalContentAlignment="Center"
                                                                          BorderThickness="0"
                                                                          Background="Transparent"
+                                                                         FocusVisualStyle="{x:Null}"
+                                                                         materialDesign:TextFieldAssist.DecorationVisibility="Collapsed"
+                                                                         materialDesign:TextFieldAssist.UnderlineBrush="Transparent"
                                                                          Padding="8,0"
                                                                          FontSize="13"
                                                                          FontWeight="SemiBold"
@@ -595,10 +604,11 @@
                                          FontSize="13"
                                          Foreground="#0F172A"
                                          CaretBrush="#6D28D9"
+                                         materialDesign:TextFieldAssist.CharacterCounterVisibility="Collapsed"
                                          AutomationProperties.AutomationId="PartialDelivery_NotesInput"/>
                                 <TextBlock Text="Ej. Retira un tercero autorizado, entrega parcial en empaque..."
                                            FontSize="12.5"
-                                           Foreground="#94A3B8"
+                                           Foreground="#475569"
                                            TextWrapping="Wrap"
                                            Margin="12,10,12,10"
                                            IsHitTestVisible="False">
@@ -654,10 +664,11 @@
                             <Button Content="Cancelar"
                                     Style="{StaticResource ModalSecondaryButtonStyle}"
                                     Margin="0,0,10,0"
+                                    BorderBrush="#94A3B8"
                                     IsCancel="True"
                                     Click="CancelButton_Click"
                                     AutomationProperties.AutomationId="PartialDelivery_CancelButton"/>
-                            <Button Content="Confirmar retiro"
+                            <Button Content="Confirmar Retiro"
                                     Style="{StaticResource ModalPrimaryButtonStyle}"
                                     IsEnabled="{Binding CanConfirm}"
                                     Click="ConfirmButton_Click"

@@ -1,5 +1,7 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
+import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
+import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 
 /**
  * 8.187-T5 (Paso 11/12, F4, S1-S7): lógica pura del crédito CxC en el POS web.
@@ -249,9 +251,119 @@ export function formatDateVe(value) {
 }
 
 /**
- * Validación de forma del abono (mismas reglas/textos del modal WPF): monto > 0, método con
- * referencia cuando aplica y tope contra el saldo abierto (FIFO) o las facturas seleccionadas
- * (imputación explícita), con la tolerancia de polvo de 0.005 USD del servidor.
+ * Normaliza el nombre de un método de pago para comparar sin acentos, mayúsculas ni puntuación.
+ * @param {unknown} name
+ * @returns {string}
+ */
+export function normalizeCreditPaymentMethodName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Regla del abono CxC: el comprobante sólo es obligatorio para transferencia o Pago Móvil.
+ * El flag genérico `requiresReference` sigue gobernando otros flujos (checkout); acá se ignora
+ * para no exigir referencia en tarjeta.
+ * @param {{ name?: string } | null | undefined} method
+ * @returns {boolean}
+ */
+export function requiresCreditPaymentReference(method) {
+  const normalized = normalizeCreditPaymentMethodName(method?.name);
+  return normalized.includes('transferencia') || normalized.includes('pago movil');
+}
+
+function roundPayment(value, decimals = 2) {
+  const numeric = Number(value) || 0;
+  const factor = 10 ** decimals;
+  return Math.round((numeric + Number.EPSILON) * factor) / factor;
+}
+
+/**
+ * Moneda de captura del abono: la local del perfil, salvo que el método opere en USD.
+ * En Dual la local es la secundaria; en Single es la primaria. Sin tasa para una local
+ * distinta de USD se cae a USD porque no hay conversión posible.
+ * @param {{ method?: object | null, profile?: object, todayRate?: number }} input
+ * @returns {'USD' | string}
+ */
+export function resolveCreditPaymentInputCurrency({ method = null, profile = {}, todayRate = 0 } = {}) {
+  if (normalizeCurrencyCode(method?.currency) === 'USD') {
+    return 'USD';
+  }
+
+  const localCode = normalizeCurrencyCode(resolveLocalCurrencyProfile(profile)?.code);
+  if (!localCode || localCode === 'USD') {
+    return 'USD';
+  }
+
+  return Number(todayRate) > 0 ? localCode : 'USD';
+}
+
+/**
+ * Convierte el monto capturado a USD para el contrato del servidor. Si el monto local coincide
+ * con el saldo debido (tolerancia 0.005 USD del servidor), devuelve el saldo exacto para liquidar
+ * sin residuo de redondeo — misma regla del modal WPF.
+ * @param {number|string} amount
+ * @param {string} currencyCode
+ * @param {number} todayRate
+ * @param {number|null} dueUSD
+ * @returns {number}
+ */
+export function creditPaymentAmountToUsd(amount, currencyCode, todayRate, dueUSD = null) {
+  const raw = Number(amount) || 0;
+  if (raw <= 0) {
+    return 0;
+  }
+
+  const code = normalizeCurrencyCode(currencyCode) || 'USD';
+  const due = Number(dueUSD);
+  const hasDue = Number.isFinite(due) && due > 0;
+
+  if (code === 'USD') {
+    const value = roundPayment(raw, 4);
+    return hasDue && Math.abs(value - due) <= 0.005 ? due : value;
+  }
+
+  const rate = Number(todayRate) || 0;
+  if (rate <= 0) {
+    return 0;
+  }
+
+  if (hasDue && Math.abs(roundPayment(raw, 2) - roundPayment(due * rate, 2)) <= 0.005) {
+    return due;
+  }
+
+  return roundPayment(raw / rate, 2);
+}
+
+/**
+ * Convierte un monto USD a la moneda de captura para mostrarlo en el input (2dp, espejo WPF).
+ * @param {number} amountUsd
+ * @param {string} currencyCode
+ * @param {number} todayRate
+ * @returns {number}
+ */
+export function creditPaymentAmountFromUsd(amountUsd, currencyCode, todayRate) {
+  const raw = Number(amountUsd) || 0;
+  if (raw <= 0) {
+    return 0;
+  }
+
+  if ((normalizeCurrencyCode(currencyCode) || 'USD') === 'USD') {
+    return roundPayment(raw, 2);
+  }
+
+  const rate = Number(todayRate) || 0;
+  return rate > 0 ? roundPayment(raw * rate, 2) : 0;
+}
+
+/**
+ * Validación de forma del abono (mismas reglas/textos del modal WPF): monto > 0, comprobante
+ * sólo para transferencia/Pago Móvil y tope contra el saldo abierto (FIFO) o las facturas
+ * seleccionadas (imputación explícita), con la tolerancia de polvo de 0.005 USD del servidor.
  * @returns {string|null} mensaje de bloqueo o null cuando es válido.
  */
 export function validateCreditPaymentInput({
@@ -272,7 +384,7 @@ export function validateCreditPaymentInput({
     return 'Seleccione el método de pago del abono.';
   }
   const ref = typeof reference === 'string' ? reference.trim() : '';
-  if (method.requiresReference && ref.length === 0) {
+  if (requiresCreditPaymentReference(method) && ref.length === 0) {
     return 'El método de pago seleccionado exige número de referencia.';
   }
 

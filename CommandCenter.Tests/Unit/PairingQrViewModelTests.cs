@@ -25,6 +25,7 @@ public class PairingQrViewModelTests
         Assert.Equal(5001, vm.ActivePort);
         Assert.Equal("https://127.0.0.1:5001", vm.FullUrl);
         Assert.Equal("https://127.0.0.1:5001/?paired=true", vm.QrPayload);
+        Assert.Equal("HTTPS activo · Canal cifrado (puerto 5001)", vm.HttpsStatusText);
         Assert.False(vm.IsIpCopied);
         Assert.False(vm.IsUrlCopied);
     }
@@ -40,7 +41,7 @@ public class PairingQrViewModelTests
         Assert.Equal(5000, vm.ActivePort);
         Assert.Equal(string.Empty, vm.FullUrl);
         Assert.Equal(string.Empty, vm.QrPayload);
-        Assert.Contains("deshabilitó el QR remoto", vm.HttpsStatusText);
+        Assert.Equal("HTTPS no disponible · QR remoto deshabilitado", vm.HttpsStatusText);
     }
 
     [Fact]

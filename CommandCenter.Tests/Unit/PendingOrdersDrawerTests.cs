@@ -99,10 +99,14 @@ public class PendingOrdersDrawerTests : IDisposable
     }
 
     [Fact]
-    public async Task DetailCheckoutCommand_ClosesDrawerAndRunsExistingCheckoutFlow()
+    public async Task DetailCheckoutCommand_ClosesDrawerOnlyAfterTheOrderLeavesThePendingList()
     {
         var sale = CreateSale(10, DateTime.UtcNow, "Cliente");
         var vm = CreateLoadedViewModel(sale);
+        _salesServiceMock
+            .SetupSequence(s => s.GetPendingSalesPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
+            .ReturnsAsync((new[] { sale }, 1))
+            .ReturnsAsync((Array.Empty<SaleDto>(), 0));
         await vm.EnsureLoadedAsync();
         vm.OpenDetailCommand.Execute(vm.PendingSales[0]);
 
@@ -120,9 +124,74 @@ public class PendingOrdersDrawerTests : IDisposable
 
         Assert.False(vm.IsDetailOpen);
         Assert.Null(vm.DetailModel);
+        Assert.False(vm.IsDetailBusy);
         _salesServiceMock.Verify(s => s.ClaimSaleAsync(10, "Checkout", It.IsAny<CancellationToken>()), Times.Once);
         _dialogServiceMock.Verify(d => d.ShowModalAsync(It.IsAny<object>(), "RootDialog"), Times.Once);
         Assert.Contains("Factura N° 00099", vm.SuccessMessage);
+    }
+
+    [Fact]
+    public async Task DetailCheckoutCommand_WhenCheckoutIsCancelled_KeepsTheDrawerOpen()
+    {
+        var sale = CreateSale(10, DateTime.UtcNow, "Cliente");
+        var vm = CreateLoadedViewModel(sale);
+        await vm.EnsureLoadedAsync();
+        vm.OpenDetailCommand.Execute(vm.PendingSales[0]);
+
+        _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Checkout", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
+            .Setup(s => s.ReleaseSaleAsync(10, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _dialogServiceMock
+            .Setup(d => d.ShowModalAsync(It.IsAny<object>(), It.IsAny<string?>()))
+            .ReturnsAsync((object?)null);
+
+        await vm.DetailCheckoutCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsDetailOpen);
+        Assert.NotNull(vm.DetailModel);
+        Assert.False(vm.IsDetailBusy);
+        _salesServiceMock.Verify(s => s.ReleaseSaleAsync(10, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DetailEditCommand_KeepsTheDrawerOpenAndRefreshesTheProjectedItems()
+    {
+        var sale = CreateSale(10, DateTime.UtcNow, "Cliente");
+        var updated = CreateSale(10, DateTime.UtcNow, "Cliente");
+        updated.Items[0].ProductName = "Producto actualizado";
+        updated.Items[0].SubtotalBsS = 750m;
+        updated.TotalBsS = 750m;
+        var vm = CreateLoadedViewModel(sale);
+        _salesServiceMock
+            .SetupSequence(s => s.GetPendingSalesPagedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
+            .ReturnsAsync((new[] { sale }, 1))
+            .ReturnsAsync((new[] { updated }, 1));
+        await vm.EnsureLoadedAsync();
+        vm.OpenDetailCommand.Execute(vm.PendingSales[0]);
+
+        _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
+            .Setup(s => s.ReleaseSaleAsync(10, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
+            .Setup(s => s.UpdateSaleItemsAsync(10, It.IsAny<IEnumerable<UpdateSaleItemDto>>(), It.IsAny<decimal>()))
+            .Returns(Task.CompletedTask);
+        _dialogServiceMock
+            .Setup(d => d.ShowEditSaleDialogAsync(sale, It.IsAny<decimal>()))
+            .ReturnsAsync((true, new[] { new UpdateSaleItemDto { ProductId = 1, Quantity = 1m, UnitPrice = 10m } }));
+
+        await vm.DetailEditCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsDetailOpen);
+        Assert.NotNull(vm.DetailModel);
+        Assert.False(vm.IsDetailBusy);
+        Assert.Contains(vm.DetailModel!.Items, item => item.ProductName == "Producto actualizado");
+        Assert.Contains("actualizado", vm.SuccessMessage);
     }
 
     [Fact]
@@ -137,6 +206,9 @@ public class PendingOrdersDrawerTests : IDisposable
             .Setup(d => d.ShowConfirm("Anular pedido", It.IsAny<string>()))
             .Returns(true);
         _salesServiceMock
+            .Setup(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        _salesServiceMock
             .Setup(s => s.CancelSaleAsync(10, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
@@ -144,6 +216,7 @@ public class PendingOrdersDrawerTests : IDisposable
 
         Assert.False(vm.IsDetailOpen);
         Assert.Null(vm.DetailModel);
+        _salesServiceMock.Verify(s => s.ClaimSaleAsync(10, "Editing", It.IsAny<CancellationToken>()), Times.Once);
         _salesServiceMock.Verify(s => s.CancelSaleAsync(10, It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("anulado", vm.SuccessMessage);
     }
@@ -164,7 +237,58 @@ public class PendingOrdersDrawerTests : IDisposable
 
         Assert.True(vm.IsDetailOpen);
         Assert.NotNull(vm.DetailModel);
+        _salesServiceMock.Verify(s => s.ClaimSaleAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _salesServiceMock.Verify(s => s.CancelSaleAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DetailCancelCommand_WithExistingPayments_IsDisabledWithClearTooltip()
+    {
+        var sale = CreateSale(10, DateTime.UtcNow, "Cliente");
+        sale.Payments.Add(new Core.DTOs.SalePaymentDto
+        {
+            Id = 1,
+            PaymentMethodId = 1,
+            PaymentMethodName = "Efectivo",
+            Amount = 2m,
+            AmountBsS = 100m
+        });
+        var vm = CreateLoadedViewModel(CreateSession(3, UserRole.Manager), sale);
+        await vm.EnsureLoadedAsync();
+        vm.OpenDetailCommand.Execute(vm.PendingSales[0]);
+
+        Assert.False(vm.CanCancelDetail);
+        Assert.False(vm.DetailCancelCommand.CanExecute(null));
+        Assert.Contains("abonos", vm.DetailCancelToolTip, StringComparison.OrdinalIgnoreCase);
+
+        await vm.DetailCancelCommand.ExecuteAsync(null);
+
+        _dialogServiceMock.Verify(d => d.ShowConfirm("Anular pedido", It.IsAny<string>()), Times.Never);
+        _salesServiceMock.Verify(s => s.CancelSaleAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DetailBusy_DisablesCloseAndFooterActionsForDoubleSubmitProtection()
+    {
+        var sale = CreateSale(10, DateTime.UtcNow, "Cliente");
+        var vm = CreateLoadedViewModel(CreateSession(3, UserRole.Manager), sale);
+        await vm.EnsureLoadedAsync();
+        vm.OpenDetailCommand.Execute(vm.PendingSales[0]);
+
+        vm.IsDetailBusy = true;
+
+        Assert.False(vm.CanCloseDetail);
+        Assert.False(vm.CloseDetailCommand.CanExecute(null));
+        Assert.False(vm.DetailCheckoutCommand.CanExecute(null));
+        Assert.False(vm.DetailEditCommand.CanExecute(null));
+        Assert.False(vm.DetailCancelCommand.CanExecute(null));
+
+        vm.IsDetailBusy = false;
+
+        Assert.True(vm.CanCloseDetail);
+        Assert.True(vm.DetailCheckoutCommand.CanExecute(null));
+        Assert.True(vm.DetailEditCommand.CanExecute(null));
+        Assert.True(vm.DetailCancelCommand.CanExecute(null));
     }
 
     [Fact]

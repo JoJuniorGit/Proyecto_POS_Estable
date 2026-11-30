@@ -374,7 +374,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="ACCIONES" MinWidth="175" Width="SizeToCells"
+                        <DataGridTemplateColumn Header="" MinWidth="175" Width="SizeToCells"
                                                 HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -509,7 +509,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="ACCIONES" Width="95"
+                        <DataGridTemplateColumn Header="" Width="95"
                                                 HeaderStyle="{StaticResource PaidRightColumnHeaderStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
