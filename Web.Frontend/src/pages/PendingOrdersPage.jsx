@@ -79,7 +79,7 @@ export function buildPendingDetailModel(sale, exchangeRate) {
     rateValue: sale.appliedRate || exchangeRate,
     primaryTotal: effectiveTotalUsd(sale),
     localTotal: sale.totalBsS || 0,
-    primaryTotalLabel: 'Total estimado',
+    primaryTotalLabel: 'Total',
   };
 }
 

@@ -91,7 +91,8 @@ describe('OrderDetailModal — Pedidos Guardados', () => {
     const model = buildPendingDetailModel(saleWithContact(), 847.44);
     const html = renderDetail(model);
 
-    assert.match(html, /Total estimado/);
+    assert.match(html, /Total/);
+    assert.doesNotMatch(html, /Total estimado/);
     assert.doesNotMatch(html, /Tasa vigente/);
     assert.doesNotMatch(html, /Total equivalente/);
     assert.doesNotMatch(html, /\$/);

@@ -168,7 +168,7 @@ public static class OrderDetailProjection
             RateFormatted = FormatRate(currentExchangeRate),
             SecondaryTotalLabel = "Total equivalente",
             SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(sale.EffectiveTotalUSD),
-            PrimaryTotalLabel = "Total estimado",
+            PrimaryTotalLabel = "Total",
             PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(sale.TotalBsS)
         };
     }

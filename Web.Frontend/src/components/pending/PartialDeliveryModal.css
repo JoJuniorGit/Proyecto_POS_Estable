@@ -320,7 +320,8 @@
 }
 
 .ppd-table-body {
-  max-height: 280px;
+  /* Five 58px rows need 290px: keep the fifth product fully visible and editable. */
+  max-height: 340px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -728,6 +729,11 @@
 
   .ppd-table-head {
     display: none;
+  }
+
+  .ppd-table-body {
+    max-height: none;
+    overflow: visible;
   }
 
   .ppd-row {
