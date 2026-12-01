@@ -56,6 +56,20 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
   const newTotalEffectiveUsd = accountRate > 0 && newTotalBsS > 0 ? Math.round((newTotalBsS / accountRate) * 100) / 100 : newTotalUSD;
   const newRemainingEffectiveUsd = accountRate > 0 ? Math.round((newRemainingBalanceBsS / accountRate) * 100) / 100 : newRemainingBalanceUSD;
 
+  // Total anterior del pedido: el snapshot persistido antes de esta edición. Si el backend no
+  // envió el total, se reconstruye desde las líneas originales a la tasa anclada de la cuenta.
+  const previousTotalBsS = Number(sale?.totalBsS) > 0
+    ? Number(sale.totalBsS)
+    : Math.round((sale?.items || []).reduce((acc, item) => {
+        const unitBsS = resolveUnitPriceBsS(item.unitPriceBsS, item.unitPrice, accountRate);
+        return acc + ((Number(item.quantity) || 0) * unitBsS);
+      }, 0) * 100) / 100;
+  const previousTotalUsd = Number(sale?.effectiveTotalUSD) > 0
+    ? Number(sale.effectiveTotalUSD)
+    : (accountRate > 0
+        ? Math.round((previousTotalBsS / accountRate) * 100) / 100
+        : Number(sale?.totalUSD) || 0);
+
   const isBelowPaidAmount = newTotalUSD < (totalPaidUSD - 0.01);
 
   return {
@@ -67,6 +81,8 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
     newRemainingBalanceBsS,
     newTotalEffectiveUsd,
     newRemainingEffectiveUsd,
+    previousTotalBsS,
+    previousTotalUsd,
     isBelowPaidAmount,
   };
 }
@@ -201,11 +217,10 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
   const {
     totalPaidUSD,
     newTotalUSD,
-    newTotalBsS,
-    totalPaidBsS,
     newRemainingBalanceBsS,
-    newTotalEffectiveUsd,
     newRemainingEffectiveUsd,
+    previousTotalBsS,
+    previousTotalUsd,
     isBelowPaidAmount,
   } = computeEditSaleSummary({ items, sale, exchangeRate });
 
@@ -354,21 +369,21 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
         </div>
       )}
 
-      {/* Resumen Financiero */}
-      <div 
-        className="border text-sm mb-4 es-summary-box"
-      >
+      {/* Resumen Financiero: moneda local como principal; sin "Ya abonado" */}
+      <div className="border text-sm mb-4 es-summary-box">
         <div className="flex-between mb-1">
-          <span className="text-muted">Nuevo Total:</span>
-                <span className="font-bold"><span className="color-primary font-bold es-total-bs">{formatPrimary(newTotalEffectiveUsd)}</span> {isDual && <span className="text-muted text-xs font-normal">({formatSecondary(newTotalBsS)})</span>}</span>
+          <span className="text-muted">Total anterior:</span>
+          <span className="font-bold">
+            <span className="color-primary font-bold es-total-bs">{formatSecondary(previousTotalBsS)}</span>
+            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(previousTotalUsd)})</span>}
+          </span>
         </div>
         <div className="flex-between mb-1">
-          <span className="text-muted">Total Ya Abonado:</span>
-          <span className="font-bold text-success"><span className="es-total-bs">{formatPrimary(totalPaidUSD)}</span> {isDual && <span className="text-muted text-xs font-normal">({formatSecondary(totalPaidBsS)})</span>}</span>
-        </div>
-        <div className="flex-between mb-1">
-          <span className="text-muted">Nuevo Saldo Restante:</span>
-                  <span className="font-bold text-danger"><span className="es-total-bs">{formatPrimary(newRemainingEffectiveUsd)}</span> {isDual && <span className="text-muted text-xs font-normal">({formatSecondary(newRemainingBalanceBsS)})</span>}</span>
+          <span className="text-muted">Saldo restante:</span>
+          <span className="font-bold text-danger">
+            <span className="es-total-bs">{formatSecondary(newRemainingBalanceBsS)}</span>
+            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(newRemainingEffectiveUsd)})</span>}
+          </span>
         </div>
       </div>
 

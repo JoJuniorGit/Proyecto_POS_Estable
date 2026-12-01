@@ -755,13 +755,11 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="1"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Margin="16,14">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="NUEVO TOTAL" FontSize="11.5" FontWeight="Bold"
+                                <TextBlock Text="TOTAL ANTERIOR" FontSize="11.5" FontWeight="Bold"
                                            Foreground="#475569" VerticalAlignment="Center"/>
                                 <Border Height="22" CornerRadius="11" Padding="9,0"
                                         Margin="8,0,0,0" VerticalAlignment="Center"
@@ -790,10 +788,10 @@
                                     </TextBlock>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="{Binding NewTotalBsS, Converter={StaticResource LocalAmountConverter}}"
+                            <TextBlock Text="{Binding OriginalTotalBsS, Converter={StaticResource LocalAmountConverter}}"
                                        FontSize="19" FontWeight="Bold" Foreground="#0F172A"
                                        Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"/>
-                            <TextBlock Text="{Binding NewTotalUsd, Converter={StaticResource PrimaryAmountConverter}}"
+                            <TextBlock Text="{Binding OriginalTotalUsd, Converter={StaticResource PrimaryAmountConverter}}"
                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
                                        FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
                                        Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
@@ -801,45 +799,7 @@
 
                         <Rectangle Grid.Column="1" Fill="#CBD5E1"/>
 
-                        <StackPanel Grid.Column="2" Margin="16,14">
-                            <TextBlock Text="YA ABONADO" FontSize="11.5" FontWeight="Bold"
-                                       Foreground="#475569"/>
-                            <TextBlock Text="{Binding TotalPaidBsS, Converter={StaticResource LocalAmountConverter}}"
-                                       FontSize="17" Margin="0,4,0,0"
-                                       Typography.NumeralAlignment="Tabular">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#475569"/>
-                                        <Setter Property="FontWeight" Value="SemiBold"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasPaid}" Value="True">
-                                                <Setter Property="Foreground" Value="#15803D"/>
-                                                <Setter Property="FontWeight" Value="Bold"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding TotalPaidUsd, Converter={StaticResource PrimaryAmountConverter}}"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0"
-                                       Typography.NumeralAlignment="Tabular">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#475569"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasPaid}" Value="True">
-                                                <Setter Property="Foreground" Value="#15803D"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-
-                        <Rectangle Grid.Column="3" Fill="#CBD5E1"/>
-
-                        <Border Grid.Column="4" Padding="16,14" Margin="0" CornerRadius="0,11,11,0">
+                        <Border Grid.Column="2" Padding="16,14" Margin="0" CornerRadius="0,11,11,0">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="#F5F3FF"/>

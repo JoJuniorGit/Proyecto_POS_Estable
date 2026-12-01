@@ -33,6 +33,23 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _newTotalText = "$0.00 (Bs.S 0,00)";
 
+    /// <summary>Total persistido del pedido antes de esta edición (snapshot de la venta).</summary>
+    public decimal OriginalTotalBsS => _originalTotalBsS;
+
+    public decimal OriginalTotalUsd
+    {
+        get
+        {
+            if (_sale == null) return 0m;
+            if (_sale.EffectiveTotalUSD > 0m) return _sale.EffectiveTotalUSD;
+
+            decimal rate = _sale.AppliedRate > 0m ? _sale.AppliedRate : _exchangeRate;
+            return rate > 0m
+                ? Core.Helpers.PricingCalculator.ToUSD(_originalTotalBsS, rate)
+                : _sale.TotalUSD;
+        }
+    }
+
     [ObservableProperty]
     private string _totalPaidText = "$0.00";
 
@@ -493,6 +510,8 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         TotalPaidText = CurrencyDisplay.FormatPrimary(_sale.TotalPaidUSD);
         RemainingText = CurrencyDisplay.FormatPrimary(remainingUsd);
 
+        OnPropertyChanged(nameof(OriginalTotalBsS));
+        OnPropertyChanged(nameof(OriginalTotalUsd));
         OnPropertyChanged(nameof(IsOrderEmpty));
         OnPropertyChanged(nameof(CanSave));
         SaveCommand.NotifyCanExecuteChanged();

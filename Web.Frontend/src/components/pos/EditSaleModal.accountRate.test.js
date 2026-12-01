@@ -28,8 +28,22 @@ const sale = {
   id: 42,
   status: 'Pending',
   appliedRate: APPLIED_RATE,
+  totalBsS: 2800,
+  totalUSD: 56,
+  effectiveTotalUSD: 56,
   totalPaidUSD: 20,
   payments: [{ amount: 20, amountBsS: 1000, exchangeRate: APPLIED_RATE }],
+  items: [{
+    id: 1,
+    productId: 10,
+    productName: 'Harina PAN',
+    quantity: 2,
+    unitPrice: 15,
+    unitPriceBsS: 1500,
+    subtotal: 30,
+    subtotalBsS: 3000,
+    isFractional: false,
+  }],
 };
 
 const items = [
@@ -44,7 +58,7 @@ const items = [
 ];
 
 describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () => {
-  it('1. "Total Ya Abonado" usa el Bs.S REAL abonado (1.000), no USD × tasa vigente (1.200)', () => {
+  it('1. El saldo restante usa el Bs.S REAL abonado (1.000), no USD × tasa vigente (1.200)', () => {
     const summary = computeEditSaleSummary({ items, sale, exchangeRate: LIVE_RATE });
 
     assert.strictEqual(summary.totalPaidBsS, 1000);
@@ -52,9 +66,11 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
     assert.notStrictEqual(summary.totalPaidBsS, sale.totalPaidUSD * LIVE_RATE);
   });
 
-  it('2. Las tres filas reconcilian: newTotalBsS == totalPaidBsS + restante', () => {
+  it('2. El cálculo reconcilia y conserva el total anterior del pedido', () => {
     const summary = computeEditSaleSummary({ items, sale, exchangeRate: LIVE_RATE });
 
+    assert.strictEqual(summary.previousTotalBsS, 2800);
+    assert.strictEqual(summary.previousTotalUsd, 56);
     assert.strictEqual(summary.newTotalBsS, 3000);
     assert.strictEqual(summary.newRemainingBalanceBsS, Math.max(0, summary.newTotalBsS - summary.totalPaidBsS));
     assert.strictEqual(summary.newTotalBsS, summary.totalPaidBsS + summary.newRemainingBalanceBsS);
@@ -115,7 +131,7 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
     assert.strictEqual(resolveAccountRate(null, LIVE_RATE), LIVE_RATE);
   });
 
-  it('8. Render: "Total Ya Abonado" muestra Bs.S 1.000,00 ($ 20,00) y nunca Bs.S 1.200,00', () => {
+  it('8. Render: muestra Total anterior y Saldo restante en moneda local, sin "Ya abonado"', () => {
     const html = stripSsrComments(
       renderToString(
         <ExchangeRateProvider>
@@ -130,8 +146,12 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
       )
     );
 
-    assert.match(html, /Bs\.S 1\.000,00/);
-    assert.match(html, /\(\$ 20,00\)/);
+    assert.match(html, /Total anterior:/);
+    assert.match(html, /Saldo restante:/);
+    assert.doesNotMatch(html, /Total Ya Abonado/);
+    assert.match(html, /Bs\.S 2\.800,00/);
+    assert.match(html, /\(\$ 56,00\)/);
+    assert.doesNotMatch(html, /Bs\.S 1\.000,00/);
     assert.doesNotMatch(html, /Bs\.S 1\.200,00/);
   });
 
