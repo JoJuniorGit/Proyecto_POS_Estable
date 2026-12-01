@@ -682,7 +682,7 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="ACCIONES" Width="92" IsReadOnly="True"
+                            <DataGridTemplateColumn Width="92" IsReadOnly="True"
                                                     HeaderStyle="{StaticResource PendingCenterColumnHeaderStyle}">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>

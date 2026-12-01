@@ -312,11 +312,11 @@
   font-weight: 600;
 }
 
-.odm-item-unit {
-  display: block;
-  margin-top: 2px;
+.odm-qty-unit {
+  display: inline-block;
+  margin-left: 4px;
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 600;
   color: var(--ent-text-muted, #64748B);
 }
 

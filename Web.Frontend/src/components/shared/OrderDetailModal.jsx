@@ -194,11 +194,11 @@ export default function OrderDetailModal({
 
                   return (
                     <tr key={item.id ?? `${item.productName}-${idx}`}>
-                      <td className="odm-item-name">
-                        {item.productName}
-                        {item.unitLabel && <span className="odm-item-unit">{item.unitLabel}</span>}
+                      <td className="odm-item-name">{item.productName}</td>
+                      <td className="is-center odm-num">
+                        {formatQuantity(item.quantity)}
+                        {item.unitLabel && <span className="odm-qty-unit">{item.unitLabel}</span>}
                       </td>
-                      <td className="is-center odm-num">{formatQuantity(item.quantity)}</td>
                       {showDeliveryProgress && (
                         <td className="is-center odm-num">{formatQuantity(item.deliveredQuantity ?? 0)}</td>
                       )}
