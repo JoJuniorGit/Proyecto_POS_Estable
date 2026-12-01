@@ -1,4 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+
+export function shouldSyncQuantityFromProps(isFocused, currentQty) {
+  return !isFocused
+    && currentQty !== undefined
+    && currentQty !== null
+    && currentQty !== '';
+}
 
 export default function QuantityInput({ item, value, isFractional: isFractionalProp, onUpdateQty, onChange, className, style }) {
   const isFractional = Boolean(
@@ -11,10 +18,13 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
   const currentQty = item?.quantity !== undefined && item?.quantity !== null ? item.quantity : (value !== undefined && value !== null ? value : '');
   const itemId = item?.id ?? item?.productId ?? 0;
   const [localVal, setLocalVal] = useState(String(currentQty ?? ''));
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
-    // Synchronize local input state when quantity changes externally
-    if (currentQty !== undefined && currentQty !== null && currentQty !== '') {
+    // Mientras el usuario escribe, el valor local es la fuente de verdad. Si el padre
+    // re-renderiza con la cantidad normalizada (p. ej. "1." -> 1), reescribir el input
+    // borra el punto decimal o mueve la selección y no deja continuar tecleando.
+    if (shouldSyncQuantityFromProps(isFocusedRef.current, currentQty)) {
       setLocalVal(String(currentQty));
     }
   }, [currentQty]);
@@ -112,7 +122,11 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
       className={className || "qty-val-input"}
       value={localVal}
       onChange={handleChange}
-      onBlur={handleBlur}
+      onFocus={() => { isFocusedRef.current = true; }}
+      onBlur={() => {
+        isFocusedRef.current = false;
+        handleBlur();
+      }}
       onKeyDown={handleKeyDown}
       onClick={(e) => {
         e.stopPropagation();
