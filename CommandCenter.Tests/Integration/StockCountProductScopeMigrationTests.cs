@@ -33,17 +33,21 @@ public sealed class StockCountProductScopeMigrationTests
 
         var category = new Category { Name = "Categoría migración", NormalizedName = "CATEGORIA MIGRACION" };
         context.Categories.Add(category);
-        var product = new ProductBuilder().WithId(0).WithSku("WU1-MIG").WithName("Producto migración").Build();
-        context.Products.Add(product);
         await context.SaveChangesAsync();
 
-        // Filas legacy sin ScopeType: una con categoría y otra sin categoría.
+        // Filas legacy sin ScopeType: una con categoría y otra sin categoría. El producto se crea
+        // DESPUÉS de migrar: el modelo actual incluye SyncId y la columna aún no existe en el
+        // esquema previo a la migración de sync (handoff 01).
         await context.Database.ExecuteSqlRawAsync(
             "INSERT INTO \"StockCountSessions\" (\"Name\",\"Status\",\"ScopeCategoryId\",\"CreatedAt\") " +
             "VALUES ('Legacy Cat','Open',{0},now()), ('Legacy All','Open',NULL,now())",
             category.Id);
 
         await migrator.MigrateAsync();
+
+        var product = new ProductBuilder().WithId(0).WithSku("WU1-MIG").WithName("Producto migración").Build();
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
 
         // Backfill: categoría -> Category; null -> All (default de la columna).
         var sessions = await context.StockCountSessions.AsNoTracking().OrderBy(s => s.Id).ToListAsync();

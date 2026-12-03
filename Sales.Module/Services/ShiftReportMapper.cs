@@ -22,12 +22,12 @@ public static class ShiftReportMapper
             closure.TotalDifferenceBsS,
             closure.Observation,
             closure.Details.Select(MapDetail).ToList(),
+            closure.BusinessDay,
+            closure.UsedCutoff,
             pettyCashSummary,
             closure.ExpectedClosingBalanceUsd,
             closure.ActualClosingBalanceUsd,
-            closure.DifferenceUsd,
-            closure.BusinessDay,
-            closure.UsedCutoff);
+            closure.DifferenceUsd);
     }
 
     /// <summary>

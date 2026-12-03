@@ -72,10 +72,11 @@ public class WebApplicationFactorySmokeTests
         await using var factory = CreateFactory();
         var client = factory.CreateClient();
         using var response = await client.GetAsync("/openapi/v1.json");
+        var body = await response.Content.ReadAsStringAsync();
 
         Assert.True(
             response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.NotFound,
-            $"El pipeline debe responder (200 en Development / 404 como mínimo), se obtuvo {(int)response.StatusCode}");
+            $"El pipeline debe responder (200 en Development / 404 como mínimo), se obtuvo {(int)response.StatusCode}. Body: {body}");
     }
 
     [Fact]

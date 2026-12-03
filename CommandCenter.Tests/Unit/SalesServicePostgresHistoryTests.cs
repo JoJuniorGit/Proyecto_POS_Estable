@@ -52,6 +52,7 @@ public class SalesServicePostgresHistoryTests
                 {
                     InvoiceNumber = 216,
                     Date = new DateTime(2026, 9, 5, 2, 28, 0, DateTimeKind.Utc),
+                    BusinessDay = new DateOnly(2026, 9, 4),
                     Status = Sales.Module.Entities.SaleStatus.Completed,
                     TotalUSD = 0.81m,
                     AppliedRate = 813.74m,
@@ -64,6 +65,7 @@ public class SalesServicePostgresHistoryTests
                 {
                     InvoiceNumber = 217,
                     Date = new DateTime(2026, 9, 4, 23, 10, 0, DateTimeKind.Utc),
+                    BusinessDay = new DateOnly(2026, 9, 4),
                     Status = Sales.Module.Entities.SaleStatus.Completed,
                     TotalUSD = 10.00m,
                     AppliedRate = 813.74m,
@@ -76,6 +78,7 @@ public class SalesServicePostgresHistoryTests
                 {
                     InvoiceNumber = 218,
                     Date = new DateTime(2026, 9, 4, 22, 44, 0, DateTimeKind.Utc),
+                    BusinessDay = new DateOnly(2026, 9, 4),
                     Status = Sales.Module.Entities.SaleStatus.Completed,
                     TotalUSD = 0.81m,
                     AppliedRate = 813.74m,
@@ -113,6 +116,7 @@ public class SalesServicePostgresHistoryTests
                 {
                     InvoiceNumber = 219,
                     Date = new DateTime(2026, 9, 4, 12, 0, 0, DateTimeKind.Utc),
+                    BusinessDay = new DateOnly(2026, 9, 4),
                     Status = Sales.Module.Entities.SaleStatus.Completed,
                     TotalUSD = 5.00m,
                     AppliedRate = 813.74m,
@@ -125,6 +129,7 @@ public class SalesServicePostgresHistoryTests
                 {
                     InvoiceNumber = 220,
                     Date = new DateTime(2026, 9, 4, 6, 30, 0, DateTimeKind.Utc),
+                    BusinessDay = new DateOnly(2026, 9, 4),
                     Status = Sales.Module.Entities.SaleStatus.Completed,
                     TotalUSD = 2.50m,
                     AppliedRate = 813.74m,

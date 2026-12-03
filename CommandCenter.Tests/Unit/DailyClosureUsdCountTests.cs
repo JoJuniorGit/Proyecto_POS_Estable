@@ -319,7 +319,9 @@ public class DailyClosureUsdCountTests
             0m,
             0m,
             null,
-            Array.Empty<ClosureDetailResponseDto>());
+            Array.Empty<ClosureDetailResponseDto>(),
+            default,
+            false);
 
         string legacyJson = JsonSerializer.Serialize(legacy, options);
         Assert.DoesNotContain("expectedClosingBalanceUsd", legacyJson);
@@ -519,6 +521,8 @@ public class DailyClosureUsdCountTests
         {
             new(1, 9, 1, "Efectivo USD", 500m, 662.5m, 162.5m)
         },
+        default,
+        false,
         ExpectedClosingBalanceUsd: ExpectedPhysicalUsd,
         ActualClosingBalanceUsd: 13.25m,
         DifferenceUsd: 0.75m);

@@ -52,7 +52,7 @@ public class CancellationPropagationTests
     public async Task ShiftsController_GetReportById_ForwardsRequestTokenToService()
     {
         var closureService = new Mock<IDailyClosureService>();
-        var closure = new DailyClosureResponseDto(7, default, "1", 50m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>());
+        var closure = new DailyClosureResponseDto(7, default, "1", 50m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>(), default, false);
         closureService.Setup(s => s.GetClosureAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(closure);
         closureService.Setup(s => s.GetCashierDisplayNameAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync("Admin");
 
@@ -73,7 +73,7 @@ public class CancellationPropagationTests
     public async Task ShiftsController_GetCurrentReport_ForwardsRequestTokenToService()
     {
         var closureService = new Mock<IDailyClosureService>();
-        var closure = new DailyClosureResponseDto(7, default, "1", 50m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>());
+        var closure = new DailyClosureResponseDto(7, default, "1", 50m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>(), default, false);
         closureService.Setup(s => s.GetLatestClosureAsync(It.IsAny<CancellationToken>())).ReturnsAsync(closure);
         closureService.Setup(s => s.GetClosureAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(closure);
 
@@ -112,7 +112,7 @@ public class CancellationPropagationTests
     {
         var closureService = new Mock<IDailyClosureService>();
         closureService.Setup(s => s.GetClosureAsync(7, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DailyClosureResponseDto(7, default, null, 0m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>()));
+            .ReturnsAsync(new DailyClosureResponseDto(7, default, null, 0m, 0m, 0m, 0m, null, Array.Empty<ClosureDetailResponseDto>(), default, false));
 
         var controller = new DailyClosureController(closureService.Object, Mock.Of<ICurrentUserService>());
 
