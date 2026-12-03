@@ -19918,5 +19918,9 @@ B4. Pendiente de verificacion reproducible:
     (TEST_POSTGRES_CONNECTION) deben documentarse, no ocultarse.
 
 C. COMMITS
-C1. Pendiente de registrar tras el commit del work unit.
+C1. d3eb1c17 feat(8.212): switch de facturacion, corte de caja y dia de
+    negocio (backend, migracion y tests).
+C2. 184b3922 feat(8.212): switch de facturacion y corte elegido en Desktop.
+C3. e6afff71 feat(8.212): switch de facturacion y corte elegido en Web
+    (incluye este ANEXO y la tarea ODD).
 
