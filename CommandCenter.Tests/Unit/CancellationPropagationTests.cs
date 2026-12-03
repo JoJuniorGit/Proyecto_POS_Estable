@@ -101,7 +101,7 @@ public class CancellationPropagationTests
         var controller = new DailyClosureController(closureService.Object, Mock.Of<ICurrentUserService>());
 
         using var cts = new CancellationTokenSource();
-        var result = await controller.GetExpectedTotalsAsync(date, cts.Token);
+        var result = await controller.GetExpectedTotalsAsync(date, cancellationToken: cts.Token);
 
         Assert.IsType<OkObjectResult>(result.Result);
         closureService.Verify(s => s.GetExpectedTotalsByPaymentMethodAsync(date, cts.Token), Times.Once);

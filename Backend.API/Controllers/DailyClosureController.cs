@@ -41,8 +41,8 @@ public class DailyClosureController : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<List<ExpectedTotalDto>>> GetExpectedTotalsAsync(
         [FromQuery] DateTime dateUtc,
-        CancellationToken cancellationToken = default,
-        [FromQuery] DateTime? cutoffUtc = null)
+        [FromQuery] DateTime? cutoffUtc = null,
+        CancellationToken cancellationToken = default)
     {
         if (dateUtc == default)
         {

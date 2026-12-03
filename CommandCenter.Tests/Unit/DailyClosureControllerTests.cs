@@ -58,7 +58,7 @@ public class DailyClosureControllerTests
     {
         var controller = CreateController();
 
-        var actionResult = await controller.GetExpectedTotalsAsync(default, CancellationToken.None);
+        var actionResult = await controller.GetExpectedTotalsAsync(default, cancellationToken: CancellationToken.None);
 
         var objectResult = Assert.IsType<BadRequestObjectResult>(actionResult.Result);
         Assert.Equal(400, objectResult.StatusCode);
@@ -75,7 +75,7 @@ public class DailyClosureControllerTests
 
         var controller = CreateController(closureService);
 
-        var actionResult = await controller.GetExpectedTotalsAsync(new DateTime(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        var actionResult = await controller.GetExpectedTotalsAsync(new DateTime(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc), cancellationToken: CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(actionResult.Result);
     }

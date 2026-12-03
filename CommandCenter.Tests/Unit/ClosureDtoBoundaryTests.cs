@@ -22,7 +22,7 @@ namespace CommandCenter.Tests.Unit;
 public class ClosureDtoBoundaryTests
 {
     private const string GoldenClosureJson =
-        "{\"id\":7,\"closureDate\":\"2026-09-17T12:30:00Z\",\"userId\":\"Admin\",\"exchangeRate\":50,\"totalExpectedBsS\":3000,\"totalActualBsS\":3030,\"totalDifferenceBsS\":30,\"observation\":\"Cierre Normal\",\"details\":[{\"id\":11,\"dailyClosureId\":7,\"paymentMethodId\":1,\"paymentMethodName\":\"Efectivo USD\",\"expectedAmountBsS\":1000,\"actualAmountBsS\":1050,\"differenceBsS\":50},{\"id\":12,\"dailyClosureId\":7,\"paymentMethodId\":3,\"paymentMethodName\":\"Punto de Venta\",\"expectedAmountBsS\":2000,\"actualAmountBsS\":1980,\"differenceBsS\":-20}]}";
+        "{\"id\":7,\"closureDate\":\"2026-09-17T12:30:00Z\",\"userId\":\"Admin\",\"exchangeRate\":50,\"totalExpectedBsS\":3000,\"totalActualBsS\":3030,\"totalDifferenceBsS\":30,\"observation\":\"Cierre Normal\",\"details\":[{\"id\":11,\"dailyClosureId\":7,\"paymentMethodId\":1,\"paymentMethodName\":\"Efectivo USD\",\"expectedAmountBsS\":1000,\"actualAmountBsS\":1050,\"differenceBsS\":50},{\"id\":12,\"dailyClosureId\":7,\"paymentMethodId\":3,\"paymentMethodName\":\"Punto de Venta\",\"expectedAmountBsS\":2000,\"actualAmountBsS\":1980,\"differenceBsS\":-20}],\"businessDay\":\"2026-09-17\",\"usedCutoff\":false}";
 
     private static readonly string[] BoundScalarNames =
     {
@@ -55,6 +55,7 @@ public class ClosureDtoBoundaryTests
         {
             Id = 7,
             ClosureDate = new DateTime(2026, 9, 17, 12, 30, 0, DateTimeKind.Utc),
+            BusinessDay = new DateOnly(2026, 9, 17),
             UserId = "Admin",
             ExchangeRate = 50m,
             TotalExpectedBsS = 3000m,

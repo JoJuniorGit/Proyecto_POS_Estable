@@ -441,6 +441,10 @@ public class DailyClosureServiceUnitTests
             .Select(d => d.PaymentMethodId)
             .ToListAsync();
 
+        // El cierre agrega todos los métodos esperados, aunque el cajero declare solo uno.
+        Assert.Equal(expectedIds.OrderBy(id => id), persistedIds.OrderBy(id => id));
+    }
+
     [Fact]
     public async Task CreateClosureFromCommand_WithCutoff_AssignsBusinessDayAndMovesLaterSalesToNextDay()
     {

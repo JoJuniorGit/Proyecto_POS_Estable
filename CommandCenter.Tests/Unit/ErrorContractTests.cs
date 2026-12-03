@@ -572,7 +572,7 @@ public class ErrorContractTests
 
         var controller = CreateDailyClosureController(mockClosure, mockCashDrawer, mockUser);
 
-        var result = await controller.GetExpectedTotalsAsync(default, CancellationToken.None);
+        var result = await controller.GetExpectedTotalsAsync(default, cancellationToken: CancellationToken.None);
 
         var objectResult = Assert.IsAssignableFrom<ObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
