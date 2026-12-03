@@ -135,9 +135,11 @@ public partial class SalesService
             ?? (anchoredRate > 0 ? Math.Round(totalChargedLocal / anchoredRate, 4) : 0m);
 
         // 5. Crear Sale completado con el CashierId resuelto
+        var saleDateUtc = DateTime.UtcNow;
         var sale = new Sale
         {
-            Date = DateTime.UtcNow,
+            Date = saleDateUtc,
+            BusinessDay = await ResolveOpenBusinessDayAsync(saleDateUtc, cancellationToken),
             Status = SaleStatus.Completed,
             DeliveryStatus = SaleDeliveryStatus.Delivered,
             InvoiceNumber = nextInvoice,

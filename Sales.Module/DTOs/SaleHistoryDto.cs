@@ -8,6 +8,13 @@ public class SaleHistoryDto
     public int Id { get; set; }
     public int? InvoiceNumber { get; set; }
     public DateTime Date { get; set; }
+
+    /// <summary>
+    /// Día de negocio local al que pertenece la venta. Es la fecha que usa el historial y la
+    /// búsqueda por rango; puede diferir de <see cref="Date"/> cuando la venta ocurrió después
+    /// del corte de cierre.
+    /// </summary>
+    public DateOnly BusinessDay { get; set; }
     public DateTime DateLocal => Date.Kind == DateTimeKind.Utc
         ? Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Date)
         : Date;

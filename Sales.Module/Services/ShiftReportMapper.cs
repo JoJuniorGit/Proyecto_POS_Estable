@@ -25,7 +25,9 @@ public static class ShiftReportMapper
             pettyCashSummary,
             closure.ExpectedClosingBalanceUsd,
             closure.ActualClosingBalanceUsd,
-            closure.DifferenceUsd);
+            closure.DifferenceUsd,
+            closure.BusinessDay,
+            closure.UsedCutoff);
     }
 
     /// <summary>

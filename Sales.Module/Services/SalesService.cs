@@ -168,14 +168,31 @@ public partial class SalesService : ISalesService
         }
     }
 
+    /// <summary>
+    /// Día abierto vigente al crear/completar una venta: siguiente al último cierre, o fecha
+    /// local de la venta si todavía no existe ningún cierre.
+    /// </summary>
+    private async Task<DateOnly> ResolveOpenBusinessDayAsync(DateTime saleDateUtc, System.Threading.CancellationToken cancellationToken)
+    {
+        var lastClosureBusinessDay = await _context.DailyClosures
+            .AsNoTracking()
+            .OrderByDescending(dc => dc.Id)
+            .Select(dc => (DateOnly?)dc.BusinessDay)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return BusinessDayResolver.ResolveOpenBusinessDay(lastClosureBusinessDay, saleDateUtc);
+    }
+
     public async Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default)
     {
         // PERF-09: usa el cliente por defecto cacheado en lugar de consultar Customers por venta.
         var defaultCustomer = await _customers.GetDefaultCustomerAsync(cancellationToken);
+        var createdAtUtc = DateTime.UtcNow;
 
         var sale = new Sale
         {
-            Date = DateTime.UtcNow,
+            Date = createdAtUtc,
+            BusinessDay = await ResolveOpenBusinessDayAsync(createdAtUtc, cancellationToken),
             Status = SaleStatus.Pending,
             CashierId = cashierId,
             CustomerId = defaultCustomer.Id,

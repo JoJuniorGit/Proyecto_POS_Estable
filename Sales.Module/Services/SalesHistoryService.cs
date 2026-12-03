@@ -220,14 +220,16 @@ internal sealed class SalesHistoryService
         }
 
         // La columna Date es "timestamp with time zone" (UTC): Npgsql rechaza parámetros
-        // DateTime con Kind != Utc. Se utiliza TimeZoneHelper.GetUtcRange para convertir las
-        // fechas calendario locales de Venezuela (UTC-4) a límites exactos UTC de inicio y fin
-        // inclusivo del día, garantizando que las ventas nocturnas se incluyan correctamente.
+        // DateTime con Kind != Utc. El día de negocio es una fecha local pura: se compara contra
+        // BusinessDay sin volver a convertirla a UTC.
         bool shouldDefaultEndDate = startDate.HasValue && !endDate.HasValue;
-        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(startDate, endDate, defaultEndDateToToday: shouldDefaultEndDate);
+        DateOnly? startBusinessDay = startDate.HasValue ? ToLocalBusinessDay(startDate.Value) : null;
+        DateOnly? endBusinessDay = endDate.HasValue
+            ? ToLocalBusinessDay(endDate.Value)
+            : (shouldDefaultEndDate ? TimeZoneHelper.GetVenezuelaDate() : null);
 
-        if (startUtc.HasValue) query = query.Where(s => s.Date >= startUtc.Value);
-        if (endExclusiveUtc.HasValue) query = query.Where(s => s.Date < endExclusiveUtc.Value);
+        if (startBusinessDay.HasValue) query = query.Where(s => s.BusinessDay >= startBusinessDay.Value);
+        if (endBusinessDay.HasValue) query = query.Where(s => s.BusinessDay <= endBusinessDay.Value);
 
         // Búsqueda multicampo: ILIKE para explotar pg_trgm, con comodines escapados.
         if (!string.IsNullOrWhiteSpace(search))
@@ -250,7 +252,9 @@ internal sealed class SalesHistoryService
         int totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
-            .OrderByDescending(s => s.Date)
+            .OrderByDescending(s => s.BusinessDay)
+            .ThenByDescending(s => s.Date)
+            .ThenByDescending(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(s => new SaleHistoryDto
@@ -258,6 +262,7 @@ internal sealed class SalesHistoryService
                 Id = s.Id,
                 InvoiceNumber = s.InvoiceNumber,
                 Date = s.Date,
+                BusinessDay = s.BusinessDay,
                 TotalUSD = s.TotalUSD,
                 AppliedRate = s.AppliedRate,
                 TotalBsS = s.TotalBsS,
@@ -302,6 +307,7 @@ internal sealed class SalesHistoryService
             Id = sale.Id,
             InvoiceNumber = sale.InvoiceNumber,
             Date = sale.Date,
+            BusinessDay = sale.BusinessDay,
             TotalUSD = sale.TotalUSD,
             AppliedRate = sale.AppliedRate,
             TotalBsS = sale.TotalBsS,
@@ -340,4 +346,9 @@ internal sealed class SalesHistoryService
             .Replace("_", "\\_");
         return $"%{escaped}%";
     }
+
+    private static DateOnly ToLocalBusinessDay(DateTime value)
+        => value.Kind == DateTimeKind.Utc
+            ? TimeZoneHelper.GetVenezuelaDate(value)
+            : DateOnly.FromDateTime(value);
 }

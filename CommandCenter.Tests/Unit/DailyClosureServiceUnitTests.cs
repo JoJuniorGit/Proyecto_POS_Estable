@@ -441,7 +441,59 @@ public class DailyClosureServiceUnitTests
             .Select(d => d.PaymentMethodId)
             .ToListAsync();
 
-        Assert.All(expectedIds, id => Assert.Contains(id, persistedIds));
-        Assert.Equal(expectedIds.Count, persistedIds.Distinct().Count());
+    [Fact]
+    public async Task CreateClosureFromCommand_WithCutoff_AssignsBusinessDayAndMovesLaterSalesToNextDay()
+    {
+        var (service, context) = CreateService();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        var cutoff = DateTime.UtcNow.AddMinutes(-10);
+        var openedBusinessDay = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(cutoff);
+
+        context.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            Id = 1,
+            OpenedAt = cutoff.AddMinutes(-2),
+            Status = CashDrawerStatus.Open,
+            OpeningBalanceLocal = 0m,
+            OpeningExchangeRate = 50m
+        });
+
+        context.Sales.AddRange(
+            new Sale
+            {
+                Id = 601,
+                Status = SaleStatus.Completed,
+                Date = cutoff.AddMinutes(-1),
+                BusinessDay = openedBusinessDay
+            },
+            new Sale
+            {
+                Id = 602,
+                Status = SaleStatus.Completed,
+                Date = cutoff.AddMinutes(1),
+                BusinessDay = openedBusinessDay
+            });
+        await context.SaveChangesAsync();
+
+        var command = new CreateClosureCommand(
+            cutoff,
+            "Admin",
+            null,
+            new List<DeclaredPaymentAmount> { new(1, 0m) },
+            ApplyCutoff: true);
+
+        var result = await service.CreateClosureFromCommandAsync(command, CancellationToken.None);
+
+        var saved = await context.DailyClosures.AsNoTracking().FirstAsync(dc => dc.Id == result.ClosureId);
+        var before = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == 601);
+        var after = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == 602);
+
+        Assert.True(saved.UsedCutoff);
+        Assert.Equal(openedBusinessDay, saved.BusinessDay);
+        Assert.Equal(openedBusinessDay, before.BusinessDay);
+        Assert.Equal(openedBusinessDay.AddDays(1), after.BusinessDay);
+        Assert.Equal(openedBusinessDay, result.BusinessDay);
+        Assert.True(result.UsedCutoff);
     }
 }

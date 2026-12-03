@@ -9,6 +9,12 @@ public class CloseShiftRequest
     public List<DeclaredAmountDto> DeclaredAmounts { get; set; } = new();
 
     /// <summary>
+    /// Facturación apagada: hora local/UTC elegida para el corte. El servidor la normaliza a UTC
+    /// y la ignora cuando la facturación está encendida.
+    /// </summary>
+    public DateTime? ClosureDate { get; set; }
+
+    /// <summary>
     /// Residual 8.187-8.188: conteo fisico USD opcional del cierre. Ausente/null conserva el
     /// comportamiento previo (el cierre no persiste arqueo USD).
     /// </summary>
@@ -28,6 +34,10 @@ public class ShiftReportDto
     public string CashierCedula { get; set; } = string.Empty;
     public DateTime ClosedAt { get; set; }
     public decimal ExchangeRate { get; set; }
+
+    /// <summary>Día de negocio clausurado y si el corte se eligió con facturación apagada.</summary>
+    public DateOnly BusinessDay { get; set; }
+    public bool UsedCutoff { get; set; }
 
     /// <summary>
     /// Residual 8.187-8.188: arqueo USD del turno. Esperado y diferencia solo viajan a roles

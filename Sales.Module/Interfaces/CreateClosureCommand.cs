@@ -12,4 +12,7 @@ public sealed record CreateClosureCommand(
     IReadOnlyList<DeclaredPaymentAmount> Declarations,
     // Residual 8.187-8.188: conteo fisico USD opcional del cierre diario. null conserva el
     // contrato previo (no se persiste arqueo USD).
-    decimal? ActualClosingBalanceUsd = null);
+    decimal? ActualClosingBalanceUsd = null,
+    // Facturación apagada: la ventana termina en ClosureDateUtc (hora de corte elegida). false
+    // conserva la ventana histórica hasta medianoche.
+    bool ApplyCutoff = false);

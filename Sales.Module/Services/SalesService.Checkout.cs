@@ -325,6 +325,22 @@ public partial class SalesService
         }
     }
 
+    /// <summary>
+    /// Etiqueta fiscal del recibo impreso. Best-effort: la venta ya está confirmada y un fallo
+    /// de settings no puede impedir la impresión; default apagado (Comprobante).
+    /// </summary>
+    private async Task<bool> TryReadInvoicingEnabledAsync()
+    {
+        try
+        {
+            return await Core.Helpers.InvoicingSettings.IsEnabledAsync(_settingsService);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private async Task<MonetaryProfileSnapshot> ResolveMonetaryProfileSnapshotAsync(
         CancellationToken cancellationToken,
         bool failClosed = true)
@@ -829,6 +845,7 @@ public partial class SalesService
             ClearHoldClaim(sale);
             sale.DeliveryStatus = isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered;
             sale.Date = DateTime.UtcNow;
+            sale.BusinessDay = await ResolveOpenBusinessDayAsync(sale.Date, cancellationToken);
             sale.AppliedRate = RoundSnapshotRate(exchangeRate, monetaryProfile);
             await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
             // 8.211-T3c2 (S6): snapshots aditivos de importes con los totales ya definitivos.
@@ -960,7 +977,8 @@ public partial class SalesService
             if (_receiptPrintQueue is not null)
             {
                 var receiptProfile = await TryReadReceiptMonetaryProfileAsync();
-                _receiptPrintQueue.Enqueue(Sales.Module.Receipts.SaleReceiptContext.CreateFrom(sale, receiptProfile));
+                bool invoicingEnabled = await TryReadInvoicingEnabledAsync();
+                _receiptPrintQueue.Enqueue(Sales.Module.Receipts.SaleReceiptContext.CreateFrom(sale, receiptProfile, invoicingEnabled));
             }
 
             _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, sale.InvoiceNumber.Value);

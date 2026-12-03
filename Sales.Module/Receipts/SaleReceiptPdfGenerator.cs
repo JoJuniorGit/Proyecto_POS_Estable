@@ -73,7 +73,7 @@ public static class SaleReceiptPdfGenerator
         sb.AppendLine("40 625 532 60 re S");
 
         string invoice = context.InvoiceNumber.HasValue ? $"#{context.InvoiceNumber.Value:D5}" : "-";
-        WriteLeft(sb, $"Factura: {invoice}", 52, 667, "/F2 9 Tf", "0.2 0.25 0.33 rg");
+        WriteLeft(sb, $"{context.DocumentLabel}: {invoice}", 52, 667, "/F2 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Cliente: {context.CustomerName ?? "Consumidor Final"}", 52, 653, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Cedula: {context.CustomerCedula ?? "V-00000000"}", 52, 639, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Fecha: {context.Date.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}", 360, 667, "/F1 9 Tf", "0.2 0.25 0.33 rg");

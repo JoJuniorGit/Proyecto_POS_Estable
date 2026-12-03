@@ -59,6 +59,11 @@ public class ReceiptsController : ControllerBase
             return this.ApiNotFound("No se pudo generar el contexto de comprobante.");
         }
 
+        // El número interno se conserva; la etiqueta sigue el switch de facturación vigente.
+        context.DocumentLabel = await InvoicingSettings.IsEnabledAsync(_settingsService)
+            ? "Factura"
+            : "Comprobante";
+
         // 8.143: el recibo honra el ajuste de formato de moneda; best-effort (si falla, Venezuelan).
         string? currencyFormat = null;
         try

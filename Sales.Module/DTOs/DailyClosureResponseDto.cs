@@ -23,4 +23,7 @@ public sealed record DailyClosureResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     decimal? ActualClosingBalanceUsd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    decimal? DifferenceUsd = null);
+    decimal? DifferenceUsd = null,
+    // Día de negocio clausurado y si la ventana terminó en la hora de corte elegida.
+    DateOnly BusinessDay = default,
+    bool UsedCutoff = false);

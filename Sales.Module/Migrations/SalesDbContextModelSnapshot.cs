@@ -774,6 +774,9 @@ namespace Sales.Module.Migrations
                     b.Property<decimal?>("ActualClosingBalanceUsd")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<DateOnly>("BusinessDay")
+                        .HasColumnType("date");
+
                     b.Property<DateTime>("ClosureDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -806,7 +809,13 @@ namespace Sales.Module.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool>("UsedCutoff")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("BusinessDay")
+                        .HasDatabaseName("IX_DailyClosures_BusinessDay");
 
                     b.HasIndex("ClosureDate")
                         .IsUnique();
@@ -1298,6 +1307,9 @@ namespace Sales.Module.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<DateOnly>("BusinessDay")
+                        .HasColumnType("date");
+
                     b.Property<DateTime?>("CancelledAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1417,6 +1429,9 @@ namespace Sales.Module.Migrations
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("Date");
+
+                    b.HasIndex("BusinessDay", "Date")
+                        .HasDatabaseName("IX_Sales_BusinessDay_Date");
 
                     b.HasIndex("InvoiceNumber")
                         .IsUnique()

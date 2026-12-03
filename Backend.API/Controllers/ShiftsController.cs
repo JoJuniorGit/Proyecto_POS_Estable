@@ -21,16 +21,19 @@ public class ShiftsController : ControllerBase
 {
     private readonly IDailyClosureService _dailyClosureService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly ISystemSettingsService? _settingsService;
     private readonly Backend.API.Services.IdempotencyRequestResolver _idempotencyResolver;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ShiftsController(
         IDailyClosureService dailyClosureService,
         ICurrentUserService currentUserService,
-        IIdempotencyService? idempotencyService = null)
+        IIdempotencyService? idempotencyService = null,
+        ISystemSettingsService? settingsService = null)
     {
         _dailyClosureService = dailyClosureService;
         _currentUserService = currentUserService;
+        _settingsService = settingsService;
         _idempotencyResolver = new Backend.API.Services.IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -73,14 +76,40 @@ public class ShiftsController : ControllerBase
                 ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                 ?? User.Identity?.Name;
 
+            var now = DateTime.UtcNow;
+            DateTime closureDate = now;
+            bool applyCutoff = false;
+
+            // Con facturación apagada el corte elegido manda y la ventana termina en esa hora.
+            // Con facturación encendida se ignora cualquier corte custom y se conserva now.
+            bool invoicingEnabled = await Core.Helpers.InvoicingSettings.IsEnabledAsync(_settingsService);
+            if (!invoicingEnabled)
+            {
+                applyCutoff = true;
+                if (request.ClosureDate.HasValue)
+                {
+                    var requestedDateUtc = Sales.Module.Services.ClosureCutoffValidator.NormalizeToUtc(request.ClosureDate.Value);
+                    var latestClosure = await _dailyClosureService.GetLatestClosureAsync(cancellationToken);
+                    Sales.Module.Services.ClosureCutoffValidator.Validate(
+                        requestedDateUtc,
+                        now,
+                        latestClosure?.ClosureDate);
+
+                    closureDate = requestedDateUtc;
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[DAILY_CLOSURE_BACKDATE] Usuario '{userId ?? "desconocido"}' registró un cierre de turno con corte {requestedDateUtc:O} (Actual: {now:O}, Facturación: OFF).");
+                }
+            }
+
             var command = new CreateClosureCommand(
-                ClosureDateUtc: DateTime.UtcNow,
+                ClosureDateUtc: closureDate,
                 UserId: userId ?? "Cajero",
                 Observation: "",
                 Declarations: request.DeclaredAmounts
                     .Select(d => new DeclaredPaymentAmount(d.PaymentMethodId, d.Amount))
                     .ToList(),
-                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
+                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd,
+                ApplyCutoff: applyCutoff);
 
             var result = await _dailyClosureService.CreateClosureFromCommandAsync(command, cancellationToken);
             bool isElevated = User.IsInRole(nameof(Core.Entities.UserRole.Admin)) || User.IsInRole(nameof(Core.Entities.UserRole.Manager));
@@ -92,6 +121,8 @@ public class ShiftsController : ControllerBase
                 CashierCedula = result.CashierCedula,
                 ClosedAt = result.ClosedAt,
                 ExchangeRate = result.ExchangeRate,
+                BusinessDay = result.BusinessDay,
+                UsedCutoff = result.UsedCutoff,
                 // Blind 8.153: esperado y diferencia USD solo para supervisores; el contado
                 // informado por el usuario se conserva siempre.
                 ExpectedClosingBalanceUsd = isElevated ? result.ExpectedClosingBalanceUsd : null,
@@ -203,6 +234,8 @@ public class ShiftsController : ControllerBase
             CashierCedula = closure.Observation ?? "V-00000000",
             ClosedAt = closure.ClosureDate,
             ExchangeRate = closure.ExchangeRate,
+            BusinessDay = closure.BusinessDay,
+            UsedCutoff = closure.UsedCutoff,
             // Blind 8.153 al releer: el cajero dueno ve su conteo, nunca el esperado/diferencia.
             ExpectedClosingBalanceUsd = isElevated ? closure.ExpectedClosingBalanceUsd : null,
             ActualClosingBalanceUsd = closure.ActualClosingBalanceUsd,

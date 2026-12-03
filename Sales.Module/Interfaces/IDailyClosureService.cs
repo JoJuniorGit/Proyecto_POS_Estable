@@ -32,7 +32,10 @@ public sealed record CloseShiftResult(
     // roles no supervisores (blind 8.153); el contado se conserva tal como lo informo el usuario.
     decimal? ExpectedClosingBalanceUsd = null,
     decimal? ActualClosingBalanceUsd = null,
-    decimal? DifferenceUsd = null);
+    decimal? DifferenceUsd = null,
+    // Día de negocio clausurado y si el cierre usó una hora de corte elegida.
+    DateOnly BusinessDay = default,
+    bool UsedCutoff = false);
 
 public sealed record ShiftReportDetailResult(
     int PaymentMethodId,
@@ -61,6 +64,13 @@ public interface IAtomicIdempotentClosureService
 public interface IDailyClosureService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsByPaymentMethodAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Facturación apagada: esperados con la ventana cerrada exactamente en la hora de corte.
+    /// Separado del contrato histórico para no alterar a los consumidores existentes.
+    /// </summary>
+    Task<List<ExpectedTotalDto>> GetExpectedTotalsForCutoffAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default);
+
     Task<CloseShiftResult> CreateClosureFromCommandAsync(CreateClosureCommand command, CancellationToken cancellationToken);
     Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default);
     Task<DailyClosureResponseDto?> GetLatestClosureAsync(CancellationToken cancellationToken = default);

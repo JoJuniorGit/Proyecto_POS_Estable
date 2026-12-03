@@ -4,6 +4,12 @@ public static class SettingKeys
 {
     public const string AllowNegativeStock = "Inventory.AllowNegativeStock";
     public const string CashAdvanceTransferCommissionPct = "CashAdvance.TransferCommissionPct";
+
+    // Facturacion propia del punto de venta. Ausente o ilegible = apagada (default seguro).
+    public static class Invoicing
+    {
+        public const string Enabled = "Invoicing.Enabled";
+    }
     public const string CashAdvanceCashCommissionPct = "CashAdvance.CashCommissionPct";
 
     // 8.184-T1 (S1): políticas globales de precios y redondeo. Storage: enum por NOMBRE

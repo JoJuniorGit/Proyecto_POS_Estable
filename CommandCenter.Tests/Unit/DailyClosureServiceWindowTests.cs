@@ -198,6 +198,72 @@ public class DailyClosureServiceWindowTests
     }
 
     [Fact]
+    public async Task GetExpectedTotalsForCutoff_EndsExactlyAtSelectedCutoff()
+    {
+        using var context = CreateInMemoryContext();
+        await SeedPaymentMethods(context);
+
+        var sessionOpenedAt = ToUtc(new DateOnly(2026, 9, 15), new TimeOnly(8, 0, 0));
+        context.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            Id = 1,
+            OpenedAt = sessionOpenedAt,
+            Status = CashDrawerStatus.Open,
+            OpeningBalanceLocal = 0m,
+            OpeningExchangeRate = 36.50m
+        });
+
+        var cutoffUtc = ToUtc(new DateOnly(2026, 9, 15), new TimeOnly(20, 0, 0));
+
+        var saleBeforeCutoff = new Sale
+        {
+            Id = 1,
+            Status = SaleStatus.Completed,
+            Date = ToUtc(new DateOnly(2026, 9, 15), new TimeOnly(19, 59, 0)),
+            TotalUSD = 10m,
+            TotalBsS = 365m,
+            AppliedRate = 36.50m
+        };
+        context.Sales.Add(saleBeforeCutoff);
+        context.SalePayments.Add(new SalePayment
+        {
+            Id = 1,
+            SaleId = 1,
+            PaymentMethodId = 1,
+            AmountBsS = 365m,
+            CreatedAt = saleBeforeCutoff.Date
+        });
+
+        var saleAfterCutoff = new Sale
+        {
+            Id = 2,
+            Status = SaleStatus.Completed,
+            Date = ToUtc(new DateOnly(2026, 9, 15), new TimeOnly(20, 1, 0)),
+            TotalUSD = 5m,
+            TotalBsS = 182.50m,
+            AppliedRate = 36.50m
+        };
+        context.Sales.Add(saleAfterCutoff);
+        context.SalePayments.Add(new SalePayment
+        {
+            Id = 2,
+            SaleId = 2,
+            PaymentMethodId = 1,
+            AmountBsS = 182.50m,
+            CreatedAt = saleAfterCutoff.Date
+        });
+
+        await context.SaveChangesAsync();
+
+        var service = CreateService(context);
+        var totals = await service.GetExpectedTotalsForCutoffAsync(cutoffUtc);
+
+        var cashTotal = totals.Find(t => t.PaymentMethodId == 1);
+        Assert.NotNull(cashTotal);
+        Assert.Equal(365m, cashTotal.ExpectedAmountBsS);
+    }
+
+    [Fact]
     public async Task PersistedClosure_IsNeverRewrittenByLaterArqueo()
     {
         using var context = CreateInMemoryContext();

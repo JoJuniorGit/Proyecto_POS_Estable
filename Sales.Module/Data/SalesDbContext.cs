@@ -230,6 +230,12 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<Sale>()
             .HasIndex(s => s.Date);
 
+        // Día de negocio: historial y búsqueda por fecha filtran por esta columna y desempatan
+        // por la hora real de la venta.
+        modelBuilder.Entity<Sale>()
+            .HasIndex(s => new { s.BusinessDay, s.Date })
+            .HasDatabaseName("IX_Sales_BusinessDay_Date");
+
         modelBuilder.Entity<Sale>()
             .HasIndex(s => new { s.Status, s.Date });
 
@@ -440,6 +446,10 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<DailyClosure>().Property(dc => dc.DifferenceUsd).HasColumnType("decimal(18,4)");
         // 8.149 (SRE-02): un único cierre por fecha (guard transaccional + índice único).
         modelBuilder.Entity<DailyClosure>().HasIndex(dc => dc.ClosureDate).IsUnique();
+
+        modelBuilder.Entity<DailyClosure>()
+            .HasIndex(dc => dc.BusinessDay)
+            .HasDatabaseName("IX_DailyClosures_BusinessDay");
 
         // Quick win 8.188 (Paso 13): el cierre ancla su renglon OPEX a la sesion de caja que
         // cierra (FK Restrict: una sesion con cierre no se borra). Cierres legados: SessionId null.

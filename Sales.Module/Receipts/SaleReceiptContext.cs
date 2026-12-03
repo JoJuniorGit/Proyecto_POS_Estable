@@ -24,6 +24,12 @@ public sealed class SaleReceiptContext
 {
     public int SaleId { get; init; }
     public int? InvoiceNumber { get; init; }
+
+    /// <summary>
+    /// Etiqueta de presentación del comprobante: "Factura" solo con facturación encendida;
+    /// "Comprobante" cuando el switch está apagado. El número interno no cambia.
+    /// </summary>
+    public string DocumentLabel { get; set; } = "Factura";
     public DateTime Date { get; init; }
     public string? CustomerName { get; init; }
     public string? CustomerCedula { get; init; }
@@ -56,7 +62,7 @@ public sealed class SaleReceiptContext
     public IReadOnlyList<ReceiptLine> Lines { get; init; } = Array.Empty<ReceiptLine>();
     public IReadOnlyList<ReceiptPayment> Payments { get; init; } = Array.Empty<ReceiptPayment>();
 
-    public static SaleReceiptContext CreateFrom(Sale sale, MonetaryProfileDto? profile = null)
+    public static SaleReceiptContext CreateFrom(Sale sale, MonetaryProfileDto? profile = null, bool invoicingEnabled = true)
     {
         ArgumentNullException.ThrowIfNull(sale);
 
@@ -81,6 +87,7 @@ public sealed class SaleReceiptContext
             MonetaryMode = mode,
             SaleId = sale.Id,
             InvoiceNumber = sale.InvoiceNumber,
+            DocumentLabel = invoicingEnabled ? "Factura" : "Comprobante",
             Date = sale.Date,
             CustomerName = sale.CustomerName,
             CustomerCedula = sale.CustomerCedula,

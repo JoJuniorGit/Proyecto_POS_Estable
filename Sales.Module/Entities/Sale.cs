@@ -54,6 +54,14 @@ public class Sale
 
     public DateTime Date { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Día de negocio local al que pertenece la venta. Se asigna al crear/completar la venta
+    /// (último cierre + 1; sin cierres, fecha local) y el cierre lo reasigna si la venta cae
+    /// después del corte elegido. No reemplaza a <see cref="Date"/>: la hora real de la venta
+    /// sigue siendo la fuente de la ventana de caja.
+    /// </summary>
+    public DateOnly BusinessDay { get; set; } = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+
     [Required]
     public SaleStatus Status { get; set; } = SaleStatus.Pending;
 

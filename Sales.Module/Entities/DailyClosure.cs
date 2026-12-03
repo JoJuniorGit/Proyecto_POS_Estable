@@ -11,6 +11,20 @@ public class DailyClosure
 
     public DateTime ClosureDate { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Día de negocio que este cierre clausura. Se deriva del cierre anterior + 1 (o de la
+    /// fecha local del corte en el primer cierre) y puede diferir de la fecha calendario de
+    /// <see cref="ClosureDate"/> cuando el corte ocurre después de medianoche.
+    /// </summary>
+    public DateOnly BusinessDay { get; set; } = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+
+    /// <summary>
+    /// True cuando el cierre usó una hora de corte elegida por el usuario (facturación apagada).
+    /// La ventana de esperados/OPEX termina en <see cref="ClosureDate"/>; false conserva el
+    /// comportamiento histórico de ventana hasta medianoche.
+    /// </summary>
+    public bool UsedCutoff { get; set; }
+
     [MaxLength(100)]
     public string? UserId { get; set; } = "Admin";
 

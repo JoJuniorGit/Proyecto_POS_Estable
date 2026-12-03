@@ -89,7 +89,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     {
         MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
         string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
-        var (startUtc, endUtc, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
+        var (startUtc, endUtc, _, _, _) = await ResolveClosureWindowAsync(dateUtc, cutoffUtc: null, cancellationToken);
+        return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
+    }
+
+    public async Task<List<ExpectedTotalDto>> GetExpectedTotalsForCutoffAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+    {
+        MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
+        string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
+        var (startUtc, endUtc, _, _, _) = await ResolveClosureWindowAsync(cutoffUtc, cutoffUtc, cancellationToken);
         return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
     }
 
@@ -276,13 +284,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     /// <summary>Proyección liviana del gasto para el cálculo del esperado del cierre.</summary>
     private sealed record PettyCashExpenseAmount(PettyCashCurrency Currency, decimal AmountBsS);
 
-    private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId)> ResolveClosureWindowAsync(
+    private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId, DateTime? LastClosureDateUtc, DateOnly? LastClosureBusinessDay)> ResolveClosureWindowAsync(
         DateTime dateUtc,
+        DateTime? cutoffUtc,
         CancellationToken cancellationToken)
     {
         var lastClosure = await _context.DailyClosures
             .AsNoTracking()
-            .OrderByDescending(dc => dc.ClosureDate)
+            .OrderByDescending(dc => dc.Id)
+            .Select(dc => new { dc.ClosureDate, dc.BusinessDay })
             .FirstOrDefaultAsync(cancellationToken);
 
         var activeSession = await _context.CashDrawerSessions
@@ -294,11 +304,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             dateUtc,
             activeSession?.OpenedAt,
-            lastClosure?.ClosureDate);
+            lastClosure?.ClosureDate,
+            cutoffUtc);
 
         // Quick win 8.188: la sesion abierta es la que el cierre cierra; su Id queda persistido
         // como ancla exacta del renglon OPEX al releer el cierre.
-        return (startUtc, endUtc, activeSession?.Id);
+        return (startUtc, endUtc, activeSession?.Id, lastClosure?.ClosureDate, lastClosure?.BusinessDay);
     }
 
     public async Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default)
@@ -374,7 +385,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             closure.ClosureDate,
             activeSessionOpenedAtUtc: null,
-            previousClosureDate);
+            previousClosureDate,
+            cutoffUtc: closure.UsedCutoff ? closure.ClosureDate : null);
 
         return await BuildPettyCashSummaryAsync(startUtc, endUtc, cancellationToken);
     }
@@ -507,8 +519,18 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             // T2b (S2): la ventana del OPEX es la misma que usa el esperado; se resuelve una sola
             // vez ANTES de persistir para no depender del estado posterior al guardado/rollover.
             // Quick win 8.188: la sesion abierta tambien viaja para anclar el cierre.
-            var (pettyCashWindowStartUtc, pettyCashWindowEndUtc, pettyCashSessionId) =
-                await ResolveClosureWindowAsync(command.ClosureDateUtc, cancellationToken);
+            var (pettyCashWindowStartUtc, pettyCashWindowEndUtc, pettyCashSessionId, lastClosureDateUtc, lastClosureBusinessDay) =
+                await ResolveClosureWindowAsync(
+                    command.ClosureDateUtc,
+                    command.ApplyCutoff ? command.ClosureDateUtc : null,
+                    cancellationToken);
+
+            if (command.ApplyCutoff)
+            {
+                // Se repite dentro de la transacción: el controlador ya validó, pero una carrera
+                // con otro cierre no puede saltarse el orden de días de negocio.
+                ClosureCutoffValidator.Validate(command.ClosureDateUtc, DateTime.UtcNow, lastClosureDateUtc);
+            }
 
             // SRE-10: el duplicado se evalúa por sesión de caja. El sistema soporta varios
             // cierres por día (turnos); lo que no puede repetirse es el cierre de la misma
@@ -580,9 +602,27 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
             var resolvedUser = await ResolveUserDetailsAsync(command.UserId, cancellationToken);
 
+            // Día de negocio que este cierre clausura. Sin cierre previo se ancla en la primera
+            // venta abierta para que un primer cierre después de medianoche no invente un día.
+            DateOnly? earliestOpenSaleBusinessDay = await _context.Sales
+                .AsNoTracking()
+                .Where(s => s.Status == SaleStatus.Completed
+                    && s.Date >= pettyCashWindowStartUtc
+                    && s.Date < command.ClosureDateUtc)
+                .OrderBy(s => s.Date)
+                .Select(s => (DateOnly?)s.BusinessDay)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            DateOnly closedBusinessDay = BusinessDayResolver.ResolveClosedBusinessDay(
+                lastClosureBusinessDay,
+                earliestOpenSaleBusinessDay,
+                command.ClosureDateUtc);
+
             var dailyClosure = new DailyClosure
             {
                 ClosureDate = command.ClosureDateUtc,
+                BusinessDay = closedBusinessDay,
+                UsedCutoff = command.ApplyCutoff,
                 UserId = resolvedUser.UserId,
                 Observation = resolvedUser.Observation,
                 // 8.211-T3c4 (S7/F3c3d): la columna 18,4 guarda el snapshot de 4dp, no la tasa de
@@ -596,6 +636,25 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             };
 
             RecalculateTotals(dailyClosure);
+
+            // Reasignación atómica del día de negocio: las ventas anteriores al corte quedan en el
+            // día que se cierra y las posteriores (incluidas las registradas entre el corte y la
+            // hora real de este cierre) pasan al día siguiente. Las ventas previas al ancla
+            // pertenecen a días ya cerrados y no se tocan.
+            DateTime businessDayCutoffUtc = ClosureCutoffValidator.NormalizeToUtc(command.ClosureDateUtc);
+            DateTime closeBoundaryUtc = DateTime.UtcNow;
+            var openSales = await _context.Sales
+                .Where(s => s.Status == SaleStatus.Completed
+                    && s.Date >= pettyCashWindowStartUtc
+                    && s.Date <= closeBoundaryUtc)
+                .ToListAsync(cancellationToken);
+
+            foreach (var openSale in openSales)
+            {
+                openSale.BusinessDay = openSale.Date < businessDayCutoffUtc
+                    ? closedBusinessDay
+                    : closedBusinessDay.AddDays(1);
+            }
 
             var savedClosure = await PersistClosureCoreAsync(
                 dailyClosure,
@@ -613,7 +672,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 reportDetails,
                 expectedClosingBalanceUsd,
                 actualClosingBalanceUsd,
-                differenceUsd);
+                differenceUsd,
+                savedClosure.BusinessDay,
+                savedClosure.UsedCutoff);
 
             // SRE-02a: el registro de idempotencia se persiste dentro de la MISMA transacción
             // Serializable que el cierre. Si el proceso cae antes del commit, no queda ni cierre
