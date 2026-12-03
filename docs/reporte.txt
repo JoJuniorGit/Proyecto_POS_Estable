@@ -19925,3 +19925,57 @@ C3. e6afff71 feat(8.212): switch de facturacion y corte elegido en Web
     (incluye este ANEXO y la tarea ODD).
 C4. 59a5dc17 fix(8.212): refresca el switch de facturacion al abrir cierre e
     historial.
+
+================================================================================
+ANEXO CVI - NUCLEO DE SINCRONIZACION (HANDOFF 01) - 2026-12-03
+================================================================================
+
+A. ALCANCE
+A1. Entidades del hub en InventoryDbContext: SyncDevices (identidad estable, plataforma,
+    usuario dueno, estado Active/Revoked, LastSeen/Revoked), SyncChanges (journal global con
+    Sequence identity, ClientChangeId, EntityType/EntitySyncId, Operation Upsert/Append/Delete,
+    PayloadJson/ResultJson jsonb y auditoria AppliedByUserId/AppliedAtUtc), SyncCursors y
+    SyncEntityAliases (PK compuesta DeviceId+EntityType+LocalId).
+A2. SyncId Guid unico con backfill en Product, Supplier, SupplierInvoice, Sale, Customer y
+    DailyClosure. No se tocan las PK int ni las FKs existentes. Filas nuevas usan
+    Guid.CreateVersion7(); el backfill SQL usa gen_random_uuid() (PostgreSQL 13+) e indice
+    unico por tabla.
+A3. API: POST /api/sync/push (resultado por item applied|duplicate|conflict|rejected, con
+    sequence y result), GET /api/sync/pull?deviceId=&afterSequence=&limit= (orden por Sequence,
+    paginado, cursor persistido), GET /api/sync/snapshot?deviceId= (settings + serverSequence;
+    el catalogo lo completa el handoff 02) y POST /api/sync/devices/{id}/revoke (Admin).
+A4. Dispositivo ligado al usuario del JWT: dispositivo ajeno, inexistente o revocado responde
+    403/404; push/pull/snapshot actualizan LastSeenAtUtc; la revocacion se audita.
+A5. Settings replicables: SystemSettingsService journaliza cada cambio efectivo en el mismo
+    SaveChanges (LWW atomico con usuario y timestamp) y excluye ExchangeRate (flujo append-only
+    del handoff 02). La politica por entidad se resuelve con ISyncEntityHandler; esta fase
+    implementa SystemSetting (solo Admin, solo Upsert).
+A6. Decisiones: journal en InventoryDbContext (01-02 son de ese contexto y setting+evento
+    comparten el mismo SaveChanges); transaccion implicita por item (permite rejected por item
+    y recupera la violacion unica de un replay concurrente sin savepoints); el pull devuelve
+    tambien los cambios propios y el cliente los ignora por ClientChangeId; el backfill
+    historico usa UUIDv4 de PostgreSQL (la unicidad importa, el orden temporal no).
+A7. Precondiciones reparadas del handoff 0 (sin compilar en su sesion): metodo truncado en
+    DailyClosureServiceUnitTests (rompia el build de tests), CancellationToken no final en
+    DailyClosureController.GetExpectedTotalsAsync, golden JSON sin businessDay/usedCutoff,
+    historial nocturno sin BusinessDay, /openapi/v1.json 500 por el default DateOnly de
+    DailyClosureResponseDto y fixtures PostgreSQL desactualizados.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+B2. dotnet test con PostgreSQL 16.4 real (instancia portable temporal, puerto 5433):
+    4794 superadas, 0 fallos, 0 omitidas (2 m 6 s).
+B3. SyncCoreTests 6/6; SyncCoreMigrationTests 1/1 (Up desde cero, backfill y estructura);
+    MigrationIndexDriftTests 3/3 (incluye snapshot EF == modelo con provider Npgsql).
+B4. dotnet ef migrations list: 20261203183000_AddSyncCore y 20261203183100_AddSyncIds al final
+    de cada contexto; migrations script genera SQL valido (identity, jsonb, gen_random_uuid,
+    indices unicos e historial EF).
+B5. Sin cambios en Web/Desktop ni en dependencias del repositorio. El SDK .NET 10 y PostgreSQL
+    usados para la evidencia se descargaron a %TEMP% y no se versionan.
+
+C. COMMITS
+C1. 7495398e fix(8.213): restaura compilacion y guardas del cierre diario.
+C2. df7d89aa feat(8.213): identidad de sync, journal global y migraciones.
+C3. 982ee6a3 feat(8.213): protocolo push/pull, settings LWW y revocacion de dispositivos.
+C4. 4b0f72ba fix(8.213): openapi con DateOnly y fixtures legacy de PostgreSQL.
+C5. este commit docs(8.213): ANEXO CVI y tarea ODD.
