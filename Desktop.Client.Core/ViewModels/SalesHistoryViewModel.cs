@@ -26,7 +26,6 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _selectionCts;
     private bool _hasLoaded;
     private bool _isDirty;
-    private bool _invoicingSettingsLoaded;
     private bool _invoicingEnabled;
 
     public bool InvoicingEnabled
@@ -397,13 +396,9 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
     public async Task EnsureLoadedAsync()
     {
-        if (!_invoicingSettingsLoaded)
+        if (_settingsService is not null)
         {
-            _invoicingSettingsLoaded = true;
-            if (_settingsService is not null)
-            {
-                InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
-            }
+            InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
         }
 
         if (!_hasLoaded || _isDirty)

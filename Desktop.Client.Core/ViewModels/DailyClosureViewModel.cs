@@ -266,11 +266,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
     private async Task EnsureInvoicingSettingsLoadedAsync()
     {
-        if (_invoicingSettingsLoaded)
-        {
-            return;
-        }
-
         if (_settingsService is not null)
         {
             InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
