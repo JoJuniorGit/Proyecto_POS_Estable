@@ -77,6 +77,13 @@ public partial class InventoryService
             // AUD-23: identificador de lote compartido por todos los movimientos de esta llamada.
             var importReason = $"Importación masiva IMP-{DateTime.UtcNow:yyyyMMdd-HHmmss}";
 
+            // Handoff 02 (D5): las versiones de precio del lote comparten BatchSyncId y solo se
+            // crean para productos cuyo precio cambió (o altas nuevas).
+            var importBatchSyncId = Guid.CreateVersion7();
+            var priceTouchedProducts = new HashSet<Product>();
+            var newImportProducts = new HashSet<Product>();
+            var masterTouchedProducts = new HashSet<Product>();
+
             // 8.179-T1 (S5): índice de categorías por ruta normalizada ("A>B") para resolver o
             // auto-crear la jerarquía del archivo dentro de la misma transacción.
             var categoriesByPath = await BuildCategoryIndexByPathAsync(cancellationToken);
@@ -101,6 +108,7 @@ public partial class InventoryService
                 {
                     if (overwriteMerge)
                     {
+                        var beforePriceState = ProductPriceVersionWriter.CapturePriceState(existingProduct);
                         decimal stockBefore = existingProduct.StockQuantity;
                         existingProduct.Name = dto.Name.Trim();
                         existingProduct.Description = dto.Description?.Trim() ?? string.Empty;
@@ -241,6 +249,11 @@ public partial class InventoryService
 
                         existingProduct.UpdatedAt = DateTime.UtcNow;
                         await ApplyImportedCategoryAsync(dto, existingProduct, categoriesByPath, cancellationToken);
+                        if (ProductPriceVersionWriter.HasPriceChanged(beforePriceState, existingProduct))
+                        {
+                            priceTouchedProducts.Add(existingProduct);
+                        }
+                        masterTouchedProducts.Add(existingProduct);
                         updated++;
                     }
                 }
@@ -379,12 +392,78 @@ public partial class InventoryService
 
                     _context.Products.Add(newProduct);
                     existingProducts[skuClean] = newProduct;
+                    priceTouchedProducts.Add(newProduct);
+                    newImportProducts.Add(newProduct);
                     await ApplyImportedCategoryAsync(dto, newProduct, categoriesByPath, cancellationToken);
                     added++;
                 }
             }
 
+            // Handoff 02 (D5): primero se persisten productos (Ids reales) y después sus versiones;
+            // EF no puede ordenar dos entidades Added con FK circular. Todo sigue en la misma
+            // transacción del import.
             await _context.SaveChangesAsync(cancellationToken);
+
+            var importCreatedBy = ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId);
+            if (priceTouchedProducts.Count > 0)
+            {
+                foreach (var priceTouchedProduct in priceTouchedProducts)
+                {
+                    await ProductPriceVersionWriter.AppendAsync(
+                        _context,
+                        priceTouchedProduct,
+                        ProductPriceVersionSource.BulkImport,
+                        batchSyncId: importBatchSyncId,
+                        createdBy: importCreatedBy,
+                        journal: !newImportProducts.Contains(priceTouchedProduct),
+                        resolveVersionNumberFromDatabase: false,
+                        cancellationToken: cancellationToken);
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+
+                // Los productos nuevos necesitan su evento Product (con la versión) para existir
+                // en los demás dispositivos; las actualizaciones de maestro viajan sin precios
+                // (las versiones ya publicaron el precio).
+                var productEvents = newImportProducts
+                    .Select(product => (Product: product, IncludePrices: true))
+                    .Concat(masterTouchedProducts
+                        .Where(product => !newImportProducts.Contains(product))
+                        .Select(product => (Product: product, IncludePrices: false)))
+                    .ToList();
+
+                if (productEvents.Count > 0)
+                {
+                    var eventProductIds = productEvents
+                        .Where(entry => entry.Product.Id > 0)
+                        .Select(entry => entry.Product.Id)
+                        .Distinct()
+                        .ToList();
+
+                    var categoryLinks = await _context.ProductCategories
+                        .AsNoTracking()
+                        .Where(link => eventProductIds.Contains(link.ProductId))
+                        .Select(link => new { link.ProductId, CategorySyncId = link.Category.SyncId })
+                        .ToListAsync(cancellationToken);
+                    var categoriesByProduct = categoryLinks
+                        .GroupBy(link => link.ProductId)
+                        .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)group.Select(link => link.CategorySyncId).ToList());
+
+                    foreach (var (product, includePrices) in productEvents)
+                    {
+                        categoriesByProduct.TryGetValue(product.Id, out var categorySyncIds);
+                        CatalogSyncJournal.EnqueueProduct(
+                            _context,
+                            product,
+                            SyncOperation.Upsert,
+                            importCreatedBy,
+                            categorySyncIds ?? Array.Empty<Guid>(),
+                            includePrices ? product.ActivePriceVersion : null);
+                    }
+
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+            }
             if (transaction != null)
             {
                 await transaction.CommitAsync(cancellationToken);

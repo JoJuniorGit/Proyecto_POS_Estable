@@ -16,17 +16,8 @@ public partial class InventoryService
         }
 
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-        var record = await _context.ExchangeRateHistory.AsNoTracking().FirstOrDefaultAsync(r => r.Date == today, cancellationToken);
-        decimal rate = 0m;
-        if (record != null && record.Rate > 0)
-        {
-            rate = record.Rate;
-        }
-        else
-        {
-            var lastRecord = await _context.ExchangeRateHistory.AsNoTracking().Where(r => r.Date <= today).OrderByDescending(r => r.Date).FirstOrDefaultAsync(cancellationToken);
-            rate = lastRecord?.Rate ?? 0m;
-        }
+        var record = await ExchangeRateQueries.ReadEffectiveAsync(_context, today, requirePositive: false, cancellationToken);
+        decimal rate = record?.Rate ?? 0m;
 
         // 8.103: la lectura para cálculo SIEMPRE devuelve la referencia redondeada (techo 2d),
         // aunque el registro persistido conserve un valor histórico con más decimales.

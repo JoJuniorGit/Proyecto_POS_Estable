@@ -111,4 +111,15 @@ public class Product : BaseEntity
 
     /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
     public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
+    /// <summary>
+    /// Handoff 02 (D5): versión de precio activa. El puntero es LWW en sync; las columnas
+    /// Price*/ProfitMargin*/RoundingRule* quedan como proyección de compatibilidad de esta
+    /// versión (ver odd/tasks/sync-catalogo-precios.md, A1). Las versiones son inmutables.
+    /// </summary>
+    public int? ActivePriceVersionId { get; set; }
+    public ProductPriceVersion? ActivePriceVersion { get; set; }
+
+    /// <summary>Correlativo de versiones de precio; lo incrementa el writer central.</summary>
+    public int PriceVersionCounter { get; set; }
 }

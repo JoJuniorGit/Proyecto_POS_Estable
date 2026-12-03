@@ -11,6 +11,8 @@ public class InventoryDbContext : DbContext
     }
 
     public DbSet<Product> Products { get; set; }
+    // Handoff 02 (D5): historial append-only de precios por producto.
+    public DbSet<ProductPriceVersion> ProductPriceVersions { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<StockMovementArchive> StockMovements_Archive { get; set; }
     public DbSet<StockReservation> StockReservations { get; set; }
@@ -95,6 +97,41 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(p => p.SyncId)
                 .IsUnique()
                 .HasDatabaseName("IX_Products_SyncId");
+
+            // Handoff 02 (D5): el puntero a la versión activa es una FK nullable con historial
+            // Restrict (una versión nunca se borra y un producto con versiones no se hard-deletea).
+            entity.HasOne(p => p.ActivePriceVersion)
+                .WithMany()
+                .HasForeignKey(p => p.ActivePriceVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(p => p.ActivePriceVersionId)
+                .HasDatabaseName("IX_Products_ActivePriceVersionId");
+        });
+
+        modelBuilder.Entity<ProductPriceVersion>(entity =>
+        {
+            entity.HasKey(v => v.Id);
+            entity.Property(v => v.SyncId).IsRequired();
+            entity.HasIndex(v => v.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_ProductPriceVersions_SyncId");
+            entity.HasIndex(v => new { v.ProductId, v.VersionNumber })
+                .IsUnique()
+                .HasDatabaseName("IX_ProductPriceVersions_Product_VersionNumber");
+            entity.HasIndex(v => new { v.ProductId, v.EffectiveAtUtc })
+                .HasDatabaseName("IX_ProductPriceVersions_Product_EffectiveAtUtc");
+            entity.Property(v => v.PriceUsd).HasPrecision(18, 2);
+            entity.Property(v => v.PriceRetailUsd).HasPrecision(18, 2);
+            entity.Property(v => v.PriceWholesaleUsd).HasPrecision(18, 2);
+            entity.Property(v => v.ProfitMarginRetail).HasPrecision(18, 2);
+            entity.Property(v => v.ProfitMarginWholesale).HasPrecision(18, 2);
+            entity.Property(v => v.RoundingRuleUsd).HasConversion<string>().HasMaxLength(32);
+            entity.Property(v => v.RoundingRuleCashBs).HasConversion<string>().HasMaxLength(32);
+            entity.Property(v => v.Source).HasConversion<string>().HasMaxLength(32);
+            entity.HasOne(v => v.Product)
+                .WithMany()
+                .HasForeignKey(v => v.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         // Precision and conversion configurations
@@ -230,13 +267,19 @@ public class InventoryDbContext : DbContext
             entity.HasKey(c => c.DeviceId);
         });
 
-        // ExchangeRateHistory: One record per day, UNIQUE on Date
-        // 8.142: la PK ya provee el indice unico sobre Date; el HasIndex explicito duplicaba
-        // estructura y agregaba costo de escritura en cada upsert de tasa.
+        // Handoff 02 (D11): historial append-only. Varias filas por fecha conviven; la vigente se
+        // resuelve por EffectiveAtUtc/CreatedAtUtc. El índice (Date, EffectiveAtUtc) cubre ese
+        // lookup y el histórico por día.
         modelBuilder.Entity<ExchangeRateHistory>(entity =>
         {
-            entity.HasKey(e => e.Date);
+            entity.HasKey(e => e.Id);
             entity.Property(e => e.Rate).HasPrecision(18, 4);
+            entity.Property(e => e.Source).HasMaxLength(16);
+            entity.HasIndex(e => e.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_ExchangeRateHistory_SyncId");
+            entity.HasIndex(e => new { e.Date, e.EffectiveAtUtc })
+                .HasDatabaseName("IX_ExchangeRateHistory_Date_EffectiveAtUtc");
         });
 
         // 8.211-T2a (S4): una tasa manual por par y fecha. USD/VES no se persiste aquí (sigue en
@@ -344,6 +387,9 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(c => new { c.ParentCategoryId, c.NormalizedName })
                 .IsUnique()
                 .HasDatabaseName("IX_Categories_ParentCategoryId_NormalizedName");
+            entity.HasIndex(c => c.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_Categories_SyncId");
         });
 
         // 8.179-T1 (S1): junction N:M (molde SupplierProductCode). Product Cascade; Category Restrict.

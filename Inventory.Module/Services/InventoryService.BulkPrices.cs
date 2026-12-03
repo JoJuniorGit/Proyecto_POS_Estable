@@ -134,12 +134,25 @@ public partial class InventoryService
                     throw new ArgumentException($"La actualización masiva no se aplicó: {errorItem.Product.Name} ({errorItem.Product.SKU}): {errorItem.Row.SkipReason}");
                 }
 
-                foreach (var item in plan.Where(item => item.HasChanges))
+                var changedItems = plan.Where(item => item.HasChanges).ToList();
+                // Handoff 02 (D5/S5): todas las versiones del apply comparten BatchSyncId; si el
+                // SaveChanges falla, la transacción revierte versiones y precios juntos.
+                Guid? batchSyncId = changedItems.Count > 0 ? Guid.CreateVersion7() : null;
+                var createdBy = ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId);
+                foreach (var item in changedItems)
                 {
                     ApplyBulkPriceState(item);
+                    await ProductPriceVersionWriter.AppendAsync(
+                        _context,
+                        item.Product,
+                        ProductPriceVersionSource.BulkImport,
+                        batchSyncId: batchSyncId,
+                        createdBy: createdBy,
+                        journal: true,
+                        cancellationToken: cancellationToken);
                 }
 
-                await PropagateBulkPriceGroupsAsync(plan, exchangeRate, cancellationToken);
+                await PropagateBulkPriceGroupsAsync(plan, exchangeRate, batchSyncId, createdBy, cancellationToken);
                 await _context.SaveChangesAsync(cancellationToken);
 
                 result = BuildBulkPriceResult(exchangeRate, selectionIds.Count, plan);
@@ -711,7 +724,12 @@ public partial class InventoryService
         product.UpdatedAt = DateTime.UtcNow;
     }
 
-    private async Task PropagateBulkPriceGroupsAsync(IReadOnlyList<BulkPricePlanItem> plan, decimal exchangeRate, CancellationToken cancellationToken)
+    private async Task PropagateBulkPriceGroupsAsync(
+        IReadOnlyList<BulkPricePlanItem> plan,
+        decimal exchangeRate,
+        Guid? batchSyncId,
+        int? createdBy,
+        CancellationToken cancellationToken)
     {
         var groupItems = plan
             .Where(item => item.HasChanges && item.Product.IsGroupHeader && !item.Product.HasIndependentPricing)
@@ -733,6 +751,7 @@ public partial class InventoryService
             var header = item.Product;
             foreach (var child in children.Where(c => c.ParentProductId == header.Id))
             {
+                var before = ProductPriceVersionWriter.CapturePriceState(child);
                 bool retailPriceChanged = EffectiveBulkRetailUsd(child) != EffectiveBulkRetailUsd(header);
                 child.PriceRetailUSD = header.PriceRetailUSD;
                 child.PriceWholesaleUSD = header.PriceWholesaleUSD;
@@ -753,6 +772,19 @@ public partial class InventoryService
                 }
 
                 child.UpdatedAt = DateTime.UtcNow;
+
+                // La propagación a variantes también es un cambio de precio replicable.
+                if (ProductPriceVersionWriter.HasPriceChanged(before, child))
+                {
+                    await ProductPriceVersionWriter.AppendAsync(
+                        _context,
+                        child,
+                        ProductPriceVersionSource.BulkImport,
+                        batchSyncId: batchSyncId,
+                        createdBy: createdBy,
+                        journal: true,
+                        cancellationToken: cancellationToken);
+                }
             }
         }
     }

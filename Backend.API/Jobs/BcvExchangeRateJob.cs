@@ -151,7 +151,7 @@ public class BcvExchangeRateJob : BackgroundService
     private async Task PersistSyncedRateAsync(IExchangeRateWriteService rateWriteService, decimal roundedRate, CancellationToken cancellationToken)
     {
         // 8.7-M3: upsert + invalidación de caché + recálculo OnHold + broadcast centralizados.
-        bool changed = await rateWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+        bool changed = await rateWriteService.UpsertTodayRateAsync(roundedRate, "Bcv", cancellationToken);
 
         if (changed)
         {

@@ -15,4 +15,7 @@ public class Category : BaseEntity
     public int? ParentCategoryId { get; set; }
     public Category? ParentCategory { get; set; }
     public ICollection<Category> Children { get; set; } = new List<Category>();
+
+    /// <summary>Handoff 02: identidad global de sync de la categoría (el int PK se conserva).</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
 }

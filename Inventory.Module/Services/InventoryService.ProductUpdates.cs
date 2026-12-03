@@ -153,13 +153,32 @@ public partial class InventoryService
         {
             await using var tx = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
 
+            // Handoff 02 (D5): la entidad ya llega mutada desde UpdateFromDto; los valores
+            // originales del change tracker son la única fuente del "antes" para decidir si hay
+            // una versión nueva. El puntero/counter de versiones no participan del diff.
+            var before = CaptureOriginalPriceState(_context.Entry(existing));
             _context.Entry(existing).CurrentValues.SetValues(product);
             existing.UpdatedAt = DateTime.UtcNow;
+
+            Guid? batchSyncId = null;
+            if (ProductPriceVersionWriter.HasPriceChanged(before, existing))
+            {
+                batchSyncId = Guid.CreateVersion7();
+                await ProductPriceVersionWriter.AppendAsync(
+                    _context,
+                    existing,
+                    ProductPriceVersionSource.Manual,
+                    batchSyncId: batchSyncId,
+                    createdBy: ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+                    journal: true,
+                    cancellationToken: cancellationToken);
+            }
+
             await _context.SaveChangesAsync(cancellationToken);
 
-            if (product.IsGroupHeader && !product.HasIndependentPricing)
+            if (existing.IsGroupHeader && !existing.HasIndependentPricing)
             {
-                await PropagateGroupPricingToVariantsAsync(product, cancellationToken);
+                await PropagateGroupPricingToVariantsAsync(existing, batchSyncId, cancellationToken);
             }
 
             if (tx != null)
@@ -169,42 +188,50 @@ public partial class InventoryService
         }, cancellationToken);
     }
 
-    private async Task PropagateGroupPricingToVariantsAsync(Product product, System.Threading.CancellationToken cancellationToken)
+    private static Product CaptureOriginalPriceState(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Product> entry)
     {
-        if (_context.Database.IsRelational())
+        var original = entry.OriginalValues;
+        return new Product
         {
-            await _context.Products
-                .Where(p => p.ParentProductId == product.Id && !p.IsDeleted)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(p => p.PriceRetailUSD, product.PriceRetailUSD)
-                    .SetProperty(p => p.PriceWholesaleUSD, product.PriceWholesaleUSD)
-                    .SetProperty(p => p.CostPriceUSD, product.CostPriceUSD)
-                    .SetProperty(p => p.ProfitMarginRetail, product.ProfitMarginRetail)
-                    .SetProperty(p => p.ProfitMarginWholesale, product.ProfitMarginWholesale)
-                    .SetProperty(p => p.HasWholesale, product.HasWholesale)
-                    .SetProperty(p => p.MinWholesaleQuantity, product.MinWholesaleQuantity)
-                    .SetProperty(p => p.PriceUSD, product.PriceRetailUSD)
-                    .SetProperty(p => p.Cost, product.CostPriceUSD)
-                    .SetProperty(p => p.ProfitPercentage, product.ProfitMarginRetail)
-                    .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), cancellationToken);
-            return;
+            PriceUSD = original.GetValue<decimal>(nameof(Product.PriceUSD)),
+            PriceRetailUSD = original.GetValue<decimal>(nameof(Product.PriceRetailUSD)),
+            PriceWholesaleUSD = original.GetValue<decimal>(nameof(Product.PriceWholesaleUSD)),
+            ProfitMarginRetail = original.GetValue<decimal>(nameof(Product.ProfitMarginRetail)),
+            ProfitMarginWholesale = original.GetValue<decimal>(nameof(Product.ProfitMarginWholesale)),
+            RoundingRuleUsd = original.GetValue<RoundingRuleType?>(nameof(Product.RoundingRuleUsd)),
+            RoundingRuleCashBs = original.GetValue<RoundingRuleType?>(nameof(Product.RoundingRuleCashBs))
+        };
+    }
+
+    private async Task PropagateGroupPricingToVariantsAsync(
+        Product product,
+        Guid? batchSyncId,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        var variants = await _context.Products
+            .Where(p => p.ParentProductId == product.Id && !p.IsDeleted)
+            .ToListAsync(cancellationToken);
+
+        var createdBy = ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId);
+        foreach (var variant in variants)
+        {
+            var before = ProductPriceVersionWriter.CapturePriceState(variant);
+            ProductPriceVersionWriter.CopyPricingFields(product, variant);
+            variant.UpdatedAt = DateTime.UtcNow;
+
+            if (ProductPriceVersionWriter.HasPriceChanged(before, variant))
+            {
+                await ProductPriceVersionWriter.AppendAsync(
+                    _context,
+                    variant,
+                    ProductPriceVersionSource.Manual,
+                    batchSyncId: batchSyncId,
+                    createdBy: createdBy,
+                    journal: true,
+                    cancellationToken: cancellationToken);
+            }
         }
 
-        var variants = await _context.Products.Where(p => p.ParentProductId == product.Id && !p.IsDeleted).ToListAsync(cancellationToken);
-        foreach (var v in variants)
-        {
-            v.PriceRetailUSD = product.PriceRetailUSD;
-            v.PriceWholesaleUSD = product.PriceWholesaleUSD;
-            v.CostPriceUSD = product.CostPriceUSD;
-            v.ProfitMarginRetail = product.ProfitMarginRetail;
-            v.ProfitMarginWholesale = product.ProfitMarginWholesale;
-            v.HasWholesale = product.HasWholesale;
-            v.MinWholesaleQuantity = product.MinWholesaleQuantity;
-            v.PriceUSD = product.PriceRetailUSD;
-            v.Cost = product.CostPriceUSD;
-            v.ProfitPercentage = product.ProfitMarginRetail;
-            v.UpdatedAt = DateTime.UtcNow;
-        }
         await _context.SaveChangesAsync(cancellationToken);
     }
 

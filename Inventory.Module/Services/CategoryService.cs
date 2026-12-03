@@ -59,7 +59,16 @@ public class CategoryService : ICategoryService
             ParentCategoryId = request.ParentCategoryId
         };
 
+        var parentSyncId = request.ParentCategoryId is int parentId
+            ? await _context.Categories
+                .Where(candidate => candidate.Id == parentId)
+                .Select(candidate => (Guid?)candidate.SyncId)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+
         _context.Categories.Add(category);
+        // Handoff 02: el alta local de categoría se replica por pull (Upsert).
+        CatalogSyncJournal.EnqueueCategory(_context, category, userId: null, parentSyncId);
         await _context.SaveChangesAsync(cancellationToken);
 
         return await BuildDtoAsync(category, cancellationToken);
@@ -84,6 +93,15 @@ public class CategoryService : ICategoryService
         category.NormalizedName = normalizedName;
         category.ParentCategoryId = request.ParentCategoryId;
         category.UpdatedAt = DateTime.UtcNow;
+
+        var parentSyncId = request.ParentCategoryId is int parentId
+            ? await _context.Categories
+                .Where(candidate => candidate.Id == parentId)
+                .Select(candidate => (Guid?)candidate.SyncId)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+        CatalogSyncJournal.EnqueueCategory(_context, category, userId: null, parentSyncId);
+
         await _context.SaveChangesAsync(cancellationToken);
 
         return await BuildDtoAsync(category, cancellationToken);

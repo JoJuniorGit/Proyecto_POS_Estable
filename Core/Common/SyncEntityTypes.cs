@@ -4,4 +4,9 @@ namespace Core.Common;
 public static class SyncEntityTypes
 {
     public const string SystemSetting = "SystemSetting";
+    public const string Product = "Product";
+    public const string ProductMerge = "ProductMerge";
+    public const string ProductPriceVersion = "ProductPriceVersion";
+    public const string Category = "Category";
+    public const string ExchangeRate = "ExchangeRate";
 }

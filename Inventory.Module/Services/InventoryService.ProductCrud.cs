@@ -40,6 +40,22 @@ public partial class InventoryService : IProductManagementService, IReservationS
             await ReplaceProductCategoriesAsync(created.Id, categoryIds, cancellationToken);
         }
 
+        // Handoff 02: el alta local se publica como cambio Product (incluye la versión 1) para
+        // que cualquier dispositivo la reciba por pull sin esperar un snapshot.
+        var categorySyncIds = await _context.Categories
+            .AsNoTracking()
+            .Where(category => categoryIds.Contains(category.Id))
+            .Select(category => category.SyncId)
+            .ToListAsync(cancellationToken);
+        CatalogSyncJournal.EnqueueProduct(
+            _context,
+            created,
+            SyncOperation.Upsert,
+            ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+            categorySyncIds,
+            created.ActivePriceVersion);
+        await _context.SaveChangesAsync(cancellationToken);
+
         return created.ToDto(canViewCost: true, await LoadCategoryRefsAsync(created.Id, cancellationToken));
     }
 
@@ -68,6 +84,27 @@ public partial class InventoryService : IProductManagementService, IReservationS
         {
             await ReplaceProductCategoriesAsync(id, categoryIds, cancellationToken);
         }
+
+        // Handoff 02: el maestro se replica aparte de las versiones de precio (el writer ya
+        // publicó la versión cuando correspondía). categoryIds null = no tocar asignaciones.
+        IReadOnlyCollection<Guid>? categorySyncIds = null;
+        if (categoryIds != null)
+        {
+            categorySyncIds = await _context.Categories
+                .AsNoTracking()
+                .Where(category => categoryIds.Contains(category.Id))
+                .Select(category => category.SyncId)
+                .ToListAsync(cancellationToken);
+        }
+
+        await CatalogSyncJournal.EnqueueProductAsync(
+            _context,
+            existing,
+            SyncOperation.Upsert,
+            ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+            categorySyncIds,
+            cancellationToken: cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<ProductDto?> GetProductDtoByIdAsync(int id, System.Threading.CancellationToken cancellationToken = default)
@@ -189,7 +226,17 @@ public partial class InventoryService : IProductManagementService, IReservationS
 
         _context.Products.Add(product);
         AddInitialStockMovement(product);
+        // Handoff 02 (D5): primero se persiste el producto (Id real) y luego su versión 1. EF no
+        // puede ordenar dos entidades Added con FK circular (Product <-> ProductPriceVersion).
+        await _context.SaveChangesAsync(cancellationToken);
 
+        await ProductPriceVersionWriter.AppendAsync(
+            _context,
+            product,
+            ProductPriceVersionSource.Manual,
+            createdBy: ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+            resolveVersionNumberFromDatabase: false,
+            cancellationToken: cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         InvalidateProductSkuCache(product.SKU);
         if (product.ParentProduct != null) InvalidateProductSkuCache(product.ParentProduct.SKU);
@@ -343,6 +390,12 @@ public partial class InventoryService : IProductManagementService, IReservationS
             product.IsDeleted = isDeleted;
             product.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync(cancellationToken);
+            CatalogSyncJournal.EnqueueProduct(
+                _context,
+                product,
+                isDeleted ? SyncOperation.Delete : SyncOperation.Upsert,
+                ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId));
+            await _context.SaveChangesAsync(cancellationToken);
             InvalidateProductSkuCache(product.SKU);
             if (product.IsGroupHeader) InvalidateAllProductCaches();
         }
@@ -400,6 +453,14 @@ public partial class InventoryService : IProductManagementService, IReservationS
 
         InvalidateProductSkuCache(product.SKU);
         if (product.IsGroupHeader || product.ParentProductId != null) InvalidateAllProductCaches();
+
+        CatalogSyncJournal.EnqueueProduct(
+            _context,
+            product,
+            SyncOperation.Delete,
+            ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId));
+        await _context.SaveChangesAsync(cancellationToken);
+
         return result;
     }
 

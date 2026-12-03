@@ -20,9 +20,7 @@ public class InventoryHealthProbe : IInventoryHealthProbe
     public Task<decimal?> GetTodayRateAsync(CancellationToken cancellationToken = default)
     {
         var today = TimeZoneHelper.GetVenezuelaDate();
-        return _context.ExchangeRateHistory
-            .AsNoTracking()
-            .Where(e => e.Date == today)
+        return ExchangeRateQueries.LatestEffectiveForDate(_context.ExchangeRateHistory.AsNoTracking(), today)
             .Select(e => (decimal?)e.Rate)
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -31,6 +29,9 @@ public class InventoryHealthProbe : IInventoryHealthProbe
         => _context.ExchangeRateHistory
             .AsNoTracking()
             .OrderByDescending(e => e.Date)
+            .ThenByDescending(e => e.EffectiveAtUtc)
+            .ThenByDescending(e => e.CreatedAtUtc)
+            .ThenByDescending(e => e.Id)
             .Select(e => (decimal?)e.Rate)
             .FirstOrDefaultAsync(cancellationToken);
 }

@@ -31,9 +31,18 @@ public sealed class StockCountProductScopeMigrationTests
         // Estado previo: esquema Inventory completo hasta la migración anterior a esta feature.
         await migrator.MigrateAsync(PreviousInventoryMigration);
 
-        var category = new Category { Name = "Categoría migración", NormalizedName = "CATEGORIA MIGRACION" };
-        context.Categories.Add(category);
-        await context.SaveChangesAsync();
+        // La categoría se inserta por SQL crudo: el modelo actual ya incluye SyncId (handoff 02)
+        // y la columna aún no existe en el esquema previo a esta migración.
+        int categoryId;
+        await using (var categoryConnection = new NpgsqlConnection(database.ConnectionString))
+        {
+            await categoryConnection.OpenAsync();
+            await using var insertCategory = new NpgsqlCommand(
+                "INSERT INTO \"Categories\" (\"Name\",\"NormalizedName\",\"CreatedAt\") " +
+                "VALUES ('Categoría migración','CATEGORIA MIGRACION',now()) RETURNING \"Id\"",
+                categoryConnection);
+            categoryId = (int)(await insertCategory.ExecuteScalarAsync())!;
+        }
 
         // Filas legacy sin ScopeType: una con categoría y otra sin categoría. El producto se crea
         // DESPUÉS de migrar: el modelo actual incluye SyncId y la columna aún no existe en el
@@ -41,7 +50,7 @@ public sealed class StockCountProductScopeMigrationTests
         await context.Database.ExecuteSqlRawAsync(
             "INSERT INTO \"StockCountSessions\" (\"Name\",\"Status\",\"ScopeCategoryId\",\"CreatedAt\") " +
             "VALUES ('Legacy Cat','Open',{0},now()), ('Legacy All','Open',NULL,now())",
-            category.Id);
+            categoryId);
 
         await migrator.MigrateAsync();
 

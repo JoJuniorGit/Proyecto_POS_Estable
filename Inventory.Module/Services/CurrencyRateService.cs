@@ -177,9 +177,10 @@ public class CurrencyRateService : ICurrencyRateService
         DateOnly date,
         CancellationToken cancellationToken)
     {
-        var record = await _context.ExchangeRateHistory
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Date == date, cancellationToken);
+        var record = await ExchangeRateQueries.LatestEffectiveForDate(
+                _context.ExchangeRateHistory.AsNoTracking(),
+                date)
+            .FirstOrDefaultAsync(cancellationToken);
 
         // Paridad con InventoryService.GetTodayExchangeRateAsync: un registro del día con tasa 0
         // no es utilizable y el fallback sigue siendo el último registro positivo <= fecha.
@@ -187,8 +188,11 @@ public class CurrencyRateService : ICurrencyRateService
         {
             record = await _context.ExchangeRateHistory
                 .AsNoTracking()
-                .Where(r => r.Date <= date && r.Rate > 0m)
+                .Where(r => r.Date < date && r.Rate > 0m)
                 .OrderByDescending(r => r.Date)
+                .ThenByDescending(r => r.EffectiveAtUtc)
+                .ThenByDescending(r => r.CreatedAtUtc)
+                .ThenByDescending(r => r.Id)
                 .FirstOrDefaultAsync(cancellationToken);
         }
 

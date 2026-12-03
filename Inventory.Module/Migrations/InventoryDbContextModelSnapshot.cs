@@ -46,6 +46,9 @@ namespace Inventory.Module.Migrations
                     b.Property<int?>("ParentCategoryId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -56,6 +59,10 @@ namespace Inventory.Module.Migrations
 
                     b.HasIndex("ParentCategoryId")
                         .HasDatabaseName("IX_Categories_ParentCategoryId");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Categories_SyncId");
 
                     b.HasIndex("ParentCategoryId", "NormalizedName")
                         .IsUnique()
@@ -109,17 +116,44 @@ namespace Inventory.Module.Migrations
 
             modelBuilder.Entity("Core.Entities.ExchangeRateHistory", b =>
                 {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
+
+                    b.Property<DateTime>("EffectiveAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("Rate")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("Date");
+                    b.HasKey("Id");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ExchangeRateHistory_SyncId");
+
+                    b.HasIndex("Date", "EffectiveAtUtc")
+                        .HasDatabaseName("IX_ExchangeRateHistory_Date_EffectiveAtUtc");
 
                     b.ToTable("ExchangeRateHistory");
                 });
@@ -131,6 +165,9 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("ActivePriceVersionId")
+                        .HasColumnType("integer");
 
                     b.Property<decimal>("ConversionFactor")
                         .ValueGeneratedOnAdd()
@@ -217,6 +254,9 @@ namespace Inventory.Module.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<int>("PriceVersionCounter")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("PriceWholesaleUSD")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -271,6 +311,9 @@ namespace Inventory.Module.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActivePriceVersionId")
+                        .HasDatabaseName("IX_Products_ActivePriceVersionId");
 
                     b.HasIndex("GroupKey")
                         .HasDatabaseName("IX_Products_GroupKey")
@@ -337,6 +380,87 @@ namespace Inventory.Module.Migrations
                         .HasDatabaseName("IX_ProductCategories_ProductId_CategoryId");
 
                     b.ToTable("ProductCategories");
+                });
+
+            modelBuilder.Entity("Core.Entities.ProductPriceVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid?>("BatchSyncId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("EffectiveAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("PriceRetailUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("PriceUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("PriceWholesaleUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ProfitMarginRetail")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ProfitMarginWholesale")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("RoundingRuleCashBs")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("RoundingRuleUsd")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("SourceRefSyncId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ProductPriceVersions_SyncId");
+
+                    b.HasIndex("ProductId", "EffectiveAtUtc")
+                        .HasDatabaseName("IX_ProductPriceVersions_Product_EffectiveAtUtc");
+
+                    b.HasIndex("ProductId", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ProductPriceVersions_Product_VersionNumber");
+
+                    b.ToTable("ProductPriceVersions");
                 });
 
             modelBuilder.Entity("Core.Entities.StockCountItem", b =>
@@ -1256,15 +1380,14 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("EntityType")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<Guid>("GlobalSyncId")
-                        .HasColumnType("uuid");
-
                     b.Property<int>("LocalId")
                         .HasColumnType("integer");
+
+                    b.Property<Guid>("GlobalSyncId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("DeviceId", "EntityType", "LocalId");
 
@@ -1302,10 +1425,17 @@ namespace Inventory.Module.Migrations
 
             modelBuilder.Entity("Core.Entities.Product", b =>
                 {
+                    b.HasOne("Core.Entities.ProductPriceVersion", "ActivePriceVersion")
+                        .WithMany()
+                        .HasForeignKey("ActivePriceVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Core.Entities.Product", "ParentProduct")
                         .WithMany("Variants")
                         .HasForeignKey("ParentProductId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ActivePriceVersion");
 
                     b.Navigation("ParentProduct");
                 });
@@ -1325,6 +1455,17 @@ namespace Inventory.Module.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("Core.Entities.ProductPriceVersion", b =>
+                {
+                    b.HasOne("Core.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Product");
                 });

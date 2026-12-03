@@ -269,7 +269,23 @@ public partial class SupplierInvoiceService
 
                         // 8.184-T4 (S7): precedencia línea ?? factura — la regla persistida al
                         // resolver la línea contra el catálogo pisa la regla elegida en el confirm.
+                        var beforePriceState = ProductPriceVersionWriter.CapturePriceState(product);
                         ApplyApprovedLine(invoice.Id, line, product, confirmation, line.RoundingRule ?? request.RoundingRule);
+                        // Handoff 02 (D5): cada línea aprobada que mueve precio deja su versión,
+                        // pinned a la factura (SourceRefSyncId) y agrupada por BatchSyncId.
+                        if (ProductPriceVersionWriter.HasPriceChanged(beforePriceState, product))
+                        {
+                            await ProductPriceVersionWriter.AppendAsync(
+                                _context,
+                                product,
+                                ProductPriceVersionSource.SupplierInvoice,
+                                sourceRefSyncId: invoice.SyncId,
+                                batchSyncId: invoice.SyncId,
+                                createdBy: ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+                                journal: true,
+                                resolveVersionNumberFromDatabase: false,
+                                cancellationToken: cancellationToken);
+                        }
                         // 8.166: aprende/actualiza el factor caja→unidad por proveedor+producto.
                         UpdateRememberedFactor(factorsByProductId, invoice.SupplierId, productId, line.ConversionFactor);
                         if (!string.IsNullOrWhiteSpace(line.SupplierCode))

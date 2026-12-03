@@ -260,6 +260,7 @@ public partial class InventoryService
 
                 foreach (var child in candidates)
             {
+                var beforePriceState = ProductPriceVersionWriter.CapturePriceState(child);
                 child.ParentProductId = parent.Id;
                 child.GroupKey = parent.GroupKey;
 
@@ -276,6 +277,18 @@ public partial class InventoryService
                     child.PriceBsS = parent.PriceBsS;
                 }
 
+                if (ProductPriceVersionWriter.HasPriceChanged(beforePriceState, child))
+                {
+                    await ProductPriceVersionWriter.AppendAsync(
+                        _context,
+                        child,
+                        ProductPriceVersionSource.Manual,
+                        createdBy: ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId),
+                        journal: true,
+                        resolveVersionNumberFromDatabase: false,
+                        cancellationToken: token);
+                }
+
                 if (parent.IsStockShared)
                 {
                     child.StockQuantity = 0m;
@@ -287,6 +300,21 @@ public partial class InventoryService
             }
 
             await _context.SaveChangesAsync(token);
+
+            // La vinculación cambia el padre/grupo de cada variante: se replica como Product.
+            var linkUserId = ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId);
+            foreach (var child in candidates)
+            {
+                await CatalogSyncJournal.EnqueueProductAsync(
+                    _context,
+                    child,
+                    SyncOperation.Upsert,
+                    linkUserId,
+                    cancellationToken: token);
+            }
+
+            await _context.SaveChangesAsync(token);
+
             if (tx != null)
             {
                 await tx.CommitAsync(token);
@@ -350,6 +378,12 @@ public partial class InventoryService
         {
             variant.LowStockThreshold = 5.000m;
         }
+
+        CatalogSyncJournal.EnqueueProduct(
+            _context,
+            variant,
+            SyncOperation.Upsert,
+            ProductPriceVersionWriter.ParseUserId(_currentUserService?.UserId));
 
         await _context.SaveChangesAsync(token);
 
