@@ -19923,3 +19923,5 @@ C1. d3eb1c17 feat(8.212): switch de facturacion, corte de caja y dia de
 C2. 184b3922 feat(8.212): switch de facturacion y corte elegido en Desktop.
 C3. e6afff71 feat(8.212): switch de facturacion y corte elegido en Web
     (incluye este ANEXO y la tarea ODD).
+C4. 59a5dc17 fix(8.212): refresca el switch de facturacion al abrir cierre e
+    historial.
