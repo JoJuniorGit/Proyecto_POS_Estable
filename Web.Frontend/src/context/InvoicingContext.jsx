@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext';
 
 const InvoicingContext = createContext({
   enabled: false,
-  loading: true,
+  loading: false,
   refresh: () => Promise.resolve(),
   setEnabled: () => Promise.resolve(false),
 });
