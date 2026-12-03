@@ -85,7 +85,7 @@ public static class CreditSaleReceiptPdfGenerator
         string invoice = context.InvoiceNumber.HasValue ? $"#{context.InvoiceNumber.Value:D5}" : "-";
         WriteLeft(sb, $"Cliente: {context.CustomerName ?? "Consumidor Final"}", 52, 675, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Cedula: {context.CustomerCedula ?? "V-00000000"}", 52, 661, "/F1 9 Tf", "0.2 0.25 0.33 rg");
-        WriteLeft(sb, $"Factura: {invoice}", 52, 647, "/F1 9 Tf", "0.2 0.25 0.33 rg");
+        WriteLeft(sb, $"{context.DocumentLabel}: {invoice}", 52, 647, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Tasa de emision: {MoneyFormat.Number(context.HistoricalRate, format, 4)}", 52, 633, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Fecha: {context.Date.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}", 360, 675, "/F1 9 Tf", "0.2 0.25 0.33 rg");
         WriteLeft(sb, $"Vencimiento: {context.DueDateUtc.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", 360, 661, "/F2 9 Tf", "0.2 0.25 0.33 rg");

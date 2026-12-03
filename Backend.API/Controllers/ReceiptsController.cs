@@ -196,6 +196,9 @@ public class ReceiptsController : ControllerBase
         }
 
         var context = data.Context;
+        context.DocumentLabel = await InvoicingSettings.IsEnabledAsync(_settingsService)
+            ? "Factura"
+            : "Comprobante";
         var bytes = CreditSaleReceiptPdfGenerator.BuildPdf(context, MoneyFormat.ParseFormat(currencyFormat));
         string invoiceSegment = context.InvoiceNumber.HasValue ? $"F{context.InvoiceNumber.Value:D5}" : $"V{context.SaleId}";
         string fileName = $"Comprobante_Venta_Credito_{invoiceSegment}_{context.Date:yyyyMMdd_HHmmss}.pdf";

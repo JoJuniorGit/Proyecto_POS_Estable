@@ -16,6 +16,11 @@ public sealed class CreditSaleReceiptContext
 {
     public int SaleId { get; init; }
     public int? InvoiceNumber { get; init; }
+
+    /// <summary>
+    /// Etiqueta de presentación: "Factura" con el switch encendido; "Comprobante" apagado.
+    /// </summary>
+    public string DocumentLabel { get; set; } = "Factura";
     public DateTime Date { get; init; }
     public string? CustomerName { get; init; }
     public string? CustomerCedula { get; init; }
