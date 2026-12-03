@@ -15,6 +15,9 @@ public class Supplier : BaseEntity
     /// </summary>
     public string? InvoiceCurrency { get; set; }
 
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
     public SupplierColumnMapping? ColumnMapping { get; set; }
     public SupplierOcrTemplate? OcrTemplate { get; set; }
     public ICollection<SupplierProductCode> ProductCodes { get; set; } = new List<SupplierProductCode>();

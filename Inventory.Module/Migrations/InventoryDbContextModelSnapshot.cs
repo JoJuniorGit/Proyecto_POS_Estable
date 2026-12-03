@@ -254,6 +254,9 @@ namespace Inventory.Module.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("UnitOfMeasure")
                         .IsRequired()
                         .HasColumnType("text");
@@ -280,6 +283,10 @@ namespace Inventory.Module.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_Products_SKU")
                         .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Products_SyncId");
 
                     b.HasIndex("IsActive", "IsDeleted", "Name")
                         .HasDatabaseName("IX_Products_Active_Deleted_Name")
@@ -708,6 +715,9 @@ namespace Inventory.Module.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -720,6 +730,10 @@ namespace Inventory.Module.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_Suppliers_NormalizedRifOrNit")
                         .HasFilter("\"NormalizedRifOrNit\" IS NOT NULL AND \"NormalizedRifOrNit\" <> ''");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Suppliers_SyncId");
 
                     b.ToTable("Suppliers");
                 });
@@ -805,6 +819,9 @@ namespace Inventory.Module.Migrations
                     b.Property<int>("SupplierId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -817,6 +834,10 @@ namespace Inventory.Module.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("SupplierId");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SupplierInvoices_SyncId");
 
                     b.ToTable("SupplierInvoices");
                 });
@@ -1117,6 +1138,137 @@ namespace Inventory.Module.Migrations
                         .HasDatabaseName("IX_SupplierProductFactors_Supplier_Product");
 
                     b.ToTable("SupplierProductFactors");
+                });
+
+            modelBuilder.Entity("Core.Entities.SyncChange", b =>
+                {
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<DateTime>("AppliedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("AppliedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClientChangeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EntitySyncId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Sequence");
+
+                    b.HasIndex("DeviceId", "ClientChangeId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SyncChanges_DeviceId_ClientChangeId");
+
+                    b.ToTable("SyncChanges");
+                });
+
+            modelBuilder.Entity("Core.Entities.SyncCursor", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("LastPulledSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("DeviceId");
+
+                    b.ToTable("SyncCursors");
+                });
+
+            modelBuilder.Entity("Core.Entities.SyncDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastSeenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RevokedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_SyncDevices_UserId");
+
+                    b.ToTable("SyncDevices");
+                });
+
+            modelBuilder.Entity("Core.Entities.SyncEntityAlias", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("GlobalSyncId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("LocalId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DeviceId", "EntityType", "LocalId");
+
+                    b.ToTable("SyncEntityAliases");
                 });
 
             modelBuilder.Entity("Core.Entities.SystemSetting", b =>

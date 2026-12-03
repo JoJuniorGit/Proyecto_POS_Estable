@@ -67,6 +67,52 @@ public class MigrationIndexDriftTests
         }
     }
 
+    /// <summary>
+    /// Handoff 01: el snapshot de migraciones debe reflejar el modelo actual; un SyncId o una
+    /// tabla de sync sin snapshot haría fallar el arranque con PendingModelChangesWarning.
+    /// </summary>
+    [Fact]
+    public void ModelSnapshots_MatchCurrentModel()
+    {
+        // El snapshot se genera con Npgsql (tipos reales, xmin y secuencias): la comparación debe
+        // usar el modelo del mismo provider, no el modelo SQLite de los tests.
+        const string unusedConnection = "Host=localhost;Database=snapshot_check;Username=postgres;Password=postgres";
+
+        var salesOptions = new DbContextOptionsBuilder<Sales.Module.Data.SalesDbContext>()
+            .UseNpgsql(unusedConnection)
+            .Options;
+        using (var salesContext = new Sales.Module.Data.SalesDbContext(salesOptions))
+        {
+            AssertSnapshotMatchesModel(salesContext, "Sales");
+        }
+
+        var inventoryOptions = new DbContextOptionsBuilder<Inventory.Module.Data.InventoryDbContext>()
+            .UseNpgsql(unusedConnection)
+            .Options;
+        using (var inventoryContext = new Inventory.Module.Data.InventoryDbContext(inventoryOptions))
+        {
+            AssertSnapshotMatchesModel(inventoryContext, "Inventory");
+        }
+    }
+
+    private static void AssertSnapshotMatchesModel(DbContext context, string label)
+    {
+        var differ = context.GetService<IMigrationsModelDiffer>();
+        var initializer = context.GetService<IModelRuntimeInitializer>();
+        var snapshot = initializer.Initialize(
+            context.GetService<IMigrationsAssembly>().ModelSnapshot!.Model,
+            designTime: true);
+
+        var current = context.GetService<IDesignTimeModel>().Model;
+        var differences = differ.GetDifferences(
+            snapshot.GetRelationalModel(),
+            current.GetRelationalModel());
+
+        Assert.True(
+            differences.Count == 0,
+            $"Snapshot {label}: " + string.Join(" | ", differences.Select(DescribeOperation)));
+    }
+
     private static void AssertNoModelDrift(DbContext context)
     {
         var migrations = context.GetService<IMigrationsAssembly>().Migrations.Values
@@ -183,6 +229,21 @@ public class MigrationIndexDriftTests
             drift.Count == 0,
             $"Columnas declaradas en el modelo que ninguna migracion crea (drift): {string.Join(", ", drift)}");
     }
+
+    private static string DescribeOperation(MigrationOperation operation)
+        => operation switch
+        {
+            AddColumnOperation column => $"AddColumn {column.Table}.{column.Name} {column.ClrType?.Name} nullable={column.IsNullable} type={column.ColumnType}",
+            AlterColumnOperation column => $"AlterColumn {column.Table}.{column.Name} nullable={column.IsNullable} type={column.ColumnType} oldType={column.OldColumn.ColumnType} oldNullable={column.OldColumn.IsNullable}",
+            CreateTableOperation table => $"CreateTable {table.Name}",
+            DropTableOperation table => $"DropTable {table.Name}",
+            CreateIndexOperation index => $"CreateIndex {index.Table} {index.Name} unique={index.IsUnique}",
+            DropIndexOperation index => $"DropIndex {index.Table} {index.Name}",
+            AddPrimaryKeyOperation key => $"AddPrimaryKey {key.Table} {key.Name}",
+            DropPrimaryKeyOperation key => $"DropPrimaryKey {key.Table} {key.Name}",
+            SqlOperation sql => "Sql " + sql.Sql,
+            _ => operation.GetType().Name
+        };
 
     private static string TableColumnKey(string table, string column) => $"{table}.{column}";
 }

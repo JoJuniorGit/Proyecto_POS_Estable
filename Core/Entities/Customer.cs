@@ -40,4 +40,7 @@ public class Customer : BaseEntity
 
     public bool IsActive { get; set; } = true;
     public bool IsDefault { get; set; } = false;
+
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
 }

@@ -21,5 +21,9 @@ public class SupplierInvoice : BaseEntity
     public decimal AppliedRate { get; set; } = 1m;
 
     public DateTime? AppliedAt { get; set; }
+
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
     public ICollection<SupplierInvoiceLine> Lines { get; set; } = new List<SupplierInvoiceLine>();
 }

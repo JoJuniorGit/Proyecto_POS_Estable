@@ -153,6 +153,9 @@ public class Sale
     [NotMapped]
     public decimal EffectiveTotalUSD => PricingCalculator.EffectiveUsdFromBsS(TotalBsS, AppliedRate, TotalUSD);
 
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
     public List<SalePayment> Payments { get; set; } = new();
 
     // Navigation property

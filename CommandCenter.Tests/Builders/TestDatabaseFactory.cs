@@ -196,10 +196,12 @@ public static class TestDatabaseFactory
                 conn, tx);
             bool hasCreditColumns = (long)(await creditColumnsCheck.ExecuteScalarAsync())! > 0;
 
+            // Handoff 01: SyncId es NOT NULL sin default de columna; la siembra cruda debe generarlo
+            // (el esquema se crea desde el modelo, no desde migraciones).
             string insertCustSql = hasCreditColumns
                 ? "INSERT INTO \"Customers\" (\"Id\", \"Name\", \"CedulaOrRif\", \"Phone\", \"CreditLimitUSD\", \"IsDefault\", \"IsActive\", \"CreatedAt\", " +
-                  "\"IsCreditEnabled\", \"PaymentTermDays\", \"CreditGraceDays\", \"CreditStatus\") " +
-                  "VALUES (1, 'Consumidor Final', 'V-00000000', '', 0, true, true, NOW(), false, 30, 0, 0)"
+                  "\"IsCreditEnabled\", \"PaymentTermDays\", \"CreditGraceDays\", \"CreditStatus\", \"SyncId\") " +
+                  "VALUES (1, 'Consumidor Final', 'V-00000000', '', 0, true, true, NOW(), false, 30, 0, 0, gen_random_uuid())"
                 : "INSERT INTO \"Customers\" (\"Id\", \"Name\", \"CedulaOrRif\", \"Phone\", \"CreditLimitUSD\", \"IsDefault\", \"IsActive\", \"CreatedAt\") " +
                   "VALUES (1, 'Consumidor Final', 'V-00000000', '', 0, true, true, NOW())";
 

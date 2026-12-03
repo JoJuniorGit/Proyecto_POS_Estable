@@ -15,6 +15,11 @@ public class InventoryDbContext : DbContext
     public DbSet<StockMovementArchive> StockMovements_Archive { get; set; }
     public DbSet<StockReservation> StockReservations { get; set; }
     public DbSet<SystemSetting> SystemSettings { get; set; }
+    // Handoff 01: journal de sync, dispositivos, cursores y alias local->global.
+    public DbSet<SyncDevice> SyncDevices { get; set; }
+    public DbSet<SyncChange> SyncChanges { get; set; }
+    public DbSet<SyncEntityAlias> SyncEntityAliases { get; set; }
+    public DbSet<SyncCursor> SyncCursors { get; set; }
     public DbSet<ExchangeRateHistory> ExchangeRateHistory { get; set; }
     // 8.211-T2a (S4): tasas manuales diarias para pares distintos de USD/VES.
     public DbSet<CurrencyPairRate> CurrencyPairRates { get; set; }
@@ -86,6 +91,10 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(p => p.GroupKey)
                 .HasDatabaseName("IX_Products_GroupKey")
                 .HasFilter("\"GroupKey\" IS NOT NULL AND \"IsDeleted\" = false");
+
+            entity.HasIndex(p => p.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_Products_SyncId");
         });
 
         // Precision and conversion configurations
@@ -185,6 +194,42 @@ public class InventoryDbContext : DbContext
             entity.Property(s => s.Value).HasMaxLength(500);
         });
 
+        // Handoff 01: identidad de dispositivos, journal global y cursores. El journal vive en
+        // este contexto para que un cambio de settings y su SyncChange se persistan en el mismo
+        // SaveChanges (transacción implícita por ítem).
+        modelBuilder.Entity<SyncDevice>(entity =>
+        {
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.Name).IsRequired().HasMaxLength(150);
+            entity.Property(d => d.Platform).IsRequired().HasMaxLength(32);
+            entity.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
+            entity.HasIndex(d => d.UserId).HasDatabaseName("IX_SyncDevices_UserId");
+        });
+
+        modelBuilder.Entity<SyncChange>(entity =>
+        {
+            entity.HasKey(c => c.Sequence);
+            entity.Property(c => c.Sequence).ValueGeneratedOnAdd();
+            entity.Property(c => c.EntityType).IsRequired().HasMaxLength(64);
+            entity.Property(c => c.Operation).HasConversion<string>().HasMaxLength(16);
+            entity.Property(c => c.PayloadJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(c => c.ResultJson).HasColumnType("jsonb");
+            entity.HasIndex(c => new { c.DeviceId, c.ClientChangeId })
+                .IsUnique()
+                .HasDatabaseName("IX_SyncChanges_DeviceId_ClientChangeId");
+        });
+
+        modelBuilder.Entity<SyncEntityAlias>(entity =>
+        {
+            entity.HasKey(a => new { a.DeviceId, a.EntityType, a.LocalId });
+            entity.Property(a => a.EntityType).IsRequired().HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<SyncCursor>(entity =>
+        {
+            entity.HasKey(c => c.DeviceId);
+        });
+
         // ExchangeRateHistory: One record per day, UNIQUE on Date
         // 8.142: la PK ya provee el indice unico sobre Date; el HasIndex explicito duplicaba
         // estructura y agregaba costo de escritura en cada upsert de tasa.
@@ -224,6 +269,10 @@ public class InventoryDbContext : DbContext
                 .HasDatabaseName("IX_Suppliers_NormalizedRifOrNit");
             entity.HasIndex(s => s.NormalizedCommercialName)
                 .HasDatabaseName("IX_Suppliers_NormalizedCommercialName");
+
+            entity.HasIndex(s => s.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_Suppliers_SyncId");
         });
 
         modelBuilder.Entity<SupplierColumnMapping>(entity =>
@@ -351,6 +400,10 @@ public class InventoryDbContext : DbContext
                 .WithMany(s => s.Invoices)
                 .HasForeignKey(i => i.SupplierId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(i => i.SyncId)
+                .IsUnique()
+                .HasDatabaseName("IX_SupplierInvoices_SyncId");
 
             if (Database.ProviderName != "Microsoft.EntityFrameworkCore.Sqlite")
             {

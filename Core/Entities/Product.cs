@@ -108,4 +108,7 @@ public class Product : BaseEntity
 
     [StringLength(50)]
     public string? GroupKey { get; set; }
+
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
 }

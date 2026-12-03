@@ -62,6 +62,9 @@ public class DailyClosure
     /// renglon informativo OPEX (gastos Active del turno) al releer el cierre; los cierres legados
     /// sin sesion quedan en null y usan el fallback de la ventana del cierre anterior.
     /// </summary>
+    /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
+    public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
     public int? SessionId { get; set; }
 
     public CashDrawerSession? Session { get; set; }

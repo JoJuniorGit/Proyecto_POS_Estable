@@ -61,6 +61,12 @@ public class SalesDbContext : DbContext
             .Property(c => c.CreditLimitUSD)
             .HasColumnType("decimal(18,2)");
 
+        // Handoff 01: identidad global de sync; el int PK local se conserva.
+        modelBuilder.Entity<Customer>()
+            .HasIndex(c => c.SyncId)
+            .IsUnique()
+            .HasDatabaseName("IX_Customers_SyncId");
+
         // User configurations
         modelBuilder.Entity<User>()
             .HasIndex(u => u.Cedula)
@@ -258,6 +264,12 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<Sale>()
             .HasIndex(s => s.CashierId);
 
+        // Handoff 01: identidad global de sync; el int PK local se conserva.
+        modelBuilder.Entity<Sale>()
+            .HasIndex(s => s.SyncId)
+            .IsUnique()
+            .HasDatabaseName("IX_Sales_SyncId");
+
         modelBuilder.Entity<SaleItem>()
             .HasIndex(i => i.SaleId)
             .HasDatabaseName("IX_SaleItems_SaleId");
@@ -450,6 +462,12 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<DailyClosure>()
             .HasIndex(dc => dc.BusinessDay)
             .HasDatabaseName("IX_DailyClosures_BusinessDay");
+
+        // Handoff 01: identidad global de sync; el int PK local se conserva.
+        modelBuilder.Entity<DailyClosure>()
+            .HasIndex(dc => dc.SyncId)
+            .IsUnique()
+            .HasDatabaseName("IX_DailyClosures_SyncId");
 
         // Quick win 8.188 (Paso 13): el cierre ancla su renglon OPEX a la sesion de caja que
         // cierra (FK Restrict: una sesion con cierre no se borra). Cierres legados: SessionId null.

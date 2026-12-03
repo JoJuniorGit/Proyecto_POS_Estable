@@ -211,6 +211,9 @@ namespace Sales.Module.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -228,6 +231,10 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("Name")
                         .HasDatabaseName("IX_Customers_Name");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Customers_SyncId");
 
                     b.HasIndex("IsActive", "Name")
                         .HasDatabaseName("IX_Customers_Active_Name")
@@ -796,6 +803,9 @@ namespace Sales.Module.Migrations
                     b.Property<int?>("SessionId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("TotalActualBsS")
                         .HasColumnType("decimal(18,2)");
 
@@ -822,6 +832,10 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("SessionId")
                         .HasDatabaseName("IX_DailyClosures_SessionId");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DailyClosures_SyncId");
 
                     b.ToTable("DailyClosures");
                 });
@@ -1407,6 +1421,9 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("SubtotalBsS")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("TotalBsS")
                         .HasColumnType("decimal(18,2)");
 
@@ -1429,6 +1446,10 @@ namespace Sales.Module.Migrations
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("Date");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Sales_SyncId");
 
                     b.HasIndex("BusinessDay", "Date")
                         .HasDatabaseName("IX_Sales_BusinessDay_Date");
