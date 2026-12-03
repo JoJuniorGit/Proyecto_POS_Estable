@@ -19979,3 +19979,70 @@ C2. df7d89aa feat(8.213): identidad de sync, journal global y migraciones.
 C3. 982ee6a3 feat(8.213): protocolo push/pull, settings LWW y revocacion de dispositivos.
 C4. 4b0f72ba fix(8.213): openapi con DateOnly y fixtures legacy de PostgreSQL.
 C5. este commit docs(8.213): ANEXO CVI y tarea ODD.
+
+================================================================================
+ANEXO CVII - CATALOGO, PRECIOS VERSIONADOS Y TASA (HANDOFF 02) - 2026-12-03
+================================================================================
+
+A. ALCANCE
+A1. Modelo: ProductPriceVersion append-only (SyncId, ProductId, VersionNumber, precios y
+    margenes USD, reglas de redondeo, Source Legacy/Manual/SupplierInvoice/BulkImport/PriceList,
+    SourceRefSyncId, BatchSyncId, EffectiveAtUtc/CreatedAtUtc/CreatedBy). Product.ActivePriceVersionId
+    apunta a la version activa y Product.PriceVersionCounter alimenta el correlativo. Category
+    recibe SyncId para el snapshot y los deltas.
+A2. Migracion 20261203190000_AddCatalogSyncRevisions: crea la tabla y sus indices, agrega el
+    puntero al producto, backfillea la version 1 de cada producto existente (incluidos los
+    eliminados logicos), genera SyncId de categorias y convierte ExchangeRateHistory en historial
+    append-only con Id identity, SyncId, EffectiveAtUtc, CreatedAtUtc y Source. La tasa historica
+    conserva su fila y toma EffectiveAtUtc/CreatedAtUtc de UpdatedAt, Source='Legacy'.
+A3. Snapshot: GET /api/sync/snapshot?deviceId=&page=&pageSize= devuelve metadata (snapshotVersion,
+    serverSequence, page/pageSize, totalProducts/totalCategories, hasMore, checksum), settings
+    replicables, tasa vigente, categorias completas en la pagina 1 y una pagina de productos con
+    SyncId, flags, stock informativo, categorias y version de precio activa. El checksum SHA-256
+    usa lineas canonicas ordenadas por SyncId (producto y categoria); el cliente no esta
+    sincronizado hasta hasMore=false. Los clientes minimos se excluyen de v1 (solo consumidor
+    final); no existe una entidad separada de listas: retail/wholesale viajan en la version activa.
+A4. Dedupe: SKU normalizado (trim, mayusculas invariantes, sin espacios internos) antes de
+    comparar. Un SKU activo con otro SyncId no inserta producto: registra alias local->global,
+    emite un SyncChange ProductMerge y responde merged con globalSyncId; el cambio de precio del
+    duplicado se conserva como version del producto global. Un SKU con IsDeleted=true se rechaza
+    con duplicate_sku_deleted (no se reactiva ni se duplica); politica documentada y testeada.
+A5. Tasa: cada tasa distinta crea una fila nueva y su SyncChange (EntityType=ExchangeRate,
+    Operation=Append) en el mismo SaveChanges; tasa <=0 o >1.000.000 se rechaza. La vigente es la
+    de mayor EffectiveAtUtc del dia (empate: CreatedAtUtc; luego Id); si el dia no tiene, la ultima
+    fecha anterior. Las ventas conservan Sale.AppliedRate y los snapshots de SaleItem sin cambios.
+A6. Deltas del hub: ademas de aplicar push, el servidor journaliza sus propios cambios. El writer
+    de versiones emite ProductPriceVersion (precio, lote, identidad global y flags de canal);
+    CatalogSyncJournal emite Product (maestro) y Category. Las altas nuevas llevan prices con
+    versionSyncId; las actualizaciones de maestro no llevan precios para no duplicar versiones en
+    los dispositivos. El correlativo se resuelve con MAX(VersionNumber) + versiones pendientes +
+    PriceVersionCounter; en flujos con el producto cargado fresco en la transaccion (factura
+    proveedor, import, vinculacion de variantes, alta) se omite la consulta para conservar el
+    batching. Un contexto stale choca por xmin del producto, no por el indice unico de version.
+A7. Desviacion consciente (A1 del feature doc): las columnas Price*/ProfitMargin*/RoundingRule*
+    de Product siguen escribiendose como proyeccion de compatibilidad de la version activa para no
+    reescribir todo el camino de lectura (POS, Sales, Desktop, Web) dentro de este handoff. La
+    historia canonica e inmutable es ProductPriceVersion: una version nunca se actualiza ni se
+    borra. Migrar los lectores a la version queda para la fase de clientes offline (04/06).
+A8. Fuera de alcance respetado: edicion offline en clientes, UI de conflictos, importacion offline
+    de facturas y reportes. No se toco Web/Desktop ni dependencias del repositorio.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+B2. dotnet test con PostgreSQL 16.4 real (instancia portable temporal, puerto 5433):
+    4807 superadas, 0 fallos, 0 omitidas (2 m 38 s).
+B3. CatalogSyncTests 13/13: snapshot roundtrip, paginacion sin duplicados, checksum, version
+    manual sin modificar la anterior, factura proveedor pinned, bulk con BatchSyncId y
+    all-or-nothing, dedupe con alias/ProductMerge, SKU eliminado, LWW de versiones, tasa con
+    EffectiveAtUtc/empate y snapshot de venta, y journal de deltas locales.
+B4. CatalogSyncMigrationTests 1/1 sobre PostgreSQL real: migracion desde AddSyncCore, backfill de
+    version 1 para productos activos y eliminados, SyncId de categoria/tasa y EffectiveAtUtc.
+B5. Snapshot de 1.100 productos: 11 paginas, 1.218.133 bytes serializados, 858 ms en SQLite
+    in-memory (test Snapshot_Performance_OneThousandProducts).
+B6. El carril PostgreSQL requiere TEST_POSTGRES_CONNECTION; sin conexion falla explicito, nunca
+    silent-pass. La suite sin PostgreSQL solo difiere por esos tests de entorno.
+
+C. COMMITS
+C1. 4cad5fc6 feat(8.214): versiones de precio append-only y tasa historica.
+C2. 568dcd9f feat(8.214): snapshot de catalogo, dedupe por SKU y handlers de sync.
+C3. este commit docs(8.214): ANEXO CVII y tarea ODD.
