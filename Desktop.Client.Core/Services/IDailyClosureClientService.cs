@@ -18,6 +18,8 @@ public class DailyClosureDto
 {
     public int Id { get; set; }
     public DateTime ClosureDate { get; set; }
+    public DateOnly BusinessDay { get; set; }
+    public bool UsedCutoff { get; set; }
     public string? UserId { get; set; }
     public decimal TotalExpectedBsS { get; set; }
     public decimal TotalActualBsS { get; set; }
@@ -71,6 +73,6 @@ public class CreateClosureDetailRequest
 
 public interface IDailyClosureClientService
 {
-    Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
+    Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc, DateTime? cutoffUtc = null);
     Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request);
 }

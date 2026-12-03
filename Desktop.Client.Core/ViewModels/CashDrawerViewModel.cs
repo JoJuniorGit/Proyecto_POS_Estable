@@ -28,6 +28,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
     private readonly IDialogService? _dialogService;
     private readonly IPaymentService? _paymentService;
     private readonly UserSession? _userSession;
+    private readonly ISettingsService? _settingsService;
     private readonly IDispatcherInvoker _dispatcherInvoker;
 
     private CashDrawerSessionDto? _activeSession;
@@ -253,13 +254,15 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         IDialogService? dialogService = null,
         IPaymentService? paymentService = null,
         UserSession? userSession = null,
-        IDispatcherInvoker? dispatcherInvoker = null)
+        IDispatcherInvoker? dispatcherInvoker = null,
+        ISettingsService? settingsService = null)
     {
         _cashDrawerService = cashDrawerService;
         _exchangeRateService = exchangeRateService;
         _dialogService = dialogService;
         _paymentService = paymentService;
         _userSession = userSession;
+        _settingsService = settingsService;
         _dispatcherInvoker = dispatcherInvoker ?? new InlineDispatcherInvoker();
 
         RecentIncomes.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentIncomes));
@@ -929,8 +932,10 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
                         res.IsTransfer,
                         rate);
 
+                bool invoicingEnabled = _settingsService is null || await _settingsService.GetInvoicingEnabledAsync();
+                string documentLabel = invoicingEnabled ? "Factura" : "Comprobante";
                 string invoiceInfo = advanceResult?.InvoiceNumber.HasValue == true
-                    ? $" (Factura N° {advanceResult.InvoiceNumber.Value})"
+                    ? $" ({documentLabel} N° {advanceResult.InvoiceNumber.Value})"
                     : string.Empty;
 
                 _dialogService.ShowSuccessDialog(

@@ -218,7 +218,7 @@
                         <TextBlock Text="Historial de Ventas"
                                    AutomationProperties.AutomationId="SalesHistory_Title"
                                    Style="{StaticResource EnterpriseViewTitleStyle}"/>
-                        <TextBlock Text="Consulta, filtra y audita el detalle de facturas emitidas por período."
+                        <TextBlock Text="Consulta, filtra y audita el detalle de ventas emitidas por período."
                                    Style="{StaticResource EnterpriseViewSubtitleStyle}"/>
                     </StackPanel>
                 </StackPanel>
@@ -243,7 +243,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Bottom">
-                            <TextBlock Text="Buscar (Factura / Cliente / Cajero)" FontSize="12" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding HistorySearchLabel}" FontSize="12" FontWeight="SemiBold"
                                        Foreground="#1E293B" Margin="0,0,0,6"/>
                             <Border Style="{StaticResource SearchFrameStyle}">
                                 <Grid>
@@ -259,7 +259,7 @@
                                         <TextBox AutomationProperties.AutomationId="SalesHistory_SearchInput"
                                                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                                  Style="{StaticResource EnterpriseSearchTextBoxStyle}"/>
-                                        <TextBlock Text="N° de factura, cliente o cajero..."
+                                        <TextBlock Text="N° de comprobante, cliente o cajero..."
                                                    IsHitTestVisible="False"
                                                    FontSize="13.5" Foreground="#475569"
                                                    VerticalAlignment="Center" Margin="10,0,0,0"
@@ -290,14 +290,14 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Margin="0,0,14,0" VerticalAlignment="Bottom">
-                            <TextBlock Text="Fecha Inicio" FontSize="12" FontWeight="SemiBold"
+                            <TextBlock Text="Día de negocio (desde)" FontSize="12" FontWeight="SemiBold"
                                        Foreground="#1E293B" Margin="0,0,0,6"/>
                             <DatePicker SelectedDate="{Binding StartDate, UpdateSourceTrigger=PropertyChanged}"
                                         Style="{StaticResource FiltersDatePickerStyle}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="2" Margin="0,0,14,0" VerticalAlignment="Bottom">
-                            <TextBlock Text="Fecha Fin" FontSize="12" FontWeight="SemiBold"
+                            <TextBlock Text="Día de negocio (hasta)" FontSize="12" FontWeight="SemiBold"
                                        Foreground="#1E293B" Margin="0,0,0,6"/>
                             <DatePicker SelectedDate="{Binding EndDate, UpdateSourceTrigger=PropertyChanged}"
                                         Style="{StaticResource FiltersDatePickerStyle}"/>
@@ -442,10 +442,23 @@
                               CellStyle="{StaticResource SalesCellStyle}">
                         <controls:PerformantDataGrid.Columns>
 
-                            <!-- N° FACTURA -->
-                            <DataGridTemplateColumn Header="N° FACTURA"
-                                                    HeaderStyle="{StaticResource SalesHeaderStyle}"
+                            <!-- COMPROBANTE / N° FACTURA -->
+                            <DataGridTemplateColumn HeaderStyle="{StaticResource SalesHeaderStyle}"
                                                     Width="120">
+                                <DataGridTemplateColumn.Header>
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="COMPROBANTE"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.InvoicingEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                        <Setter Property="Text" Value="N° FACTURA"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataGridTemplateColumn.Header>
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding InvoiceNumber, StringFormat={}N° {0:D6}}"
@@ -455,10 +468,10 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <!-- FECHA / HORA -->
+                            <!-- FECHA / HORA + DÍA DE NEGOCIO -->
                             <DataGridTemplateColumn Header="FECHA / HORA"
                                                     HeaderStyle="{StaticResource SalesHeaderStyle}"
-                                                    Width="140">
+                                                    Width="150">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
@@ -466,6 +479,9 @@
                                                        FontWeight="SemiBold" FontSize="12" Foreground="#1E293B"/>
                                             <TextBlock Text="{Binding DateLocal, StringFormat={}{0:hh:mm tt}}"
                                                        Foreground="#94A3B8" FontSize="11" Margin="0,1,0,0"/>
+                                            <TextBlock Text="{Binding BusinessDayLabel}"
+                                                       Foreground="#6D28D9" FontSize="10.5" Margin="0,1,0,0"
+                                                       TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -543,7 +559,7 @@
                                                 Style="{StaticResource RowActionButtonStyle}"
                                                 HorizontalAlignment="Right"
                                                 Margin="0,0,10,0"
-                                                ToolTip="Abrir inspector de factura">
+                                                ToolTip="Abrir inspector de la venta">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <materialDesign:PackIcon Kind="EyeOutline" Width="14" Height="14"
                                                                          VerticalAlignment="Center" Margin="0,0,4,0"/>

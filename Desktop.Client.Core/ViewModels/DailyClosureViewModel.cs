@@ -142,6 +142,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     private readonly IDailyClosureClientService _closureService;
     private readonly IDialogService _dialogService;
     private readonly IFilePickerDialog _filePicker;
+    private readonly ISettingsService? _settingsService;
+    private bool _invoicingSettingsLoaded;
+    private bool _isInitialized;
     private bool _disposed;
     public UserSession? UserSession { get; }
 
@@ -161,12 +164,17 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
     public bool ShowUsdCount => !CurrencyDisplay.IsSingle && HasUsdActivity;
 
-    public DailyClosureViewModel(IDailyClosureClientService closureService, IDialogService dialogService, UserSession? userSession = null, IFilePickerDialog? filePicker = null)
+    public DailyClosureViewModel(IDailyClosureClientService closureService, IDialogService dialogService, UserSession? userSession = null, IFilePickerDialog? filePicker = null, ISettingsService? settingsService = null)
     {
         _closureService = closureService;
         _dialogService = dialogService;
         _filePicker = filePicker ?? new NoopFilePicker();
+        _settingsService = settingsService;
         UserSession = userSession;
+
+        var now = LocalClosureNow();
+        ClosureDateLocal = now.Date;
+        ClosureTimeText = now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
         // Forced true for cashiers, default false for admins
         _isBlindClosing = UserSession?.IsCashier == true;
@@ -183,6 +191,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
                 row.NotifyCurrencyFormatChanged();
             }
         });
+
+        _isInitialized = true;
     }
 
     public void Dispose()
@@ -207,6 +217,132 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             return DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToLocalTime();
         }
+    }
+
+    /// <summary>
+    /// Facturación apagada: el operador elige el corte. Con facturación encendida el selector se
+    /// oculta y el cierre conserva now/medianoche.
+    /// </summary>
+    public bool ShowClosureCutoff => _settingsService is not null && _invoicingSettingsLoaded && !InvoicingEnabled;
+
+    private bool _invoicingEnabled;
+    public bool InvoicingEnabled
+    {
+        get => _invoicingEnabled;
+        set
+        {
+            if (SetProperty(ref _invoicingEnabled, value))
+            {
+                OnPropertyChanged(nameof(ShowClosureCutoff));
+            }
+        }
+    }
+
+    private DateTime? _closureDateLocal;
+    public DateTime? ClosureDateLocal
+    {
+        get => _closureDateLocal;
+        set
+        {
+            if (SetProperty(ref _closureDateLocal, value) && _isInitialized && ShowClosureCutoff && !IsLoading)
+            {
+                _ = LoadExpectedTotalsAsync();
+            }
+        }
+    }
+
+    private string _closureTimeText = "00:00";
+    public string ClosureTimeText
+    {
+        get => _closureTimeText;
+        set
+        {
+            if (SetProperty(ref _closureTimeText, value) && _isInitialized && ShowClosureCutoff && !IsLoading)
+            {
+                _ = LoadExpectedTotalsAsync();
+            }
+        }
+    }
+
+    private async Task EnsureInvoicingSettingsLoadedAsync()
+    {
+        if (_invoicingSettingsLoaded)
+        {
+            return;
+        }
+
+        if (_settingsService is not null)
+        {
+            InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
+        }
+
+        _invoicingSettingsLoaded = true;
+        OnPropertyChanged(nameof(ShowClosureCutoff));
+    }
+
+    /// <summary>
+    /// Convierte fecha + hora local del selector a UTC. Devuelve false con un mensaje legible
+    /// cuando el formato es inválido; las reglas de futuro/24 h/cierre previo las revalida el
+    /// servidor (el cliente no conoce el último cierre).
+    /// </summary>
+    public bool TryGetClosureCutoffUtc(out DateTime cutoffUtc, out string? error)
+    {
+        cutoffUtc = default;
+        error = null;
+
+        if (!ShowClosureCutoff)
+        {
+            return false;
+        }
+
+        if (!ClosureDateLocal.HasValue)
+        {
+            error = "Seleccione la fecha del corte de caja.";
+            return false;
+        }
+
+        if (!TimeSpan.TryParse(ClosureTimeText, System.Globalization.CultureInfo.InvariantCulture, out var time)
+            || time < TimeSpan.Zero
+            || time >= TimeSpan.FromDays(1))
+        {
+            error = "Ingrese una hora de corte válida en formato HH:mm.";
+            return false;
+        }
+
+        var local = DateTime.SpecifyKind(ClosureDateLocal.Value.Date + time, DateTimeKind.Unspecified);
+        var tz = Core.Helpers.TimeZoneHelper.GetTimeZone(null);
+        cutoffUtc = TimeZoneInfo.ConvertTimeToUtc(local, tz);
+
+        var nowUtc = DateTime.UtcNow;
+        if (cutoffUtc > nowUtc.AddMinutes(5))
+        {
+            error = "La hora de corte no puede ser en el futuro.";
+            return false;
+        }
+
+        if (nowUtc - cutoffUtc > TimeSpan.FromHours(24))
+        {
+            error = "No se permite un corte con más de 24 horas de retroactividad.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private string SelectedCutoffDisplay()
+    {
+        if (!ShowClosureCutoff)
+        {
+            return LocalClosureNow().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!TryGetClosureCutoffUtc(out var cutoffUtc, out _))
+        {
+            return "hora inválida";
+        }
+
+        return Core.Helpers.TimeZoneHelper.ToVenezuelaTime(cutoffUtc)
+            .ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public ObservableCollection<ClosureDetailRow> DetailRows { get; } = new();
@@ -542,10 +678,24 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         IsSaved = false;
         try
         {
+            await EnsureInvoicingSettingsLoadedAsync();
+
+            DateTime? cutoffUtc = null;
+            if (ShowClosureCutoff)
+            {
+                if (!TryGetClosureCutoffUtc(out var selectedCutoffUtc, out string? cutoffError))
+                {
+                    _dialogService.ShowWarning("Hora de corte", cutoffError ?? "Ingrese una hora de corte válida.");
+                    return;
+                }
+
+                cutoffUtc = selectedCutoffUtc;
+            }
+
             // Solo se declaran montos para los metodos empleados en la jornada. El endpoint
             // devuelve todos los metodos activos (incluidos los de esperado cero) para la
             // auditoria; la UI de arqueo se limita a los que tuvieron movimiento real.
-            var totals = (await _closureService.GetExpectedTotalsAsync(DateTime.UtcNow))
+            var totals = (await _closureService.GetExpectedTotalsAsync(DateTime.UtcNow, cutoffUtc))
                 .Where(t => t.ExpectedAmountBsS != 0m)
                 .ToList();
 
@@ -591,7 +741,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     private string BuildConfirmationMessage(decimal? actualClosingBalanceUsd)
     {
         var userName = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Usuario";
-        var dateStr = LocalClosureNow().ToString("dd/MM/yyyy HH:mm");
+        var dateStr = SelectedCutoffDisplay();
 
         if (IsBlindClosing)
         {
@@ -701,6 +851,18 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             return;
         }
 
+        DateTime? cutoffUtc = null;
+        if (ShowClosureCutoff)
+        {
+            if (!TryGetClosureCutoffUtc(out var selectedCutoffUtc, out string? cutoffError))
+            {
+                _dialogService.ShowWarning("Hora de corte", cutoffError ?? "Ingrese una hora de corte válida.");
+                return;
+            }
+
+            cutoffUtc = selectedCutoffUtc;
+        }
+
         string confirmMessage = BuildConfirmationMessage(actualClosingBalanceUsd);
         string dialogTitle = IsBlindClosing ? "Confirmar Arqueo a Ciegas" : "Confirmar Cierre Diario (Admin)";
 
@@ -712,7 +874,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             var request = new Services.CreateClosureRequest
             {
-                ClosureDate = DateTime.UtcNow,
+                ClosureDate = cutoffUtc ?? DateTime.UtcNow,
                 UserId = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Admin",
                 Observation = Observation,
                 ActualClosingBalanceUsd = actualClosingBalanceUsd,

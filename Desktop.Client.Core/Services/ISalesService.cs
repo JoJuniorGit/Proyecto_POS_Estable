@@ -346,10 +346,15 @@ public class SaleHistoryDto
     public int Id { get; set; }
     public int? InvoiceNumber { get; set; }
     public DateTime Date { get; set; }
+    public DateOnly BusinessDay { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime DateLocal => Date.Kind == DateTimeKind.Utc
         ? Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Date)
         : Date;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string BusinessDayLabel => BusinessDay == DateOnly.FromDateTime(DateLocal)
+        ? string.Empty
+        : $"Día de negocio: {BusinessDay:dd/MM/yyyy}";
     public decimal TotalUSD { get; set; }
     public decimal AppliedRate { get; set; }
     public decimal TotalBsS { get; set; }

@@ -49,6 +49,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private bool _allowNegativeStock;
 
     [ObservableProperty]
+    private bool _invoicingEnabled;
+
+    [ObservableProperty]
     private string _timeZoneAutoSaveStatus = "Auto-guardado";
 
     [ObservableProperty]
@@ -122,6 +125,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 LoadTimeZonesAsync(),
                 LoadCurrencyFormatAsync(),
                 LoadAllowNegativeStockAsync(),
+                LoadInvoicingSettingsAsync(),
                 // 8.184-T4 (S2): pol�ticas globales de precios y redondeo (fallback silencioso a defaults).
                 LoadPricingPoliciesAsync(),
                 // Comisiones del adelanto de efectivo (lectura Admin/Manager; escritura solo Admin).
@@ -138,6 +142,25 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private async Task LoadAllowNegativeStockAsync()
     {
         AllowNegativeStock = await _settingsService.GetAllowNegativeStockAsync();
+    }
+
+    private async Task LoadInvoicingSettingsAsync()
+    {
+        InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
+    }
+
+    [RelayCommand]
+    private async Task ToggleInvoicingEnabledAsync()
+    {
+        try
+        {
+            await _settingsService.SetInvoicingEnabledAsync(InvoicingEnabled);
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al guardar la configuración de facturación: {ex.Message}", nameof(SettingsViewModel));
+            _dialogService?.ShowError("Facturación", "No se pudo guardar la configuración. Intente nuevamente.");
+        }
     }
 
     [RelayCommand]

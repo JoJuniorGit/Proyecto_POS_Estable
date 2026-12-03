@@ -102,7 +102,8 @@ public static class OrderDetailProjection
         decimal? localTotal = null,
         bool isLoading = false,
         string? loadingMessage = null,
-        string? errorMessage = null)
+        string? errorMessage = null,
+        string documentLabel = "Factura")
     {
         ArgumentNullException.ThrowIfNull(sale);
 
@@ -115,7 +116,7 @@ public static class OrderDetailProjection
 
         return new OrderDetailDrawerModel
         {
-            Title = $"Factura N° {FormatInvoiceNumber(sale.InvoiceNumber)}",
+            Title = $"{documentLabel} N° {FormatInvoiceNumber(sale.InvoiceNumber)}",
             Subtitle = $"Emitida: {sale.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
             StatusLabel = statusLabel,
             StatusTone = statusTone,
@@ -131,7 +132,7 @@ public static class OrderDetailProjection
             RateFormatted = FormatRate(effectiveRate),
             SecondaryTotalLabel = "Total equivalente",
             SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(effectivePrimaryTotal),
-            PrimaryTotalLabel = "Total Factura",
+            PrimaryTotalLabel = $"Total {documentLabel}",
             PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(effectiveLocalTotal),
             IsLoading = isLoading,
             LoadingMessage = loadingMessage,

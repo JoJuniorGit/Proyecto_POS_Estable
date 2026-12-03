@@ -272,6 +272,28 @@
                              Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"
                              Margin="0,0,0,12"/>
 
+                <Border Style="{StaticResource DailyCardStyle}"
+                        Padding="16,12"
+                        Margin="0,0,0,12"
+                        Visibility="{Binding ShowClosureCutoff, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="ClockEditOutline" Width="20" Height="20"
+                                                 Foreground="#5B21B6" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Text="Hora de corte del cierre" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                            <TextBlock Text="Facturación apagada: las ventas posteriores al corte cuentan para el día siguiente."
+                                       FontSize="11" Foreground="#64748B" TextWrapping="Wrap" MaxWidth="520"/>
+                        </StackPanel>
+                        <DatePicker SelectedDate="{Binding ClosureDateLocal, Mode=TwoWay}"
+                                    Width="150" VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="DailyClosure_CutoffDate"/>
+                        <TextBox Text="{Binding ClosureTimeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 Width="76" Margin="10,0,0,0" VerticalAlignment="Center"
+                                 materialDesign:HintAssist.Hint="HH:mm"
+                                 AutomationProperties.AutomationId="DailyClosure_CutoffTime"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- KPI row: three direct cards, no wrapper container -->
                 <Grid Margin="0,0,0,16"
                       Visibility="{Binding IsBlindClosing, Converter={StaticResource InverseBoolToVis}}">

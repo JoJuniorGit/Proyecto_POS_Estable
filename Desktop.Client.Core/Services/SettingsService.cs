@@ -75,6 +75,26 @@ public class SettingsService : ISettingsService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<bool> GetInvoicingEnabledAsync()
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<InvoicingSettingsResponse>("api/settings/invoicing");
+            return response?.Enabled ?? false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task SetInvoicingEnabledAsync(bool enabled)
+    {
+        var request = new { Enabled = enabled };
+        using var response = await _httpClient.PutAsJsonAsync("api/settings/invoicing", request);
+        response.EnsureSuccessStatusCode();
+    }
+
     // 8.184-T3 (S4): molde allow-negative-stock — lectura al abrir cada superficie; ante error o
     // respuesta vacía rigen los defaults del sistema (ExactMath / ExactMath / piso activo).
     public async Task<PricingPoliciesDto> GetPricingPoliciesAsync()
@@ -140,5 +160,10 @@ public class SettingsService : ISettingsService
     private class AllowNegativeStockResponse
     {
         public bool Allowed { get; set; }
+    }
+
+    private class InvoicingSettingsResponse
+    {
+        public bool Enabled { get; set; }
     }
 }

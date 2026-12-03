@@ -13,6 +13,12 @@ public interface ISettingsService
     Task SetAllowNegativeStockAsync(bool allowed);
 
     /// <summary>
+    /// Switch de facturación propia. Default false si la clave falta o la lectura falla.
+    /// </summary>
+    Task<bool> GetInvoicingEnabledAsync();
+    Task SetInvoicingEnabledAsync(bool enabled);
+
+    /// <summary>
     /// 8.184-T3 (S4): políticas globales de precios y redondeo (regla USD, regla de efectivo Bs.S y
     /// toggle de protección de margen) para precargar los selectores del modal de producto. El
     /// fallback silencioso ante error es el default del sistema: ExactMath / ExactMath / piso activo.

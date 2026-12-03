@@ -290,20 +290,25 @@ public partial class PosViewModel
 
         if (result is int realInvoice)
         {
+            bool invoicingEnabled = _settingsService is null || await _settingsService.GetInvoicingEnabledAsync();
+            string documentLabel = invoicingEnabled ? "Factura" : "Comprobante";
+            string creditVerb = invoicingEnabled ? "emitida" : "generado";
             string formattedMessage;
             string receiptActionLabel;
 
             if (wasCreditSale)
             {
-                formattedMessage = $"¡Venta a crédito completada! Factura N° {realInvoice:D5} emitida; " +
+                formattedMessage = $"¡Venta a crédito completada! {documentLabel} N° {realInvoice:D5} {creditVerb}; " +
                     $"saldo financiado USD {financedUsd:N2}.";
                 receiptActionLabel = "Guardar Comprobante de Crédito";
             }
             else
             {
                 formattedMessage = wasPendingPickup
-                    ? $"Factura N° {realInvoice:D5}: Cuenta liquidada, stock descontado y enviada a Mercancía en Custodia."
-                    : $"¡Factura N° {realInvoice:D5} completada con éxito!";
+                    ? $"{documentLabel} N° {realInvoice:D5}: Cuenta liquidada, stock descontado y enviada a Mercancía en Custodia."
+                    : (invoicingEnabled
+                        ? $"¡Factura N° {realInvoice:D5} completada con éxito!"
+                        : $"¡Comprobante N° {realInvoice:D5} generado con éxito!");
                 receiptActionLabel = "Guardar Recibo";
             }
 

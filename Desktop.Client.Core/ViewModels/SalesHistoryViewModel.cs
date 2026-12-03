@@ -20,11 +20,32 @@ namespace Desktop.Client.ViewModels;
 public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 {
     private readonly ISalesService _salesService;
+    private readonly ISettingsService? _settingsService;
     private readonly Action<Action> _dispatchAction;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _selectionCts;
     private bool _hasLoaded;
     private bool _isDirty;
+    private bool _invoicingSettingsLoaded;
+    private bool _invoicingEnabled;
+
+    public bool InvoicingEnabled
+    {
+        get => _invoicingEnabled;
+        private set
+        {
+            if (SetProperty(ref _invoicingEnabled, value))
+            {
+                OnPropertyChanged(nameof(InvoiceColumnHeader));
+                OnPropertyChanged(nameof(HistorySearchLabel));
+            }
+        }
+    }
+
+    public string InvoiceColumnHeader => InvoicingEnabled ? "N° Factura" : "Comprobante";
+    public string HistorySearchLabel => InvoicingEnabled
+        ? "Buscar (Factura / Cliente / Cajero)"
+        : "Buscar (Comprobante / Cliente / Cajero)";
 
     private ObservableCollection<SaleHistoryDto> _sales = new();
     public ObservableCollection<SaleHistoryDto> Sales
@@ -349,9 +370,10 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _totalBsSForThePeriod, value);
     }
 
-    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null)
+    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null, ISettingsService? settingsService = null)
     {
         _salesService = salesService;
+        _settingsService = settingsService;
         _dispatchAction = dispatchAction ?? (action => action());
 
         // Hotfix (CI/timezone): el backend interpreta las fechas del historial como DÍAS CALENDARIO
@@ -375,6 +397,15 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
     public async Task EnsureLoadedAsync()
     {
+        if (!_invoicingSettingsLoaded)
+        {
+            _invoicingSettingsLoaded = true;
+            if (_settingsService is not null)
+            {
+                InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
+            }
+        }
+
         if (!_hasLoaded || _isDirty)
         {
             _hasLoaded = true;
@@ -677,7 +708,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             {
                 _dispatchAction(() =>
                 {
-                    DetailErrorMessage = $"Error al cargar detalle de factura: {_ex.Message}";
+                    DetailErrorMessage = $"Error al cargar detalle de la venta: {_ex.Message}";
                     ReplaceCollection(SelectedSaleItems, Array.Empty<SaleItemHistoryDto>());
                     ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
                     DetailSubtotalBsS = 0;
@@ -728,7 +759,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             DetailTotalBsS,
             IsDetailDebouncing || IsDetailFetching,
             IsDetailFetching ? "Obteniendo datos..." : "Cargando detalles...",
-            DetailErrorMessage);
+            DetailErrorMessage,
+            InvoicingEnabled ? "Factura" : "Comprobante");
     }
 
     private static void ReplaceCollection<T>(ObservableCollection<T> _target, IEnumerable<T> _source)

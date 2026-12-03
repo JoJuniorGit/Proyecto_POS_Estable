@@ -931,6 +931,26 @@
                                                        TextWrapping="Wrap" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Border>
+
+                                    <Border Style="{StaticResource SettingsToggleCardStyle}" Margin="0,12,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Facturación propia" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <TextBlock Text="Apagada: el comprobante se rotula 'Comprobante' y el cierre permite elegir la hora de corte. Encendida: comportamiento fiscal actual."
+                                                           Style="{StaticResource SettingsHelperStyle}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                          IsChecked="{Binding InvoicingEnabled, Mode=TwoWay}"
+                                                          Command="{Binding ToggleInvoicingEnabledCommand}"
+                                                          IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                          AutomationProperties.AutomationId="Settings_InvoicingToggle"
+                                                          VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -15,9 +15,15 @@ public class DailyClosureClientService : IDailyClosureClientService
         _httpClient = httpClient;
     }
 
-    public async Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc)
+    public async Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc, DateTime? cutoffUtc = null)
     {
-        var response = await _httpClient.GetAsync($"api/dailyclosure/expected-totals?dateUtc={dateUtc:O}");
+        string url = $"api/dailyclosure/expected-totals?dateUtc={dateUtc:O}";
+        if (cutoffUtc.HasValue)
+        {
+            url += $"&cutoffUtc={cutoffUtc.Value:O}";
+        }
+
+        var response = await _httpClient.GetAsync(url);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<ExpectedTotalDto>>() ?? new();
     }
