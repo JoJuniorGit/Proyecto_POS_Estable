@@ -82,8 +82,9 @@ public sealed class SyncPullResponse
 }
 
 /// <summary>
-/// Snapshot inicial del hub. El handoff 02 agrega catálogo y tasas; aquí viajan los settings
-/// replicables para que un dispositivo nuevo arranque sin esperar el primer pull.
+/// Snapshot inicial del hub (handoff 02). Pagina productos; la página 1 incluye settings, tasa y
+/// todas las categorías. El cliente no está sincronizado hasta que HasMore=false y el checksum
+/// acumulado coincide. Los clientes mínimos quedan fuera de v1 (ver feature doc).
 /// </summary>
 public sealed class SyncSnapshotDto
 {
@@ -91,7 +92,97 @@ public sealed class SyncSnapshotDto
 
     public long ServerSequence { get; set; }
 
+    public int Page { get; set; } = 1;
+
+    public int PageSize { get; set; } = 100;
+
+    public int TotalProducts { get; set; }
+
+    public int TotalCategories { get; set; }
+
+    public bool HasMore { get; set; }
+
+    /// <summary>SHA-256 del catálogo completo (productos + categorías), no solo de esta página.</summary>
+    public string Checksum { get; set; } = string.Empty;
+
     public Dictionary<string, string> Settings { get; set; } = new(StringComparer.Ordinal);
+
+    public SyncSnapshotExchangeRateDto? ExchangeRate { get; set; }
+
+    public List<SyncSnapshotProductDto> Products { get; set; } = new();
+
+    public List<SyncSnapshotCategoryDto> Categories { get; set; } = new();
+}
+
+public sealed class SyncSnapshotProductDto
+{
+    public Guid SyncId { get; set; }
+    public string SKU { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+    public bool IsFractional { get; set; }
+    public bool HasWholesale { get; set; }
+    public bool IsCashAdvance { get; set; }
+    public bool IsGroupHeader { get; set; }
+    public bool IsStockShared { get; set; }
+    public bool HasIndependentPricing { get; set; }
+    public string UnitOfMeasure { get; set; } = string.Empty;
+    public decimal MinWholesaleQuantity { get; set; }
+    public decimal ConversionFactor { get; set; }
+    public string? GroupKey { get; set; }
+    public Guid? ParentProductSyncId { get; set; }
+    public decimal StockQuantity { get; set; }
+    public decimal ReservedQuantity { get; set; }
+    public decimal LowStockThreshold { get; set; }
+    public decimal PriceUsd { get; set; }
+    public decimal PriceRetailUsd { get; set; }
+    public decimal PriceWholesaleUsd { get; set; }
+    public decimal PriceBsS { get; set; }
+    public decimal LastConversionRate { get; set; }
+    public RoundingRuleType? RoundingRuleUsd { get; set; }
+    public RoundingRuleType? RoundingRuleCashBs { get; set; }
+    public List<Guid> CategorySyncIds { get; set; } = new();
+    public SyncSnapshotPriceVersionDto? ActivePriceVersion { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime? UpdatedAtUtc { get; set; }
+}
+
+public sealed class SyncSnapshotPriceVersionDto
+{
+    public Guid SyncId { get; set; }
+    public int VersionNumber { get; set; }
+    public decimal PriceUsd { get; set; }
+    public decimal PriceRetailUsd { get; set; }
+    public decimal PriceWholesaleUsd { get; set; }
+    public decimal ProfitMarginRetail { get; set; }
+    public decimal ProfitMarginWholesale { get; set; }
+    public RoundingRuleType? RoundingRuleUsd { get; set; }
+    public RoundingRuleType? RoundingRuleCashBs { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public Guid? SourceRefSyncId { get; set; }
+    public Guid? BatchSyncId { get; set; }
+    public DateTime EffectiveAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public int? CreatedBy { get; set; }
+}
+
+public sealed class SyncSnapshotCategoryDto
+{
+    public Guid SyncId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string NormalizedName { get; set; } = string.Empty;
+    public Guid? ParentCategorySyncId { get; set; }
+}
+
+public sealed class SyncSnapshotExchangeRateDto
+{
+    public Guid SyncId { get; set; }
+    public decimal Rate { get; set; }
+    public DateOnly Date { get; set; }
+    public DateTime EffectiveAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public string Source { get; set; } = string.Empty;
 }
 
 public sealed class SyncDeviceDto

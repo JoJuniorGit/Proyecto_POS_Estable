@@ -71,6 +71,10 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         // Handoff 01: journal de sync del hub, aplicación por política de entidad y alias local->global.
         builder.Services.AddScoped<ISyncEntityHandler, SystemSettingSyncHandler>();
+        // Handoff 02: catálogo, categorías y versiones de precio.
+        builder.Services.AddScoped<ISyncEntityHandler, ProductSyncHandler>();
+        builder.Services.AddScoped<ISyncEntityHandler, CategorySyncHandler>();
+        builder.Services.AddScoped<ISyncEntityHandler, ProductPriceVersionSyncHandler>();
         builder.Services.AddScoped<SyncService>();
         builder.Services.AddScoped<SyncAliasService>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).

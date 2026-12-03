@@ -42,6 +42,21 @@ public sealed class SyncAliasService
         Guid globalSyncId,
         CancellationToken cancellationToken = default)
     {
+        await RegisterTrackedAsync(deviceId, entityType, localId, globalSyncId, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Igual que <see cref="RegisterAsync"/> pero sin SaveChanges: el handler de sync lo usa para
+    /// que el alias se persista en la misma transacción del ítem y de su SyncChange.
+    /// </summary>
+    public async Task RegisterTrackedAsync(
+        Guid deviceId,
+        string entityType,
+        int localId,
+        Guid globalSyncId,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityType);
         if (globalSyncId == Guid.Empty)
         {
@@ -68,7 +83,5 @@ public sealed class SyncAliasService
         {
             alias.GlobalSyncId = globalSyncId;
         }
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

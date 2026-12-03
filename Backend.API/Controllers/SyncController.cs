@@ -63,6 +63,8 @@ public class SyncController : ControllerBase
     [HttpGet("snapshot")]
     public async Task<ActionResult<SyncSnapshotDto>> SnapshotAsync(
         [FromQuery] Guid deviceId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = SyncService.DefaultSnapshotPageSize,
         CancellationToken cancellationToken = default)
     {
         if (deviceId == Guid.Empty)
@@ -70,7 +72,7 @@ public class SyncController : ControllerBase
             return this.ApiBadRequest("deviceId es obligatorio.");
         }
 
-        return Ok(await _syncService.SnapshotAsync(deviceId, cancellationToken));
+        return Ok(await _syncService.SnapshotAsync(deviceId, page, pageSize, cancellationToken));
     }
 
     [HttpPost("devices/{id:guid}/revoke")]
