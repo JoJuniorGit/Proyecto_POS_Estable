@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCurrencyFormat } from '../context/CurrencyFormatContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { useInvoicingEnabled } from '../context/InvoicingContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../utils/monetaryProfile';
 import {
   profileIncludesCurrency,
@@ -42,9 +43,33 @@ export default function RegisterClosePage() {
   );
 }
 
+function toDateTimeLocalValue(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function validateClosureCutoff(value) {
+  if (!value) return 'Seleccione la fecha y hora del corte de caja.';
+
+  const selected = new Date(value);
+  if (Number.isNaN(selected.getTime())) return 'Ingrese una fecha y hora de corte válidas.';
+
+  const now = new Date();
+  if (selected.getTime() > now.getTime() + 5 * 60 * 1000) {
+    return 'La hora de corte no puede ser en el futuro.';
+  }
+
+  if (now.getTime() - selected.getTime() > 24 * 60 * 60 * 1000) {
+    return 'No se permite un corte con más de 24 horas de retroactividad.';
+  }
+
+  return null;
+}
+
 function RegisterClosePageContent() {
   const { user, logout } = useAuth();
   const { currencyFormat, formatAmount } = useCurrencyFormat();
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
   const {
     profile,
     primaryCurrencyCode,
@@ -65,6 +90,8 @@ function RegisterClosePageContent() {
   const [methods, setMethods] = useState([]);
   const [exchangeRate, setExchangeRate] = useState(0);
   const [declaredAmounts, setDeclaredAmounts] = useState({});
+  // Facturación apagada: hora real del corte; con facturación encendida el backend usa now.
+  const [closureDateLocal, setClosureDateLocal] = useState(() => toDateTimeLocalValue(new Date()));
   // Residual 8.187-8.188: conteo físico USD opcional (vacío = contrato previo sin arqueo USD).
   const [actualClosingBalanceUsd, setActualClosingBalanceUsd] = useState('');
   const [loading, setLoading] = useState(true);
@@ -156,6 +183,14 @@ function RegisterClosePageContent() {
       return;
     }
 
+    if (!invoicingEnabled) {
+      const cutoffError = validateClosureCutoff(closureDateLocal);
+      if (cutoffError) {
+        setError(cutoffError);
+        return;
+      }
+    }
+
     if (isAllZeroes()) {
       setIsZeroConfirmOpen(true);
     } else {
@@ -182,7 +217,11 @@ function RegisterClosePageContent() {
     }));
 
     try {
-      const report = await closeShift(payloadAmounts, actualClosingBalanceUsd);
+      const report = await closeShift(
+        payloadAmounts,
+        actualClosingBalanceUsd,
+        invoicingEnabled ? null : closureDateLocal,
+      );
       setZReport(report);
     } catch (err) {
       console.error('[RegisterClosePage] Error enviando cierre:', err);
@@ -250,9 +289,13 @@ function RegisterClosePageContent() {
               <div><strong>N° de Turno:</strong> #{zReport.shiftId || 'Z-001'}</div>
               <div><strong>Cajero:</strong> {zReport.cashierName || user?.name || 'Cajero'}</div>
               <div><strong>Cédula:</strong> {zReport.cashierCedula || user?.cedula || 'V-00000000'}</div>
+              <div><strong>Día de negocio:</strong> {zReport.businessDay || '—'}</div>
             </div>
             <div className="zreport-meta-group sm:text-right">
               <div><strong>Fecha:</strong> {zReport.closedAt ? new Date(zReport.closedAt).toLocaleString('es-VE') : new Date().toLocaleString('es-VE')}</div>
+              {zReport.usedCutoff && (
+                <div><strong>Corte aplicado:</strong> {new Date(zReport.closedAt).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}</div>
+              )}
               {isDual && (
                 <div>
                   <strong>Tasa del Día:</strong>{' '}
@@ -460,7 +503,10 @@ function RegisterClosePageContent() {
           <div className="flex-align-center gap-2 justify-content-start sm:justify-content-end">
             <Calendar size={18} className="text-muted flex-shrink-0" />
             <span className="text-sm text-nowrap">
-              <strong>Fecha/Hora:</strong> {new Date().toLocaleString('es-VE')}
+              <strong>Fecha/Hora:</strong>{' '}
+              {invoicingEnabled
+                ? new Date().toLocaleString('es-VE')
+                : new Date(closureDateLocal).toLocaleString('es-VE')}
             </span>
           </div>
 
@@ -540,6 +586,29 @@ function RegisterClosePageContent() {
                     onChange={(numericVal) => setActualClosingBalanceUsd(numericVal)}
                     placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
                     prefix={symbolFor('USD') || usdCurrencyLabel}
+                  />
+                </div>
+              </div>
+            )}
+
+            {!invoicingEnabled && (
+              <div className="register-close-method-card mb-4">
+                <div className="register-close-method-info">
+                  <div className="font-bold flex-align-center gap-2 text-sm sm:text-base">
+                    <span>Hora de corte del cierre</span>
+                    <span className="register-currency-badge">Día de negocio</span>
+                  </div>
+                  <p className="text-muted text-xs mt-1 mb-0">
+                    Facturación apagada: las ventas posteriores al corte cuentan para el día de negocio siguiente.
+                  </p>
+                </div>
+                <div className="register-close-method-input-wrapper">
+                  <input
+                    type="datetime-local"
+                    className="ent-input"
+                    value={closureDateLocal}
+                    onChange={(event) => setClosureDateLocal(event.target.value)}
+                    aria-label="Hora de corte del cierre"
                   />
                 </div>
               </div>
@@ -635,6 +704,13 @@ function RegisterClosePageContent() {
             <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
               <span className="text-muted">Efectivo {usdCurrencyLabel} contado (opcional):</span>
               <span className="font-mono font-bold">{formatCurrencyAmount(Number(actualClosingBalanceUsd) || 0, 'USD')}</span>
+            </div>
+          )}
+
+          {!invoicingEnabled && (
+            <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
+              <span className="text-muted">Hora de corte:</span>
+              <span className="font-mono font-bold">{new Date(closureDateLocal).toLocaleString('es-VE')}</span>
             </div>
           )}
 

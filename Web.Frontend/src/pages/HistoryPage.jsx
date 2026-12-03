@@ -9,11 +9,19 @@ import { resolveLocalCurrencyProfile } from '../components/register/registerForm
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { useTopbarConfig } from '../context/TopbarContext';
+import { useInvoicingEnabled } from '../context/InvoicingContext';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RoleGuard from '../navigation/RoleGuard';
 import './HistoryPage.css';
 
 const PAGE_SIZE = 25;
+
+function toIsoLocalDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 /**
  * 8.211-T4b2b2a (S9): etiquetas de presentación del historial según el perfil activo. En `Single`
@@ -45,6 +53,8 @@ export default function HistoryPage() {
 function HistoryPageContent() {
   const { exchangeRate } = useExchangeRate();
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
+  const documentLabel = invoicingEnabled ? 'Factura' : 'Comprobante';
   const { isDual, primaryCurrencyLabel, localCurrencyLabel } = resolveHistoryCurrencyLabels(profile);
   const isMobile = useMediaQuery('(max-width: 640px)');
   const [sales, setSales] = useState([]);
@@ -272,7 +282,7 @@ const handlePageChange = (newPage) => {
   useTopbarConfig(() => ({
     icon: ReceiptText,
     title: 'Historial de Ventas',
-    subtitle: 'Consulta, filtra y audita el detalle de facturas emitidas por período.',
+    subtitle: 'Consulta, filtra y audita el detalle de ventas emitidas por período.',
     actions: (
       <button
         type="button"
@@ -293,13 +303,13 @@ const handlePageChange = (newPage) => {
       <section className="ent-toolbar-card hist-toolbar" aria-label="Filtros del historial">
         <div className="hist-toolbar-main">
           <div className="hist-field hist-field-search">
-            <label className="ent-field-label" htmlFor="hist-search">Buscar (Factura / Cliente / Cajero)</label>
+            <label className="ent-field-label" htmlFor="hist-search">Buscar ({documentLabel} / Cliente / Cajero)</label>
             <div className="ent-search">
               <Search size={16} className="ent-search-icon" aria-hidden="true" />
               <input
                 id="hist-search"
                 type="text"
-                placeholder="N° de factura, cliente o cajero..."
+                placeholder={`N° de ${documentLabel.toLowerCase()}, cliente o cajero...`}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -318,7 +328,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-start-date">Fecha Inicio</label>
+            <label className="ent-field-label" htmlFor="hist-start-date">Día de negocio (desde)</label>
             <input
               id="hist-start-date"
               type="date"
@@ -329,7 +339,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-end-date">Fecha Fin</label>
+            <label className="ent-field-label" htmlFor="hist-end-date">Día de negocio (hasta)</label>
             <input
               id="hist-end-date"
               type="date"
@@ -517,7 +527,7 @@ const handlePageChange = (newPage) => {
                     >
                       <div className="d-flex flex-align-center font-bold hist-sale-id-row">
                         {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-                        <span className="text-primary">N° {invoiceNum}</span>
+                        <span className="text-primary">{documentLabel} N° {invoiceNum}</span>
                       </div>
 
                       <div>
@@ -597,7 +607,7 @@ const handlePageChange = (newPage) => {
 
                             <div className="hist-invoice-box">
                               <div className="font-bold text-xs mb-1">
-                                Factura N° {detailState.data.invoiceNumber || sale.id}
+                                {documentLabel} N° {detailState.data.invoiceNumber || sale.id}
                               </div>
                               <div className="text-label font-mono hist-fs-07">
                                 Hora de Emisión: <strong className="text-primary font-semibold">{new Date(detailState.data.date || sale.date).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}</strong>
@@ -662,7 +672,7 @@ const handlePageChange = (newPage) => {
               <table className="ent-table ent-table--caps hist-main-table">
                 <thead>
                   <tr>
-                    <th>N° Factura</th>
+                    <th>N° {documentLabel}</th>
                     <th>Fecha / Hora</th>
                     <th>Cliente</th>
                     <th>Cajero</th>
@@ -677,6 +687,8 @@ const handlePageChange = (newPage) => {
                     // `dateLocal` es la hora Venezuela que envía el DTO; `date`/`createdAt`
                     // quedan como respaldo para payloads de legado.
                     const saleDate = sale.dateLocal || sale.date || sale.createdAt;
+                    const businessDay = sale.businessDay ? String(sale.businessDay).slice(0, 10) : null;
+                    const showBusinessDay = businessDay && businessDay !== toIsoLocalDate(saleDate);
 
                     const totalBsS = sale.totalBsS > 0
                       ? sale.totalBsS
@@ -709,6 +721,11 @@ const handlePageChange = (newPage) => {
                           <td>
                             <span className="hist-date-main">{formatDate(saleDate)}</span>
                             <span className="hist-date-time">{formatTime(saleDate)}</span>
+                            {showBusinessDay && (
+                              <span className="hist-date-time" title="Día de negocio asignado por el cierre">
+                                Día de negocio: {businessDay}
+                              </span>
+                            )}
                           </td>
 
                           <td className="hist-customer">
@@ -754,7 +771,7 @@ const handlePageChange = (newPage) => {
                                 toggleExpand(sale.id);
                               }}
                               aria-expanded={isExpanded}
-                              title={isExpanded ? 'Cerrar detalle de factura' : 'Abrir detalle de factura'}
+                              title={isExpanded ? 'Cerrar detalle de la venta' : 'Abrir detalle de la venta'}
                             >
                               <Eye size={14} aria-hidden="true" /> Ver
                             </button>
@@ -767,7 +784,7 @@ const handlePageChange = (newPage) => {
                             <td colSpan={7} className="hist-detail-cell">
                               {detailState?.loading ? (
                                 <div className="flex-center p-3 text-muted">
-                                  <Loader2 className="animate-spin mr-2" size={18} /> Cargando detalles de la factura...
+                                  <Loader2 className="animate-spin mr-2" size={18} /> Cargando detalles de la venta...
                                 </div>
                               ) : detailState?.error ? (
                                 <div className="alert alert-danger text-sm">{detailState.error}</div>

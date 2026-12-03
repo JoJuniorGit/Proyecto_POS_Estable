@@ -27,6 +27,7 @@ import { useCart } from '../../context/CartContext';
 import { useExchangeRate } from '../../context/ExchangeRateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { useInvoicingEnabled } from '../../context/InvoicingContext';
 
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
@@ -279,6 +280,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   // 8.211-T4b2b1 (S9): los totales grandes usan la moneda local del perfil; la referencia
   // primaria (USD en Dual) solo se muestra cuando el régimen es bimonetario.
   const { mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
   const isDual = mode === MONETARY_MODE_DUAL;
 
   const [methods, setMethods] = useState([]);
@@ -747,7 +749,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       >
         <div className="credit-success-panel">
           <div className="credit-success-badge">
-            Factura N° {Number(creditSuccess.invoiceNumber) > 0 ? String(creditSuccess.invoiceNumber).padStart(6, '0') : creditSuccess.saleId}
+            {invoicingEnabled ? 'Factura' : 'Comprobante'} N° {Number(creditSuccess.invoiceNumber) > 0 ? String(creditSuccess.invoiceNumber).padStart(6, '0') : creditSuccess.saleId}
           </div>
           <p className="credit-success-note">
             La venta quedó registrada como Cuenta por Cobrar: el inventario se descontó y solo el abono inicial ingresó a caja.

@@ -11,6 +11,7 @@ import {
   validateDispensedBalance,
 } from '../../services/cashDrawerApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { useInvoicingEnabled } from '../../context/InvoicingContext';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import './RegisterModals.css';
@@ -54,6 +55,7 @@ export default function CashAdvanceModal({
     formatPrimary,
     formatSecondary,
   } = useMonetaryProfile();
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
   const { isDual, code: localCurrencyCode, label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
 
@@ -217,7 +219,9 @@ export default function CashAdvanceModal({
         receivedPaymentMethodId: selectedMethod.id,
       }));
 
-      const invoiceMsg = res?.invoiceNumber ? ` (Factura N° ${res.invoiceNumber})` : '';
+      const invoiceMsg = res?.invoiceNumber
+        ? ` (${invoicingEnabled ? 'Factura' : 'Comprobante'} N° ${res.invoiceNumber})`
+        : '';
       setSuccessInfo(`Adelanto de ${formatDispensed(numRequested)} procesado con éxito${invoiceMsg}. Registrado en Historial de Ventas.`);
       
       setTimeout(() => {

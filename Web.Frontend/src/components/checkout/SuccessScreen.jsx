@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { CheckCircle2, ShoppingBag, Clock, Check } from 'lucide-react';
+import { useInvoicingEnabled } from '../../context/InvoicingContext';
 import '../ui/SuccessScreen.css';
 
 export default function SuccessScreen({ 
@@ -11,6 +12,8 @@ export default function SuccessScreen({
   type = "checkout",
   onClose 
 }) {
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
+
   useEffect(() => {
     const timer = setTimeout(() => {
       onClose();
@@ -18,7 +21,8 @@ export default function SuccessScreen({
     return () => clearTimeout(timer);
   }, [onClose]);
 
-  const displayBadge = badgeText || (invoiceNumber ? `Factura N° ${invoiceNumber.toString().padStart(6, '0')}` : null);
+  const documentLabel = invoicingEnabled ? 'Factura' : 'Comprobante';
+  const displayBadge = badgeText || (invoiceNumber ? `${documentLabel} N° ${invoiceNumber.toString().padStart(6, '0')}` : null);
 
   return (
     <div className="success-overlay" onClick={onClose}>

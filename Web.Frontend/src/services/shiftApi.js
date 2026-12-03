@@ -30,7 +30,7 @@ export function validateActualClosingBalanceUsd(rawValue) {
  * Payload del cierre diario: el conteo USD solo viaja cuando fue informado. Omitirlo mantiene
  * intacto el contrato previo (retrocompatible con cierres sin arqueo USD).
  */
-export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd) {
+export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, closureDate) {
   const payload = { declaredAmounts };
 
   if (validateActualClosingBalanceUsd(actualClosingBalanceUsd) === null
@@ -38,6 +38,10 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd)
       && actualClosingBalanceUsd !== undefined
       && !(typeof actualClosingBalanceUsd === 'string' && actualClosingBalanceUsd.trim().length === 0)) {
     payload.actualClosingBalanceUsd = Number(actualClosingBalanceUsd);
+  }
+
+  if (closureDate) {
+    payload.closureDate = new Date(closureDate).toISOString();
   }
 
   return payload;
@@ -48,9 +52,10 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd)
  * estrictamente en la moneda nativa de cada método de pago.
  * @param {Array<{paymentMethodId: number, amount: number}>} declaredAmounts
  * @param {number|string|null|undefined} actualClosingBalanceUsd conteo USD opcional
+ * @param {string|null|undefined} closureDate hora local del corte (solo facturación apagada)
  */
-export async function closeShift(declaredAmounts, actualClosingBalanceUsd) {
-  return await api.post('/api/shifts/close', buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd));
+export async function closeShift(declaredAmounts, actualClosingBalanceUsd, closureDate) {
+  return await api.post('/api/shifts/close', buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, closureDate));
 }
 
 /**

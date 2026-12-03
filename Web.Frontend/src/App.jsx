@@ -5,6 +5,7 @@ import { CurrencyFormatProvider } from './context/CurrencyFormatContext';
 import { MonetaryProfileProvider } from './context/MonetaryProfileContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { AuthorizationProvider, useAuthorization } from './components/authorization/AuthorizationProvider';
+import { InvoicingProvider } from './context/InvoicingContext';
 import AuthorizationNotifications from './components/authorization/AuthorizationNotifications';
 import Layout from './components/layout/Layout';
 import LoginPage from './pages/LoginPage';
@@ -300,9 +301,11 @@ export default function App() {
         <CurrencyFormatProvider>
           <MonetaryProfileProvider>
             <CartProvider>
-              <AuthorizationProvider>
-                <MainApp />
-              </AuthorizationProvider>
+              <InvoicingProvider>
+                <AuthorizationProvider>
+                  <MainApp />
+                </AuthorizationProvider>
+              </InvoicingProvider>
             </CartProvider>
           </MonetaryProfileProvider>
         </CurrencyFormatProvider>

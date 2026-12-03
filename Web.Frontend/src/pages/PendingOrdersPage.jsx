@@ -14,6 +14,7 @@ import OrderDetailModal from '../components/shared/OrderDetailModal';
 import { effectiveTotalUsd } from '../utils/formatters';
 import { useTopbarConfig } from '../context/TopbarContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { useInvoicingEnabled } from '../context/InvoicingContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import useDebounce from '../hooks/useDebounce';
@@ -105,6 +106,8 @@ function PendingOrdersPageContent() {
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
   const { isDual, localLabel } = resolvePendingOrdersCurrencyLabels(monetaryProfile);
   const { user } = useAuth();
+  const { enabled: invoicingEnabled } = useInvoicingEnabled();
+  const documentLabel = invoicingEnabled ? 'Factura' : 'Comprobante';
   const currentUserId = user?.id;
 
   const abonoBatchKeysRef = useRef(new Map());
@@ -581,16 +584,16 @@ function PendingOrdersPageContent() {
                   setCompletedLiquidation({
                     invoiceNumber: invoiceNumber > 0 ? invoiceNumber : targetSaleId,
                     title: "¡Pedido Pagado y Enviado a Retiros Pendientes!",
-                    badgeText: `Factura N° ${invoiceNumber > 0 ? invoiceNumber.toString().padStart(6, '0') : targetSaleId}`,
-                    message: "La factura fue pagada al 100% y los productos quedaron resguardados en custodia para su retiro físico posterior.",
+                    badgeText: `${documentLabel} N° ${invoiceNumber > 0 ? invoiceNumber.toString().padStart(6, '0') : targetSaleId}`,
+                    message: "El comprobante fue pagado al 100% y los productos quedaron resguardados en custodia para su retiro físico posterior.",
                     buttonText: "Aceptar"
                   });
                 } else {
                   setCompletedLiquidation({
                     invoiceNumber: invoiceNumber > 0 ? invoiceNumber : targetSaleId,
                     title: "¡Pedido Liquidado con Éxito!",
-                    badgeText: `Factura N° ${invoiceNumber > 0 ? invoiceNumber.toString().padStart(6, '0') : targetSaleId}`,
-                    message: "La factura fue completada en su totalidad y el inventario ha sido descontado correctamente.",
+                    badgeText: `${documentLabel} N° ${invoiceNumber > 0 ? invoiceNumber.toString().padStart(6, '0') : targetSaleId}`,
+                    message: "El comprobante fue completado en su totalidad y el inventario ha sido descontado correctamente.",
                     buttonText: "Aceptar"
                   });
                 }

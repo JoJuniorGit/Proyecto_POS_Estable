@@ -107,7 +107,7 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
         </AuthProvider>
       );
     });
-    assert.match(html, /Buscar \(Factura \/ Cliente \/ Cajero\)/);
+    assert.match(html, /Buscar \(Comprobante \/ Cliente \/ Cajero\)/);
     assert.doesNotMatch(html, /Historial de Ventas/);
     assert.doesNotMatch(html, /Total Bs\.S/);
   });

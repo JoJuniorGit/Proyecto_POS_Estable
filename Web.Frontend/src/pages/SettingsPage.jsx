@@ -8,6 +8,7 @@ import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHead
 import SettingsPairing from './SettingsPairing';
 import SettingsCurrencyFormat from './SettingsCurrencyFormat';
 import SettingsPaymentMethods from './SettingsPaymentMethods';
+import SettingsInvoicing from './SettingsInvoicing';
 import PaymentMethodFeeRules from '../components/settings/PaymentMethodFeeRules';
 import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
 import { useMediaQuery } from '../utils/useMediaQuery';
@@ -183,6 +184,7 @@ function SettingsPageContent() {
             hidden={activeSection !== 'payments'}
             className="set-panel"
           >
+            <SettingsInvoicing setMessage={setMessage} />
             <SettingsPaymentMethods
               methods={methods}
               setMethods={setMethods}

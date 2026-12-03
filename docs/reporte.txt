@@ -19868,3 +19868,55 @@ B5. Bundle web regenerado e incluido en Backend.API/wwwroot (index.html y
 
 C. COMMITS
 C1. feat(ui): topbar unica web, CxC enterprise y retiros en el detalle.
+
+================================================================================
+ANEXO CV - SWITCH DE FACTURACION, HORA DE CIERRE Y DIA DE NEGOCIO - 2026-12-03
+================================================================================
+
+A. ALCANCE
+A1. Backend: nueva clave SystemSetting "Invoicing.Enabled" (default efectivo
+    false). GET /api/settings/invoicing disponible para Admin/Manager/Cashier;
+    PUT solo Admin con CanMutateSettings y auditoria de seguridad.
+A2. Cierre con corte elegido: CloseShiftRequest.ClosureDate y
+    CreateClosureRequest.ClosureDate se validan (no futuro +/-5 min, <= 24 h de
+    retroactividad, posterior al cierre previo) y se auditan. La ventana de
+    esperados y OPEX termina en el corte cuando la facturacion esta apagada; con
+    facturacion encendida se conserva now/medianoche.
+A3. Modelo de dia de negocio: Sale.BusinessDay y DailyClosure.BusinessDay
+    (DateOnly) + DailyClosure.UsedCutoff. BusinessDayResolver asigna el dia
+    abierto al crear/completar ventas y el cierre reasigna, en la misma
+    transaccion, las ventas anteriores/posteriores al corte. Migracion con
+    backfill conservador: BusinessDay = fecha local de la venta/cierre.
+A4. Historial y busqueda por fecha filtran por BusinessDay; SaleHistoryDto
+    expone el dia de negocio y la UI lo muestra cuando difiere de la fecha de
+    ocurrencia.
+A5. Desktop: toggle de facturacion en Configuracion, selector de fecha/hora de
+    corte en Cierre Diario (solo facturacion apagada), etiquetas Comprobante en
+    mensajes/recibos/historial. Web: tarjeta "Ventas y Facturacion" en
+    Configuracion, datetime-local en cierre, etiquetas y dia de negocio en
+    historial/exito/adelanto. Los comprobantes PDF rotulan Factura/Comprobante
+    segun el switch, conservando el consecutivo interno de InvoiceNumber.
+A6. Impacto documentado: una instalacion existente queda con facturacion
+    apagada al actualizar (default false). El backfill historico es la opcion
+    conservadora; no se reinterpretan cierres ni ventas pasadas.
+
+B. EVIDENCIA
+B1. Build/tests .NET NO EJECUTADOS en este entorno: no hay .NET SDK
+    instalado (`dotnet --list-sdks` vacio; solo runtime Microsoft.NETCore.App
+    8.0.22 y el proyecto apunta a .NET 10). No se puede emitir veredicto 0/0 ni
+    correr la suite; queda pendiente en un entorno con SDK .NET 10.
+B2. Web tests/lint NO EJECUTADOS: Web.Frontend/node_modules no existe y npm.ps1
+    esta bloqueado por la politica de ejecucion de PowerShell. No se instalo
+    nada (cambio de dependencias no autorizado).
+B3. Revision estatica completada. Tests nuevos agregados:
+    BusinessDayResolverTests, ClosureCutoffValidatorTests,
+    InvoicingSettingsTests, DailyClosureServiceWindowTests (corte exacto) y
+    DailyClosureServiceUnitTests (reasignacion de BusinessDay al cerrar).
+B4. Pendiente de verificacion reproducible:
+    dotnet build CommandCenter.slnx -c Release; dotnet test; cd Web.Frontend;
+    npm ci; npm test; npm run lint. Los fallos ambientales de PostgreSQL real
+    (TEST_POSTGRES_CONNECTION) deben documentarse, no ocultarse.
+
+C. COMMITS
+C1. Pendiente de registrar tras el commit del work unit.
+
