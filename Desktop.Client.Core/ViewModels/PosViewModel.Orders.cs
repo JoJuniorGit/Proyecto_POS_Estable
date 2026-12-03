@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
 using Desktop.Client.Services;
@@ -274,7 +275,17 @@ public partial class PosViewModel
             return;
         }
 
-        var checkoutVm = new CheckoutViewModel(Cart.CurrentSale, ActivePaymentMethods, _salesService, CurrentExchangeRate, _userSession, overrideSale: null, dialogService: _dialogService);
+        var checkoutVm = new CheckoutViewModel(
+            Cart.CurrentSale,
+            ActivePaymentMethods,
+            _salesService,
+            CurrentExchangeRate,
+            _userSession,
+            overrideSale: null,
+            dialogService: _dialogService,
+            customerCreditService: _customerCreditService,
+            exchangeContext: ActiveExchangeContext,
+            salesReturnService: _salesReturnService);
         object? result = null;
         bool wasCreditSale = false;
         bool wasPendingPickup = false;
@@ -287,6 +298,15 @@ public partial class PosViewModel
             financedUsd = checkoutVm.FinancedUSD;
         }
         checkoutVm.Dispose();
+
+        if (result is SalesReturnResultDto exchangeReturn)
+        {
+            CancelExchangeMode();
+            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.SalesReturnCompletedMessage(exchangeReturn));
+            await ReturnFlowHelper.OpenReturnTicketByIdAsync(exchangeReturn.Id, _salesReturnService, _dialogService);
+            StartNewSaleAsync().SafeFireAndForget("PosViewModel.Orders.PostExchangeStartNewSale");
+            return;
+        }
 
         if (result is int realInvoice)
         {

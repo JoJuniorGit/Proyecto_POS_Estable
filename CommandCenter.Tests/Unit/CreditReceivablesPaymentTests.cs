@@ -190,6 +190,34 @@ public class CreditReceivablesPaymentTests
     }
 
     [Fact]
+    public void AllocationMode_TogglesBothFlagsAndNotifiesTheInverseProperty()
+    {
+        var vm = Create(
+            new Mock<ISalesService>(),
+            new Mock<IDialogService>(),
+            rows: new[] { Row(1, 100m) },
+            rate: 40m);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        Assert.True(vm.IsFifoAllocation);
+        Assert.False(vm.IsExplicitAllocation);
+
+        vm.SelectExplicitModeCommand.Execute(null);
+        Assert.False(vm.IsFifoAllocation);
+        Assert.True(vm.IsExplicitAllocation);
+        Assert.Contains(nameof(vm.IsFifoAllocation), changed);
+        Assert.Contains(nameof(vm.IsExplicitAllocation), changed);
+
+        changed.Clear();
+        vm.SelectFifoModeCommand.Execute(null);
+        Assert.True(vm.IsFifoAllocation);
+        Assert.False(vm.IsExplicitAllocation);
+        Assert.Contains(nameof(vm.IsFifoAllocation), changed);
+        Assert.Contains(nameof(vm.IsExplicitAllocation), changed);
+    }
+
+    [Fact]
     public void CanConfirm_RequiresMethodReferenceAndExplicitInvoiceSelection()
     {
         var vm = Create(

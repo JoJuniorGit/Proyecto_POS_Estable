@@ -61,7 +61,10 @@ public partial class SalesService
                 payment.PaymentMethodId,
                 payment.Amount,
                 payment.AmountBsS > 0m ? payment.AmountBsS : payment.AmountLocal,
-                payment.ReferenceNumber))
+                payment.ReferenceNumber)
+            {
+                CustomerCreditCurrency = string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency) ? null : payment.CustomerCreditCurrency.Trim()
+            })
             ?? Enumerable.Empty<PaymentInfo>();
     }
 

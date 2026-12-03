@@ -277,9 +277,7 @@ namespace Inventory.Module.Migrations
                         .HasDatabaseName("IX_Products_Name");
 
                     b.HasIndex("SKU")
-                        .IsUnique()
-                        .HasDatabaseName("IX_Products_SKU")
-                        .HasFilter("\"IsDeleted\" = false");
+                        .HasDatabaseName("IX_Products_SKU");
 
                     b.HasIndex("IsActive", "IsDeleted", "Name")
                         .HasDatabaseName("IX_Products_Active_Deleted_Name")
@@ -506,6 +504,9 @@ namespace Inventory.Module.Migrations
                     b.Property<int?>("SaleId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SalesReturnId")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("StockCountSessionId")
                         .HasColumnType("integer");
 
@@ -535,6 +536,9 @@ namespace Inventory.Module.Migrations
 
                     b.HasIndex("SaleId")
                         .HasDatabaseName("IX_StockMovements_SaleId");
+
+                    b.HasIndex("SalesReturnId")
+                        .HasDatabaseName("IX_StockMovements_SalesReturnId");
 
                     b.HasIndex("StockCountSessionId")
                         .HasDatabaseName("IX_StockMovements_StockCountSessionId");
@@ -594,6 +598,9 @@ namespace Inventory.Module.Migrations
                     b.Property<int?>("SaleId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SalesReturnId")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("StockCountSessionId")
                         .HasColumnType("integer");
 
@@ -623,6 +630,9 @@ namespace Inventory.Module.Migrations
 
                     b.HasIndex("ReasonCode")
                         .HasDatabaseName("IX_StockMovements_Archive_ReasonCode");
+
+                    b.HasIndex("SalesReturnId")
+                        .HasDatabaseName("IX_StockMovements_Archive_SalesReturnId");
 
                     b.ToTable("StockMovements_Archive", (string)null);
                 });

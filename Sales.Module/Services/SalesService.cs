@@ -28,7 +28,6 @@ public partial class SalesService : ISalesService
     private readonly ICashDrawerService _cashDrawerService;
     private readonly ISystemSettingsService _settingsService;
     private readonly Microsoft.Extensions.Logging.ILogger<SalesService>? _logger;
-    private readonly Sales.Module.Receipts.IReceiptPrintQueue? _receiptPrintQueue;
     private readonly Sales.Module.Interfaces.IHoldOrderNotifier? _holdOrderNotifier;
     private readonly Sales.Module.Interfaces.ISalesClaimNotifier? _salesClaimNotifier;
     // 8.205: vertical de consultas de historial/entregas extraída para reducir la fachada.
@@ -47,6 +46,7 @@ public partial class SalesService : ISalesService
     // 8.211-T3c3c1 (S4): manual per-pair rates for the anchor and CxC payment rate. Null keeps
     // the historical BCV behavior and fails closed when a manual pair is actually requested.
     private readonly ICurrencyRateService? _currencyRateService;
+    private readonly ICustomerCreditService? _customerCreditService;
     // 8.149 (SEC-02): mensaje único para ambos puntos de mutación de ítems de venta
     // (AddItemAsync y UpdateSaleItemsAsync). El adelanto de efectivo solo entra por CreateCashAdvanceSaleAsync.
     private const string CashAdvanceSaleItemRejectionMessage = "Los productos de adelanto de efectivo no pueden agregarse ni modificarse en una venta; use el flujo de adelanto de efectivo.";
@@ -60,11 +60,11 @@ public partial class SalesService : ISalesService
         Sales.Module.Interfaces.IHoldOrderNotifier? holdOrderNotifier = null,
         Microsoft.Extensions.Logging.ILogger<SalesService>? logger = null,
         IMemoryCache? cache = null,
-        Sales.Module.Receipts.IReceiptPrintQueue? receiptPrintQueue = null,
         ICreditService? creditService = null,
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
-        Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null)
+        Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null,
+        ICustomerCreditService? customerCreditService = null)
     {
         _context = context;
         _history = new SalesHistoryService(context);
@@ -85,10 +85,9 @@ public partial class SalesService : ISalesService
         _settingsService = settingsService;
         _holdOrderNotifier = holdOrderNotifier;
         _logger = logger;
-        _receiptPrintQueue = receiptPrintQueue;
-        _receiptPrintQueue = receiptPrintQueue;
         _creditService = creditService;
         _salesClaimNotifier = salesClaimNotifier;
+        _customerCreditService = customerCreditService;
     }
 
     private async Task NotifyPendingPickupsChangedAsync(System.Threading.CancellationToken cancellationToken = default)
@@ -179,24 +178,6 @@ public partial class SalesService : ISalesService
         rule is RoundingRuleType.VesCashFriendlyInteger
             or RoundingRuleType.VesCashFriendlyStep5
             or RoundingRuleType.VesCashFriendlyStep10;
-
-    private async Task<int> GenerateNextInvoiceNumberAsync()
-    {
-        if (_context.Database.IsNpgsql())
-        {
-            var nextVal = await _context.Database
-                .SqlQueryRaw<long>("SELECT nextval('factura_number_seq') AS \"Value\"")
-                .FirstOrDefaultAsync();
-            return (int)nextVal;
-        }
-        else
-        {
-            var lastInvoice = await _context.Sales
-                .Where(s => s.InvoiceNumber.HasValue)
-                .MaxAsync(s => (int?)s.InvoiceNumber);
-            return (lastInvoice ?? 0) + 1;
-        }
-    }
 
     public async Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default)
     {
@@ -590,8 +571,24 @@ public partial class SalesService : ISalesService
             // precondiciones (abonos, entrega) se conservan para ventas no anuladas.
             if (sale.Status == SaleStatus.Cancelled) 
                 return false;
-            if (sale.Payments != null && sale.Payments.Any()) 
-                throw new InvalidOperationException("No se puede anular un pedido que posee abonos acumulados. Reembolse o reversa los abonos antes de anular.");
+            if (sale.Payments != null && sale.Payments.Any())
+            {
+                bool allCustomerCredit = sale.Payments.All(p => p.CustomerCreditMovementId.HasValue && !p.PaymentMethodId.HasValue);
+                if (!allCustomerCredit || _customerCreditService == null)
+                {
+                    throw new InvalidOperationException("No se puede anular un pedido que posee abonos acumulados. Reembolse o reversa los abonos antes de anular.");
+                }
+
+                var movementIds = sale.Payments
+                    .Where(p => p.CustomerCreditMovementId.HasValue)
+                    .Select(p => p.CustomerCreditMovementId!.Value)
+                    .ToList();
+                await _customerCreditService.ReverseConsumptionInTransactionAsync(
+                    movementIds,
+                    actingUserId ?? sale.CashierId ?? 1,
+                    $"Anulación de pedido #{sale.Id}",
+                    cancellationToken);
+            }
             if (sale.DeliveryStatus == SaleDeliveryStatus.Delivered && sale.PickupDate.HasValue) 
                 throw new InvalidOperationException("No se puede anular un pedido que ya ha sido entregado al cliente.");
 

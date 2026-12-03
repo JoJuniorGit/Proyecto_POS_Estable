@@ -296,9 +296,10 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
-        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException concurrencyEx)
         {
-            AppLogger.LogWarn($"Handled DbUpdateConcurrencyException (409) in Request: {requestPath} - {exception.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            var entrySummary = string.Join(", ", concurrencyEx.Entries.Select(e => $"{e.Metadata.ClrType.Name}:{e.State}"));
+            AppLogger.LogWarn($"Handled DbUpdateConcurrencyException (409) in Request: {requestPath} - Entries=[{entrySummary}] - {concurrencyEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
             string msg = "El registro fue modificado concurrentemente por otro usuario o proceso. Por favor recargue e intente nuevamente.";
             await WriteProblemDetailsAsync(
                 context,
@@ -436,6 +437,6 @@ public class GlobalExceptionHandlerMiddleware
     private static bool IsDomainException(Exception ex)
     {
         var source = ex.TargetSite?.DeclaringType?.Assembly.GetName().Name ?? "";
-        return source.StartsWith("Sales") || source.StartsWith("Inventory") || source.StartsWith("Core") || source.StartsWith("Backend") || source.StartsWith("Logistics") || source.StartsWith("CommandCenter");
+        return source.StartsWith("Sales") || source.StartsWith("Inventory") || source.StartsWith("Core") || source.StartsWith("Backend") || source.StartsWith("CommandCenter");
     }
 }

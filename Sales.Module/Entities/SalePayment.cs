@@ -11,9 +11,18 @@ public class SalePayment
     public int SaleId { get; set; }
     public Sale? Sale { get; set; }
 
-    [Required]
-    public int PaymentMethodId { get; set; }
+    public int? PaymentMethodId { get; set; }
     public PaymentMethod? PaymentMethod { get; set; }
+
+    // Fase 1 (Anticipos): referencia al débito en el libro mayor cuando el pago proviene
+    // del Saldo a Favor del cliente (PaymentMethodId permanece null).
+    public int? CustomerCreditMovementId { get; set; }
+    public CustomerCreditMovement? CustomerCreditMovement { get; set; }
+
+    // Fase 2 (Devoluciones): referencia al comprobante DEV-XXXXX cuando el cobro proviene de un
+    // Cambio por Mercancía ("Cobro con Crédito de Devolución", PaymentMethodId permanece null).
+    public int? SalesReturnId { get; set; }
+    public SalesReturn? SalesReturn { get; set; }
 
     [Required]
     public decimal Amount { get; set; }

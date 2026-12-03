@@ -64,6 +64,17 @@ public sealed class RequestAuthorizationContract : IValidatableObject
 
     public Sales.Module.Entities.PettyCashCategory? PettyCashCategory { get; set; }
 
+    // Contexto CustomerAdvanceRefund (Fase 1): devolución en efectivo exclusiva de Admin.
+    [StringLength(10)]
+    public string? CustomerCreditCurrency { get; set; }
+
+    public decimal? CustomerCreditAmount { get; set; }
+
+    // Contexto SalesReturn (Fase 2): aprobación de Supervisor/Admin requerida para que un Cajero confirme devoluciones.
+    public int? ReturnResolutionType { get; set; }
+
+    public decimal? ReturnTotalBsS { get; set; }
+
     [StringLength(100)]
     public string? Terminal { get; set; }
 
@@ -160,6 +171,58 @@ public sealed class RequestAuthorizationContract : IValidatableObject
                 yield return new ValidationResult(
                     "La categoría del gasto de caja chica es obligatoria para la autorización.",
                     new[] { nameof(PettyCashCategory) });
+            }
+
+            yield break;
+        }
+
+        if (ActionType == AuthorizationActionType.CustomerAdvanceRefund)
+        {
+            if (CustomerId is null)
+            {
+                yield return new ValidationResult(
+                    "El cliente es obligatorio para autorizar la devolución del anticipo.",
+                    new[] { nameof(CustomerId) });
+            }
+
+            if (string.IsNullOrWhiteSpace(CustomerCreditCurrency))
+            {
+                yield return new ValidationResult(
+                    "La moneda del bolsillo es obligatoria para autorizar la devolución del anticipo.",
+                    new[] { nameof(CustomerCreditCurrency) });
+            }
+
+            if (CustomerCreditAmount is null or <= 0m)
+            {
+                yield return new ValidationResult(
+                    "El monto a devolver es obligatorio (mayor a cero).",
+                    new[] { nameof(CustomerCreditAmount) });
+            }
+
+            yield break;
+        }
+
+        if (ActionType == AuthorizationActionType.SalesReturn)
+        {
+            if (SaleId is null or <= 0)
+            {
+                yield return new ValidationResult(
+                    "La factura original es obligatoria para autorizar la devolución.",
+                    new[] { nameof(SaleId) });
+            }
+
+            if (ReturnResolutionType is null)
+            {
+                yield return new ValidationResult(
+                    "La modalidad de resolución es obligatoria para autorizar la devolución.",
+                    new[] { nameof(ReturnResolutionType) });
+            }
+
+            if (ReturnTotalBsS is null or <= 0m)
+            {
+                yield return new ValidationResult(
+                    "El monto devuelto es obligatorio para autorizar la devolución.",
+                    new[] { nameof(ReturnTotalBsS) });
             }
 
             yield break;

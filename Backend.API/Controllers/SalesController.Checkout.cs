@@ -102,7 +102,10 @@ public partial class SalesController
     {
         return request.Payments
             ?.Where(p => p != null)
-            .Select(p => new PaymentInfo(p.PaymentMethodId, p.Amount, p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal, p.ReferenceNumber))
+            .Select(p => new PaymentInfo(p.PaymentMethodId, p.Amount, p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal, p.ReferenceNumber)
+            {
+                CustomerCreditCurrency = string.IsNullOrWhiteSpace(p.CustomerCreditCurrency) ? null : p.CustomerCreditCurrency.Trim()
+            })
             ?? System.Linq.Enumerable.Empty<PaymentInfo>();
     }
 

@@ -105,6 +105,7 @@ public class SalesReceiptService : ISalesReceiptService
             .AsSplitQuery()
             .Include(p => p.Allocations).ThenInclude(a => a.Receivable).ThenInclude(r => r.Sale)
             .Include(p => p.PaymentMethod)
+            .Include(p => p.CustomerCreditMovement)
             .Include(p => p.Customer)
             .FirstOrDefaultAsync(p => p.Id == paymentId, cancellationToken);
 

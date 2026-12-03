@@ -505,3 +505,7 @@ export function useAuthorization() {
   }
   return context;
 }
+
+export function useOptionalAuthorization() {
+  return useContext(AuthorizationContext) ?? null;
+}

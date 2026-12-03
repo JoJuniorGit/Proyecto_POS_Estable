@@ -29,6 +29,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
     private readonly IDispatcherInvoker _dispatcherInvoker;
     private readonly ISaleRecoveryStore? _recoveryStore;
     private readonly ISettingsService? _settingsService;
+    private readonly ICustomerCreditClientService? _customerCreditService;
     private bool _recoveryCheckCompleted;
 
     // 8.185-T4 (S1/S2): regla cash global y toggle de piso vigentes para el Bs.S efectivo de las
@@ -116,7 +117,9 @@ public partial class PosViewModel : ObservableObject, IDisposable
         IDialogService? dialogService = null,
         IDispatcherInvoker? dispatcherInvoker = null,
         ISaleRecoveryStore? recoveryStore = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        ICustomerCreditClientService? customerCreditService = null,
+        ISalesReturnClientService? salesReturnService = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _productService = productService ?? throw new ArgumentNullException(nameof(productService));
@@ -130,6 +133,13 @@ public partial class PosViewModel : ObservableObject, IDisposable
         // 8.185-T4 (S1): política global de redondeo para el Bs.S efectivo (opcional: sin servicio
         // rigen los defaults del sistema — ExactMath + piso activo ⇒ techo canónico, S7).
         _settingsService = settingsService;
+        _customerCreditService = customerCreditService;
+        AttachSalesReturnService(salesReturnService);
+
+        WeakReferenceMessenger.Default.Register<CartUpdatedMessage>(this, (r, _) =>
+        {
+            ((PosViewModel)r).OnPropertyChanged(nameof(ExchangeCreditRemainingDisplay));
+        });
 
         // Sync local property when exchange rate changes globally
         WeakReferenceMessenger.Default.Register<ExchangeRateChangedMessage>(this, (r, m) =>

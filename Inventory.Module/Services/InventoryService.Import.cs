@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -57,6 +58,23 @@ public partial class InventoryService
             throw new ArgumentException($"El lote de importación excede el máximo permitido ({MaxImportBatchSize} productos).");
         }
 
+        // Normalize every importable SKU once and reject duplicates inside the same file/batch,
+        // including case-only variants ("abc-1" vs "ABC-1"), before touching the database.
+        var normalizedSkus = productList
+            .Where(IsImportable)
+            .Select(p => SkuNormalizer.Normalize(p.SKU))
+            .ToList();
+        var duplicateGroups = normalizedSkus
+            .GroupBy(sku => sku, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .ToList();
+        if (duplicateGroups.Count > 0)
+        {
+            var sample = string.Join(", ", duplicateGroups.Take(10).Select(group => group.Key));
+            throw new ArgumentException(
+                $"El archivo de importación contiene {duplicateGroups.Count} SKU(s) duplicados: {sample}. Corrija el archivo y vuelva a intentar.");
+        }
+
         // 8.16-H02: la transacción manual debe vivir DENTRO de CreateExecutionStrategy().ExecuteAsync()
         // para no lanzar InvalidOperationException bajo NpgsqlRetryingExecutionStrategy en producción.
         return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -64,10 +82,10 @@ public partial class InventoryService
             await using var transaction = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
             try
             {
-            var skusToImport = productList.Where(IsImportable).Select(p => p.SKU.Trim()).Distinct().ToList();
+            var skusToImport = productList.Where(IsImportable).Select(p => SkuNormalizer.Normalize(p.SKU)).Distinct().ToList();
             var existingProducts = await _context.Products
                 .Where(p => skusToImport.Contains(p.SKU))
-                .ToDictionaryAsync(p => p.SKU, cancellationToken);
+                .ToDictionaryAsync(p => p.SKU, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
             // First pass: Process groups and normal products to ensure parent IDs exist for variants
             var groupDictionary = await _context.Products
@@ -94,7 +112,7 @@ public partial class InventoryService
                 var (cost, marginRetail, priceRetail, marginWholesale, priceWholesale, minWholesaleQty, hasWholesale) = ResolveImportPricing(dto);
                 var (unitEnum, isFractional) = ResolveUnitOfMeasure(dto.UnitOfMeasure, dto.IsFractional);
 
-                var skuClean = dto.SKU.Trim();
+                var skuClean = SkuNormalizer.Normalize(dto.SKU);
                 var groupKey = !string.IsNullOrWhiteSpace(dto.GroupNameOrKey) ? dto.GroupNameOrKey.Trim() : (isGroup ? dto.Name.Trim() : null);
 
                 if (existingProducts.TryGetValue(skuClean, out var existingProduct))
@@ -102,6 +120,7 @@ public partial class InventoryService
                     if (overwriteMerge)
                     {
                         decimal stockBefore = existingProduct.StockQuantity;
+                        existingProduct.SKU = skuClean;
                         existingProduct.Name = dto.Name.Trim();
                         existingProduct.Description = dto.Description?.Trim() ?? string.Empty;
                         existingProduct.IsGroupHeader = isGroup;

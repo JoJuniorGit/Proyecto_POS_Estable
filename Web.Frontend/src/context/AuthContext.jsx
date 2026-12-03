@@ -1,9 +1,140 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { resetClaimSessionId } from '../utils/claimSession';
 import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
 const AuthContext = createContext(null);
+
+/** Shared marker: another tab may still hold the web session even if this tab has no profile. */
+export const WEB_SESSION_FLAG = 'pos_web_session_active';
+export const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const MIN_IDLE_TIMEOUT_MS = 60 * 1000;
+
+function readStorage(storage, key) {
+  try {
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getSessionStorage() {
+  return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+}
+
+function getLocalStorage() {
+  return typeof localStorage !== 'undefined' ? localStorage : null;
+}
+
+function writeStorage(storage, key, value) {
+  try {
+    if (value === null) storage?.removeItem(key);
+    else storage?.setItem(key, value);
+  } catch {
+    // Storage can be unavailable (privacy mode); auth still works in memory.
+  }
+}
+
+function clearStorage(storage) {
+  try {
+    storage?.clear();
+  } catch {
+    // Storage can be unavailable (privacy mode).
+  }
+}
+
+/**
+ * Resolves the inactivity timeout from a minutes value. Missing/invalid values fall back to
+ * 30 minutes; values below one minute are clamped so a bad config cannot log users out instantly.
+ */
+export function resolveIdleTimeoutMs(rawMinutes) {
+  const minutes = Number(rawMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_IDLE_TIMEOUT_MS;
+  return Math.max(MIN_IDLE_TIMEOUT_MS, minutes * 60 * 1000);
+}
+
+const ACTIVITY_EVENTS = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
+
+/**
+ * Inactivity watcher used by AuthProvider. Activity only records a timestamp; a low-frequency
+ * interval compares it with the timeout, so mousemove does not reset a timer on every event.
+ */
+export function createInactivityWatcher({
+  timeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
+  onIdle = () => {},
+  now = () => Date.now(),
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval,
+  addEventListenerFn = () => {},
+  removeEventListenerFn = () => {},
+} = {}) {
+  let lastActivity = now();
+  let stopped = false;
+
+  const mark = () => {
+    lastActivity = now();
+  };
+
+  const check = () => {
+    if (stopped) return;
+    if (now() - lastActivity >= timeoutMs) {
+      stop();
+      onIdle();
+    }
+  };
+
+  const intervalMs = Math.min(30_000, Math.max(1_000, Math.floor(timeoutMs / 2)));
+  const intervalId = setIntervalFn(check, intervalMs);
+  for (const eventName of ACTIVITY_EVENTS) {
+    addEventListenerFn(eventName, mark, { passive: true });
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearIntervalFn(intervalId);
+    for (const eventName of ACTIVITY_EVENTS) {
+      removeEventListenerFn(eventName, mark, { passive: true });
+    }
+  }
+
+  return { mark, stop, check };
+}
+
+/**
+ * Decides what to do when the app mounts without a profile in this tab:
+ * - another tab already owns the session (shared localStorage flag) -> restore via /me;
+ * - otherwise -> clear any residual HttpOnly cookie with a logout request.
+ * This avoids the multi-tab bug where an empty new tab would revoke the session of the active one.
+ */
+export async function bootstrapWebSession({
+  hasStoredProfile,
+  hasSharedActiveFlag,
+  fetchMe,
+  logoutRequest,
+}) {
+  if (hasStoredProfile) {
+    return { action: 'stored' };
+  }
+
+  if (hasSharedActiveFlag) {
+    try {
+      const me = await fetchMe();
+      if (me) {
+        return { action: 'restored', user: me };
+      }
+    } catch {
+      // Expired/revoked cookie: fall through to the residual cleanup.
+    }
+  }
+
+  try {
+    await logoutRequest();
+  } catch {
+    // Logout is best effort; local state is already clean.
+  }
+  return { action: 'logged-out' };
+}
 
 // 8.5-WEB4: Whitelist estricta de campos del perfil de usuario. La forma dual "data.user || data"
 // podía persistir campos no relacionados (tokens, flags internos) que lleguen dentro de "data".
@@ -18,18 +149,55 @@ function normalizeUserProfile(src) {
   };
 }
 
+function readStoredProfile() {
+  try {
+    // BAJO-5: Mover perfil a sessionStorage para que no persista indefinidamente si se cierra la pestaña.
+    const saved = readStorage(getSessionStorage(), 'pos_user_profile');
+    if (!saved) return null;
+    return normalizeUserProfile(JSON.parse(saved));
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+  const [user, setUser] = useState(readStoredProfile);
+  const bootRunIdRef = useRef(0);
+  const bootRequestRef = useRef(null);
+  const logoutRef = useRef(null);
+
+  const clearLocalSession = useCallback(() => {
+    bootRunIdRef.current += 1;
+    bootRequestRef.current?.abort();
+    setUser(null);
+    clearStorage(getSessionStorage());
+    writeStorage(getLocalStorage(), 'pos_user', null);
+    writeStorage(getLocalStorage(), 'pos_token', null);
+    writeStorage(getLocalStorage(), WEB_SESSION_FLAG, null);
+    resetClaimSessionId();
+  }, []);
+
+  const logout = useCallback(async () => {
+    bootRunIdRef.current += 1;
+    bootRequestRef.current?.abort();
+    runShutdownCleanups();
+    // Clear local state first so the UI returns to login even if the network is down.
+    clearLocalSession();
+
+    let serverLogoutSucceeded = false;
     try {
-      // BAJO-5: Mover perfil a sessionStorage para que no persista indefinidamente si se cierra la pestaña.
-      const saved = sessionStorage.getItem('pos_user_profile');
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      return normalizeUserProfile(parsed);
+      await api.post('/api/auth/logout', null, { signal: AbortSignal.timeout(5000) });
+      serverLogoutSucceeded = true;
     } catch {
-      return null;
+      serverLogoutSucceeded = false;
     }
-  });
+
+    if (!serverLogoutSucceeded) {
+      console.warn('[AuthContext] No se pudo confirmar la revocación de la sesión en el servidor.');
+    }
+  }, [clearLocalSession]);
+
+  logoutRef.current = logout;
 
   // 8.7-M1: la UI debe reaccionar al 401/revocación. api.js emite 'pos_unauthorized' cuando el
   // servidor rechaza el token (stamp inválido tras logout/rotación o expiración). Aquí se limpia
@@ -38,15 +206,79 @@ export function AuthProvider({ children }) {
     if (typeof window === 'undefined') return undefined;
 
     const handleUnauthorized = () => {
-      setUser(null);
-      localStorage.removeItem('pos_user');
-      localStorage.removeItem('pos_token');
-      sessionStorage.clear();
+      clearLocalSession();
     };
 
     window.addEventListener('pos_unauthorized', handleUnauthorized);
     return () => window.removeEventListener('pos_unauthorized', handleUnauthorized);
+  }, [clearLocalSession]);
+
+  // Shared-terminal cleanup: a tab without a profile either belongs to another active tab
+  // (restore via /me) or is a fresh login after a browser close/crash (clear residual cookie).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const storedProfile = readStoredProfile();
+    if (storedProfile) {
+      writeStorage(getLocalStorage(), WEB_SESSION_FLAG, '1');
+      return;
+    }
+
+    let cancelled = false;
+    const runId = ++bootRunIdRef.current;
+    const controller = new AbortController();
+    bootRequestRef.current = controller;
+    const boot = async () => {
+      const result = await bootstrapWebSession({
+        hasStoredProfile: false,
+        hasSharedActiveFlag: readStorage(getLocalStorage(), WEB_SESSION_FLAG) === '1',
+        fetchMe: () => api.get('/api/auth/me', controller.signal),
+        logoutRequest: () => api.post('/api/auth/logout', null, { signal: controller.signal }),
+      });
+
+      if (cancelled || runId !== bootRunIdRef.current) return;
+
+      if (result.action === 'restored') {
+        const sessionUser = normalizeUserProfile(result.user);
+        if (sessionUser) {
+          setUser(sessionUser);
+          writeStorage(getSessionStorage(), 'pos_user_profile', JSON.stringify(sessionUser));
+          writeStorage(getLocalStorage(), WEB_SESSION_FLAG, '1');
+          return;
+        }
+      }
+
+      writeStorage(getLocalStorage(), WEB_SESSION_FLAG, null);
+      writeStorage(getSessionStorage(), 'pos_user_profile', null);
+    };
+
+    boot();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, []);
+
+  const configuredIdleMinutes = typeof import.meta !== 'undefined'
+    ? import.meta.env?.VITE_WEB_IDLE_TIMEOUT_MINUTES
+    : undefined;
+  const idleTimeoutMs = resolveIdleTimeoutMs(configuredIdleMinutes);
+
+  useEffect(() => {
+    if (!user || typeof window === 'undefined') return undefined;
+
+    const watcher = createInactivityWatcher({
+      timeoutMs: idleTimeoutMs,
+      onIdle: () => {
+        console.warn('[AuthContext] Sesión cerrada por inactividad.');
+        logoutRef.current?.();
+      },
+      addEventListenerFn: (eventName, handler, options) => window.addEventListener(eventName, handler, options),
+      removeEventListenerFn: (eventName, handler, options) => window.removeEventListener(eventName, handler, options),
+    });
+
+    return () => watcher.stop();
+  }, [user, idleTimeoutMs]);
 
   const login = async (cedula, password) => {
     if (!cedula || !cedula.trim()) {
@@ -55,6 +287,10 @@ export function AuthProvider({ children }) {
     if (!password) {
       throw new Error('Por favor ingrese su contraseña.');
     }
+
+    // A slow residual-cookie cleanup must not race an explicit login.
+    bootRunIdRef.current += 1;
+    bootRequestRef.current?.abort();
 
     const data = await api.post('/api/auth/login', {
       cedula: cedula.trim(),
@@ -74,42 +310,20 @@ export function AuthProvider({ children }) {
 
     resetClaimSessionId();
     setUser(sessionUser);
-    sessionStorage.setItem('pos_user_profile', JSON.stringify(sessionUser));
-    localStorage.removeItem('pos_token');
+    writeStorage(getSessionStorage(), 'pos_user_profile', JSON.stringify(sessionUser));
+    writeStorage(getLocalStorage(), 'pos_user', null);
+    writeStorage(getLocalStorage(), 'pos_token', null);
+    writeStorage(getLocalStorage(), WEB_SESSION_FLAG, '1');
     return sessionUser;
   };
 
   const changePassword = async (cedula, currentPassword, newPassword) => {
     const res = await api.post('/api/auth/change-password', {
       cedula: cedula.trim(),
-      currentPassword,
-      newPassword
+      currentPassword: currentPassword,
+      newPassword: newPassword
     });
     return res;
-  };
-
-  const logout = async () => {
-    runShutdownCleanups();
-    // 8.5-WEB3: El logout nunca debe ser silencioso en el servidor. Se intenta revocar la cookie
-    // (una vez con timeout); si falla, se limpia el estado local y se advierte que el re-login puede
-    // chocar hasta que el servidor revoque la sesión por expiración.
-    let serverLogoutSucceeded = false;
-    try {
-      await api.post('/api/auth/logout', null, { signal: AbortSignal.timeout(5000) });
-      serverLogoutSucceeded = true;
-    } catch {
-      serverLogoutSucceeded = false;
-    }
-
-    setUser(null);
-    localStorage.removeItem('pos_user');
-    localStorage.removeItem('pos_token');
-    sessionStorage.clear();
-    resetClaimSessionId();
-
-    if (!serverLogoutSucceeded) {
-      console.warn('[AuthContext] No se pudo confirmar la revocación de la sesión en el servidor.');
-    }
   };
 
   return (

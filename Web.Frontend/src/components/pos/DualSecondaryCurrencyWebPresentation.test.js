@@ -184,7 +184,7 @@ describe('Dual USD/COP Web presentation [8.211-T4b2b1]', () => {
     const list = renderPaymentList();
     const checkout = renderCheckout();
 
-    assert.match(topBar, /COP 3\.600,00/);
+    assert.match(topBar, />3\.600,00 COP</);
     assert.match(cart, /Precio COP/);
     assert.match(cart, /COP 874,50/);
     assert.match(summary, /COP 315,35/);
@@ -250,7 +250,7 @@ describe('Dual USD/VES legacy presentation [8.211-T4b2b1]', () => {
     const form = renderPaymentForm();
     const checkout = renderCheckout();
 
-    assert.match(topBar, /Bs\.S 3\.600,00/);
+    assert.match(topBar, />3\.600,00 Bs\.S</);
     assert.match(cart, /Precio Bs\.S/);
     assert.match(form, /Monto \(Bs\.S\)/);
     assert.match(checkout, /Bs\.S 315,35/);

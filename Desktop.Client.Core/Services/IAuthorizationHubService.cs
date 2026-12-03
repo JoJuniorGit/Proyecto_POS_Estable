@@ -95,6 +95,38 @@ public sealed record PettyCashExpenseAuthorizationRequestContext : IAuthorizatio
     public AuthorizationActionType ActionType => AuthorizationActionType.PettyCashExpense;
 }
 
+/// <summary>
+/// Fase 1 (Anticipos y Saldo a Favor): contexto del retiro/devolución en efectivo de un saldo a favor.
+/// Exige aprobación exclusiva de un Administrador.
+/// </summary>
+public sealed record CustomerAdvanceRefundAuthorizationRequestContext : IAuthorizationRequestContext
+{
+    public int CustomerId { get; init; }
+    public string? CustomerName { get; init; }
+    public string Currency { get; init; } = "VES";
+    public decimal Amount { get; init; }
+    public string? Terminal { get; init; }
+
+    public int SaleId => 0;
+
+    public AuthorizationActionType ActionType => AuthorizationActionType.CustomerAdvanceRefund;
+}
+
+/// <summary>
+/// Fase 2 (Devoluciones): contexto de autorización de devolución por Cajero aprobada por Admin/Supervisor.
+/// </summary>
+public sealed record SalesReturnAuthorizationRequestContext : IAuthorizationRequestContext
+{
+    public int SaleId { get; init; }
+    public int ResolutionType { get; init; }
+    public decimal TotalReturnedBsS { get; init; }
+    public int? CustomerId { get; init; }
+    public string? CustomerName { get; init; }
+    public string? Terminal { get; init; }
+
+    public AuthorizationActionType ActionType => AuthorizationActionType.SalesReturn;
+}
+
 public sealed record AuthorizationRequestInfo(
     int RequestId,
     DateTimeOffset ExpiresAt,

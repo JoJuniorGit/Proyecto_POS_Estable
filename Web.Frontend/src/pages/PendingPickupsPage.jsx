@@ -25,10 +25,17 @@ import {
   ChevronDown,
   Eye,
   Printer,
+  RotateCcw,
   Unlock,
   X,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import { normalizeRole } from '../navigation/roleViews';
+import { useExchangeReturn } from '../context/ExchangeReturnContext';
+import { getReturnsForSale, getReturnTicket, resolveReturnTicket } from '../services/salesReturnApi';
+import { getClaimSessionId } from '../utils/claimSession';
+import RegisterReturnModal from '../components/returns/RegisterReturnModal';
+import ReturnTicketModal from '../components/returns/ReturnTicketModal';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
 import ConfirmModal from '../components/ui/ConfirmModal';
@@ -225,7 +232,12 @@ export default function PendingPickupsPage() {
 
 function PendingPickupsPageContent() {
   const { user } = useAuth();
+  const isDriver = normalizeRole(user?.role) === 'Driver';
   const canForceRelease = canForceReleaseRole(user?.role);
+  const exchangeCtx = useExchangeReturn();
+  const [returnPickupSaleId, setReturnPickupSaleId] = useState(null);
+  const [returnTicket, setReturnTicket] = useState(null);
+  const [pickupReturnsMap, setPickupReturnsMap] = useState({});
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
   const { isDual, primaryLabel, localLabel } = resolvePendingPickupsCurrencyLabels(monetaryProfile);
   const [pickups, setPickups] = useState([]);
@@ -397,10 +409,23 @@ function PendingPickupsPageContent() {
     }
   };
 
+  useEffect(() => {
+    if (!expandedSaleId) return undefined;
+    let cancelled = false;
+    getReturnsForSale(expandedSaleId)
+      .then((rows) => {
+        if (!cancelled) {
+          setPickupReturnsMap((prev) => ({ ...prev, [expandedSaleId]: Array.isArray(rows) ? rows : [] }));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [expandedSaleId]);
+
   const closeDetailWithRelease = async () => {
     setExpandedSaleId(null);
     setDetailConflictMessage(null);
-    if (!selectedPickup) {
+    if (!selectedPickup && !returnPickupSaleId) {
       await pickupLease.releaseActive();
     }
   };
@@ -458,6 +483,47 @@ function PendingPickupsPageContent() {
   const handleClosePartialDeliveryModal = async () => {
     setSelectedPickup(null);
     await pickupLease.releaseActive();
+  };
+
+  const handleDetailReturn = async (pickup) => {
+    if (!pickup || isDriver) return;
+    if (isLockedByOther(pickup) || detailConflictMessage) {
+      setError(detailConflictMessage || formatLockTooltip(pickup.activeClaim));
+      return;
+    }
+    if (pickupLease.activeResourceId !== pickup.saleId) {
+      try {
+        await pickupLease.acquire(pickup.saleId);
+      } catch {
+        return;
+      }
+    }
+    setExpandedSaleId(null);
+    setReturnPickupSaleId(pickup.saleId);
+  };
+
+  const handleCloseReturnModal = async () => {
+    setReturnPickupSaleId(null);
+    await pickupLease.releaseActive();
+  };
+
+  const handleReturnCompleted = async (result) => {
+    const targetSaleId = returnPickupSaleId;
+    pickupLease.clearAfterCompletion(targetSaleId);
+    setReturnPickupSaleId(null);
+    await loadPickups();
+    setSuccessMessage(`Devolución ${result.returnNumber} registrada correctamente.`);
+    const ticket = await resolveReturnTicket(result);
+    if (ticket) setReturnTicket(ticket);
+  };
+
+  const handleOpenReturnTicket = async (returnId) => {
+    try {
+      const ticket = await getReturnTicket(returnId);
+      if (ticket) setReturnTicket(ticket);
+    } catch (err) {
+      setError(err?.message || 'No se pudo cargar el comprobante de devolución.');
+    }
   };
 
   const handlePartialDelivery = async ({ saleId, items, notes, idempotencyKey }) => {
@@ -595,9 +661,12 @@ function PendingPickupsPageContent() {
 
   const detailPickupIndex = expandedSaleId == null ? -1 : pickups.findIndex((p) => p.saleId === expandedSaleId);
   const detailPickup = detailPickupIndex >= 0 ? pickups[detailPickupIndex] : null;
+  const detailPickupReturns = detailPickup ? (pickupReturnsMap[detailPickup.saleId] || []) : [];
   const detailPickupModel = detailPickup
     ? {
         title: getInvoiceLabel(detailPickup),
+        returnBadgeLabel: detailPickupReturns.length > 0 ? `Dev. parcial (${detailPickupReturns.length})` : null,
+        returns: detailPickupReturns,
         subtitle: `Pagado: ${formatPickupDate(detailPickup.date)} · ${formatPickupTime(detailPickup.date)}`,
         statusLabel: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'Parcial' : 'Sin retirar',
         statusTone: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'warning' : 'info',
@@ -1141,8 +1210,19 @@ function PendingPickupsPageContent() {
             openDetailWithClaim(pickups[detailPickupIndex + 1]);
           }
         }}
+        onOpenReturnTicket={handleOpenReturnTicket}
         footerActions={detailPickup ? (
           <>
+            {!isDriver && (
+              <button
+                type="button"
+                className="ent-btn ent-btn-secondary"
+                disabled={Boolean(isLockedByOther(detailPickup) || detailConflictMessage)}
+                onClick={() => handleDetailReturn(detailPickup)}
+              >
+                <RotateCcw size={15} aria-hidden="true" /> Devolver
+              </button>
+            )}
             <button
               type="button"
               className="ent-btn ent-btn-secondary"
@@ -1161,6 +1241,28 @@ function PendingPickupsPageContent() {
             </button>
           </>
         ) : null}
+      />
+
+      <RegisterReturnModal
+        isOpen={Boolean(returnPickupSaleId)}
+        onClose={handleCloseReturnModal}
+        saleId={returnPickupSaleId}
+        claimContext={returnPickupSaleId ? {
+          claimToken: pickupLease.getTokenFor(returnPickupSaleId),
+          sessionId: getClaimSessionId(),
+          requireActiveClaim: true,
+        } : null}
+        onCompleted={handleReturnCompleted}
+        onStartExchange={(ctx) => {
+          setReturnPickupSaleId(null);
+          exchangeCtx?.startExchange?.({ ...ctx, claimContext: null });
+        }}
+      />
+
+      <ReturnTicketModal
+        isOpen={Boolean(returnTicket)}
+        onClose={() => setReturnTicket(null)}
+        ticket={returnTicket}
       />
 
       <ConfirmModal

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -48,6 +49,8 @@ public partial class SupplierInvoiceService
         var barcodes = lines
             .Select(line => line.Barcode)
             .OfType<string>()
+            .Select(SkuNormalizer.Normalize)
+            .Where(code => code.Length > 0)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         var supplierCodes = lines
@@ -119,7 +122,7 @@ public partial class SupplierInvoiceService
     private static ProductMatch? TryResolveExactMatch(MatchLookups lookups, StageLineDto line)
     {
         if (line.Barcode is not null
-            && lookups.ProductsByBarcode.TryGetValue(line.Barcode, out var barcodeProduct))
+            && lookups.ProductsByBarcode.TryGetValue(SkuNormalizer.Normalize(line.Barcode), out var barcodeProduct))
         {
             return new ProductMatch(barcodeProduct, MatchMethod.Barcode);
         }

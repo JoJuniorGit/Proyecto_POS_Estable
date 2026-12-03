@@ -139,15 +139,32 @@ export async function registerCreditPayment(payment, idempotencyKey = null, { cl
     headers['X-Claim-Token'] = claimToken;
   }
 
-  return await api.post('/api/sales/credit-payments', {
+  const body = {
     customerId: payment?.customerId,
     amountUSD: payment?.amountUSD,
-    paymentMethodId: payment?.paymentMethodId,
+    paymentMethodId: payment?.paymentMethodId ?? 0,
     referenceNumber: payment?.referenceNumber ?? null,
     receivableIds,
     idempotencyKey: key,
-  }, {
+  };
+  if (payment?.customerCreditCurrency) {
+    body.customerCreditCurrency = payment.customerCreditCurrency;
+  }
+  if (Array.isArray(payment?.payments) && payment.payments.length > 0) {
+    body.payments = payment.payments;
+  }
+
+  return await api.post('/api/sales/credit-payments', body, {
     headers,
+  });
+}
+
+export async function voidCreditPayment(paymentId, reason, idempotencyKey = null) {
+  const key = idempotencyKey || createIdempotencyKey('credit-void');
+  return await api.post(`/api/sales/credit-payments/${paymentId}/void`, {
+    reason: (reason || '').trim(),
+  }, {
+    headers: { 'Idempotency-Key': key },
   });
 }
 

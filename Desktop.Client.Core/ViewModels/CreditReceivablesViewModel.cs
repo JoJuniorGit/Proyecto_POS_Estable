@@ -32,23 +32,30 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly ICustomerCreditClientService? _customerCreditService;
+    private readonly ISalesReturnClientService? _salesReturnService;
     private readonly ClaimLeaseController _claimLease;
     private int _loadGeneration;
     private int? _reloadPage;
     private CancellationTokenSource? _orderDetailCts;
     private CreditReceivableClientItemDto? _orderDetailReceivable;
+    private int? _orderDetailSaleId;
 
     public CreditReceivablesViewModel(
         ISalesService salesService,
         IPaymentService paymentService,
         IDialogService dialogService,
-        UserSession? userSession = null)
+        UserSession? userSession = null,
+        ICustomerCreditClientService? customerCreditService = null,
+        ISalesReturnClientService? salesReturnService = null)
         : base(PaginationSupport.DefaultPageSize, "obligación", "obligaciones")
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _paymentService = paymentService ?? throw new ArgumentNullException(nameof(paymentService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _userSession = userSession;
+        _customerCreditService = customerCreditService;
+        _salesReturnService = salesReturnService;
         _claimLease = new ClaimLeaseController(
             acquireAsync: (customerId, ct) => _salesService.ClaimCustomerCreditAsync(customerId, "Management", false, ct),
             heartbeatAsync: (customerId, token, ct) => _salesService.HeartbeatCustomerCreditAsync(customerId, token, ct),
@@ -56,6 +63,15 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         _claimLease.LeaseLost += OnClaimLeaseLost;
 
         WeakReferenceMessenger.Default.Register<CreditReceivablesRefreshMessage>(this, async (r, _) =>
+        {
+            var vm = (CreditReceivablesViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
+
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.SalesReturnCompletedMessage>(this, async (r, _) =>
         {
             var vm = (CreditReceivablesViewModel)r;
             if (vm._userSession == null || vm._userSession.IsLoggedIn)
@@ -385,7 +401,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 methods,
                 book.TodayRate,
                 row.CustomerCedulaOrRif,
-                _claimLease.ActiveClaimToken);
+                _claimLease.ActiveClaimToken,
+                _customerCreditService);
 
             var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreditPaymentResultClientDto;
             if (dialogVm.LostClaimConflict != null)
@@ -660,6 +677,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         {
             saleId = receivable.SaleId;
             _orderDetailReceivable = receivable;
+            _orderDetailSaleId = saleId;
             UpdateOrderDetailLockState(receivable);
             placeholderSale = new SaleHistoryDto
             {
@@ -678,6 +696,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         {
             saleId = paid.SaleId;
             _orderDetailReceivable = null;
+            _orderDetailSaleId = saleId;
             UpdateOrderDetailLockState(null);
             placeholderSale = new SaleHistoryDto
             {
@@ -698,6 +717,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
 
         OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
         OnPropertyChanged(nameof(CanGoNextOrderDetail));
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
 
         _orderDetailCts?.Cancel();
         _orderDetailCts?.Dispose();
@@ -746,9 +767,72 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         IsOrderDetailOpen = false;
         OrderDetailModel = null;
         _orderDetailReceivable = null;
+        _orderDetailSaleId = null;
         UpdateOrderDetailLockState(null);
         OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
         OnPropertyChanged(nameof(CanGoNextOrderDetail));
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool CanReturnOrderDetail =>
+        _orderDetailSaleId.HasValue
+        && _salesReturnService != null
+        && !IsOrderDetailReadOnlyByLock
+        && _userSession?.IsDriver != true;
+
+    [RelayCommand(CanExecute = nameof(CanReturnOrderDetail))]
+    public async Task ReturnOrderDetailAsync()
+    {
+        if (!CanReturnOrderDetail || !_orderDetailSaleId.HasValue) return;
+        await ReturnSaleByIdAsync(_orderDetailSaleId.Value, _orderDetailReceivable?.CustomerId);
+    }
+
+    [RelayCommand]
+    public async Task ReturnReceivableSaleAsync(object? item)
+    {
+        if (item is CreditReceivableClientItemDto receivable)
+        {
+            if (receivable.IsLockedByOther)
+            {
+                _dialogService.ShowWarning("Cartera en gestión", receivable.LockTooltipText);
+                return;
+            }
+            await ReturnSaleByIdAsync(receivable.SaleId, receivable.CustomerId);
+        }
+        else if (item is PaidReceivableClientItemDto paid)
+        {
+            await ReturnSaleByIdAsync(paid.SaleId, null);
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenReturnReceiptAsync(int returnId)
+    {
+        await ReturnFlowHelper.OpenReturnTicketByIdAsync(returnId, _salesReturnService, _dialogService, ReceiptOpener);
+    }
+
+    private async Task ReturnSaleByIdAsync(int saleId, int? customerId)
+    {
+        if (_salesReturnService == null || _userSession?.IsDriver == true) return;
+        SalesReturnClaimClientContext? claimCtx = customerId.HasValue && _claimLease.ActiveResourceId == customerId.Value && _claimLease.ActiveClaimToken.HasValue
+            ? new SalesReturnClaimClientContext(_claimLease.ActiveClaimToken, SessionId: null, RequireActiveClaim: true)
+            : null;
+
+        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+            saleId,
+            _salesReturnService,
+            _dialogService,
+            _userSession,
+            claimCtx,
+            onCompletedAsync: async () =>
+            {
+                IsOrderDetailOpen = false;
+                await EnsureLoadedAsync();
+            },
+            receiptOpener: ReceiptOpener);
     }
 
     public Task ReleaseActiveClaimAsync() => _claimLease.ReleaseAsync();
@@ -801,6 +885,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         }
         ForceReleaseOrderDetailClaimCommand.NotifyCanExecuteChanged();
         ForceReleaseCreditClaimCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
     }
 
     private void OnClaimLeaseLost(int customerId, ClaimConflictException ex)

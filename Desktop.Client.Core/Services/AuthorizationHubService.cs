@@ -174,6 +174,33 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             };
         }
 
+        if (context is CustomerAdvanceRefundAuthorizationRequestContext refund)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["actionType"] = (int)AuthorizationActionType.CustomerAdvanceRefund,
+                ["customerId"] = refund.CustomerId,
+                ["customerName"] = refund.CustomerName,
+                ["customerCreditCurrency"] = refund.Currency,
+                ["customerCreditAmount"] = refund.Amount,
+                ["terminal"] = refund.Terminal
+            };
+        }
+
+        if (context is SalesReturnAuthorizationRequestContext salesReturn)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["actionType"] = (int)AuthorizationActionType.SalesReturn,
+                ["saleId"] = salesReturn.SaleId,
+                ["returnResolutionType"] = salesReturn.ResolutionType,
+                ["returnTotalBsS"] = salesReturn.TotalReturnedBsS,
+                ["customerId"] = salesReturn.CustomerId,
+                ["customerName"] = salesReturn.CustomerName,
+                ["terminal"] = salesReturn.Terminal
+            };
+        }
+
         if (context is not AuthorizationRequestContext manualPriceOverride)
         {
             throw new ArgumentException("El contexto de autorización informado no está soportado.", nameof(context));

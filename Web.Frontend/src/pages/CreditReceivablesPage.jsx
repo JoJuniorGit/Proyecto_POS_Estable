@@ -26,8 +26,13 @@ import { formatLockTooltip, isClaimConflictError, isLockedByOther } from '../uti
 import { useTopbarConfig } from '../context/TopbarContext';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
-import CreditReturnModal from '../components/credit/CreditReturnModal';
+import { useExchangeReturn } from '../context/ExchangeReturnContext';
+import { getReturnTicket, resolveReturnTicket } from '../services/salesReturnApi';
+import { getClaimSessionId } from '../utils/claimSession';
+import RegisterReturnModal from '../components/returns/RegisterReturnModal';
+import ReturnTicketModal from '../components/returns/ReturnTicketModal';
 import CreditReceivablesPaidSection from '../components/credit/CreditReceivablesPaidSection';
+import CreditReceivablesAdvancesSection from '../components/credit/CreditReceivablesAdvancesSection';
 import {
   canReturnReceivable,
   formatDateVe,
@@ -137,6 +142,9 @@ function CreditReceivablesPageContent() {
   const { isDual, primaryLabel } = resolveCreditReceivablesCurrencyLabels(monetaryProfile);
   const normalizedRole = normalizeRole(user?.role);
   const isElevated = normalizedRole === 'Admin' || normalizedRole === 'Manager';
+  const isDriver = normalizedRole === 'Driver';
+  const exchangeCtx = useExchangeReturn();
+  const [returnTicket, setReturnTicket] = useState(null);
 
   const [items, setItems] = useState([]);
   const [totals, setTotals] = useState({ totalOpenUSD: 0, totalOverdueUSD: 0, openCount: 0, todayRate: 0 });
@@ -170,6 +178,7 @@ function CreditReceivablesPageContent() {
   const [actionError, setActionError] = useState(null);
   const [activeSection, setActiveSection] = useState('pending');
   const [paidCount, setPaidCount] = useState(0);
+  const [advancesKpis, setAdvancesKpis] = useState(null);
   const [paidRefreshKey, setPaidRefreshKey] = useState(0);
   const [settledNotice, setSettledNotice] = useState(null);
 
@@ -222,8 +231,15 @@ function CreditReceivablesPageContent() {
       if (reqId !== orderDetailRequestRef.current) return;
       setOrderDetail((prev) => {
         if (!prev || prev.saleId !== row.saleId) return prev;
+        const returns = Array.isArray(detail?.salesReturns) ? detail.salesReturns : [];
+        const retCount = Number(detail?.salesReturnsCount ?? returns.length) || 0;
+        const returnBadgeLabel = retCount > 0
+          ? (detail?.isFullyReturned ? 'Devuelta 100%' : `Dev. parcial (${retCount})`)
+          : null;
         return {
           ...prev,
+          returnBadgeLabel,
+          returns,
           subtitle: detail?.date ? `Emitida: ${formatDateVe(detail.date)}` : prev.subtitle,
           operatorName: detail?.cashierName || 'Usuario Desconocido',
           items: (detail?.items || []).map((item, idx) => ({
@@ -358,7 +374,7 @@ function CreditReceivablesPageContent() {
     setActionError(null);
     try {
       await creditLease.acquire(row.customerId);
-      setReturnRow(row);
+      setReturnRow({ ...row, requiresClaim: true });
     } catch (err) {
       if (!isClaimConflictError(err)) {
         setActionError(err?.message || 'No se pudo reclamar la cartera del cliente.');
@@ -367,8 +383,20 @@ function CreditReceivablesPageContent() {
   };
 
   const closeReturnModal = async () => {
+    const shouldRelease = Boolean(returnRow?.requiresClaim);
     setReturnRow(null);
-    await creditLease.releaseActive();
+    if (shouldRelease) {
+      await creditLease.releaseActive();
+    }
+  };
+
+  const handleOpenReturnTicket = async (returnId) => {
+    try {
+      const ticket = await getReturnTicket(returnId);
+      if (ticket) setReturnTicket(ticket);
+    } catch (err) {
+      setActionError(err?.message || 'No se pudo cargar el comprobante de devolución.');
+    }
   };
 
   const openCancelWithClaim = async (row) => {
@@ -494,18 +522,21 @@ function CreditReceivablesPageContent() {
   };
 
   const handleReturnSuccess = async (result) => {
-    creditLease.clearAfterCompletion(returnRow?.customerId);
+    if (returnRow?.requiresClaim) {
+      creditLease.clearAfterCompletion(returnRow?.customerId);
+    }
     setReturnRow(null);
     await loadList();
+    setPaidRefreshKey((current) => current + 1);
     setActionError(null);
     setSuccessMessage({
-      text: Number(result?.refundedUSD) > 0
-        ? `Devolución registrada. La caja reembolsó ${formatPrimary(result.refundedUSD)}`
-          + (isDual ? ` (${formatSecondary(result.refundedBsS || 0)})` : '')
-          + `. Saldo pendiente: ${formatPrimary(result.balanceAfterUSD || 0)}.`
-        : `Devolución registrada. Saldo pendiente actualizado: ${formatPrimary(result?.balanceAfterUSD || 0)}.`,
+      text: Number(result?.creditNoteGeneratedBsS) > 0
+        ? `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${formatPrimary(result.cxcDebtReducedUsd || 0)} · Nota de Crédito Bs.S ${formatNumberEs(result.creditNoteGeneratedBsS, 2)}.`
+        : `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${formatPrimary(result?.cxcDebtReducedUsd || 0)}. Saldo restante: ${formatPrimary(result?.openDebtAfterUsd || 0)}.`,
       paymentId: null,
     });
+    const ticket = await resolveReturnTicket(result);
+    if (ticket) setReturnTicket(ticket);
   };
 
   const handleConfirmCancel = async () => {
@@ -675,7 +706,7 @@ function CreditReceivablesPageContent() {
                             key: 'return',
                             label: 'Registrar devolución',
                             icon: <Undo2 size={15} />,
-                            hidden: !isElevated,
+                            hidden: isDriver,
                             disabled: !canReturnReceivable(row) || isLockedByOther(row),
                             onClick: () => openReturnWithClaim(row),
                           },
@@ -782,7 +813,7 @@ function CreditReceivablesPageContent() {
                       key: 'return',
                       label: 'Registrar devolución',
                       icon: <Undo2 size={15} />,
-                      hidden: !isElevated,
+                      hidden: isDriver,
                       disabled: !canReturnReceivable(row) || isLockedByOther(row),
                       onClick: () => openReturnWithClaim(row),
                     },
@@ -861,6 +892,15 @@ function CreditReceivablesPageContent() {
         >
           Deudas Pagadas <span className="ent-tab-count">{paidCount}</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'advances'}
+          className={`ent-tab cxc-section-tab${activeSection === 'advances' ? ' is-active' : ''}`}
+          onClick={() => setActiveSection('advances')}
+        >
+          Anticipos / Saldo {advancesKpis ? <span className="ent-tab-count">{advancesKpis.customersWithBalanceCount}</span> : null}
+        </button>
       </span>
     ),
     actions: (
@@ -868,7 +908,7 @@ function CreditReceivablesPageContent() {
         <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
       </button>
     ),
-  }), [primaryLabel, activeSection, totals.openCount, paidCount, loadList, isLoading]);
+  }), [primaryLabel, activeSection, totals.openCount, paidCount, advancesKpis, loadList, isLoading]);
 
   return (
     <div className="ent-page pending-orders-container credit-page cxc-page">
@@ -1048,15 +1088,28 @@ function CreditReceivablesPageContent() {
           )}
 
           {returnRow && (
-            <CreditReturnModal
+            <RegisterReturnModal
               isOpen={Boolean(returnRow)}
               onClose={closeReturnModal}
-              row={returnRow}
-              claimToken={creditLease.getTokenFor(returnRow.customerId)}
-              onSuccess={handleReturnSuccess}
-              onClaimConflict={handleModalClaimConflict}
+              saleId={returnRow.saleId}
+              claimContext={returnRow.requiresClaim ? {
+                claimToken: creditLease.getTokenFor(returnRow.customerId),
+                sessionId: getClaimSessionId(),
+                requireActiveClaim: true,
+              } : null}
+              onCompleted={handleReturnSuccess}
+              onStartExchange={(ctx) => {
+                setReturnRow(null);
+                exchangeCtx?.startExchange?.({ ...ctx, claimContext: null });
+              }}
             />
           )}
+
+          <ReturnTicketModal
+            isOpen={Boolean(returnTicket)}
+            onClose={() => setReturnTicket(null)}
+            ticket={returnTicket}
+          />
 
           {cancelRow && (
             <Modal
@@ -1112,6 +1165,51 @@ function CreditReceivablesPageContent() {
         />
       </div>
 
+      {activeSection === 'advances' && advancesKpis && (
+        <div className="ent-kpi-strip cxc-kpi-strip" style={{ marginBottom: '12px' }}>
+          {advancesKpis.isDual && (
+            <div className="ent-kpi">
+              <span className="ent-kpi-accent" style={{ background: '#059669' }} aria-hidden="true" />
+              <div className="ent-kpi-body cxc-kpi-inline">
+                <span className="ent-kpi-label">Saldo Bs.S</span>
+                <span className="ent-kpi-value is-sm">{advancesKpis.localCurrencySymbol} {formatNumberEs(advancesKpis.totalLocalActive)}</span>
+              </div>
+            </div>
+          )}
+          <div className="ent-kpi">
+            <span className="ent-kpi-accent" aria-hidden="true" />
+            <div className="ent-kpi-body cxc-kpi-inline">
+              <span className="ent-kpi-label">Saldo USD</span>
+              <span className="ent-kpi-value is-sm">{advancesKpis.primaryCurrencySymbol} {formatNumberEs(advancesKpis.totalUsdActive)}</span>
+            </div>
+          </div>
+          <div className="ent-kpi">
+            <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
+            <div className="ent-kpi-body cxc-kpi-inline">
+              <span className="ent-kpi-label">Clientes con saldo</span>
+              <span className="ent-kpi-value is-sm">{advancesKpis.customersWithBalanceCount}</span>
+            </div>
+          </div>
+          <div className="ent-kpi">
+            <span className="ent-kpi-accent" style={{ background: '#D97706' }} aria-hidden="true" />
+            <div className="ent-kpi-body cxc-kpi-inline">
+              <span className="ent-kpi-label">Por vencer / Vigencia</span>
+              <span className="ent-kpi-value is-sm">{advancesKpis.expiringSoonCount}</span>
+              <span className="ent-kpi-sub">
+                {advancesKpis.advanceExpirationDays > 0 ? `${advancesKpis.advanceExpirationDays} días` : 'Sin vencimiento'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CreditReceivablesAdvancesSection
+        isActive={activeSection === 'advances'}
+        isAdmin={normalizedRole === 'Admin'}
+        isElevated={isElevated}
+        onKpisChange={setAdvancesKpis}
+      />
+
       <OrderDetailModal
         isOpen={Boolean(orderDetail)}
         onClose={() => {
@@ -1153,6 +1251,31 @@ function CreditReceivablesPageContent() {
           const idx = items.findIndex((r) => r.receivableId === orderDetail?.receivableId);
           if (idx >= 0 && idx < items.length - 1) openOrderDetail(items[idx + 1], 'pending');
         }}
+        onOpenReturnTicket={handleOpenReturnTicket}
+        footerActions={orderDetail && !isDriver ? (() => {
+          const detailRow = orderDetail.receivableId != null
+            ? items.find((r) => r.receivableId === orderDetail.receivableId)
+            : null;
+          const locked = Boolean(detailRow && isLockedByOther(detailRow));
+          return (
+            <button
+              type="button"
+              className="ent-btn ent-btn-secondary"
+              disabled={locked}
+              onClick={() => {
+                const targetSaleId = orderDetail.saleId;
+                setOrderDetail(null);
+                if (detailRow) {
+                  openReturnWithClaim(detailRow);
+                } else {
+                  setReturnRow({ saleId: targetSaleId, customerId: null, requiresClaim: false });
+                }
+              }}
+            >
+              <Undo2 size={15} aria-hidden="true" /> Devolver
+            </button>
+          );
+        })() : null}
       />
 
       <ConfirmModal

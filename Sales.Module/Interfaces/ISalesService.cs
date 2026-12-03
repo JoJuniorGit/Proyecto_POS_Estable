@@ -6,7 +6,11 @@ using System.Threading.Tasks;
 
 namespace Sales.Module.Interfaces;
 
-public record PaymentInfo(int PaymentMethodId, decimal Amount, decimal AmountLocal, string? Reference);
+public record PaymentInfo(int PaymentMethodId, decimal Amount, decimal AmountLocal, string? Reference)
+{
+    /// <summary>Fase 1 (Anticipos): bolsillo virtual (VES/Bs.S o USD) cuando PaymentMethodId es 0.</summary>
+    public string? CustomerCreditCurrency { get; init; }
+}
 
 public interface ISalesService
 {
@@ -46,6 +50,8 @@ public interface ISalesService
     Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(CreditPaymentRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(CreditPaymentRequest request, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
         => RegisterCreditPaymentAsync(request, actingUserId, cancellationToken);
+
+    Task<CreditPaymentResultDto> VoidCreditPaymentAsync(int paymentId, string reason, int? actingUserId = null, ClaimExecutionContext? claimContext = null, System.Threading.CancellationToken cancellationToken = default);
 
     /// <summary>
     /// T3b2 (F2b, S5/S7): anula una venta a crédito SIN abonos (saldo vigente igual al original,

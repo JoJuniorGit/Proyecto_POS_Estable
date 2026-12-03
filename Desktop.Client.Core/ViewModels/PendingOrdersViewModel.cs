@@ -24,6 +24,7 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly ICustomerCreditClientService? _customerCreditService;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -171,7 +172,8 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         IExchangeRateService exchangeRateService,
         IPaymentService paymentService,
         IDialogService dialogService,
-        UserSession? userSession = null)
+        UserSession? userSession = null,
+        ICustomerCreditClientService? customerCreditService = null)
         : base(PaginationSupport.DefaultPageSize, "pedido", "pedidos")
     {
         _salesService = salesService;
@@ -179,6 +181,7 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
         _paymentService = paymentService;
         _dialogService = dialogService;
         _userSession = userSession;
+        _customerCreditService = customerCreditService;
 
         PendingSales.CollectionChanged += (_, _) => NotifyListPresentation();
 
@@ -477,7 +480,8 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
                     currentExchangeRate: CurrentExchangeRate,
                     userSession: _userSession,
                     overrideSale: sale,
-                    dialogService: _dialogService);
+                    dialogService: _dialogService,
+                    customerCreditService: _customerCreditService);
 
                 result = await _dialogService.ShowModalAsync(checkoutVm, "RootDialog");
             }

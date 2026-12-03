@@ -21,6 +21,9 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 {
     private readonly ISalesService _salesService;
     private readonly Action<Action> _dispatchAction;
+    private readonly ISalesReturnClientService? _salesReturnService;
+    private readonly IDialogService? _dialogService;
+    private readonly UserSession? _userSession;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _selectionCts;
     private bool _hasLoaded;
@@ -349,10 +352,18 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _totalBsSForThePeriod, value);
     }
 
-    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null)
+    public SalesHistoryViewModel(
+        ISalesService salesService,
+        Action<Action>? dispatchAction = null,
+        ISalesReturnClientService? salesReturnService = null,
+        IDialogService? dialogService = null,
+        UserSession? userSession = null)
     {
         _salesService = salesService;
         _dispatchAction = dispatchAction ?? (action => action());
+        _salesReturnService = salesReturnService;
+        _dialogService = dialogService;
+        _userSession = userSession;
 
         // Hotfix (CI/timezone): el backend interpreta las fechas del historial como DÍAS CALENDARIO
         // DE VENEZUELA (UTC-4; ver TimeZoneHelper.GetUtcRange) — el default debe ser la jornada VE,
@@ -370,6 +381,11 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         WeakReferenceMessenger.Default.Register<SaleCompletedNotificationMessage>(this, (_r, _m) =>
         {
             _isDirty = true;
+        });
+
+        WeakReferenceMessenger.Default.Register<SalesReturnCompletedMessage>(this, (r, _) =>
+        {
+            ((SalesHistoryViewModel)r)._isDirty = true;
         });
     }
 
@@ -454,8 +470,10 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(CanGoPreviousInvoice));
         OnPropertyChanged(nameof(CanGoNextInvoice));
+        OnPropertyChanged(nameof(CanReturnSelectedSale));
         PreviousInvoiceCommand.NotifyCanExecuteChanged();
         NextInvoiceCommand.NotifyCanExecuteChanged();
+        ReturnSelectedSaleCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -463,6 +481,42 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     {
         // Limpia la selección: el DataGrid vuelve a reposo y cualquier clic reabre el inspector.
         SelectedSale = null;
+    }
+
+    public bool CanReturnSelectedSale =>
+        SelectedSale != null
+        && _salesReturnService != null
+        && _dialogService != null
+        && (_userSession == null || !_userSession.IsDriver)
+        && !string.Equals(SelectedSale.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+        && !SelectedSale.IsFullyReturned;
+
+    [RelayCommand(CanExecute = nameof(CanReturnSelectedSale))]
+    private async Task ReturnSelectedSaleAsync()
+    {
+        if (!CanReturnSelectedSale || SelectedSale == null) return;
+        int targetSaleId = SelectedSale.Id;
+        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+            targetSaleId,
+            _salesReturnService,
+            _dialogService,
+            _userSession,
+            claimContext: null,
+            onCompletedAsync: async () =>
+            {
+                await LoadHistoryAsync();
+                var reloaded = Sales.FirstOrDefault(s => s.Id == targetSaleId);
+                if (reloaded != null)
+                {
+                    SelectedSale = reloaded;
+                }
+            });
+    }
+
+    [RelayCommand]
+    private async Task OpenReturnReceiptAsync(int returnId)
+    {
+        await ReturnFlowHelper.OpenReturnTicketByIdAsync(returnId, _salesReturnService, _dialogService);
     }
 
     [RelayCommand]
@@ -656,6 +710,13 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
             _dispatchAction(() =>
             {
+                if (SelectedSale != null && SelectedSale.Id == _detail.Id)
+                {
+                    SelectedSale.SalesReturnsCount = _detail.SalesReturnsCount;
+                    SelectedSale.TotalReturnedBsS = _detail.TotalReturnedBsS;
+                    SelectedSale.IsFullyReturned = _detail.IsFullyReturned;
+                    SelectedSale.SalesReturns = _detail.SalesReturns;
+                }
                 ReplaceCollection(SelectedSaleItems, _detail.Items);
                 ReplaceCollection(SelectedSalePayments, _detail.Payments);
                 DetailDateLocalFormatted = _detail.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture);
@@ -665,6 +726,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
                 DetailTotalBsS = _detail.TotalBsS;
                 DetailSubtotalBsS = _detail.Items.Sum(_i => _i.SubtotalBsS);
                 IsDetailFetching = false;
+                OnPropertyChanged(nameof(CanReturnSelectedSale));
+                ReturnSelectedSaleCommand.NotifyCanExecuteChanged();
                 RefreshDetailModel();
             });
         }

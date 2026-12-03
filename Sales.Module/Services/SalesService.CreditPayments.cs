@@ -1,5 +1,6 @@
 using Core.Common;
 using Core.DTOs;
+using Core.Entities;
 using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -16,14 +17,18 @@ namespace Sales.Module.Services;
 
 public partial class SalesService
 {
+    private sealed record ResolvedCreditTenderInput(
+        int? PaymentMethodId,
+        PaymentMethod? PaymentMethod,
+        string? CustomerCreditCurrency,
+        decimal AmountUsd,
+        decimal? ExplicitLocalAmount,
+        decimal? PocketDebitAmount,
+        string? ReferenceNumber);
+
     /// <summary>
-    /// T3a (F2b, Paso 11/12, S3/S6/S7): registro de abonos CxC. El abono se imputa FIFO de
-    /// cartera (vencimiento, emisión, Id) o a las facturas explícitas en el orden informado; la
-    /// tasa del día es server-side (fuente BCV cacheada, snapshot inmutable en PaymentRate) y el
-    /// diferencial cambiario realizado se registra con signo por asignación. Solo el dinero
-    /// efectivamente cobrado entra a la gaveta (método efectivo → CashTransaction Income con
-    /// origen CreditPayment). Todo corre en UNA transacción bajo advisory lock por cliente
-    /// (clase 3 = cartera CxC) y la clave de idempotencia replica el cobro sin nuevos movimientos.
+    /// T3a (F2b, Paso 11/12, S3/S6/S7) + Fase 1 (Anticipos / Pagos Mixtos CxC): registro de abonos
+    /// CxC con soporte para pagos simples y mixtos (incluyendo bolsillos Saldo a Favor Bs.S y USD).
     /// </summary>
     public Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(
         CreditPaymentRequest request,
@@ -39,10 +44,7 @@ public partial class SalesService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (request.AmountUSD <= 0m)
-        {
-            throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
-        }
+        var tenderLines = ExtractRequestedTenderLines(request);
 
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey) && request.IdempotencyKey.Trim().Length > 100)
         {
@@ -61,8 +63,6 @@ public partial class SalesService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Reintento transitorio: el tracker se limpia para re-leer el estado fresco (mismo
-            // contrato del núcleo de cierre de venta).
             if (retryAttempt++ > 0 || _context.Database.IsRelational())
             {
                 _context.ChangeTracker.Clear();
@@ -74,9 +74,6 @@ public partial class SalesService
 
             try
             {
-                // Lock por cliente: serializa los abonos concurrentes del mismo cliente para que
-                // FIFO, tope de saldo y replay de idempotencia se resuelvan sobre estado estable
-                // (misma técnica y clase del cierre a crédito).
                 if (_context.Database.IsNpgsql())
                 {
                     await _context.Database.ExecuteSqlRawAsync(
@@ -85,17 +82,12 @@ public partial class SalesService
                         cancellationToken);
                 }
 
-                // El replay se resuelve ANTES de validar la cartera: un cobro ya aplicado puede
-                // haber saldado las facturas y el reintento debe replicar, no fallar.
                 var replay = await FindExistingCreditPaymentAsync(request, cancellationToken);
                 if (replay != null)
                 {
                     return replay;
                 }
 
-                // 8.211-T3c3c1 (S4/S7): CxC follows the same supported checkout regimes as the
-                // regular close (Dual USD/VES or Single 2dp); the profile also owns the rate
-                // source and the method-currency authority.
                 var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
                 EnsureSupportedCheckoutMonetaryProfile(monetaryProfile, allowSingle: true);
                 string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
@@ -121,155 +113,261 @@ public partial class SalesService
                         cancellationToken);
                 }
 
-                var paymentMethod = await _context.PaymentMethods
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(method => method.Id == request.PaymentMethodId, cancellationToken);
-                if (paymentMethod == null || !paymentMethod.IsActive)
-                {
-                    throw new ArgumentException($"Método de pago inválido o inactivo: PaymentMethodId={request.PaymentMethodId}. Verifique la configuración de métodos de pago.");
-                }
-
-                EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
-
                 var receivables = await LoadCreditPaymentReceivablesAsync(request, cancellationToken);
                 if (receivables.Count == 0)
                 {
                     throw new ArgumentException("El cliente no posee cuentas por cobrar abiertas con saldo pendiente para imputar el abono.");
                 }
 
-                decimal totalOpenUsd = Math.Round(receivables.Sum(receivable => receivable.BalanceUSD), 4, MidpointRounding.AwayFromZero);
-
-                // Tope duro sin saldo a favor: el exceso solo se absorbe dentro del polvo decimal
-                // (≤ 0.005 USD), que se recorta para saldar exactamente la deuda (S7).
-                if (request.AmountUSD > totalOpenUsd + CreditService.BalanceToleranceUsd)
-                {
-                    throw new ArgumentException($"El abono de ${request.AmountUSD:F2} excede el saldo pendiente del cliente (${totalOpenUsd:F2}). No se admiten saldos a favor.");
-                }
-
-                decimal effectiveAmountUsd = Math.Min(request.AmountUSD, totalOpenUsd);
-                // 8.211-T3c3d (S4/S5): amounts and cash use the 8dp calculation rate; the
-                // persisted 18,4 PaymentRate freezes the exact 4dp snapshot.
                 decimal paymentRate = await ResolveCreditPaymentRateAsync(monetaryProfile, cancellationToken);
                 decimal snapshotPaymentRate = PricingCalculator.RoundExchangeRate(paymentRate, PricingCalculator.RateSnapshotDecimals);
 
-                var allocations = new List<CreditPaymentAllocation>();
-                decimal allocatedUsd = 0m;
-                decimal allocatedBsS = 0m;
-                decimal realizedFxBsS = 0m;
-                decimal remainingUsd = effectiveAmountUsd;
-                var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
+                var resolvedTenders = await ResolveTendersAsync(
+                    tenderLines,
+                    customer,
+                    monetaryProfile,
+                    paymentRate,
+                    cancellationToken);
 
-                foreach (var receivable in receivables)
+                decimal totalOpenUsd = Math.Round(receivables.Sum(receivable => receivable.BalanceUSD), 4, MidpointRounding.AwayFromZero);
+                decimal totalRequestedUsd = Math.Round(resolvedTenders.Sum(t => t.AmountUsd), 4, MidpointRounding.AwayFromZero);
+
+                if (totalRequestedUsd <= 0m)
                 {
-                    if (remainingUsd <= 0m)
-                    {
-                        break;
-                    }
+                    throw new ArgumentException("El monto total del abono debe ser mayor a cero (USD).");
+                }
 
-                    decimal appliedUsd = Math.Round(Math.Min(remainingUsd, receivable.BalanceUSD), 4, MidpointRounding.AwayFromZero);
-                    if (appliedUsd <= 0m)
+                if (totalRequestedUsd > totalOpenUsd + CreditService.BalanceToleranceUsd)
+                {
+                    throw new ArgumentException($"El abono de ${totalRequestedUsd:F2} excede el saldo pendiente del cliente (${totalOpenUsd:F2}). No se admiten saldos a favor.");
+                }
+
+                // Ajustar polvo decimal <= 0.005 USD sobre el último tender si cubre el saldo exacto.
+                if (totalRequestedUsd > totalOpenUsd)
+                {
+                    decimal dust = Math.Round(totalRequestedUsd - totalOpenUsd, 4, MidpointRounding.AwayFromZero);
+                    var last = resolvedTenders[^1];
+                    resolvedTenders[^1] = last with { AmountUsd = Math.Max(0m, Math.Round(last.AmountUsd - dust, 4, MidpointRounding.AwayFromZero)) };
+                }
+
+                bool anyCashDrawerWrite = resolvedTenders.Any(t => t.PaymentMethod != null && t.PaymentMethod.IsCash && t.AmountUsd > 0m);
+                CashDrawerSessionResponseDto? activeSession = null;
+                if (anyCashDrawerWrite)
+                {
+                    activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(paymentRate, cancellationToken);
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                }
+
+                var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
+                var nowUtc = DateTime.UtcNow;
+                string? trimmedKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+                Guid? batchId = resolvedTenders.Count > 1 ? Guid.NewGuid() : null;
+                int effectiveReceiverId = actingUserId ?? request.ReceivedByUserId ?? 1;
+
+                var createdPayments = new List<(ReceivablePayment Entity, IReadOnlyList<int> MovementIds, string MethodName, string CurrencyCode)>();
+
+                for (int idx = 0; idx < resolvedTenders.Count; idx++)
+                {
+                    var tender = resolvedTenders[idx];
+                    if (tender.AmountUsd <= 0m)
                     {
                         continue;
                     }
 
-                    // FX realizado por asignación: contravalor a la tasa del abono menos el
-                    // contravalor a la tasa histórica de emisión (signo: ganancia + / pérdida −).
-                    // El principal USD nunca se revalúa.
-                    decimal amountBsS = Math.Round(appliedUsd * paymentRate, 2, MidpointRounding.AwayFromZero);
-                    decimal historicalBsS = Math.Round(appliedUsd * receivable.HistoricalRate, 2, MidpointRounding.AwayFromZero);
-                    decimal fxDifferenceBsS = amountBsS - historicalBsS;
+                    var allocations = new List<CreditPaymentAllocation>();
+                    decimal allocatedUsd = 0m;
+                    decimal allocatedBsS = 0m;
+                    decimal realizedFxBsS = 0m;
+                    decimal remainingUsd = tender.AmountUsd;
 
-                    // Polvo decimal (S7): un residuo ≤ 0.005 USD se absorbe llevando el saldo a 0
-                    // exacto para no dejar centésimas colgadas tras el pago total en bolívares.
-                    decimal newBalanceUsd = Math.Round(receivable.BalanceUSD - appliedUsd, 4, MidpointRounding.AwayFromZero);
-                    if (newBalanceUsd <= CreditService.BalanceToleranceUsd)
+                    foreach (var receivable in receivables)
                     {
-                        newBalanceUsd = 0m;
+                        if (remainingUsd <= 0m)
+                        {
+                            break;
+                        }
+
+                        if (receivable.BalanceUSD <= CreditService.BalanceToleranceUsd)
+                        {
+                            continue;
+                        }
+
+                        decimal appliedUsd = Math.Round(Math.Min(remainingUsd, receivable.BalanceUSD), 4, MidpointRounding.AwayFromZero);
+                        if (appliedUsd <= 0m)
+                        {
+                            continue;
+                        }
+
+                        decimal amountBsS = Math.Round(appliedUsd * paymentRate, 2, MidpointRounding.AwayFromZero);
+                        decimal historicalBsS = Math.Round(appliedUsd * receivable.HistoricalRate, 2, MidpointRounding.AwayFromZero);
+                        decimal fxDifferenceBsS = amountBsS - historicalBsS;
+
+                        decimal newBalanceUsd = Math.Round(receivable.BalanceUSD - appliedUsd, 4, MidpointRounding.AwayFromZero);
+                        if (newBalanceUsd <= CreditService.BalanceToleranceUsd)
+                        {
+                            newBalanceUsd = 0m;
+                        }
+
+                        receivable.BalanceUSD = newBalanceUsd;
+                        receivable.Status = newBalanceUsd == 0m
+                            ? ReceivableStatus.Pagada
+                            : (CreditService.IsOverdueBeyondGrace(receivable.DueDateUtc, customer.CreditGraceDays, venezuelaToday)
+                                ? ReceivableStatus.Vencida
+                                : ReceivableStatus.Parcial);
+
+                        allocations.Add(new CreditPaymentAllocation
+                        {
+                            ReceivableId = receivable.Id,
+                            Receivable = receivable,
+                            AmountUSD = appliedUsd,
+                            AmountBsS = amountBsS,
+                            FxDifferenceBsS = fxDifferenceBsS
+                        });
+
+                        allocatedUsd = Math.Round(allocatedUsd + appliedUsd, 4, MidpointRounding.AwayFromZero);
+                        allocatedBsS += amountBsS;
+                        realizedFxBsS += fxDifferenceBsS;
+                        remainingUsd = Math.Round(remainingUsd - appliedUsd, 4, MidpointRounding.AwayFromZero);
                     }
 
-                    receivable.BalanceUSD = newBalanceUsd;
-                    receivable.Status = newBalanceUsd == 0m
-                        ? ReceivableStatus.Pagada
-                        : (CreditService.IsOverdueBeyondGrace(receivable.DueDateUtc, customer.CreditGraceDays, venezuelaToday)
-                            ? ReceivableStatus.Vencida
-                            : ReceivableStatus.Parcial);
-
-                    allocations.Add(new CreditPaymentAllocation
+                    if (allocatedUsd <= 0m)
                     {
-                        ReceivableId = receivable.Id,
-                        Receivable = receivable,
-                        AmountUSD = appliedUsd,
-                        AmountBsS = amountBsS,
-                        FxDifferenceBsS = fxDifferenceBsS
-                    });
+                        continue;
+                    }
 
-                    allocatedUsd = Math.Round(allocatedUsd + appliedUsd, 4, MidpointRounding.AwayFromZero);
-                    allocatedBsS += amountBsS;
-                    realizedFxBsS += fxDifferenceBsS;
-                    remainingUsd = Math.Round(remainingUsd - appliedUsd, 4, MidpointRounding.AwayFromZero);
-                }
+                    decimal effectiveBsS = tender.ExplicitLocalAmount.HasValue && remainingUsd == 0m
+                        ? tender.ExplicitLocalAmount.Value
+                        : allocatedBsS;
 
-                CashTransaction? cashTransaction = null;
-                if (paymentMethod.IsCash && allocatedUsd > 0m)
-                {
-                    // Solo lo cobrado entra a la gaveta: mismo alta automática de sesión/carry-over
-                    // del cobro de contado y misma convención IsPhysicalCash = true para efectivo.
-                    var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(paymentRate, cancellationToken);
-                    // 8.202-H1 (S2): orden canónico cartera (clase 3) -> sesión. El re-check bajo el
-                    // lock impide asentar el abono en una gaveta que se cerró mientras esperábamos.
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
-                    cashTransaction = new CashTransaction
+                    CashTransaction? cashTransaction = null;
+                    IReadOnlyList<int> movementIds = Array.Empty<int>();
+                    int? primaryMovementId = null;
+                    string methodLabel;
+                    string currencyCode;
+
+                    if (!string.IsNullOrWhiteSpace(tender.CustomerCreditCurrency))
                     {
-                        SessionId = activeSession.Id,
-                        Type = CashTransactionType.Income,
-                        Source = CashTransactionSource.CreditPayment,
-                        AmountUsd = allocatedUsd,
-                        ExchangeRate = paymentRate,
-                        AmountLocal = allocatedBsS,
-                        IsPhysicalCash = true,
-                        Description = $"Abono CxC {customer.Name} (Cliente #{customer.Id})",
-                        TransactionTime = DateTime.UtcNow,
-                        PaymentMethodId = request.PaymentMethodId,
-                        // 8.211-T3b3 (S6): moneda persistida del metodo cobrado en la gaveta.
-                        CurrencyCode = ResolvePaymentMethodCurrency(paymentMethod)
+                        decimal pocketDebit = tender.PocketDebitAmount
+                            ?? (string.Equals(CurrencyCodeNormalizer.NormalizeToIso(tender.CustomerCreditCurrency), "USD", StringComparison.OrdinalIgnoreCase)
+                                ? Math.Round(allocatedUsd, 2, MidpointRounding.AwayFromZero)
+                                : Math.Round(effectiveBsS, 2, MidpointRounding.AwayFromZero));
+
+                        var debit = await _customerCreditService!.DebitPocketInTransactionAsync(
+                            customer.Id,
+                            tender.CustomerCreditCurrency!,
+                            pocketDebit,
+                            CustomerCreditMovementType.CxcConsumption,
+                            snapshotPaymentRate,
+                            effectiveReceiverId,
+                            relatedSaleId: null,
+                            relatedReceivablePaymentId: null,
+                            reason: $"Abono CxC {customer.Name}",
+                            cancellationToken: cancellationToken);
+
+                        primaryMovementId = debit.PrimaryMovementId;
+                        movementIds = debit.MovementIds;
+                        currencyCode = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
+                            ? "Bs.S"
+                            : debit.CanonicalCurrency;
+                        methodLabel = $"Saldo a Favor ({currencyCode})";
+                    }
+                    else
+                    {
+                        var paymentMethod = tender.PaymentMethod!;
+                        currencyCode = ResolvePaymentMethodCurrency(paymentMethod);
+                        methodLabel = paymentMethod.Name;
+
+                        if (paymentMethod.IsCash && activeSession != null)
+                        {
+                            cashTransaction = new CashTransaction
+                            {
+                                SessionId = activeSession.Id,
+                                Type = CashTransactionType.Income,
+                                Source = CashTransactionSource.CreditPayment,
+                                AmountUsd = allocatedUsd,
+                                ExchangeRate = paymentRate,
+                                AmountLocal = effectiveBsS,
+                                IsPhysicalCash = true,
+                                Description = $"Abono CxC {customer.Name} (Cliente #{customer.Id})",
+                                TransactionTime = nowUtc,
+                                PaymentMethodId = paymentMethod.Id,
+                                CurrencyCode = currencyCode
+                            };
+                            _context.CashTransactions.Add(cashTransaction);
+                        }
+                    }
+
+                    var payment = new ReceivablePayment
+                    {
+                        CustomerId = customer.Id,
+                        AmountUSD = allocatedUsd,
+                        AmountBsS = effectiveBsS,
+                        PaymentRate = snapshotPaymentRate,
+                        FxDifferenceBsS = realizedFxBsS,
+                        PaymentMethodId = tender.PaymentMethodId,
+                        CustomerCreditMovementId = primaryMovementId,
+                        BatchId = batchId,
+                        ReferenceNumber = string.IsNullOrWhiteSpace(tender.ReferenceNumber) ? null : tender.ReferenceNumber.Trim(),
+                        ReceivedAtUtc = nowUtc,
+                        IdempotencyKey = idx == 0 ? trimmedKey : null,
+                        ReceivedByUserId = actingUserId ?? request.ReceivedByUserId,
+                        CashTransaction = cashTransaction
                     };
-                    _context.CashTransactions.Add(cashTransaction);
+
+                    if (tender.PaymentMethod != null)
+                    {
+                        var feeSnapshot = await ResolvePaymentMethodFeeAsync(
+                            tender.PaymentMethod,
+                            tender.PaymentMethod.Id,
+                            payment.ReceivedAtUtc,
+                            allocatedUsd,
+                            effectiveBsS,
+                            snapshotPaymentRate,
+                            localCurrencyCode,
+                            cancellationToken);
+                        payment.ApplyFeeSnapshot(feeSnapshot);
+                    }
+                    else
+                    {
+                        payment.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
+                    }
+
+                    foreach (var allocation in allocations)
+                    {
+                        payment.Allocations.Add(allocation);
+                    }
+
+                    _context.ReceivablePayments.Add(payment);
+                    createdPayments.Add((payment, movementIds, methodLabel, currencyCode));
                 }
 
-                var payment = new ReceivablePayment
-                {
-                    CustomerId = customer.Id,
-                    AmountUSD = allocatedUsd,
-                    AmountBsS = allocatedBsS,
-                    PaymentRate = snapshotPaymentRate,
-                    FxDifferenceBsS = realizedFxBsS,
-                    PaymentMethodId = request.PaymentMethodId,
-                    ReferenceNumber = string.IsNullOrWhiteSpace(request.ReferenceNumber) ? null : request.ReferenceNumber.Trim(),
-                    ReceivedAtUtc = DateTime.UtcNow,
-                    IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
-                    ReceivedByUserId = actingUserId ?? request.ReceivedByUserId,
-                    CashTransaction = cashTransaction
-                };
-
-                // Paso 14 (S7): comision congelada del abono CxC; no modifica lo imputado ni la caja.
-                var feeSnapshot = await ResolvePaymentMethodFeeAsync(
-                    paymentMethod,
-                    request.PaymentMethodId,
-                    payment.ReceivedAtUtc,
-                    allocatedUsd,
-                    allocatedBsS,
-                    snapshotPaymentRate,
-                    localCurrencyCode,
-                    cancellationToken);
-                payment.ApplyFeeSnapshot(feeSnapshot);
-
-                foreach (var allocation in allocations)
-                {
-                    payment.Allocations.Add(allocation);
-                }
-
-                _context.ReceivablePayments.Add(payment);
                 await _context.SaveChangesAsync(cancellationToken);
+
+                // Vincular RelatedReceivablePaymentId sin ciclo de dependencias.
+                var movementUpdates = new List<(int MovementId, int PaymentId)>();
+                foreach (var item in createdPayments)
+                {
+                    foreach (var mvId in item.MovementIds)
+                    {
+                        movementUpdates.Add((mvId, item.Entity.Id));
+                    }
+                }
+
+                if (movementUpdates.Count > 0)
+                {
+                    var allMvIds = movementUpdates.Select(x => x.MovementId).ToList();
+                    var trackedMovements = await _context.CustomerCreditMovements
+                        .Where(m => allMvIds.Contains(m.Id))
+                        .ToDictionaryAsync(m => m.Id, cancellationToken);
+                    foreach (var (mvId, payId) in movementUpdates)
+                    {
+                        if (trackedMovements.TryGetValue(mvId, out var mv))
+                        {
+                            mv.RelatedReceivablePaymentId = payId;
+                        }
+                    }
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
 
                 if (transaction != null)
                 {
@@ -277,10 +375,10 @@ public partial class SalesService
                 }
 
                 _logger?.LogInformation(
-                    "[SalesService] Abono CxC cliente #{CustomerId}: ${AmountUsd} (Bs.S {AmountBsS}) a tasa {Rate}; FX realizado Bs.S {Fx} en {Allocations} factura(s).",
-                    customer.Id, allocatedUsd, allocatedBsS, paymentRate, realizedFxBsS, allocations.Count);
+                    "[SalesService] Abono CxC cliente #{CustomerId}: {TenderCount} línea(s) de pago a tasa {Rate}.",
+                    customer.Id, createdPayments.Count, paymentRate);
 
-                return MapCreditPaymentResult(payment, isReplay: false);
+                return BuildAggregatedCreditPaymentResult(createdPayments, isReplay: false);
             }
             catch
             {
@@ -296,11 +394,360 @@ public partial class SalesService
         return result;
     }
 
-    /// <summary>
-    /// Replay idempotente del abono: una clave ya consumida devuelve el cobro existente tal
-    /// como quedó persistido (sin nueva caja ni nuevas imputaciones). Una clave reutilizada por
-    /// otro cliente es un conflicto explícito (el índice único filtrado es la defensa final).
-    /// </summary>
+    public async Task<CreditPaymentResultDto> VoidCreditPaymentAsync(
+        int paymentId,
+        string reason,
+        int? actingUserId = null,
+        ClaimExecutionContext? claimContext = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5)
+        {
+            throw new ArgumentException("El motivo de anulación del abono es obligatorio (mínimo 5 caracteres).", nameof(reason));
+        }
+
+        string trimmedReason = reason.Trim();
+        var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
+
+        int retryAttempt = 0;
+        var strategy = _context.Database.CreateExecutionStrategy();
+        var result = await strategy.ExecuteAsync(async () =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (retryAttempt++ > 0 || _context.Database.IsRelational())
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var transaction = _context.Database.IsRelational()
+                ? await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
+                : null;
+
+            try
+            {
+                var seed = await _context.ReceivablePayments
+                    .AsNoTracking()
+                    .Where(p => p.Id == paymentId)
+                    .Select(p => new { p.Id, p.CustomerId, p.BatchId })
+                    .FirstOrDefaultAsync(cancellationToken)
+                    ?? throw new KeyNotFoundException($"Abono CxC #{paymentId} no encontrado.");
+
+                if (_context.Database.IsNpgsql())
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "SELECT pg_advisory_xact_lock({0}, {1})",
+                        new object[] { 3, seed.CustomerId },
+                        cancellationToken);
+                }
+
+                await ManagementClaimService.ValidateAndConsumeInContextAsync(
+                    _context,
+                    ClaimResourceTypes.CreditCustomer,
+                    seed.CustomerId,
+                    effectiveClaimContext,
+                    consumeOnCommit: true,
+                    cancellationToken: cancellationToken);
+
+                var query = _context.ReceivablePayments
+                    .Include(p => p.Customer)
+                    .Include(p => p.PaymentMethod)
+                    .Include(p => p.CashTransaction)
+                    .Include(p => p.CustomerCreditMovement)
+                    .Include(p => p.Allocations)
+                        .ThenInclude(a => a.Receivable)
+                            .ThenInclude(r => r!.Sale);
+
+                List<ReceivablePayment> targetPayments = seed.BatchId.HasValue
+                    ? await query.Where(p => p.BatchId == seed.BatchId.Value).OrderBy(p => p.Id).ToListAsync(cancellationToken)
+                    : await query.Where(p => p.Id == paymentId).ToListAsync(cancellationToken);
+
+                if (targetPayments.Any(p => p.IsVoided))
+                {
+                    throw new InvalidOperationException($"El abono CxC #{paymentId} ya se encuentra anulado.");
+                }
+
+                var nowUtc = DateTime.UtcNow;
+                var venezuelaToday = TimeZoneHelper.GetVenezuelaDate(nowUtc);
+                var customer = targetPayments[0].Customer!;
+
+                var cashPaymentsToReverse = targetPayments.Where(p => p.CashTransactionId.HasValue).ToList();
+                CashDrawerSessionResponseDto? openSession = null;
+                if (cashPaymentsToReverse.Count > 0)
+                {
+                    openSession = await _cashDrawerService.GetActiveSessionAsync(cancellationToken)
+                        ?? throw new InvalidOperationException("Debe haber una sesión de caja abierta para anular un abono en efectivo.");
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
+                }
+
+                var creditMovementIdsToReverse = new List<int>();
+
+                foreach (var payment in targetPayments)
+                {
+                    payment.IsVoided = true;
+                    payment.VoidedAtUtc = nowUtc;
+                    payment.VoidReason = trimmedReason;
+
+                    foreach (var allocation in payment.Allocations)
+                    {
+                        var rec = allocation.Receivable;
+                        if (rec == null) continue;
+
+                        rec.BalanceUSD = Math.Min(
+                            rec.OriginalUSD,
+                            Math.Round(rec.BalanceUSD + allocation.AmountUSD, 4, MidpointRounding.AwayFromZero));
+
+                        if (rec.BalanceUSD >= rec.OriginalUSD - CreditService.BalanceToleranceUsd)
+                        {
+                            rec.BalanceUSD = rec.OriginalUSD;
+                            rec.Status = CreditService.IsOverdueBeyondGrace(rec.DueDateUtc, customer.CreditGraceDays, venezuelaToday)
+                                ? ReceivableStatus.Vencida
+                                : ReceivableStatus.Vigente;
+                        }
+                        else
+                        {
+                            rec.Status = CreditService.IsOverdueBeyondGrace(rec.DueDateUtc, customer.CreditGraceDays, venezuelaToday)
+                                ? ReceivableStatus.Vencida
+                                : ReceivableStatus.Parcial;
+                        }
+                    }
+
+                    if (payment.CustomerCreditMovementId.HasValue)
+                    {
+                        creditMovementIdsToReverse.Add(payment.CustomerCreditMovementId.Value);
+                    }
+
+                    if (payment.CashTransaction != null && openSession != null)
+                    {
+                        _context.CashTransactions.Add(new CashTransaction
+                        {
+                            SessionId = openSession.Id,
+                            Type = CashTransactionType.Expense,
+                            Source = CashTransactionSource.CreditRefund,
+                            AmountUsd = payment.CashTransaction.AmountUsd,
+                            ExchangeRate = payment.CashTransaction.ExchangeRate,
+                            AmountLocal = payment.CashTransaction.AmountLocal,
+                            IsPhysicalCash = true,
+                            Description = $"Anulación abono CxC #{payment.Id} - {customer.Name}",
+                            TransactionTime = nowUtc,
+                            PaymentMethodId = payment.PaymentMethodId,
+                            CurrencyCode = payment.CashTransaction.CurrencyCode
+                        });
+                    }
+                }
+
+                if (creditMovementIdsToReverse.Count > 0)
+                {
+                    if (_customerCreditService == null)
+                    {
+                        throw new InvalidOperationException("El servicio de saldo a favor no está configurado para revertir el abono.");
+                    }
+
+                    await _customerCreditService.ReverseConsumptionInTransactionAsync(
+                        creditMovementIdsToReverse,
+                        actingUserId ?? 1,
+                        $"Anulación abono CxC #{paymentId}: {trimmedReason}",
+                        cancellationToken);
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return MapVoidedPaymentsResult(targetPayments);
+            }
+            catch
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+                throw;
+            }
+        });
+
+        await NotifyCreditReceivablesChangedAsync(cancellationToken);
+        return result;
+    }
+
+    private static List<CreditPaymentMethodLineRequest> ExtractRequestedTenderLines(CreditPaymentRequest request)
+    {
+        if (request.Payments is { Count: > 0 })
+        {
+            if (request.Payments.Count > 20)
+            {
+                throw new ArgumentException("Un abono mixto no puede exceder 20 líneas de pago.");
+            }
+
+            foreach (var line in request.Payments)
+            {
+                if (line == null)
+                {
+                    throw new ArgumentException("Las líneas de pago del abono no pueden ser nulas.");
+                }
+
+                bool hasMethod = line.PaymentMethodId.HasValue && line.PaymentMethodId.Value > 0;
+                bool hasCredit = !string.IsNullOrWhiteSpace(line.CustomerCreditCurrency);
+                if (hasMethod == hasCredit)
+                {
+                    throw new ArgumentException("Cada línea de abono debe indicar un método de pago comercial o un bolsillo de Saldo a Favor.");
+                }
+
+                if (line.AmountUSD < 0m || line.AmountLocal < 0m || (line.AmountUSD <= 0m && line.AmountLocal <= 0m))
+                {
+                    throw new ArgumentException("Cada línea de pago del abono debe tener un monto mayor a cero.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(line.ReferenceNumber) && line.ReferenceNumber.Trim().Length > 100)
+                {
+                    throw new ArgumentException("El número de referencia de una línea del abono excede los 100 caracteres.");
+                }
+            }
+
+            return request.Payments;
+        }
+
+        if (request.AmountUSD <= 0m && string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
+        {
+            throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
+        }
+
+        return new List<CreditPaymentMethodLineRequest>
+        {
+            new()
+            {
+                PaymentMethodId = string.IsNullOrWhiteSpace(request.CustomerCreditCurrency) ? request.PaymentMethodId : null,
+                CustomerCreditCurrency = request.CustomerCreditCurrency,
+                AmountUSD = request.AmountUSD,
+                ReferenceNumber = request.ReferenceNumber
+            }
+        };
+    }
+
+    private async Task<List<ResolvedCreditTenderInput>> ResolveTendersAsync(
+        IReadOnlyList<CreditPaymentMethodLineRequest> lines,
+        Customer customer,
+        MonetaryProfileSnapshot monetaryProfile,
+        decimal paymentRate,
+        CancellationToken cancellationToken)
+    {
+        var methodIds = lines
+            .Where(l => l.PaymentMethodId.HasValue && l.PaymentMethodId.Value > 0 && string.IsNullOrWhiteSpace(l.CustomerCreditCurrency))
+            .Select(l => l.PaymentMethodId!.Value)
+            .Distinct()
+            .ToList();
+
+        var methodsById = methodIds.Count > 0
+            ? await _context.PaymentMethods
+                .AsNoTracking()
+                .Where(m => methodIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id, cancellationToken)
+            : new Dictionary<int, PaymentMethod>();
+
+        var resolved = new List<ResolvedCreditTenderInput>(lines.Count);
+        foreach (var line in lines)
+        {
+            if (!string.IsNullOrWhiteSpace(line.CustomerCreditCurrency))
+            {
+                if (_customerCreditService == null)
+                {
+                    throw new InvalidOperationException("El servicio de saldo a favor no está configurado en esta instancia.");
+                }
+
+                CustomerCreditService.EnsureCustomerEligibleOrThrow(customer);
+                string iso = CurrencyCodeNormalizer.NormalizeToIso(line.CustomerCreditCurrency)
+                    ?? throw new ArgumentException($"La moneda de Saldo a Favor '{line.CustomerCreditCurrency}' no es válida.");
+
+                bool isDual = string.Equals(monetaryProfile.MonetaryMode, "Dual", StringComparison.Ordinal);
+                string primaryIso = CurrencyCodeNormalizer.NormalizeToIso(monetaryProfile.PrimaryCurrencyCode) ?? "USD";
+                string? secondaryIso = CurrencyCodeNormalizer.NormalizeToIso(monetaryProfile.SecondaryCurrencyCode);
+
+                if (!isDual && !string.Equals(iso, primaryIso, StringComparison.Ordinal))
+                {
+                    throw new ArgumentException($"En modo moneda única ({primaryIso}), solo puede consumir Saldo a Favor en {primaryIso}.");
+                }
+
+                if (isDual && !string.Equals(iso, primaryIso, StringComparison.Ordinal) && !string.Equals(iso, secondaryIso, StringComparison.Ordinal))
+                {
+                    throw new ArgumentException($"La moneda de Saldo a Favor '{iso}' no pertenece al perfil monetario activo.");
+                }
+
+                bool isUsdPocket = string.Equals(iso, "USD", StringComparison.Ordinal);
+                decimal pocketDebit;
+                decimal lineUsd;
+                decimal? explicitLocal;
+
+                if (isUsdPocket)
+                {
+                    pocketDebit = line.AmountUSD > 0m
+                        ? Math.Round(line.AmountUSD, 2, MidpointRounding.AwayFromZero)
+                        : Math.Round(line.AmountLocal / paymentRate, 2, MidpointRounding.AwayFromZero);
+                    lineUsd = pocketDebit;
+                    explicitLocal = Math.Round(pocketDebit * paymentRate, 2, MidpointRounding.AwayFromZero);
+                }
+                else
+                {
+                    pocketDebit = line.AmountLocal > 0m
+                        ? Math.Round(line.AmountLocal, 2, MidpointRounding.AwayFromZero)
+                        : Math.Round(line.AmountUSD * paymentRate, 2, MidpointRounding.AwayFromZero);
+                    explicitLocal = pocketDebit;
+                    lineUsd = line.AmountUSD > 0m
+                        ? Math.Round(line.AmountUSD, 4, MidpointRounding.AwayFromZero)
+                        : Math.Round(pocketDebit / paymentRate, 4, MidpointRounding.AwayFromZero);
+                }
+
+                if (pocketDebit <= 0m || lineUsd <= 0m)
+                {
+                    throw new ArgumentException("El monto aplicado desde Saldo a Favor debe ser mayor a cero.");
+                }
+
+                resolved.Add(new ResolvedCreditTenderInput(
+                    PaymentMethodId: null,
+                    PaymentMethod: null,
+                    CustomerCreditCurrency: iso,
+                    AmountUsd: lineUsd,
+                    ExplicitLocalAmount: explicitLocal,
+                    PocketDebitAmount: pocketDebit,
+                    ReferenceNumber: line.ReferenceNumber));
+            }
+            else
+            {
+                int methodId = line.PaymentMethodId ?? 0;
+                if (!methodsById.TryGetValue(methodId, out var paymentMethod) || !paymentMethod.IsActive)
+                {
+                    throw new ArgumentException($"Método de pago inválido o inactivo: PaymentMethodId={methodId}. Verifique la configuración de métodos de pago.");
+                }
+
+                EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
+
+                decimal lineUsd = line.AmountUSD > 0m
+                    ? Math.Round(line.AmountUSD, 4, MidpointRounding.AwayFromZero)
+                    : Math.Round(line.AmountLocal / paymentRate, 4, MidpointRounding.AwayFromZero);
+
+                decimal? explicitLocal = line.AmountLocal > 0m
+                    ? Math.Round(line.AmountLocal, 2, MidpointRounding.AwayFromZero)
+                    : null;
+
+                if (lineUsd <= 0m)
+                {
+                    throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
+                }
+
+                resolved.Add(new ResolvedCreditTenderInput(
+                    PaymentMethodId: paymentMethod.Id,
+                    PaymentMethod: paymentMethod,
+                    CustomerCreditCurrency: null,
+                    AmountUsd: lineUsd,
+                    ExplicitLocalAmount: explicitLocal,
+                    PocketDebitAmount: null,
+                    ReferenceNumber: line.ReferenceNumber));
+            }
+        }
+
+        return resolved;
+    }
+
     private async Task<CreditPaymentResultDto?> FindExistingCreditPaymentAsync(CreditPaymentRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
@@ -313,9 +760,11 @@ public partial class SalesService
         var existing = await _context.ReceivablePayments
             .AsNoTracking()
             .AsSplitQuery()
+            .Include(payment => payment.PaymentMethod)
+            .Include(payment => payment.CustomerCreditMovement)
             .Include(payment => payment.Allocations)
                 .ThenInclude(allocation => allocation.Receivable)
-                    .ThenInclude(receivable => receivable.Sale)
+                    .ThenInclude(receivable => receivable!.Sale)
             .FirstOrDefaultAsync(payment => payment.IdempotencyKey == idempotencyKey, cancellationToken);
 
         if (existing == null)
@@ -328,15 +777,26 @@ public partial class SalesService
             throw new InvalidOperationException($"La clave de idempotencia '{idempotencyKey}' ya fue utilizada en un abono de otro cliente.");
         }
 
-        return MapCreditPaymentResult(existing, isReplay: true);
+        if (!existing.BatchId.HasValue)
+        {
+            return MapCreditPaymentResult(existing, isReplay: true);
+        }
+
+        var siblings = await _context.ReceivablePayments
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(payment => payment.PaymentMethod)
+            .Include(payment => payment.CustomerCreditMovement)
+            .Include(payment => payment.Allocations)
+                .ThenInclude(allocation => allocation.Receivable)
+                    .ThenInclude(receivable => receivable!.Sale)
+            .Where(payment => payment.BatchId == existing.BatchId.Value)
+            .OrderBy(payment => payment.Id)
+            .ToListAsync(cancellationToken);
+
+        return MapBatchCreditPaymentResult(siblings, isReplay: true);
     }
 
-    /// <summary>
-    /// Cartera a imputar: facturas abiertas (Vigente/Parcial/Vencida) con saldo por encima del
-    /// polvo decimal. La imputación explícita exige pertenencia y vigencia de TODAS las facturas
-    /// informadas y respeta el orden recibido; sin ids, el orden es FIFO de cartera
-    /// (vencimiento, emisión, Id).
-    /// </summary>
     private async Task<List<Receivable>> LoadCreditPaymentReceivablesAsync(CreditPaymentRequest request, CancellationToken cancellationToken)
     {
         var openStatuses = new[] { ReceivableStatus.Vigente, ReceivableStatus.Parcial, ReceivableStatus.Vencida };
@@ -375,12 +835,6 @@ public partial class SalesService
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// Tasa del abono server-side según el régimen: Identity (1) en Single; BCV efectiva del día
-    /// (techo 2dp) para Dual USD/VES; cotización manual 8dp para Dual USD/{COP,MXN,EUR}. Nunca
-    /// usa un valor del cliente y falla cerrado si la fuente no está disponible. El llamador
-    /// calcula montos con esta tasa y persiste el snapshot de 4dp en PaymentRate.
-    /// </summary>
     private async Task<decimal> ResolveCreditPaymentRateAsync(
         MonetaryProfileSnapshot profile,
         CancellationToken cancellationToken)
@@ -444,6 +898,8 @@ public partial class SalesService
             CashTransactionId = payment.CashTransactionId,
             PaymentMethodId = payment.PaymentMethodId,
             ReferenceNumber = payment.ReferenceNumber,
+            CustomerCreditMovementId = payment.CustomerCreditMovementId,
+            CustomerCreditCurrency = payment.CustomerCreditMovement?.Currency,
             IsReplay = isReplay,
             Allocations = payment.Allocations.Select(allocation => new CreditPaymentAllocationResultDto
             {
@@ -458,4 +914,91 @@ public partial class SalesService
             }).ToList()
         };
     }
+
+    private static CreditPaymentResultDto MapBatchCreditPaymentResult(
+        IReadOnlyList<ReceivablePayment> payments,
+        bool isReplay)
+    {
+        var primary = payments[0];
+        var tenders = payments.Select(p =>
+        {
+            string cur = p.CustomerCreditMovement?.Currency
+                ?? (p.PaymentMethod != null ? ResolvePaymentMethodCurrency(p.PaymentMethod) : "USD");
+            string methodName = p.PaymentMethod?.Name
+                ?? (p.CustomerCreditMovementId.HasValue
+                    ? $"Saldo a Favor ({(string.Equals(cur, "VES", StringComparison.OrdinalIgnoreCase) ? "Bs.S" : cur)})"
+                    : "Método");
+            return new CreditPaymentTenderResultDto
+            {
+                PaymentId = p.Id,
+                PaymentMethodId = p.PaymentMethodId,
+                MethodName = methodName,
+                CurrencyCode = cur,
+                AmountUSD = p.AmountUSD,
+                AmountBsS = p.AmountBsS,
+                ReferenceNumber = p.ReferenceNumber,
+                CustomerCreditMovementId = p.CustomerCreditMovementId
+            };
+        }).ToList();
+
+        var mergedAllocations = payments
+            .SelectMany(p => p.Allocations)
+            .GroupBy(a => a.ReceivableId)
+            .Select(g =>
+            {
+                var last = g.OrderBy(a => a.Id).Last();
+                return new CreditPaymentAllocationResultDto
+                {
+                    ReceivableId = g.Key,
+                    SaleId = last.Receivable?.SaleId ?? 0,
+                    InvoiceNumber = last.Receivable?.Sale?.InvoiceNumber,
+                    AmountUSD = Math.Round(g.Sum(x => x.AmountUSD), 4, MidpointRounding.AwayFromZero),
+                    AmountBsS = g.Sum(x => x.AmountBsS),
+                    FxDifferenceBsS = g.Sum(x => x.FxDifferenceBsS),
+                    BalanceAfterUSD = last.Receivable?.BalanceUSD ?? 0m,
+                    Status = last.Receivable?.Status ?? ReceivableStatus.Pagada
+                };
+            })
+            .ToList();
+
+        return new CreditPaymentResultDto
+        {
+            PaymentId = primary.Id,
+            CustomerId = primary.CustomerId,
+            AmountUSD = Math.Round(payments.Sum(p => p.AmountUSD), 4, MidpointRounding.AwayFromZero),
+            AmountBsS = payments.Sum(p => p.AmountBsS),
+            PaymentRate = primary.PaymentRate,
+            FxDifferenceBsS = payments.Sum(p => p.FxDifferenceBsS),
+            ReceivedAtUtc = primary.ReceivedAtUtc,
+            ReceivedByUserId = primary.ReceivedByUserId,
+            CashTransactionId = primary.CashTransactionId,
+            PaymentMethodId = primary.PaymentMethodId,
+            ReferenceNumber = primary.ReferenceNumber,
+            CustomerCreditMovementId = primary.CustomerCreditMovementId,
+            CustomerCreditCurrency = primary.CustomerCreditMovement?.Currency,
+            IsReplay = isReplay,
+            Allocations = mergedAllocations,
+            Tenders = tenders
+        };
+    }
+
+    private static CreditPaymentResultDto BuildAggregatedCreditPaymentResult(
+        IReadOnlyList<(ReceivablePayment Entity, IReadOnlyList<int> MovementIds, string MethodName, string CurrencyCode)> created,
+        bool isReplay)
+    {
+        if (created.Count == 1)
+        {
+            var single = MapCreditPaymentResult(created[0].Entity, isReplay);
+            single.CustomerCreditCurrency = created[0].CurrencyCode;
+            return single;
+        }
+
+        var entities = created.Select(x => x.Entity).ToList();
+        return MapBatchCreditPaymentResult(entities, isReplay);
+    }
+
+    private static CreditPaymentResultDto MapVoidedPaymentsResult(IReadOnlyList<ReceivablePayment> payments)
+        => payments.Count == 1
+            ? MapCreditPaymentResult(payments[0], isReplay: false)
+            : MapBatchCreditPaymentResult(payments, isReplay: false);
 }

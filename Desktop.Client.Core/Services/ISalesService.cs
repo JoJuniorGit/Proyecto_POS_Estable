@@ -322,15 +322,17 @@ public class PartialDeliveryItemRequestDto
 public class SalePaymentDto
 {
     public int PaymentMethodId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
     public decimal Amount { get; set; }
     public decimal AmountBsS { get; set; }
     public decimal AmountLocal { get; set; }
     public string? ReferenceNumber { get; set; }
 
     public SalePaymentDto() { }
-    public SalePaymentDto(int paymentMethodId, decimal amount, decimal amountBsS, string? referenceNumber)
+    public SalePaymentDto(int paymentMethodId, decimal amount, decimal amountBsS, string? referenceNumber, string? customerCreditCurrency = null)
     {
         PaymentMethodId = paymentMethodId;
+        CustomerCreditCurrency = customerCreditCurrency;
         Amount = amount;
         AmountBsS = amountBsS;
         AmountLocal = amountBsS;
@@ -382,8 +384,22 @@ public class SaleHistoryDto
     public string CashierName { get; set; } = "Usuario Desconocido";
     public string? CustomerName { get; set; }
     public string? CustomerCedula { get; set; }
+    public int SalesReturnsCount { get; set; }
+    public decimal TotalReturnedBsS { get; set; }
+    public bool IsFullyReturned { get; set; }
+    public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasReturns => SalesReturnsCount > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ReturnStatusBadgeText => IsFullyReturned
+        ? "Devuelta"
+        : HasReturns
+            ? $"Con Devolución ({SalesReturnsCount})"
+            : string.Empty;
 }
 
 public class PaymentDetailDto
@@ -536,6 +552,12 @@ public interface ISalesService
         Guid? claimToken,
         CancellationToken cancellationToken = default)
         => RegisterCreditPaymentAsync(request, cancellationToken);
+
+    Task<CreditPaymentResultClientDto> VoidCreditPaymentAsync(
+        int paymentId,
+        string reason,
+        CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
 
     /// <summary>Anula una venta a crédito sin abonos (restituye stock y cupo; sin movimiento de caja).</summary>
     Task<CreditCancelClientResultDto> CancelCreditSaleAsync(

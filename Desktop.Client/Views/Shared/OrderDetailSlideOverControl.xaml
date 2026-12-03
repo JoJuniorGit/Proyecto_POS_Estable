@@ -228,6 +228,12 @@
                                         </DataTemplate>
                                     </ContentControl.ContentTemplate>
                                 </ContentControl>
+                                <Border Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1"
+                                        Height="24" CornerRadius="12" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        Visibility="{Binding Model.HasReturnBadge, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                                    <TextBlock Text="{Binding Model.ReturnBadgeLabel, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11" FontWeight="Bold" Foreground="#6D28D9" VerticalAlignment="Center"/>
+                                </Border>
                             </StackPanel>
                             <TextBlock Text="{Binding Model.Subtitle, ElementName=Root, Mode=OneWay}"
                                        FontSize="12" Foreground="#64748B" Margin="0,4,0,0"
@@ -522,6 +528,48 @@
                                                            Foreground="#0F172A"
                                                            VerticalAlignment="Center"
                                                            Typography.NumeralAlignment="Tabular"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!-- Trazabilidad de Devoluciones / Notas de Crédito DEV-XXXXX -->
+                        <StackPanel Visibility="{Binding Model.HasReturns, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                            <TextBlock Text="Devoluciones y Notas de Crédito" FontSize="13" FontWeight="Bold"
+                                       Foreground="#5B21B6" Margin="0,16,0,8"/>
+                            <ItemsControl ItemsSource="{Binding Model.Returns, ElementName=Root, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                                                CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding ReturnNumber}" FontSize="12" FontWeight="Bold" Foreground="#5B21B6"/>
+                                                        <TextBlock Text=" · " FontSize="12" Foreground="#94A3B8"/>
+                                                        <TextBlock Text="{Binding ResolutionLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding DateFormatted}" FontSize="10.5" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                    <Border Background="#DCFCE7" CornerRadius="999" Padding="8,2" Margin="0,4,0,0" HorizontalAlignment="Left"
+                                                            Visibility="{Binding HasExchangeBadge, Converter={StaticResource SharedBoolToVisibility}}">
+                                                        <TextBlock Text="{Binding ExchangeBadge}" FontSize="10" FontWeight="Bold" Foreground="#15803D"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TotalReturnedFormatted}" FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                                               HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                                    <Button Content="Ver Comprobante"
+                                                            Command="{Binding OpenReturnReceiptCommand, ElementName=Root}"
+                                                            CommandParameter="{Binding ReturnId}"
+                                                            Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                            Height="24" Padding="8,0" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Right"/>
+                                                </StackPanel>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>

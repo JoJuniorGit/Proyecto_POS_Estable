@@ -300,6 +300,50 @@ public partial class SalesController
     }
 
     /// <summary>
+    /// Fase 1: Anula un abono CxC vigente (y su lote si fue mixto), restaurando saldos de
+    /// facturas, caja en efectivo y débitos de Saldo a Favor de forma atómica.
+    /// </summary>
+    [RequireSecurityStampValidation]
+    [Authorize(Roles = "Admin,Manager")]
+    [HttpPost("credit-payments/{paymentId:int}/void")]
+    [ProducesResponseType(typeof(CreditPaymentResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreditPaymentResultDto>> VoidCreditPaymentAsync(
+        int paymentId,
+        [FromBody] CreditCancelRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length < 5)
+        {
+            return this.ApiBadRequest("El motivo de anulación es obligatorio (mínimo 5 caracteres).");
+        }
+
+        try
+        {
+            int? actingUserId = GetActorUserId();
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var result = await _salesService.VoidCreditPaymentAsync(
+                paymentId,
+                request.Reason.Trim(),
+                actingUserId,
+                claimContext,
+                HttpContext?.RequestAborted ?? cancellationToken);
+            return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
+        }
+        catch (System.Collections.Generic.KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+    }
+
+    /// <summary>
     /// T3a (F2b, S3/S6): estado de cuenta dual del cliente — perfil crediticio, cartera completa
     /// con saldo USD y su equivalente Bs.S a la tasa del día, y el historial de abonos con el
     /// diferencial cambiario realizado. Cliente inexistente → 404.

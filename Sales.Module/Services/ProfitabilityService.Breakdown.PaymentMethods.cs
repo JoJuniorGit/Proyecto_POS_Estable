@@ -31,19 +31,30 @@ public partial class ProfitabilityService
         var salePaymentQuery =
             from payment in _context.SalePayments.AsNoTracking()
             join method in _context.PaymentMethods.AsNoTracking()
-                on payment.PaymentMethodId equals method.Id into methods
+                on payment.PaymentMethodId equals (int?)method.Id into methods
             from method in methods.DefaultIfEmpty()
             where payment.CreatedAt >= fromUtc && payment.CreatedAt < toUtc
             select new PaymentMethodRow
             {
-                PaymentMethodId = payment.PaymentMethodId,
-                PaymentMethodName = method != null ? method.Name : null,
+                PaymentMethodId = payment.PaymentMethodId
+                    ?? (payment.SalesReturnId != null
+                        ? -3
+                        : (payment.CustomerCreditMovementId != null
+                            ? (payment.CurrencyCode == "USD" ? -2 : -1)
+                            : 0)),
+                PaymentMethodName = method != null
+                    ? method.Name
+                    : (payment.SalesReturnId != null
+                        ? "Cobro con Crédito de Devolución"
+                        : (payment.CustomerCreditMovementId != null
+                            ? (payment.CurrencyCode == "USD" ? "Saldo a Favor (USD)" : "Saldo a Favor (Bs.S)")
+                            : null)),
                 IsCash = method != null && method.IsCash,
                 Amount = payment.Amount,
                 AmountLocal = payment.AmountBsS,
                 FeeUsd = payment.FeeAmountUsd,
                 FeeLocal = payment.FeeAmountLocal,
-                FeeConfigured = payment.FeeConfigured
+                FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null
             };
 
         var receivablePaymentQuery =
@@ -54,29 +65,49 @@ public partial class ProfitabilityService
             where payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
             select new PaymentMethodRow
             {
-                PaymentMethodId = payment.PaymentMethodId ?? 0,
-                PaymentMethodName = method != null ? method.Name : null,
+                PaymentMethodId = payment.PaymentMethodId
+                    ?? (payment.CustomerCreditMovementId != null
+                        ? (payment.CustomerCreditMovement != null && payment.CustomerCreditMovement.Currency == "USD" ? -2 : -1)
+                        : 0),
+                PaymentMethodName = method != null
+                    ? method.Name
+                    : (payment.CustomerCreditMovementId != null
+                        ? (payment.CustomerCreditMovement != null && payment.CustomerCreditMovement.Currency == "USD"
+                            ? "Saldo a Favor (USD)"
+                            : "Saldo a Favor (Bs.S)")
+                        : null),
                 IsCash = method != null && method.IsCash,
                 Amount = payment.AmountUSD,
                 AmountLocal = payment.AmountBsS,
                 FeeUsd = payment.FeeAmountUsd,
                 FeeLocal = payment.FeeAmountLocal,
-                FeeConfigured = payment.FeeConfigured
+                FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null
             };
 
         var reversalQuery =
             from payment in _context.SalePayments.AsNoTracking()
             join sale in _context.Sales.AsNoTracking() on payment.SaleId equals sale.Id
             join method in _context.PaymentMethods.AsNoTracking()
-                on payment.PaymentMethodId equals method.Id into methods
+                on payment.PaymentMethodId equals (int?)method.Id into methods
             from method in methods.DefaultIfEmpty()
             where sale.InvoiceNumber != null
                 && sale.CancelledAtUtc >= fromUtc
                 && sale.CancelledAtUtc < toUtc
             select new PaymentMethodRow
             {
-                PaymentMethodId = payment.PaymentMethodId,
-                PaymentMethodName = method != null ? method.Name : null,
+                PaymentMethodId = payment.PaymentMethodId
+                    ?? (payment.SalesReturnId != null
+                        ? -3
+                        : (payment.CustomerCreditMovementId != null
+                            ? (payment.CurrencyCode == "USD" ? -2 : -1)
+                            : 0)),
+                PaymentMethodName = method != null
+                    ? method.Name
+                    : (payment.SalesReturnId != null
+                        ? "Cobro con Crédito de Devolución"
+                        : (payment.CustomerCreditMovementId != null
+                            ? (payment.CurrencyCode == "USD" ? "Saldo a Favor (USD)" : "Saldo a Favor (Bs.S)")
+                            : null)),
                 IsCash = method != null && method.IsCash,
                 // Reversals only move the fee line; they are not current-period collections and
                 // must not alter the fee-coverage payment bases.
@@ -84,7 +115,7 @@ public partial class ProfitabilityService
                 AmountLocal = 0m,
                 FeeUsd = -payment.FeeAmountUsd,
                 FeeLocal = -payment.FeeAmountLocal,
-                FeeConfigured = payment.FeeConfigured
+                FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null
             };
 
         if (hasPaymentMethodFilter)
@@ -164,7 +195,8 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         var saleCollections = await (
@@ -306,7 +338,8 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         var saleFees = await salePaymentSource
@@ -343,7 +376,8 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             reversalSource = reversalSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         var reversals = await (

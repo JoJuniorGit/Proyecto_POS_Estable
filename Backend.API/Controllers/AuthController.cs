@@ -70,13 +70,14 @@ public class AuthController : ControllerBase
 
         if (isWeb && Response?.Cookies != null)
         {
+            // Session cookie: no Expires/MaxAge. Closing the browser drops the cookie, and the
+            // SPA clears residual cookies on login mount plus an inactivity timeout.
             var cookieOptions = new Microsoft.AspNetCore.Http.CookieOptions
             {
                 HttpOnly = true,
                 Secure = Request?.IsHttps ?? false,
                 SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict,
-                Path = "/",
-                Expires = DateTimeOffset.UtcNow.AddMinutes(_tokenService.ExpiryMinutes)
+                Path = "/"
             };
             Response.Cookies.Append("pos_jwt", token, cookieOptions);
         }

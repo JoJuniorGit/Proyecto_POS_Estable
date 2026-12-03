@@ -98,6 +98,8 @@ public static class ServiceCollectionExtensions
         // checkout a crédito (cupo disponible, utilización, mora dinámica y bloqueos). Lo consume
         // el cierre de venta a crédito y el endpoint de perfil crediticio.
         builder.Services.AddScoped<Sales.Module.Interfaces.ICreditService, Sales.Module.Services.CreditService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ICustomerCreditService, Sales.Module.Services.CustomerCreditService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesReturnService, Sales.Module.Services.SalesReturnService>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IReceivablesExportService, Sales.Module.Services.ReceivablesExportService>();
         // 8.188-T2a (F2a, S1/S3/S5): caja chica bimonetaria — registro atomico con valoracion
         // dual server-side, liquidez fisica por moneda, autorizacion jerarquica y anulacion
@@ -272,14 +274,10 @@ public static class ServiceCollectionExtensions
         builder.Services.AddHostedService<Backend.API.Jobs.BcvExchangeRateJob>();
         builder.Services.AddHostedService<Backend.API.Jobs.OutboxProcessorJob>();
 
-        builder.Services.AddSingleton<Backend.API.Services.ChannelReceiptPrintQueue>();
-        builder.Services.AddSingleton<Sales.Module.Receipts.IReceiptPrintQueue>(
-            sp => sp.GetRequiredService<Backend.API.Services.ChannelReceiptPrintQueue>());
         builder.Services.AddSingleton<Backend.API.Metrics.RequestMetricsRegistry>();
         builder.Services.AddSingleton<Backend.API.Services.IAuthorizationHubRateLimiter, Backend.API.Services.AuthorizationHubRateLimiter>();
         builder.Services.AddSingleton<Sales.Module.Receipts.IReceiptDocumentRenderer, Sales.Module.Receipts.SaleReceiptRenderer>();
         builder.Services.AddScoped<Sales.Module.Receipts.ISalesReceiptService, Sales.Module.Receipts.SalesReceiptService>();
-        builder.Services.AddHostedService<Backend.API.Jobs.ReceiptPrintBackgroundService>();
 
         builder.Services.AddRateLimiter(options =>
         {

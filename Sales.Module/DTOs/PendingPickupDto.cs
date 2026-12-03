@@ -28,6 +28,7 @@ public class PendingPickupDto
 
     public decimal TotalUnits { get; set; }
     public decimal DeliveredUnits { get; set; }
+    public decimal ReturnedFromCustodyUnits { get; set; }
     public string DeliveryStatus { get; set; } = "PendingPickup";
     public DateTime? PickupDate { get; set; }
     public ResourceClaimDto? ActiveClaim { get; set; }

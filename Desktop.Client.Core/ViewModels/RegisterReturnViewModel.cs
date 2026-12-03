@@ -1,0 +1,683 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Core.Common;
+using Core.DTOs;
+using Core.Helpers;
+using Desktop.Client.Messages;
+using Desktop.Client.Services;
+
+namespace Desktop.Client.ViewModels;
+
+public sealed record ReturnReasonChoice(SalesReturnReasonCategory Category, string Label);
+
+public sealed record ReturnResolutionChoice(SalesReturnResolutionType ResolutionType, string Label, string Description);
+
+public sealed record RegisterReturnDialogResult(
+    SalesReturnResultDto? CompletedReturn,
+    PendingExchangeContext? ExchangeContext);
+
+public partial class ReturnLineEntryViewModel : ObservableObject
+{
+    private readonly Action _onChanged;
+    private string _goodConditionQtyText = "0";
+    private string _damagedMermaQtyText = "0";
+    private string _custodyReleasedQtyText = "0";
+
+    public ReturnLineEntryViewModel(ReturnableSaleItemDto source, Action onChanged)
+    {
+        Source = source ?? throw new ArgumentNullException(nameof(source));
+        _onChanged = onChanged ?? throw new ArgumentNullException(nameof(onChanged));
+    }
+
+    public ReturnableSaleItemDto Source { get; }
+    public int OriginalOrderItemId => Source.OriginalOrderItemId;
+    public int ProductId => Source.ProductId;
+    public string ProductName => Source.ProductName;
+    public bool IsCashAdvance => Source.IsCashAdvance;
+    public bool IsFractional => Source.IsFractional;
+    public decimal OriginalQuantity => Source.OriginalQuantity;
+    public decimal AvailableDeliveredQuantity => Source.AvailableDeliveredQuantity;
+    public decimal AvailableCustodyQuantity => Source.AvailableCustodyQuantity;
+    public decimal TotalAvailableToReturnQuantity => Source.TotalAvailableToReturnQuantity;
+    public bool HasDeliveredAvailable => !IsCashAdvance && AvailableDeliveredQuantity > 0m;
+    public bool HasCustodyAvailable => !IsCashAdvance && AvailableCustodyQuantity > 0m;
+    public bool CanReturnAny => !IsCashAdvance && TotalAvailableToReturnQuantity > 0m;
+
+    public string OriginalUnitPriceDisplay => $"Bs.S {Source.OriginalUnitPriceBsS:N2}";
+    public string AvailableSummaryDisplay => HasCustodyAvailable && HasDeliveredAvailable
+        ? $"Entreg.: {AvailableDeliveredQuantity:0.###} · Cust.: {AvailableCustodyQuantity:0.###}"
+        : HasCustodyAvailable
+            ? $"Custodia: {AvailableCustodyQuantity:0.###}"
+            : $"Disp.: {AvailableDeliveredQuantity:0.###}";
+
+    public string GoodConditionQtyText
+    {
+        get => _goodConditionQtyText;
+        set
+        {
+            if (SetProperty(ref _goodConditionQtyText, value))
+            {
+                NotifyLineComputed();
+                _onChanged();
+            }
+        }
+    }
+
+    public string DamagedMermaQtyText
+    {
+        get => _damagedMermaQtyText;
+        set
+        {
+            if (SetProperty(ref _damagedMermaQtyText, value))
+            {
+                NotifyLineComputed();
+                _onChanged();
+            }
+        }
+    }
+
+    public string CustodyReleasedQtyText
+    {
+        get => _custodyReleasedQtyText;
+        set
+        {
+            if (SetProperty(ref _custodyReleasedQtyText, value))
+            {
+                NotifyLineComputed();
+                _onChanged();
+            }
+        }
+    }
+
+    public decimal GoodConditionQty => ParseNonNegative(GoodConditionQtyText, IsFractional);
+    public decimal DamagedMermaQty => ParseNonNegative(DamagedMermaQtyText, IsFractional);
+    public decimal CustodyReleasedQty => ParseNonNegative(CustodyReleasedQtyText, IsFractional);
+    public decimal TotalSelectedQty => GoodConditionQty + DamagedMermaQty + CustodyReleasedQty;
+
+    public decimal LineSubtotalBsS => PricingCalculator.RoundToDigital(TotalSelectedQty * Source.OriginalUnitPriceBsS);
+    public string LineSubtotalDisplay => $"Bs.S {LineSubtotalBsS:N2}";
+
+    public string? LineValidationError
+    {
+        get
+        {
+            if (IsCashAdvance && TotalSelectedQty > 0m)
+            {
+                return "Los adelantos de efectivo no admiten devolución.";
+            }
+            if (CustodyReleasedQty > AvailableCustodyQuantity + 0.0005m)
+            {
+                return $"Custodia excede lo pendiente ({AvailableCustodyQuantity:0.###}).";
+            }
+            if (GoodConditionQty + DamagedMermaQty > AvailableDeliveredQuantity + 0.0005m)
+            {
+                return $"Entregado + Merma excede lo disponible ({AvailableDeliveredQuantity:0.###}).";
+            }
+            return null;
+        }
+    }
+
+    public bool HasLineValidationError => !string.IsNullOrWhiteSpace(LineValidationError);
+
+    [RelayCommand]
+    private void FillMax()
+    {
+        if (!CanReturnAny) return;
+        GoodConditionQtyText = FormatQty(AvailableDeliveredQuantity);
+        DamagedMermaQtyText = "0";
+        CustodyReleasedQtyText = FormatQty(AvailableCustodyQuantity);
+    }
+
+    [RelayCommand]
+    private void ClearLine()
+    {
+        GoodConditionQtyText = "0";
+        DamagedMermaQtyText = "0";
+        CustodyReleasedQtyText = "0";
+    }
+
+    private void NotifyLineComputed()
+    {
+        OnPropertyChanged(nameof(GoodConditionQty));
+        OnPropertyChanged(nameof(DamagedMermaQty));
+        OnPropertyChanged(nameof(CustodyReleasedQty));
+        OnPropertyChanged(nameof(TotalSelectedQty));
+        OnPropertyChanged(nameof(LineSubtotalBsS));
+        OnPropertyChanged(nameof(LineSubtotalDisplay));
+        OnPropertyChanged(nameof(LineValidationError));
+        OnPropertyChanged(nameof(HasLineValidationError));
+    }
+
+    private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static decimal ParseNonNegative(string? text, bool allowFraction)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 0m;
+        string norm = text.Trim().Replace(',', '.');
+        if (!decimal.TryParse(norm, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) || val < 0m)
+        {
+            return 0m;
+        }
+        return allowFraction ? Math.Round(val, 3, MidpointRounding.AwayFromZero) : Math.Truncate(val);
+    }
+}
+
+public partial class RegisterReturnViewModel : ObservableObject, IDisposable
+{
+    private readonly int _saleId;
+    private readonly ISalesReturnClientService _salesReturnService;
+    private readonly IDialogService _dialogService;
+    private readonly UserSession? _userSession;
+    private readonly SalesReturnClaimClientContext? _claimContext;
+    private CancellationTokenSource? _previewCts;
+    private int _previewVersion;
+    private bool _disposed;
+
+    public event EventHandler<bool>? RequestClose;
+
+    public RegisterReturnViewModel(
+        int saleId,
+        ISalesReturnClientService salesReturnService,
+        IDialogService dialogService,
+        UserSession? userSession = null,
+        SalesReturnClaimClientContext? claimContext = null)
+    {
+        _saleId = saleId;
+        _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
+        _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+        _userSession = userSession;
+        _claimContext = claimContext;
+
+        ReasonOptions = new[]
+        {
+            new ReturnReasonChoice(SalesReturnReasonCategory.DefectiveOrDamaged, "Producto defectuoso o dañado"),
+            new ReturnReasonChoice(SalesReturnReasonCategory.ProductExchange, "Cambio de producto"),
+            new ReturnReasonChoice(SalesReturnReasonCategory.CustomerPurchaseError, "Error de compra del cliente"),
+            new ReturnReasonChoice(SalesReturnReasonCategory.BillingError, "Error de facturación / despacho"),
+            new ReturnReasonChoice(SalesReturnReasonCategory.ExpiredProduct, "Producto vencido"),
+            new ReturnReasonChoice(SalesReturnReasonCategory.Other, "Otro (especificar motivo)")
+        };
+        _selectedReason = ReasonOptions[0];
+
+        ResolutionOptions = new[]
+        {
+            new ReturnResolutionChoice(
+                SalesReturnResolutionType.StoreCredit,
+                "Acreditar a Saldo a Favor (Bs.S)",
+                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
+            new ReturnResolutionChoice(
+                SalesReturnResolutionType.MerchandiseExchange,
+                "Cambio por Mercancía",
+                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
+        };
+        _selectedResolution = ResolutionOptions[0];
+    }
+
+    public IReadOnlyList<ReturnReasonChoice> ReasonOptions { get; }
+    public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; }
+    public ObservableCollection<ReturnLineEntryViewModel> Lines { get; } = new();
+
+    [ObservableProperty] private ReturnableSaleDto? _returnableSale;
+    [ObservableProperty] private SalesReturnPreviewDto? _preview;
+    [ObservableProperty] private ReturnReasonChoice? _selectedReason;
+    [ObservableProperty] private ReturnResolutionChoice? _selectedResolution;
+    [ObservableProperty] private string _notes = string.Empty;
+    [ObservableProperty] private CustomerDto? _reassignedCustomer;
+    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private bool _isPreviewing;
+    [ObservableProperty] private bool _isSubmitting;
+    [ObservableProperty] private string? _errorMessage;
+
+    public RegisterReturnDialogResult? DialogResult { get; private set; }
+
+    public string HeaderTitle => ReturnableSale?.InvoiceNumber.HasValue == true
+        ? $"Registrar Devolución · Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
+        : $"Registrar Devolución · Venta #{_saleId}";
+
+    public string CustomerBadgeDisplay => ReassignedCustomer != null
+        ? $"Reasignado: {ReassignedCustomer.Name} ({ReassignedCustomer.CedulaOrRif})"
+        : ReturnableSale != null
+            ? $"{ReturnableSale.CustomerName} · {ReturnableSale.CustomerCedula}"
+            : "Cargando cliente...";
+
+    public string OriginalRateDisplay => ReturnableSale != null
+        ? $"Tasa histórica factura: 1 $ = {ReturnableSale.OriginalExchangeRate:N2} Bs.S"
+        : string.Empty;
+
+    public bool HasAnyCustodyLines => Lines.Any(l => l.HasCustodyAvailable);
+
+    public bool HasOpenReceivable => ReturnableSale?.HasOpenReceivable == true;
+
+    public bool IsEffectiveGeneralCustomer => ReassignedCustomer == null && ReturnableSale?.IsGeneralCustomer == true;
+
+    public decimal LocalTotalReturnedBsS => Preview?.TotalReturnedBsS
+        ?? PricingCalculator.RoundToDigital(Lines.Sum(l => l.LineSubtotalBsS));
+
+    public decimal LocalTotalReturnedUsd
+    {
+        get
+        {
+            if (Preview != null) return Preview.TotalReturnedUsd;
+            decimal rate = ReturnableSale?.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 1m;
+            return Math.Round(LocalTotalReturnedBsS / rate, 4, MidpointRounding.AwayFromZero);
+        }
+    }
+
+    public decimal LocalCxcReducedUsd
+    {
+        get
+        {
+            if (Preview != null) return Preview.CxcDebtReducedUsd;
+            if (ReturnableSale == null || !ReturnableSale.HasOpenReceivable) return 0m;
+            return Math.Min(LocalTotalReturnedUsd, ReturnableSale.OpenDebtUsd);
+        }
+    }
+
+    public decimal LocalAvailableCreditBsS
+    {
+        get
+        {
+            if (Preview != null) return Preview.AvailableCreditBsS;
+            if (ReturnableSale == null) return 0m;
+            if (!ReturnableSale.HasOpenReceivable) return LocalTotalReturnedBsS;
+            decimal excessUsd = Math.Max(0m, LocalTotalReturnedUsd - ReturnableSale.OpenDebtUsd);
+            if (excessUsd <= 0.005m) return 0m;
+            decimal rate = ReturnableSale.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 1m;
+            return PricingCalculator.RoundToDigital(excessUsd * rate);
+        }
+    }
+
+    public decimal TotalMermaUnits => Lines.Sum(l => l.DamagedMermaQty);
+    public decimal TotalSelectedUnits => Lines.Sum(l => l.TotalSelectedQty);
+
+    public string TotalReturnedSummaryDisplay => $"Bs.S {LocalTotalReturnedBsS:N2}";
+    public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
+    public string AvailableCreditSummaryDisplay => $"Bs.S {LocalAvailableCreditBsS:N2}";
+
+    public bool HasPositiveAvailableCredit => LocalAvailableCreditBsS > 0.005m;
+    public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable;
+    public bool RequiresMandatoryNotes => SelectedReason?.Category == SalesReturnReasonCategory.Other || TotalMermaUnits > 0m;
+
+    public string NotesHint => RequiresMandatoryNotes
+        ? "Observación obligatoria (merma o motivo 'Otro')"
+        : "Observaciones opcionales sobre la devolución";
+
+    public bool NeedsRegisteredCustomerForStoreCredit =>
+        SelectedResolution?.ResolutionType == SalesReturnResolutionType.StoreCredit
+        && HasPositiveAvailableCredit
+        && IsEffectiveGeneralCustomer;
+
+    public bool RequiresSupervisorAuthNotice =>
+        _userSession?.IsAdmin != true && _userSession?.IsManager != true;
+
+    public string ConfirmButtonLabel =>
+        !IsCxcOnlyResolution && SelectedResolution?.ResolutionType == SalesReturnResolutionType.MerchandiseExchange
+            ? "Ir al POS para Cambio →"
+            : "Confirmar Devolución";
+
+    public string? ValidationMessage
+    {
+        get
+        {
+            if (ReturnableSale == null) return null;
+            if (!ReturnableSale.IsEligible) return ReturnableSale.IneligibilityReason ?? "La factura no es elegible para devolución.";
+            if (Lines.Any(l => l.HasLineValidationError)) return Lines.First(l => l.HasLineValidationError).LineValidationError;
+            if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo en buen estado, merma o custodia para devolver.";
+            if (RequiresMandatoryNotes && string.IsNullOrWhiteSpace(Notes))
+                return "La observación es obligatoria cuando el motivo es 'Otro' o incluye unidades en merma.";
+            if (NeedsRegisteredCustomerForStoreCredit)
+                return "CLIENTE GENERAL no puede acumular Saldo a Favor. Cambie a 'Cambio por Mercancía' o asigne un cliente registrado.";
+            return null;
+        }
+    }
+
+    public bool CanConfirm =>
+        !IsLoading
+        && !IsSubmitting
+        && ReturnableSale is { IsEligible: true }
+        && string.IsNullOrWhiteSpace(ValidationMessage);
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsLoading) return;
+        IsLoading = true;
+        ErrorMessage = null;
+        try
+        {
+            var data = await _salesReturnService.GetReturnableSaleAsync(_saleId, cancellationToken);
+            ReturnableSale = data;
+
+            Lines.Clear();
+            foreach (var item in data.Items)
+            {
+                if (!item.IsCashAdvance)
+                {
+                    Lines.Add(new ReturnLineEntryViewModel(item, OnLineQuantitiesChanged));
+                }
+            }
+
+            if (!data.IsEligible && !string.IsNullOrWhiteSpace(data.IneligibilityReason))
+            {
+                ErrorMessage = data.IneligibilityReason;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+            NotifyDerived();
+        }
+    }
+
+    partial void OnSelectedReasonChanged(ReturnReasonChoice? value) => NotifyDerived();
+    partial void OnSelectedResolutionChanged(ReturnResolutionChoice? value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.ResolutionPreview");
+    }
+    partial void OnNotesChanged(string value) => NotifyDerived();
+    partial void OnReassignedCustomerChanged(CustomerDto? value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.CustomerPreview");
+    }
+
+    [RelayCommand]
+    private async Task PickReassignCustomerAsync()
+    {
+        var chosen = await _dialogService.ShowCustomerPickerAsync(ReassignedCustomer?.Id ?? ReturnableSale?.CustomerId);
+        if (chosen == null) return;
+
+        if (chosen.IsDefault || string.Equals(chosen.CedulaOrRif, "V-00000000", StringComparison.OrdinalIgnoreCase))
+        {
+            _dialogService.ShowWarning("Cliente Inválido", "Debe seleccionar o registrar un cliente nominal distinto de CLIENTE GENERAL.");
+            return;
+        }
+
+        ReassignedCustomer = chosen;
+    }
+
+    [RelayCommand]
+    private void ClearReassignedCustomer() => ReassignedCustomer = null;
+
+    [RelayCommand]
+    private void FillAllMax()
+    {
+        foreach (var line in Lines)
+        {
+            line.FillMaxCommand.Execute(null);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
+    private async Task ConfirmAsync()
+    {
+        if (!CanConfirm || ReturnableSale == null) return;
+
+        var selectedLines = Lines
+            .Where(l => l.TotalSelectedQty > 0m)
+            .Select(l => new SalesReturnLineRequest
+            {
+                OriginalOrderItemId = l.OriginalOrderItemId,
+                GoodConditionQty = l.GoodConditionQty,
+                DamagedMermaQty = l.DamagedMermaQty,
+                CustodyReleasedQty = l.CustodyReleasedQty
+            })
+            .ToList();
+
+        if (selectedLines.Count == 0)
+        {
+            ErrorMessage = "Debe seleccionar al menos un artículo para devolver.";
+            return;
+        }
+
+        var resolutionType = IsCxcOnlyResolution
+            ? SalesReturnResolutionType.CxCDebtReductionOnly
+            : SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit;
+
+        if (resolutionType == SalesReturnResolutionType.MerchandiseExchange && LocalAvailableCreditBsS > 0m)
+        {
+            var effectiveCustomer = ReassignedCustomer;
+            var exchangeCtx = new PendingExchangeContext
+            {
+                OriginalSaleId = ReturnableSale.SaleId,
+                OriginalInvoiceNumber = ReturnableSale.InvoiceNumber,
+                CustomerId = effectiveCustomer?.Id ?? ReturnableSale.CustomerId,
+                CustomerName = effectiveCustomer?.Name ?? ReturnableSale.CustomerName,
+                CustomerCedula = effectiveCustomer?.CedulaOrRif ?? ReturnableSale.CustomerCedula,
+                IsGeneralCustomer = effectiveCustomer == null && ReturnableSale.IsGeneralCustomer,
+                ReassignCustomerId = effectiveCustomer?.Id,
+                ReasonCategory = SelectedReason?.Category ?? SalesReturnReasonCategory.ProductExchange,
+                Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim(),
+                ReturnItems = selectedLines,
+                AvailableCreditBsS = LocalAvailableCreditBsS,
+                OriginalExchangeRate = ReturnableSale.OriginalExchangeRate,
+                TotalReturnedBsS = LocalTotalReturnedBsS,
+                CxcDebtReducedUsd = LocalCxcReducedUsd,
+                IsDual = ReturnableSale.IsDual,
+                LocalCurrencySymbol = ReturnableSale.LocalCurrencySymbol,
+                ClaimContext = _claimContext
+            };
+
+            DialogResult = new RegisterReturnDialogResult(null, exchangeCtx);
+            RequestClose?.Invoke(this, true);
+            return;
+        }
+
+        var request = new CreateSalesReturnRequest
+        {
+            ResolutionType = resolutionType,
+            ReasonCategory = SelectedReason?.Category ?? SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim(),
+            ReassignCustomerId = ReassignedCustomer?.Id,
+            Items = selectedLines,
+            IdempotencyKey = Guid.NewGuid().ToString("N")
+        };
+
+        IsSubmitting = true;
+        ErrorMessage = null;
+        NotifyDerived();
+        try
+        {
+            var result = await _salesReturnService.ExecuteReturnAsync(
+                ReturnableSale.SaleId,
+                request,
+                authorizationToken: null,
+                claimContext: _claimContext);
+
+            DialogResult = new RegisterReturnDialogResult(result, null);
+            RequestClose?.Invoke(this, true);
+        }
+        catch (SalesReturnAuthorizationException authEx)
+        {
+            await RequestSupervisorAuthorizationAndRetryAsync(ReturnableSale.SaleId, request, authEx);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsSubmitting = false;
+            NotifyDerived();
+        }
+    }
+
+    private async Task RequestSupervisorAuthorizationAndRetryAsync(
+        int saleId,
+        CreateSalesReturnRequest request,
+        SalesReturnAuthorizationException authEx)
+    {
+        var context = new SalesReturnAuthorizationRequestContext
+        {
+            SaleId = authEx.SaleId,
+            ResolutionType = authEx.ResolutionType,
+            TotalReturnedBsS = authEx.TotalReturnedBsS > 0m ? authEx.TotalReturnedBsS : LocalTotalReturnedBsS,
+            CustomerId = authEx.CustomerId,
+            CustomerName = ReassignedCustomer?.Name ?? ReturnableSale?.CustomerName,
+            Terminal = Environment.MachineName
+        };
+
+        SalesReturnResultDto? authorizedResult = null;
+        AuthorizationWaitResult? waitResult;
+        try
+        {
+            waitResult = await _dialogService.ShowAuthorizationWaitAsync(context, async token =>
+            {
+                authorizedResult = await _salesReturnService.ExecuteReturnAsync(
+                    saleId,
+                    request,
+                    authorizationToken: token,
+                    claimContext: _claimContext);
+            });
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo solicitar autorización del Supervisor: {ex.Message}";
+            return;
+        }
+
+        if (waitResult?.Outcome == AuthorizationWaitOutcome.Granted && authorizedResult != null)
+        {
+            DialogResult = new RegisterReturnDialogResult(authorizedResult, null);
+            RequestClose?.Invoke(this, true);
+            return;
+        }
+
+        ErrorMessage = waitResult?.Outcome switch
+        {
+            AuthorizationWaitOutcome.Rejected => string.IsNullOrWhiteSpace(waitResult.RejectionReason)
+                ? AuthorizationWaitViewModel.RejectedMessage
+                : $"{AuthorizationWaitViewModel.RejectedMessage} {waitResult.RejectionReason}",
+            AuthorizationWaitOutcome.Expired => AuthorizationWaitViewModel.ExpiredMessage,
+            AuthorizationWaitOutcome.Failed => waitResult.Message ?? "No se pudo completar la autorización de Supervisor.",
+            AuthorizationWaitOutcome.Cancelled => "Autorización cancelada por el operador.",
+            _ => "La autorización del Supervisor no se completó."
+        };
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        DialogResult = null;
+        RequestClose?.Invoke(this, false);
+    }
+
+    private void OnLineQuantitiesChanged()
+    {
+        Preview = null;
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.Preview");
+    }
+
+    private async Task TriggerPreviewAsync()
+    {
+        if (_disposed || ReturnableSale == null || !ReturnableSale.IsEligible) return;
+
+        var selectedLines = Lines
+            .Where(l => l.TotalSelectedQty > 0m && !l.HasLineValidationError)
+            .Select(l => new SalesReturnLineRequest
+            {
+                OriginalOrderItemId = l.OriginalOrderItemId,
+                GoodConditionQty = l.GoodConditionQty,
+                DamagedMermaQty = l.DamagedMermaQty,
+                CustodyReleasedQty = l.CustodyReleasedQty
+            })
+            .ToList();
+
+        var newCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _previewCts, newCts);
+        try { oldCts?.Cancel(); oldCts?.Dispose(); } catch (ObjectDisposedException) { }
+
+        if (selectedLines.Count == 0)
+        {
+            Preview = null;
+            NotifyDerived();
+            return;
+        }
+
+        int version = ++_previewVersion;
+        try
+        {
+            await Task.Delay(160, newCts.Token);
+            IsPreviewing = true;
+            var res = await _salesReturnService.PreviewReturnAsync(
+                ReturnableSale.SaleId,
+                new PreviewSalesReturnRequest
+                {
+                    ReassignCustomerId = ReassignedCustomer?.Id,
+                    ResolutionType = SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit,
+                    Items = selectedLines
+                },
+                newCts.Token);
+
+            if (version == _previewVersion && !_disposed)
+            {
+                Preview = res;
+                ErrorMessage = null;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (version == _previewVersion && !_disposed)
+            {
+                ErrorMessage = ex.Message;
+            }
+        }
+        finally
+        {
+            if (version == _previewVersion && !_disposed)
+            {
+                IsPreviewing = false;
+                NotifyDerived();
+            }
+        }
+    }
+
+    private void NotifyDerived()
+    {
+        OnPropertyChanged(nameof(HeaderTitle));
+        OnPropertyChanged(nameof(CustomerBadgeDisplay));
+        OnPropertyChanged(nameof(OriginalRateDisplay));
+        OnPropertyChanged(nameof(HasAnyCustodyLines));
+        OnPropertyChanged(nameof(HasOpenReceivable));
+        OnPropertyChanged(nameof(IsEffectiveGeneralCustomer));
+        OnPropertyChanged(nameof(LocalTotalReturnedBsS));
+        OnPropertyChanged(nameof(LocalTotalReturnedUsd));
+        OnPropertyChanged(nameof(LocalCxcReducedUsd));
+        OnPropertyChanged(nameof(LocalAvailableCreditBsS));
+        OnPropertyChanged(nameof(TotalMermaUnits));
+        OnPropertyChanged(nameof(TotalSelectedUnits));
+        OnPropertyChanged(nameof(TotalReturnedSummaryDisplay));
+        OnPropertyChanged(nameof(CxcReducedSummaryDisplay));
+        OnPropertyChanged(nameof(AvailableCreditSummaryDisplay));
+        OnPropertyChanged(nameof(HasPositiveAvailableCredit));
+        OnPropertyChanged(nameof(IsCxcOnlyResolution));
+        OnPropertyChanged(nameof(RequiresMandatoryNotes));
+        OnPropertyChanged(nameof(NotesHint));
+        OnPropertyChanged(nameof(NeedsRegisteredCustomerForStoreCredit));
+        OnPropertyChanged(nameof(ConfirmButtonLabel));
+        OnPropertyChanged(nameof(ValidationMessage));
+        OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        var oldCts = Interlocked.Exchange(ref _previewCts, null);
+        try { oldCts?.Cancel(); oldCts?.Dispose(); } catch (ObjectDisposedException) { }
+        GC.SuppressFinalize(this);
+    }
+}

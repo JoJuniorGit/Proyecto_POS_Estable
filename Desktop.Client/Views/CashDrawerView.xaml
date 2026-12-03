@@ -125,41 +125,50 @@
                 <!-- ══════════════════════════════════════════
                      ROW 0: HEADER CONTROLS
                      ══════════════════════════════════════════ -->
-                <Grid Grid.Row="0" Margin="0,0,0,20">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                        <Button Style="{StaticResource SidebarMenuButtonStyle}"
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                Style="{StaticResource SidebarMenuButtonStyle}"
                                 Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <Border Width="40" Height="40" CornerRadius="20"
+                        <Border Grid.Column="1" Width="40" Height="40" CornerRadius="20"
                                 Background="{DynamicResource PrimaryHueLightBrush}"
                                 Margin="0,0,12,0" VerticalAlignment="Center">
                             <materialDesign:PackIcon Kind="CashRegister" Width="24" Height="24"
                                                      Foreground="{DynamicResource PrimaryHueMidBrush}"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel VerticalAlignment="Center">
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
                             <TextBlock Text="Caja de Tienda" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBody}" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="Gestión de saldo, ingresos y movimientos en efectivo" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                    </StackPanel>
 
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Command="{Binding RefreshCommand}"
+                        <Button Grid.Column="3"
+                                Command="{Binding RefreshCommand}"
                                 AutomationProperties.AutomationId="CashDrawer_RefreshButton"
                                 Style="{DynamicResource MaterialDesignIconButton}"
-                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
                                 ToolTip="Refrescar datos de caja"
                                 Foreground="{DynamicResource PrimaryHueMidBrush}">
                             <materialDesign:PackIcon Kind="Refresh" Width="24" Height="24"/>
                         </Button>
+                    </Grid>
 
+                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
                         <Button Command="{Binding ProcessCashInCommand}"
                                 AutomationProperties.AutomationId="CashDrawer_CashInButton"
-                                IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,0" ToolTip="Ingresar efectivo a caja (Solo Administradores)" Foreground="#27AE60" BorderBrush="#27AE60" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6" ToolTip="Ingresar efectivo a caja (Solo Administradores)" Foreground="#27AE60" BorderBrush="#27AE60" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ArrowDownThick" VerticalAlignment="Center"/>
                                 <TextBlock Text="CASH IN" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
@@ -168,14 +177,14 @@
 
                         <Button Command="{Binding ProcessCashOutCommand}"
                                 AutomationProperties.AutomationId="CashDrawer_CashOutButton"
-                                IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,0" ToolTip="Retirar efectivo de caja (Solo Administradores)" Foreground="#C0392B" BorderBrush="#C0392B" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6" ToolTip="Retirar efectivo de caja (Solo Administradores)" Foreground="#C0392B" BorderBrush="#C0392B" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ArrowUpThick" VerticalAlignment="Center"/>
                                 <TextBlock Text="CASH OUT" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
                             </StackPanel>
                         </Button>
 
-                        <Button Command="{Binding ProcessCashAdvanceCommand}" Style="{DynamicResource MaterialDesignOutlinedButton}" ToolTip="Procesar adelanto de efectivo a cliente (Cobro electrónico)" Foreground="#2980B9" BorderBrush="#2980B9" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Button Command="{Binding ProcessCashAdvanceCommand}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6" ToolTip="Procesar adelanto de efectivo a cliente (Cobro electrónico)" Foreground="#2980B9" BorderBrush="#2980B9" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CashFast" VerticalAlignment="Center"/>
                                 <TextBlock Text="ADELANTO EFECTIVO" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
@@ -186,7 +195,7 @@
                         <Button Command="{Binding TogglePettyCashPanelCommand}"
                                 AutomationProperties.AutomationId="CashDrawer_PettyCashButton"
                                 IsEnabled="{Binding CanUsePettyCash}"
-                                Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="10,0,0,0"
+                                Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6"
                                 ToolTip="Registrar y consultar gastos de caja chica del turno"
                                 Foreground="#B45309" BorderBrush="#B45309"
                                 Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -199,7 +208,7 @@
                         <!-- T4 (8.188, S2): cierre de la sesión con arqueo USD opcional (supervisión). -->
                         <Button Command="{Binding CloseCashDrawerCommand}"
                                 AutomationProperties.AutomationId="CashDrawer_CloseSessionButton"
-                                Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="10,0,0,0"
+                                Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,0,6"
                                 ToolTip="Arqueo y cierre de la sesión de caja (Administrador/Gerente)"
                                 Foreground="#475569" BorderBrush="#94A3B8"
                                 Visibility="{Binding CanCloseCashDrawer, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -208,7 +217,7 @@
                                 <TextBlock Text="CERRAR CAJA" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
                             </StackPanel>
                         </Button>
-                    </StackPanel>
+                    </WrapPanel>
                 </Grid>
 
                 <!-- ══════════════════════════════════════════

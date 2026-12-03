@@ -67,6 +67,18 @@ public interface IAuthorizationCoordinator
         PettyCashExpenseAuthorizationContext operation,
         CancellationToken cancellationToken = default);
 
+    Task<AuthorizationConsumeResult> ConsumeCustomerAdvanceRefundAsync(
+        string rawToken,
+        int? actingUserId,
+        CustomerAdvanceRefundAuthorizationContext operation,
+        CancellationToken cancellationToken = default);
+
+    Task<AuthorizationConsumeResult> ConsumeSalesReturnAsync(
+        string rawToken,
+        int? actingUserId,
+        SalesReturnAuthorizationContext operation,
+        CancellationToken cancellationToken = default);
+
     Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default);
 
     Task<AuthorizationRequestDto?> GetAsync(

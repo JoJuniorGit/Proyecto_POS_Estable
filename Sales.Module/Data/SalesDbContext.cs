@@ -39,6 +39,10 @@ public class SalesDbContext : DbContext
     public DbSet<PettyCashExpense> PettyCashExpenses { get; set; } = null!;
     public DbSet<ManagementClaim> ManagementClaims { get; set; } = null!;
     public DbSet<ManagementClaimAudit> ManagementClaimAudits { get; set; } = null!;
+    public DbSet<CustomerCreditLot> CustomerCreditLots { get; set; } = null!;
+    public DbSet<CustomerCreditMovement> CustomerCreditMovements { get; set; } = null!;
+    public DbSet<SalesReturn> SalesReturns { get; set; } = null!;
+    public DbSet<SalesReturnItem> SalesReturnItems { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -226,6 +230,7 @@ modelBuilder.Entity<User>().HasData(
 
         modelBuilder.Entity<SaleItem>().Property(i => i.Quantity).HasColumnType("numeric(18,3)");
         modelBuilder.Entity<SaleItem>().Property(i => i.DeliveredQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+        modelBuilder.Entity<SaleItem>().Property(i => i.ReturnedFromCustodyQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
         modelBuilder.Entity<SaleItem>().Property(i => i.UnitPrice).HasColumnType("decimal(18,4)");
         modelBuilder.Entity<SaleItem>().Property(i => i.Subtotal).HasColumnType("decimal(18,4)");
 
@@ -335,6 +340,34 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<SalePayment>().Property(payment => payment.FeeAmountUsd).HasColumnType("decimal(18,4)");
         modelBuilder.Entity<SalePayment>().Property(payment => payment.FeeAmountLocal).HasColumnType("decimal(18,2)");
         modelBuilder.Entity<SalePayment>().Property(payment => payment.FeeRate).HasColumnType("decimal(18,4)");
+
+        modelBuilder.Entity<SalePayment>()
+            .HasOne(payment => payment.PaymentMethod)
+            .WithMany()
+            .HasForeignKey(payment => payment.PaymentMethodId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalePayment>()
+            .HasOne(payment => payment.CustomerCreditMovement)
+            .WithMany()
+            .HasForeignKey(payment => payment.CustomerCreditMovementId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_SalePayments_CustomerCreditMovements");
+
+        modelBuilder.Entity<SalePayment>()
+            .HasIndex(payment => payment.CustomerCreditMovementId)
+            .HasDatabaseName("IX_SalePayments_CustomerCreditMovementId");
+
+        modelBuilder.Entity<SalePayment>()
+            .HasOne(payment => payment.SalesReturn)
+            .WithMany()
+            .HasForeignKey(payment => payment.SalesReturnId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_SalePayments_SalesReturns");
+
+        modelBuilder.Entity<SalePayment>()
+            .HasIndex(payment => payment.SalesReturnId)
+            .HasDatabaseName("IX_SalePayments_SalesReturnId");
 
         // Cash Drawer Configurations
         modelBuilder.Entity<CashDrawerSession>()
@@ -579,6 +612,18 @@ modelBuilder.Entity<User>().HasData(
                 .HasColumnType("xid")
                 .ValueGeneratedOnAddOrUpdate()
                 .IsConcurrencyToken();
+
+            modelBuilder.Entity<CustomerCreditLot>()
+                .Property<uint>("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
+
+            modelBuilder.Entity<SalesReturn>()
+                .Property<uint>("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
         }
 
         // Seed initial payment methods
@@ -789,6 +834,18 @@ modelBuilder.Entity<User>().HasData(
             entity.Property(payment => payment.AmountBsS).HasColumnType("decimal(18,2)");
             entity.Property(payment => payment.PaymentRate).HasColumnType("decimal(18,4)");
             entity.Property(payment => payment.FxDifferenceBsS).HasColumnType("decimal(18,2)");
+
+            entity.HasOne(payment => payment.CustomerCreditMovement)
+                .WithMany()
+                .HasForeignKey(payment => payment.CustomerCreditMovementId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_ReceivablePayments_CustomerCreditMovements");
+
+            entity.HasIndex(payment => payment.CustomerCreditMovementId)
+                .HasDatabaseName("IX_ReceivablePayments_CustomerCreditMovementId");
+
+            entity.HasIndex(payment => payment.BatchId)
+                .HasDatabaseName("IX_ReceivablePayments_BatchId");
         });
 
         modelBuilder.Entity<CreditPaymentAllocation>(entity =>
@@ -998,6 +1055,277 @@ modelBuilder.Entity<User>().HasData(
                 .IsUnique()
                 .HasFilter("\"IdempotencyKey\" IS NOT NULL")
                 .HasDatabaseName("IX_PettyCashExpenses_IdempotencyKey");
+        });
+
+        // Fase 1 (Anticipos y Saldo a Favor del Cliente): lotes y libro mayor inmutable.
+        modelBuilder.Entity<CustomerCreditLot>(entity =>
+        {
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_CustomerCreditLots_RemainingNonNegative", "\"RemainingAmount\" >= 0");
+                t.HasCheckConstraint("CK_CustomerCreditLots_OriginalPositive", "\"OriginalAmount\" > 0");
+            });
+
+            entity.Property(lot => lot.ReceiptNumber).IsRequired().HasMaxLength(30);
+            entity.Property(lot => lot.Currency).IsRequired().HasMaxLength(10);
+            entity.Property(lot => lot.PaymentReference).HasMaxLength(100);
+            entity.Property(lot => lot.Notes).HasMaxLength(500);
+            entity.Property(lot => lot.VoidReason).HasMaxLength(500);
+            entity.Property(lot => lot.IdempotencyKey).HasMaxLength(100);
+            entity.Property(lot => lot.ExchangeRateAtCreation).HasColumnType("decimal(18,4)");
+            entity.Property(lot => lot.OriginalAmount).HasColumnType("decimal(18,4)");
+            entity.Property(lot => lot.RemainingAmount).HasColumnType("decimal(18,4)");
+
+            entity.HasOne(lot => lot.Customer)
+                .WithMany()
+                .HasForeignKey(lot => lot.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(lot => lot.PaymentMethodId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(lot => lot.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.CashShift)
+                .WithMany()
+                .HasForeignKey(lot => lot.CashShiftId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.CashTransaction)
+                .WithMany()
+                .HasForeignKey(lot => lot.CashTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.VoidedByUser)
+                .WithMany()
+                .HasForeignKey(lot => lot.VoidedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.VoidAuthorizedByUser)
+                .WithMany()
+                .HasForeignKey(lot => lot.VoidAuthorizedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.VoidCashShift)
+                .WithMany()
+                .HasForeignKey(lot => lot.VoidCashShiftId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lot => lot.VoidCashTransaction)
+                .WithMany()
+                .HasForeignKey(lot => lot.VoidCashTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(lot => lot.ReceiptNumber)
+                .IsUnique()
+                .HasDatabaseName("IX_CustomerCreditLots_ReceiptNumber");
+
+            entity.HasIndex(lot => lot.IdempotencyKey)
+                .IsUnique()
+                .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+                .HasDatabaseName("IX_CustomerCreditLots_IdempotencyKey");
+
+            entity.HasIndex(lot => new { lot.CustomerId, lot.Currency, lot.Status, lot.ExpiresAtUtc, lot.CreatedAtUtc })
+                .HasDatabaseName("IX_CustomerCreditLots_Customer_Pocket_Fefo");
+
+            entity.HasIndex(lot => lot.CreatedAtUtc)
+                .HasDatabaseName("IX_CustomerCreditLots_CreatedAtUtc");
+
+            entity.HasIndex(lot => lot.ExpiresAtUtc)
+                .HasDatabaseName("IX_CustomerCreditLots_ExpiresAtUtc");
+
+            entity.HasIndex(lot => lot.CashShiftId)
+                .HasDatabaseName("IX_CustomerCreditLots_CashShiftId");
+        });
+
+        modelBuilder.Entity<CustomerCreditMovement>(entity =>
+        {
+            entity.Property(movement => movement.Currency).IsRequired().HasMaxLength(10);
+            entity.Property(movement => movement.Reason).HasMaxLength(500);
+            entity.Property(movement => movement.IdempotencyKey).HasMaxLength(100);
+            entity.Property(movement => movement.AmountSigned).HasColumnType("decimal(18,4)");
+            entity.Property(movement => movement.BalanceBefore).HasColumnType("decimal(18,4)");
+            entity.Property(movement => movement.BalanceAfter).HasColumnType("decimal(18,4)");
+            entity.Property(movement => movement.ExchangeRateApplied).HasColumnType("decimal(18,4)");
+
+            entity.HasOne(movement => movement.Customer)
+                .WithMany()
+                .HasForeignKey(movement => movement.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.Lot)
+                .WithMany(lot => lot.Movements)
+                .HasForeignKey(movement => movement.LotId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.RelatedSale)
+                .WithMany()
+                .HasForeignKey(movement => movement.RelatedSaleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.RelatedReceivablePayment)
+                .WithMany()
+                .HasForeignKey(movement => movement.RelatedReceivablePaymentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.CashShift)
+                .WithMany()
+                .HasForeignKey(movement => movement.CashShiftId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.CashTransaction)
+                .WithMany()
+                .HasForeignKey(movement => movement.CashTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.User)
+                .WithMany()
+                .HasForeignKey(movement => movement.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.AuthorizedByAdmin)
+                .WithMany()
+                .HasForeignKey(movement => movement.AuthorizedByAdminId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(movement => movement.ReversedMovement)
+                .WithMany()
+                .HasForeignKey(movement => movement.ReversedMovementId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(movement => new { movement.CustomerId, movement.CreatedAtUtc })
+                .HasDatabaseName("IX_CustomerCreditMovements_CustomerId_CreatedAtUtc");
+
+            entity.HasIndex(movement => movement.LotId)
+                .HasDatabaseName("IX_CustomerCreditMovements_LotId");
+
+            entity.HasIndex(movement => movement.RelatedSaleId)
+                .HasDatabaseName("IX_CustomerCreditMovements_RelatedSaleId");
+
+            entity.HasIndex(movement => movement.RelatedReceivablePaymentId)
+                .HasDatabaseName("IX_CustomerCreditMovements_RelatedReceivablePaymentId");
+
+            entity.HasIndex(movement => movement.CreatedAtUtc)
+                .HasDatabaseName("IX_CustomerCreditMovements_CreatedAtUtc");
+
+            entity.HasIndex(movement => movement.IdempotencyKey)
+                .IsUnique()
+                .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+                .HasDatabaseName("IX_CustomerCreditMovements_IdempotencyKey");
+        });
+
+        // Fase 2 (Devoluciones, Cambios por Mercancía y Notas de Crédito): cabecera y detalle inmutables.
+        modelBuilder.Entity<SalesReturn>(entity =>
+        {
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_SalesReturns_TotalReturnedNonNegative", "\"TotalReturnedBsS\" >= 0");
+                t.HasCheckConstraint("CK_SalesReturns_CreditNoteNonNegative", "\"CreditNoteGeneratedBsS\" >= 0");
+            });
+
+            entity.Property(r => r.ReturnNumber).IsRequired().HasMaxLength(30);
+            entity.Property(r => r.CustomerName).HasMaxLength(150);
+            entity.Property(r => r.CustomerCedula).HasMaxLength(20);
+            entity.Property(r => r.Notes).HasMaxLength(500);
+            entity.Property(r => r.IdempotencyKey).HasMaxLength(100);
+            entity.Property(r => r.PrimaryCurrencyCode).IsRequired().HasMaxLength(3);
+            entity.Property(r => r.SecondaryCurrencyCode).HasMaxLength(3);
+            entity.Property(r => r.MonetaryMode).IsRequired().HasMaxLength(16);
+
+            entity.Property(r => r.TotalReturnedBsS).HasColumnType("decimal(18,2)");
+            entity.Property(r => r.TotalReturnedUsd).HasColumnType("decimal(18,4)");
+            entity.Property(r => r.OriginalExchangeRate).HasColumnType("decimal(18,4)");
+            entity.Property(r => r.CxcDebtReducedUsd).HasColumnType("decimal(18,4)");
+            entity.Property(r => r.ExchangeAppliedBsS).HasColumnType("decimal(18,2)");
+            entity.Property(r => r.CreditNoteGeneratedBsS).HasColumnType("decimal(18,2)");
+
+            entity.HasOne(r => r.OriginalOrder)
+                .WithMany()
+                .HasForeignKey(r => r.OriginalOrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Customer)
+                .WithMany()
+                .HasForeignKey(r => r.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.ExchangeOrder)
+                .WithMany()
+                .HasForeignKey(r => r.ExchangeOrderId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.Receivable)
+                .WithMany()
+                .HasForeignKey(r => r.ReceivableId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.CreditLot)
+                .WithMany()
+                .HasForeignKey(r => r.CreditLotId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(r => r.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.AuthorizedByUser)
+                .WithMany()
+                .HasForeignKey(r => r.AuthorizedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.CashShift)
+                .WithMany()
+                .HasForeignKey(r => r.CashShiftId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasMany(r => r.Items)
+                .WithOne(item => item.SalesReturn)
+                .HasForeignKey(item => item.SalesReturnId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(r => r.ReturnNumber)
+                .IsUnique()
+                .HasDatabaseName("IX_SalesReturns_ReturnNumber");
+
+            entity.HasIndex(r => r.IdempotencyKey)
+                .IsUnique()
+                .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+                .HasDatabaseName("IX_SalesReturns_IdempotencyKey");
+
+            entity.HasIndex(r => r.OriginalOrderId).HasDatabaseName("IX_SalesReturns_OriginalOrderId");
+            entity.HasIndex(r => r.ExchangeOrderId).HasDatabaseName("IX_SalesReturns_ExchangeOrderId");
+            entity.HasIndex(r => r.CustomerId).HasDatabaseName("IX_SalesReturns_CustomerId");
+            entity.HasIndex(r => r.ReceivableId).HasDatabaseName("IX_SalesReturns_ReceivableId");
+            entity.HasIndex(r => r.CreditLotId).HasDatabaseName("IX_SalesReturns_CreditLotId");
+            entity.HasIndex(r => r.CreatedAtUtc).HasDatabaseName("IX_SalesReturns_CreatedAtUtc");
+        });
+
+        modelBuilder.Entity<SalesReturnItem>(entity =>
+        {
+            entity.Property(item => item.ProductName).IsRequired().HasMaxLength(250);
+            entity.Property(item => item.GoodConditionQty).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.DamagedMermaQty).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.CustodyReleasedQty).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.OriginalUnitPriceBsS).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.OriginalUnitPriceUsd).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.UnitCostAtSale).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.UnitCostLocalAtSale).HasColumnType("decimal(18,4)");
+            entity.Property(item => item.LineTotalBsS).HasColumnType("decimal(18,2)");
+            entity.Property(item => item.LineTotalUsd).HasColumnType("decimal(18,4)");
+
+            entity.HasOne(item => item.OriginalOrderItem)
+                .WithMany()
+                .HasForeignKey(item => item.OriginalOrderItemId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(item => item.SalesReturnId).HasDatabaseName("IX_SalesReturnItems_SalesReturnId");
+            entity.HasIndex(item => item.OriginalOrderItemId).HasDatabaseName("IX_SalesReturnItems_OriginalOrderItemId");
         });
     }
 }

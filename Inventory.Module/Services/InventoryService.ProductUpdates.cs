@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +31,16 @@ public partial class InventoryService
         await EnsureUnmarkingGroupWithoutVariantsAsync(product, cancellationToken);
         await ApplyUpdateProductRulesAsync(product, existing, originalConversionFactor, cancellationToken);
 
+        product.SKU = SkuNormalizer.Normalize(product.SKU);
         ValidateProductSku(product.SKU, product.IsGroupHeader);
+
+        if (await _context.Products.AnyAsync(
+                p => p.SKU == product.SKU && p.Id != product.Id && !p.IsDeleted,
+                cancellationToken))
+        {
+            throw new InvalidOperationException($"Product with SKU {product.SKU} already exists.");
+        }
+
         ValidateAndCalculateProductPrices(product);
 
         await PersistProductUpdateAsync(existing, product, cancellationToken);

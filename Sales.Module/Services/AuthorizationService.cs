@@ -71,7 +71,7 @@ public class AuthorizationService : IAuthorizationService
     /// (ManualPriceOverride/CreditOverLimit) mantienen la semantica intacta para todo rol elevado.
     /// </summary>
     private static bool AllowsElevatedRequester(UserRole role, AuthorizationActionType actionType)
-        => role == UserRole.Manager && actionType == AuthorizationActionType.PettyCashExpense;
+        => role == UserRole.Manager && actionType is AuthorizationActionType.PettyCashExpense or AuthorizationActionType.CustomerAdvanceRefund;
 
     public async Task<CreateAuthorizationResult> CreateAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken = default)
     {
@@ -270,6 +270,16 @@ public class AuthorizationService : IAuthorizationService
                 return;
             }
 
+            if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
+                && await FindUserRoleAsync(resolverUserId, cancellationToken) != UserRole.Admin)
+            {
+                result = new ResolveAuthorizationResult(
+                    ResolveAuthorizationOutcome.AlreadyResolved,
+                    ToDto(request, now),
+                    "Solo un Administrador puede autorizar la devolución en efectivo de un anticipo.");
+                return;
+            }
+
             var targetStatus = approved ? AuthorizationStatus.Approved : AuthorizationStatus.Rejected;
             var claimed = await ClaimResolutionAsync(request.Id, targetStatus, AuthorizationResolutionMode.Remote, resolverUserId, resolverName, reason, now, cancellationToken);
 
@@ -436,6 +446,16 @@ public class AuthorizationService : IAuthorizationService
                 && !await CanResolvePettyCashRequestAsync(request, user.Role, cancellationToken))
             {
                 result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: PettyCashAdminApproverRequiredMessage);
+                return;
+            }
+
+            if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
+                && user.Role != UserRole.Admin)
+            {
+                result = new LocalResolveResult(
+                    LocalResolveOutcome.InvalidCredentials,
+                    ToDto(request, now),
+                    Message: "Solo un Administrador puede autorizar la devolución en efectivo de un anticipo.");
                 return;
             }
 
@@ -746,6 +766,11 @@ public class AuthorizationService : IAuthorizationService
         if (sale.Status == SaleStatus.OnHold)
         {
             return true;
+        }
+
+        if (request.ActionType == AuthorizationActionType.SalesReturn)
+        {
+            return sale.Status == SaleStatus.Completed;
         }
 
         return sale.CashierId == request.RequestedByUserId;

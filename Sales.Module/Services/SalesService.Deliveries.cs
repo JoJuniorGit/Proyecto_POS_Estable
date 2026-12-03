@@ -120,7 +120,7 @@ public partial class SalesService
                     throw new ArgumentException($"El artículo {requestedItem.SaleItemId} no pertenece a la venta.");
                 }
 
-                var pendingQuantity = saleItem.Quantity - saleItem.DeliveredQuantity;
+                var pendingQuantity = saleItem.Quantity - saleItem.DeliveredQuantity - saleItem.ReturnedFromCustodyQuantity;
                 if (requestedItem.Quantity > pendingQuantity)
                 {
                     throw new ArgumentException($"La cantidad a entregar supera la cantidad pendiente del producto {saleItem.ProductName}.");
@@ -153,7 +153,7 @@ public partial class SalesService
             };
             _context.SaleDeliveries.Add(delivery);
 
-            bool fullyDelivered = sale.Items.All(item => item.DeliveredQuantity == item.Quantity);
+            bool fullyDelivered = sale.Items.All(item => (item.Quantity - item.DeliveredQuantity - item.ReturnedFromCustodyQuantity) <= 0m);
             if (fullyDelivered)
             {
                 sale.DeliveryStatus = SaleDeliveryStatus.Delivered;
@@ -167,7 +167,7 @@ public partial class SalesService
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            var totalUnits = sale.Items.Sum(item => item.Quantity);
+            var totalUnits = sale.Items.Sum(item => item.Quantity - item.ReturnedFromCustodyQuantity);
             var deliveredUnits = sale.Items.Sum(item => item.DeliveredQuantity);
             var receipt = new DeliveryReceiptDto
             {
@@ -247,7 +247,7 @@ public partial class SalesService
         var pendingItems = sale.Items
             .Select(item => new DeliveryNotePendingItem(
                 item.ProductName,
-                item.Quantity - deliveredQuantitiesAtEvent.GetValueOrDefault(item.Id)))
+                item.Quantity - deliveredQuantitiesAtEvent.GetValueOrDefault(item.Id) - item.ReturnedFromCustodyQuantity))
             .Where(item => item.Quantity > 0m)
             .ToList();
 

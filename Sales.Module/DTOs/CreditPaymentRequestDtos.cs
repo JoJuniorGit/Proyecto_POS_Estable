@@ -10,6 +10,22 @@ namespace Sales.Module.DTOs;
 /// (nunca llega del cliente); la imputación es explícita por el orden de
 /// <see cref="ReceivableIds"/> o FIFO de cartera por defecto.
 /// </summary>
+public class CreditPaymentMethodLineRequest
+{
+    public int? PaymentMethodId { get; set; }
+
+    /// <summary>VES/Bs.S o USD cuando la línea consume Saldo a Favor del cliente.</summary>
+    public string? CustomerCreditCurrency { get; set; }
+
+    /// <summary>Monto de esta línea en USD (para métodos USD o Saldo a Favor USD).</summary>
+    public decimal AmountUSD { get; set; }
+
+    /// <summary>Monto de esta línea en moneda local Bs.S (opcional para Saldo a Favor Bs.S o métodos locales).</summary>
+    public decimal AmountLocal { get; set; }
+
+    public string? ReferenceNumber { get; set; }
+}
+
 public class CreditPaymentRequest
 {
     public int CustomerId { get; set; }
@@ -19,7 +35,13 @@ public class CreditPaymentRequest
 
     public int PaymentMethodId { get; set; }
 
+    /// <summary>VES/Bs.S o USD cuando el abono único consume Saldo a Favor.</summary>
+    public string? CustomerCreditCurrency { get; set; }
+
     public string? ReferenceNumber { get; set; }
+
+    /// <summary>Opcional: líneas de pago mixto (ej. Saldo a Favor USD + Bs.S + Pago Móvil).</summary>
+    public List<CreditPaymentMethodLineRequest>? Payments { get; set; }
 
     /// <summary>Imputación explícita por factura en el orden informado; nulo/vacío ⇒ FIFO de cartera.</summary>
     public List<int>? ReceivableIds { get; set; }
@@ -74,9 +96,24 @@ public class CreditPaymentResultDto
     public int? CashTransactionId { get; set; }
     public int? PaymentMethodId { get; set; }
     public string? ReferenceNumber { get; set; }
+    public int? CustomerCreditMovementId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
 
     /// <summary>true cuando el cobro se sirvió desde la clave de idempotencia (replay sin nuevos movimientos).</summary>
     public bool IsReplay { get; set; }
 
     public List<CreditPaymentAllocationResultDto> Allocations { get; set; } = new();
+    public List<CreditPaymentTenderResultDto>? Tenders { get; set; }
+}
+
+public class CreditPaymentTenderResultDto
+{
+    public int PaymentId { get; set; }
+    public int? PaymentMethodId { get; set; }
+    public string MethodName { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal AmountUSD { get; set; }
+    public decimal AmountBsS { get; set; }
+    public string? ReferenceNumber { get; set; }
+    public int? CustomerCreditMovementId { get; set; }
 }

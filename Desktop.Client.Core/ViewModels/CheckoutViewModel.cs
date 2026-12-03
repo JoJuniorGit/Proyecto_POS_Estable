@@ -37,17 +37,21 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             : OverrideSale.TotalUSD - OverrideSale.TotalPaidUSD))
         : TotalUSD;
 
-    public string FinalizeSaleButtonLabel => IsCreditMode
-        ? "Registrar venta a crédito"
-        : (IsPendingPickup && IsCustodyAllowed)
-            ? "Cobrar y enviar a retiro"
-            : IsOverrideMode
-                ? (IsFullLiquidation ? "Liquidar pedido" : "Registrar abono")
-                : "Cobrar y Finalizar";
+    public string FinalizeSaleButtonLabel => IsExchangeMode
+        ? (HasExchangeDifferenceToPay ? "Cobrar Diferencia y Completar Cambio" : "Confirmar Cambio")
+        : IsCreditMode
+            ? "Registrar venta a crédito"
+            : (IsPendingPickup && IsCustodyAllowed)
+                ? "Cobrar y enviar a retiro"
+                : IsOverrideMode
+                    ? (IsFullLiquidation ? "Liquidar pedido" : "Registrar abono")
+                    : "Cobrar y Finalizar";
 
-    public string CheckoutTitle => IsOverrideMode
-        ? $"Liquidar / Abonar — Pedido #{OverrideSale!.Id}"
-        : "Finalizar Cobro";
+    public string CheckoutTitle => IsExchangeMode
+        ? ExchangeBannerTitle
+        : IsOverrideMode
+            ? $"Liquidar / Abonar — Pedido #{OverrideSale!.Id}"
+            : "Finalizar Cobro";
 
     private decimal _totalUsd;
     public decimal TotalUSD
@@ -119,13 +123,17 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     // 8.156 (CLEAN-05): con preview fresco el saldo mostrado es el del servidor; sin preview
     // se conserva el cálculo local SOLO como respaldo de presentación (el gate ya está cerrado).
-    public decimal RemainingBalanceLocal => IsPreviewFresh
-        ? _preview!.RemainingBalanceBsS
-        : System.Math.Max(0, TotalAmountLocal - PaidAmountLocal);
+    public decimal RemainingBalanceLocal => IsExchangeMode
+        ? ComputeExchangeRemainingLocal()
+        : IsPreviewFresh
+            ? _preview!.RemainingBalanceBsS
+            : System.Math.Max(0, TotalAmountLocal - PaidAmountLocal);
 
-    public decimal RemainingBalanceUsd => IsPreviewFresh
-        ? _preview!.RemainingBalanceUSD
-        : System.Math.Max(0, TotalUSD - PaidAmountUsd);
+    public decimal RemainingBalanceUsd => IsExchangeMode
+        ? ComputeExchangeRemainingUsd()
+        : IsPreviewFresh
+            ? _preview!.RemainingBalanceUSD
+            : System.Math.Max(0, TotalUSD - PaidAmountUsd);
 
     /// <summary>
     /// Sincronización USD efectivo (ANEXO XII): $ mostrado = inverso del Bs.S EFECTIVO que se
@@ -139,10 +147,16 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     /// como respaldo de presentación) — elimina el desfase contra la cifra Bs.S que se cobra.</summary>
     public decimal RemainingUsdEffective => PricingHelper.ToUSD(RemainingBalanceLocal, ResolvePreviewRate());
 
-    public bool HasChange => IsPreviewFresh && _preview is { ChangeDueBsS: > 0m };
+    public bool HasChange => IsExchangeMode
+        ? ComputeExchangeHasChange()
+        : IsPreviewFresh && _preview is { ChangeDueBsS: > 0m };
     public bool IsRemainingCovered => !HasChange && RemainingBalanceLocal <= 0.005m;
-    public decimal ChangeDueLocal => IsPreviewFresh ? _preview!.ChangeDueBsS : 0m;
-    public decimal ChangeDueUsd => IsPreviewFresh ? _preview!.ChangeDueUSD : 0m;
+    public decimal ChangeDueLocal => IsExchangeMode
+        ? ComputeExchangeChangeLocal()
+        : (IsPreviewFresh ? _preview!.ChangeDueBsS : 0m);
+    public decimal ChangeDueUsd => IsExchangeMode
+        ? PricingHelper.ToUSD(ChangeDueLocal, ResolvePreviewRate())
+        : (IsPreviewFresh ? _preview!.ChangeDueUSD : 0m);
     public decimal RemainingOrChangeLocal => HasChange ? ChangeDueLocal : RemainingBalanceLocal;
     public decimal RemainingOrChangeUsd => HasChange ? ChangeDueUsd : RemainingUsdEffective;
     public string RemainingLabel => HasChange ? "VUELTO A ENTREGAR" : "RESTANTE";
@@ -263,7 +277,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     // Los pedidos guardados (override) también pueden cerrarse como crédito total o mixto;
     // el backend ya acepta OnHold en CompleteCreditSaleAsync.
-    public bool CanUseCreditMode => !IsFullLiquidation;
+    public bool CanUseCreditMode => !IsExchangeMode && !IsFullLiquidation;
 
     private CreditProfileClientDto? _creditProfile;
     public CreditProfileClientDto? CreditProfile
@@ -436,6 +450,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _sale.CustomerName = updated.CustomerName ?? customer.Name;
             _sale.Customer = updated.Customer;
             NotifyCreditDependentProperties();
+            NotifyExchangeProperties();
+            RecalculateBalances();
             TriggerCreditProfileFetch();
         }
         catch (System.Exception ex)
@@ -555,12 +571,18 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         decimal currentExchangeRate = 0m,
         UserSession? userSession = null,
         SaleDto? overrideSale = null,
-        IDialogService? dialogService = null)
+        IDialogService? dialogService = null,
+        ICustomerCreditClientService? customerCreditService = null,
+        PendingExchangeContext? exchangeContext = null,
+        ISalesReturnClientService? salesReturnService = null)
     {
         _sale = sale;
         _salesService = salesService ?? throw new System.ArgumentNullException(nameof(salesService));
         _userSession = userSession;
         _dialogService = dialogService;
+        _customerCreditService = customerCreditService;
+        _exchangeContext = exchangeContext;
+        _salesReturnService = salesReturnService;
         CurrentExchangeRate = currentExchangeRate;
         AvailableMethods = availableMethods ?? new();
         OverrideSale = overrideSale;
@@ -577,6 +599,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
         // Paridad con el web: el modal abre con la primera validación canónica ya disparada.
         TriggerPreviewFetch();
+        TriggerCreditBalancesFetch();
     }
 
     public void Receive(CartUpdatedMessage message)
@@ -586,8 +609,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     public void UpdateCustomer(int? customerId, string? customerName)
     {
+        int? previousCustomerId = _sale.CustomerId;
         _sale.CustomerId = customerId;
         _sale.CustomerName = customerName;
+        if (previousCustomerId != customerId)
+        {
+            RemoveCustomerCreditPaymentsIfCustomerChanged();
+        }
         OnPropertyChanged(nameof(IsDefaultCustomer));
         OnPropertyChanged(nameof(IsCustodyAllowed));
         OnPropertyChanged(nameof(PendingPickupErrorMessage));
@@ -599,6 +627,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(HasRegisteredCustomer));
         OnPropertyChanged(nameof(CreditValidationMessage));
         FinalizeSaleCommand.NotifyCanExecuteChanged();
+        TriggerCreditBalancesFetch();
 
         if (IsCreditMode)
         {
@@ -642,6 +671,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         SetAmountToRemainingBalance();
         TriggerPreviewFetch();
         NotifyCreditDependentProperties();
+        NotifyCustomerCreditProperties();
+        NotifyExchangeProperties();
         FinalizeSaleCommand.NotifyCanExecuteChanged();
     }
 
@@ -662,10 +693,10 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         var payments = new List<SalePaymentDto>();
         if (IsOverrideMode)
         {
-            payments.AddRange(OverrideSale!.Payments.Select(p => new SalePaymentDto(p.PaymentMethodId, p.Amount, p.AmountBsS, null)));
+            payments.AddRange(OverrideSale!.Payments.Select(p => new SalePaymentDto(p.PaymentMethodId, p.Amount, p.AmountBsS, null, p.CustomerCreditCurrency)));
         }
 
-        payments.AddRange(Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber)));
+        payments.AddRange(Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)));
         return payments;
     }
 
@@ -804,24 +835,37 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         || string.IsNullOrWhiteSpace(_sale.CustomerName) 
         || _sale.CustomerName.ToLower().Contains("consumidor final") 
         || _sale.CustomerName.ToLower().Contains("general");
-    public bool IsCustodyAllowed => IsFullLiquidation && !IsDefaultCustomer;
+    public bool IsCustodyAllowed => (IsExchangeMode ? ComputeExchangeIsFullLiquidation() : IsFullLiquidation) && !IsDefaultCustomer;
 
-    public bool CanFinalize => IsCreditMode
-        ? CanUseCreditMode
-            && IsPreviewFresh
-            && HasRegisteredCustomer
-            && CreditProfile != null
-            && !IsCreditProfileBlocked
-            && CreditValidationMessage == null
-        : HasValidPayments &&
-            IsPreviewFresh &&
-            (IsOverrideMode ? true : IsFullLiquidation) &&
-            (!IsPendingPickup || IsCustodyAllowed);
+    public bool CanFinalize => IsExchangeMode
+        ? ComputeExchangeIsFullLiquidation() && (!IsPendingPickup || IsCustodyAllowed)
+        : IsCreditMode
+            ? CanUseCreditMode
+                && IsPreviewFresh
+                && HasRegisteredCustomer
+                && CreditProfile != null
+                && !IsCreditProfileBlocked
+                && CreditValidationMessage == null
+            : HasValidPayments &&
+                IsPreviewFresh &&
+                (IsOverrideMode ? true : IsFullLiquidation) &&
+                (!IsPendingPickup || IsCustodyAllowed);
 
     public string? ValidationHelperMessage
     {
         get
         {
+            if (IsExchangeMode)
+            {
+                if (ExchangeSurplusBlockedByGeneralCustomer)
+                    return "El cambio genera saldo a favor (Bs.S). CLIENTE GENERAL no puede acumular saldo a favor; asigne un cliente registrado.";
+                if (!ComputeExchangeIsFullLiquidation())
+                    return $"Debe cubrir la diferencia comercial del cambio ({ExchangeNetDifferenceDisplay}) para finalizar.";
+                if (IsPendingPickup && !IsCustodyAllowed)
+                    return "Para enviar el cambio a Mercancía en Custodia se requiere un cliente registrado.";
+                return null;
+            }
+
             if (IsCreditMode)
             {
                 if (CreditValidationMessage != null)
@@ -880,7 +924,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _cts = new System.Threading.CancellationTokenSource();
         try
         {
-            var rawPayments = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber)).ToList();
+            if (IsExchangeMode)
+            {
+                await FinalizeExchangeSaleAsync();
+                return;
+            }
+
+            var rawPayments = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)).ToList();
 
             if (IsCreditMode)
             {
@@ -911,6 +961,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                         await _salesService.AddPaymentToHoldSaleAsync(targetSale.Id, new AddPaymentRequestDto
                         {
                             PaymentMethodId = p.PaymentMethodId,
+                            CustomerCreditCurrency = p.CustomerCreditCurrency,
                             AmountBsS = p.AmountBsS,
                             AmountUSD = p.Amount,
                             ExchangeRate = CurrentExchangeRate,
@@ -925,7 +976,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             else
             {
                 _sale.RoundingAdjustment = RoundingAdjustment;
-                var paymentsList = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber));
+                var paymentsList = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency));
                 int realId = await _salesService.CompleteSaleAsync(
                     _sale.Id, CurrentExchangeRate, paymentsList,
                     RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,

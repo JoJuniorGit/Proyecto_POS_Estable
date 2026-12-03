@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Extensions;
@@ -178,6 +179,7 @@ public partial class InventoryService : IProductManagementService, IReservationS
             ApplyStandaloneProductRules(product);
         }
 
+        product.SKU = SkuNormalizer.Normalize(product.SKU);
         ValidateProductSku(product.SKU, product.IsGroupHeader);
 
         if (await _context.Products.AnyAsync(p => p.SKU == product.SKU && !p.IsDeleted, cancellationToken))

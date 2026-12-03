@@ -559,18 +559,13 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse Width="8" Height="8" Fill="#059669" Margin="0,0,6,0"
                                      VerticalAlignment="Center"/>
-                            <TextBlock Text="Tasa BCV:" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="#065F46" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding ExchangeRateDisplay, Mode=OneWay}"
                                        FontSize="14" FontWeight="Bold" Foreground="#064E3B"
-                                       Margin="5,0,0,0" VerticalAlignment="Center"
+                                       VerticalAlignment="Center"
                                        Typography.NumeralAlignment="Tabular"/>
-                            <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#065F46"
-                                       Margin="4,0,0,0" VerticalAlignment="Center">
-                                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
-                                <Run Text=" / "/>
-                                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/>
-                            </TextBlock>
+                            <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"
+                                       FontSize="13" FontWeight="SemiBold" Foreground="#065F46"
+                                       Margin="4,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
                 </WrapPanel>
@@ -692,6 +687,7 @@
                                                     CommandParameter="{Binding}"
                                                     AutomationProperties.AutomationId="PendingOrders_ViewButton"
                                                     Style="{StaticResource PendingIconButtonStyle}"
+                                                    Margin="0,0,14,0"
                                                     ToolTip="Ver detalle del pedido">
                                                 <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
                                             </Button>

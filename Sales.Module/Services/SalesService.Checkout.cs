@@ -300,31 +300,6 @@ public partial class SalesService
             profile.PrimaryCurrencyCode,
             profile.SecondaryCurrencyCode);
 
-    /// <summary>
-    /// 8.211-T4a (S10/F4a): perfil para etiquetar el recibo impreso tras el commit. Cualquier
-    /// fallo degrada al default del contexto (códigos snapshot + símbolos ASCII por código) sin
-    /// afectar la venta; por eso se lee con un token no cancelable después de confirmar.
-    /// </summary>
-    private async Task<Core.DTOs.MonetaryProfileDto?> TryReadReceiptMonetaryProfileAsync()
-    {
-        if (_monetaryProfileService is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            return await _monetaryProfileService.GetAsync(CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            // La venta ya está confirmada; el recibo cae a las etiquetas por código persistido.
-            // Se registra en Debug para no duplicar la alerta operativa del snapshot de la venta.
-            _logger?.LogDebug(ex, "[SalesService] No se pudo leer el perfil monetario para el recibo impreso; se usan las etiquetas por código.");
-            return null;
-        }
-    }
-
     private async Task<MonetaryProfileSnapshot> ResolveMonetaryProfileSnapshotAsync(
         CancellationToken cancellationToken,
         bool failClosed = true)
@@ -479,23 +454,42 @@ public partial class SalesService
             // y del advisory lock para reducir la ventana de contención sobre tablas de ventas/caja.
             var paymentMethodsDict = new Dictionary<int, PaymentMethod>();
             bool allowsFractionalCash = AllowsFractionalLocalCash(monetaryProfile);
+            bool hasCustomerCreditPayment = payments != null && payments.Any(p => !string.IsNullOrWhiteSpace(p.CustomerCreditCurrency));
             if (payments != null && payments.Any())
             {
-                var paymentMethodIds = payments.Select(p => p.PaymentMethodId).Distinct().ToList();
-                paymentMethodsDict = await _context.PaymentMethods
-                    .AsNoTracking()
-                    .Where(pm => paymentMethodIds.Contains(pm.Id))
-                    .ToDictionaryAsync(pm => pm.Id, cancellationToken);
+                var paymentMethodIds = payments
+                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    .Select(p => p.PaymentMethodId)
+                    .Distinct()
+                    .ToList();
+                if (paymentMethodIds.Count > 0)
+                {
+                    paymentMethodsDict = await _context.PaymentMethods
+                        .AsNoTracking()
+                        .Where(pm => paymentMethodIds.Contains(pm.Id))
+                        .ToDictionaryAsync(pm => pm.Id, cancellationToken);
+                }
 
                 foreach (var p in payments)
                 {
-                    // 8.7-B2: Rechazo de montos NEGATIVOS por método, validado sobre los valores crudos
-                    // antes de resolver la conversión (un negativo no puede quedar enmascarado por el par).
-                    // Los ceros absolutos se purgan en la sanitización pre-persistencia y los montos mixtos
-                    // (una sola moneda) se resuelven en el par USD/Bs.S consistente.
                     if (p.Amount < 0m || p.AmountLocal < 0m)
                     {
                         throw new ArgumentException($"La validación del método de pago (PaymentMethodId={p.PaymentMethodId}) rechaza montos negativos. Monto USD={p.Amount}, Monto Bs.S={p.AmountLocal}.");
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    {
+                        if (_customerCreditService == null)
+                        {
+                            throw new InvalidOperationException("El servicio de saldo a favor no está configurado en esta instancia.");
+                        }
+
+                        if (!sale.CustomerId.HasValue)
+                        {
+                            throw new ArgumentException("Para pagar con Saldo a Favor debe seleccionar un cliente registrado.");
+                        }
+
+                        continue;
                     }
 
                     var (_, amountLocal) = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
@@ -542,9 +536,9 @@ public partial class SalesService
                 // por venta no impide que dos ventas concurrentes del mismo cliente crucen el cupo;
                 // este advisory lock transaccional serializa la evaluación de solvencia y el alta de
                 // la obligación (misma técnica del lock por venta; clase 3 = cartera CxC).
-                if (allowFinancedRemainder && _context.Database.IsNpgsql())
+                if ((allowFinancedRemainder || hasCustomerCreditPayment) && sale.CustomerId.HasValue && _context.Database.IsNpgsql())
                 {
-                    await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, sale.CustomerId!.Value }, cancellationToken);
+                    await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, sale.CustomerId.Value }, cancellationToken);
                 }
 
                 if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold) 
@@ -639,25 +633,93 @@ public partial class SalesService
 
             if (!sale.InvoiceNumber.HasValue)
             {
-                sale.InvoiceNumber = await GenerateNextInvoiceNumberAsync();
+                sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
             }
 
             if (payments != null && payments.Any())
             {
                 string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
 
+                decimal commercialPaidBsS = payments
+                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    .Sum(p => p.AmountLocal > 0m ? p.AmountLocal : PricingCalculator.ToBsS(p.Amount, exchangeRate));
+                if (hasCustomerCreditPayment && remainingBalanceBsS < -0.05m * exchangeRate && Math.Abs(remainingBalanceBsS) > commercialPaidBsS + 0.05m * exchangeRate)
+                {
+                    throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
+                }
+
                 // Paso 14 (F2-S5): una sola carga de contextos de comision para todo el
                 // multipago; cada linea calcula su snapshot con la matematica compartida del
                 // resolver en lugar de consultar el metodo/regla por pago.
-                var feeRuleContexts = await PaymentMethodFeeResolver.LoadRuleContextsAsync(
-                    _context,
-                    payments.Select(p => p.PaymentMethodId).Distinct().ToList(),
-                    DateTime.UtcNow,
-                    cancellationToken);
+                var commercialMethodIds = payments
+                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    .Select(p => p.PaymentMethodId)
+                    .Distinct()
+                    .ToList();
+                var feeRuleContexts = commercialMethodIds.Count > 0
+                    ? await PaymentMethodFeeResolver.LoadRuleContextsAsync(
+                        _context,
+                        commercialMethodIds,
+                        DateTime.UtcNow,
+                        cancellationToken)
+                    : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
                 foreach (var p in payments)
                 {
                     var (amountUsd, amountLocal) = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
+
+                    if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    {
+                        if (amountUsd <= 0m && amountLocal <= 0m)
+                        {
+                            continue;
+                        }
+
+                        var normalizedIso = CurrencyCodeNormalizer.NormalizeToIso(p.CustomerCreditCurrency) ?? p.CustomerCreditCurrency.Trim().ToUpperInvariant();
+                        bool isUsdPocket = string.Equals(normalizedIso, "USD", StringComparison.OrdinalIgnoreCase);
+                        decimal pocketDebitAmount = isUsdPocket
+                            ? Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero)
+                            : Math.Round(amountLocal, 2, MidpointRounding.AwayFromZero);
+
+                        decimal effectiveUsd = isUsdPocket
+                            ? pocketDebitAmount
+                            : Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero);
+                        decimal effectiveLocal = isUsdPocket
+                            ? PricingCalculator.ToBsS(pocketDebitAmount, exchangeRate)
+                            : pocketDebitAmount;
+
+                        var debit = await _customerCreditService!.DebitPocketInTransactionAsync(
+                            sale.CustomerId!.Value,
+                            p.CustomerCreditCurrency!,
+                            pocketDebitAmount,
+                            CustomerCreditMovementType.PosConsumption,
+                            exchangeRate,
+                            actingUserId ?? sale.CashierId ?? 1,
+                            relatedSaleId: sale.Id,
+                            reason: $"Cobro en POS - Factura N° {sale.InvoiceNumber}",
+                            cancellationToken: cancellationToken);
+
+                        string creditCurrencyLabel = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
+                            ? "Bs.S"
+                            : debit.CanonicalCurrency;
+
+                        var creditPaymentEntity = new SalePayment
+                        {
+                            SaleId = sale.Id,
+                            PaymentMethodId = null,
+                            CustomerCreditMovementId = debit.PrimaryMovementId,
+                            Amount = effectiveUsd,
+                            AmountBsS = effectiveLocal,
+                            ExchangeRate = exchangeRate,
+                            ReferenceNumber = p.Reference,
+                            CreatedAt = DateTime.UtcNow,
+                            CurrencyCode = creditCurrencyLabel,
+                            OriginalAmount = pocketDebitAmount
+                        };
+                        creditPaymentEntity.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
+                        sale.Payments.Add(creditPaymentEntity);
+                        continue;
+                    }
 
                     paymentMethodsDict.TryGetValue(p.PaymentMethodId, out var paymentMethod);
 
@@ -738,7 +800,10 @@ public partial class SalesService
                 string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
 
                 int? cashMethodId = null;
-                foreach (var paymentMethodId in sale.Payments.Select(p => p.PaymentMethodId).Distinct())
+                foreach (var paymentMethodId in sale.Payments
+                    .Where(p => p.PaymentMethodId.HasValue)
+                    .Select(p => p.PaymentMethodId!.Value)
+                    .Distinct())
                 {
                     if (paymentMethodsDict.TryGetValue(paymentMethodId, out var cashMethod)
                         && cashMethod.IsCash
@@ -957,12 +1022,6 @@ public partial class SalesService
             // 8.211-T4a (S10/F4a): el comprobante impreso usa los códigos snapshot de la venta y
             // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
             // ya confirmada por no poder leer settings.
-            if (_receiptPrintQueue is not null)
-            {
-                var receiptProfile = await TryReadReceiptMonetaryProfileAsync();
-                _receiptPrintQueue.Enqueue(Sales.Module.Receipts.SaleReceiptContext.CreateFrom(sale, receiptProfile));
-            }
-
             _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, sale.InvoiceNumber.Value);
 
             try

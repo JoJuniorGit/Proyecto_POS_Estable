@@ -1,0 +1,393 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Backend.API.Attributes;
+using Backend.API.Services;
+using Core.DTOs;
+using Core.Entities;
+using Core.Helpers;
+using Core.Interfaces;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Sales.Module.DTOs;
+using Sales.Module.Exceptions;
+using Sales.Module.Interfaces;
+using Sales.Module.Receipts;
+
+namespace Backend.API.Controllers;
+
+/// <summary>
+/// Fase 2 (Devoluciones, Cambios por Mercancía y Notas de Crédito): superficie REST unificada.
+/// Bloquea por RBAC al rol Driver y exige autorización de Admin/Supervisor cuando ejecuta un Cajero.
+/// </summary>
+[RequireSecurityStampValidation]
+[Authorize(Roles = "Admin,Manager,Cashier")]
+[ApiController]
+[Route("api/sales-returns")]
+public class SalesReturnsController : ControllerBase
+{
+    private const string AuthorizationTokenHeader = "X-Authorization-Token";
+
+    private readonly ISalesReturnService _salesReturnService;
+    private readonly ICurrentUserService _currentUserService;
+    private readonly ISystemSettingsService _settingsService;
+    private readonly IdempotencyRequestResolver _idempotencyResolver;
+    private readonly IAuthorizationCoordinator? _authorizationCoordinator;
+
+    public SalesReturnsController(
+        ISalesReturnService salesReturnService,
+        ICurrentUserService currentUserService,
+        ISystemSettingsService settingsService,
+        IIdempotencyService? idempotencyService = null,
+        IAuthorizationCoordinator? authorizationCoordinator = null)
+    {
+        _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
+        _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
+        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
+        _authorizationCoordinator = authorizationCoordinator;
+    }
+
+    [HttpGet("sales/{saleId:int}/returnable")]
+    [ProducesResponseType(typeof(ReturnableSaleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReturnableSaleDto>> GetReturnableSaleAsync(
+        int saleId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _salesReturnService.GetReturnableSaleAsync(saleId, cancellationToken);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+    }
+
+    [HttpPost("sales/{saleId:int}/preview")]
+    [ProducesResponseType(typeof(SalesReturnPreviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SalesReturnPreviewDto>> PreviewReturnAsync(
+        int saleId,
+        [FromBody] PreviewSalesReturnRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+        {
+            return this.ApiBadRequest("La solicitud de previsualización es requerida.");
+        }
+
+        try
+        {
+            var preview = await _salesReturnService.PreviewReturnAsync(saleId, request, cancellationToken);
+            return Ok(preview);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return this.ApiConflict(ex.Message);
+        }
+    }
+
+    [HttpGet("sales/{saleId:int}")]
+    [ProducesResponseType(typeof(IReadOnlyList<SalesReturnSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<SalesReturnSummaryDto>>> GetReturnsForSaleAsync(
+        int saleId,
+        CancellationToken cancellationToken = default)
+    {
+        var returns = await _salesReturnService.GetReturnsForSaleAsync(saleId, cancellationToken);
+        return Ok(returns);
+    }
+
+    [HttpGet("{returnId:int}")]
+    [ProducesResponseType(typeof(SalesReturnResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SalesReturnResultDto>> GetReturnByIdAsync(
+        int returnId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _salesReturnService.GetReturnByIdAsync(returnId, cancellationToken);
+        if (result == null)
+        {
+            return this.ApiNotFound($"Devolución #{returnId} no encontrada.");
+        }
+
+        return Ok(result);
+    }
+
+    [HttpPost("sales/{saleId:int}")]
+    [ProducesResponseType(typeof(SalesReturnResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SalesReturnResultDto>> ExecuteReturnAsync(
+        int saleId,
+        [FromBody] CreateSalesReturnRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+        {
+            return this.ApiBadRequest("La solicitud de devolución es requerida.");
+        }
+
+        if (!TryGetActorUserId(out int actorUserId))
+        {
+            return this.ApiUnauthorized("No se pudo identificar al usuario autenticado.");
+        }
+
+        int? authorizedByUserId;
+        if (User.IsInRole("Admin") || User.IsInRole("Manager"))
+        {
+            authorizedByUserId = actorUserId;
+        }
+        else
+        {
+            SalesReturnPreviewDto preview;
+            try
+            {
+                preview = await _salesReturnService.PreviewReturnAsync(
+                    saleId,
+                    new PreviewSalesReturnRequest
+                    {
+                        ReassignCustomerId = request.ReassignCustomerId,
+                        ResolutionType = request.ResolutionType,
+                        Items = request.Items
+                    },
+                    cancellationToken);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return this.ApiNotFound(ex.Message);
+            }
+            catch (ArgumentException ex)
+            {
+                return this.ApiBadRequest(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return this.ApiConflict(ex.Message);
+            }
+
+            int effectiveResolution = preview.AvailableCreditBsS <= 0m
+                ? (int)SalesReturnResolutionType.CxCDebtReductionOnly
+                : (int)request.ResolutionType;
+
+            var authCtx = new SalesReturnAuthorizationContext
+            {
+                SaleId = saleId,
+                ResolutionType = effectiveResolution,
+                TotalReturnedBsS = preview.TotalReturnedBsS,
+                CustomerId = request.ReassignCustomerId ?? preview.EffectiveCustomerId
+            };
+
+            string? token = Request?.Headers != null && Request.Headers.TryGetValue(AuthorizationTokenHeader, out var values)
+                ? values.ToString()
+                : null;
+
+            if (!string.IsNullOrWhiteSpace(token) && _authorizationCoordinator != null)
+            {
+                var consume = await _authorizationCoordinator.ConsumeSalesReturnAsync(
+                    token,
+                    actorUserId,
+                    authCtx,
+                    HttpContext?.RequestAborted ?? cancellationToken);
+
+                if (consume.Status == AuthorizationConsumeStatus.Consumed && consume.AuthorizedByUserId.HasValue)
+                {
+                    authorizedByUserId = consume.AuthorizedByUserId.Value;
+                }
+                else
+                {
+                    return this.ApiForbidden(
+                        "La confirmación de devoluciones por Cajero requiere autorización de un Administrador o Supervisor.",
+                        BuildForbiddenExtensions(authCtx));
+                }
+            }
+            else
+            {
+                return this.ApiForbidden(
+                    "La confirmación de devoluciones requiere autorización de un Administrador o Supervisor.",
+                    BuildForbiddenExtensions(authCtx));
+            }
+        }
+
+        string requestPath = $"/api/sales-returns/sales/{saleId}";
+        if (Request?.Headers != null
+            && string.IsNullOrWhiteSpace(Request.Headers["Idempotency-Key"])
+            && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            Request.Headers["Idempotency-Key"] = request.IdempotencyKey;
+        }
+
+        string bodyJson = actorUserId + "|" + JsonSerializer.Serialize(request);
+        var resolved = await _idempotencyResolver.ResolveIfPresentAsync(
+            this,
+            requestPath,
+            bodyJson,
+            parseNumericBodyAsInvoice: false);
+        if (resolved.ShouldStop)
+        {
+            return (ActionResult<SalesReturnResultDto>)resolved.BlockingResult!;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
+        try
+        {
+            var claimContext = ResolveClaimExecutionContext(actorUserId);
+            var result = await _salesReturnService.ExecuteReturnAsync(
+                saleId,
+                request,
+                actorUserId,
+                authorizedByUserId,
+                claimContext,
+                HttpContext?.RequestAborted ?? cancellationToken);
+
+            await _idempotencyResolver.RegisterSuccessAsync(
+                resolved,
+                requestPath,
+                JsonSerializer.Serialize(result),
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ResourceLockedException ex)
+        {
+            return this.ApiConflict(ex.Message, new Dictionary<string, object?>
+            {
+                ["reason"] = "ResourceLocked",
+                ["resourceType"] = ex.ResourceType,
+                ["resourceId"] = ex.ResourceId,
+                ["claimedByUserId"] = ex.ClaimedByUserId,
+                ["claimedByUserName"] = ex.ClaimedByUser,
+                ["claimedByTerminal"] = ex.ClaimedByTerminal,
+                ["expiresAtUtc"] = ex.ExpiresAtUtc,
+                ["isLostClaim"] = ex.IsLostClaim
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return this.ApiConflict(ex.Message);
+        }
+    }
+
+    [HttpGet("{returnId:int}/ticket")]
+    [ProducesResponseType(typeof(SalesReturnTicketDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SalesReturnTicketDto>> GetReturnTicketAsync(
+        int returnId,
+        CancellationToken cancellationToken = default)
+    {
+        var ticket = await _salesReturnService.GetReturnTicketDataAsync(returnId, cancellationToken);
+        if (ticket == null)
+        {
+            return this.ApiNotFound($"Comprobante de devolución #{returnId} no encontrado.");
+        }
+
+        return Ok(ticket);
+    }
+
+    [HttpGet("{returnId:int}/receipt")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetReturnReceiptPdfAsync(
+        int returnId,
+        CancellationToken cancellationToken = default)
+    {
+        var ticket = await _salesReturnService.GetReturnTicketDataAsync(returnId, cancellationToken);
+        if (ticket == null)
+        {
+            return this.ApiNotFound($"Comprobante de devolución #{returnId} no encontrado.");
+        }
+
+        string? currencyFormat = null;
+        try
+        {
+            currencyFormat = await _settingsService.GetSettingAsync("CurrencyFormat");
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.AppLogger.LogWarn($"No se pudo leer CurrencyFormat al generar PDF de devolución #{returnId}: {ex.Message}", nameof(SalesReturnsController));
+        }
+
+        byte[] pdfBytes = SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyFormat.ParseFormat(currencyFormat));
+        return File(pdfBytes, "application/pdf", $"Devolucion_{ticket.ReturnNumber}.pdf");
+    }
+
+    private bool TryGetActorUserId(out int userId)
+    {
+        userId = 0;
+        return !string.IsNullOrWhiteSpace(_currentUserService.UserId)
+               && int.TryParse(_currentUserService.UserId, out userId)
+               && userId > 0;
+    }
+
+    private ClaimExecutionContext? ResolveClaimExecutionContext(int actingUserId)
+    {
+        if (Request?.Headers == null)
+        {
+            return null;
+        }
+
+        Guid? claimToken = null;
+        if (Request.Headers.TryGetValue("X-Claim-Token", out var rawToken)
+            && Guid.TryParse(rawToken.ToString(), out var parsed))
+        {
+            claimToken = parsed;
+        }
+
+        string? sessionId = Request.Headers.TryGetValue("X-Claim-Session", out var rawSession)
+            ? rawSession.ToString()
+            : null;
+
+        bool requireActiveClaim = Request.Headers.TryGetValue("X-Require-Active-Claim", out var rawReq)
+            && bool.TryParse(rawReq.ToString(), out var reqFlag) && reqFlag;
+
+        return new ClaimExecutionContext
+        {
+            ActingUserId = actingUserId,
+            ClaimToken = claimToken,
+            SessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId.Trim(),
+            RequireActiveClaim = requireActiveClaim
+        };
+    }
+
+    private static Dictionary<string, object?> BuildForbiddenExtensions(SalesReturnAuthorizationContext ctx) => new()
+    {
+        ["authorizationRequired"] = true,
+        ["authorizationAction"] = "SalesReturn",
+        ["authorizationContext"] = new Dictionary<string, object?>
+        {
+            ["saleId"] = ctx.SaleId,
+            ["returnResolutionType"] = ctx.ResolutionType,
+            ["returnTotalBsS"] = ctx.TotalReturnedBsS,
+            ["customerId"] = ctx.CustomerId
+        }
+    };
+}

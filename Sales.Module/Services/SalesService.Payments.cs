@@ -64,7 +64,7 @@ public partial class SalesService
 
             var freshSale = await _context.Sales
                 .Where(s => s.Id == saleId)
-                .Select(s => new { s.Status, s.TotalUSD, s.TotalBsS, s.AppliedRate })
+                .Select(s => new { s.Status, s.TotalUSD, s.TotalBsS, s.AppliedRate, s.CustomerId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (freshSale == null)
             {
@@ -85,57 +85,110 @@ public partial class SalesService
 
             var input = await ComputePaymentInputsAsync(saleId, monetaryProfile, freshSale.TotalUSD, freshSale.TotalBsS, freshSale.AppliedRate, runningPaidUsd, runningPaidBsS, request, "AddPaymentToHoldSale");
 
-            var currencyCode = ResolvePaymentMethodCurrency(input.Method);
-            var paymentEntity = new SalePayment
+            if (!string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
             {
-                SaleId = sale!.Id,
-                PaymentMethodId = request.PaymentMethodId,
-                Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
-                AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
-                ExchangeRate = input.Rate,
-                ReferenceNumber = request.ReferenceNumber,
-                CreatedAt = DateTime.UtcNow,
-                CurrencyCode = currencyCode,
-                OriginalAmount = ResolveOriginalAmount(input.AmountUsd, input.AmountBsS, currencyCode)
-            };
-
-            // Paso 14 (S7): la comision es un costo del negocio; solo se snapshotea en el abono.
-            var feeSnapshot = await ResolvePaymentMethodFeeAsync(
-                input.Method,
-                request.PaymentMethodId,
-                paymentEntity.CreatedAt,
-                input.AmountUsd,
-                input.AmountBsS,
-                input.Rate,
-                localCurrencyCode,
-                cancellationToken);
-            paymentEntity.ApplyFeeSnapshot(feeSnapshot);
-
-            _context.SalePayments.Add(paymentEntity);
-
-            // Si es efectivo y monto positivo, registrar en sesión activa de caja
-            if (input.Method != null && input.Method.IsCash && input.AmountUsd > 0 && _cashDrawerService != null)
-            {
-                var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
-                // 8.202-H1 (S2): venta (clase 2) -> sesión; el lock cubre el alta del movimiento.
-                await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
-                var cashTx = new CashTransaction
+                if (_customerCreditService == null)
                 {
-                    SessionId = activeSession.Id,
-                    Type = CashTransactionType.Income,
-                    Source = CashTransactionSource.SalePayment,
-                    AmountUsd = input.AmountUsd,
-                    ExchangeRate = input.Rate,
-                    AmountLocal = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
-                    IsPhysicalCash = true,
-                    Description = $"Abono Venta #{saleId}",
-                    TransactionTime = DateTime.UtcNow,
+                    throw new InvalidOperationException("El servicio de saldo a favor no está configurado en esta instancia.");
+                }
+
+                if (!freshSale.CustomerId.HasValue)
+                {
+                    throw new ArgumentException("La venta en espera debe tener un cliente registrado para consumir Saldo a Favor.");
+                }
+
+                var normalizedIso = Core.Common.CurrencyCodeNormalizer.NormalizeToIso(request.CustomerCreditCurrency)
+                    ?? request.CustomerCreditCurrency.Trim().ToUpperInvariant();
+                bool isUsdPocket = string.Equals(normalizedIso, "USD", StringComparison.OrdinalIgnoreCase);
+                decimal pocketDebit = isUsdPocket
+                    ? Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero)
+                    : Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero);
+
+                var debit = await _customerCreditService.DebitPocketInTransactionAsync(
+                    freshSale.CustomerId.Value,
+                    request.CustomerCreditCurrency,
+                    pocketDebit,
+                    CustomerCreditMovementType.PosConsumption,
+                    input.Rate,
+                    actingUserId ?? sale?.CashierId ?? 1,
+                    relatedSaleId: sale!.Id,
+                    reason: $"Abono Pedido #{sale.Id}",
+                    cancellationToken: cancellationToken);
+
+                string creditCurrencyCode = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
+                    ? "Bs.S"
+                    : debit.CanonicalCurrency;
+
+                var creditPaymentEntity = new SalePayment
+                {
                     SaleId = sale.Id,
-                    PaymentMethodId = request.PaymentMethodId,
-                    // 8.211-T3b3 (S6): snapshot de la moneda fisica del abono.
-                    CurrencyCode = currencyCode
+                    PaymentMethodId = null,
+                    CustomerCreditMovementId = debit.PrimaryMovementId,
+                    Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
+                    AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
+                    ExchangeRate = input.Rate,
+                    ReferenceNumber = request.ReferenceNumber,
+                    CreatedAt = DateTime.UtcNow,
+                    CurrencyCode = creditCurrencyCode,
+                    OriginalAmount = pocketDebit
                 };
-                _context.CashTransactions.Add(cashTx);
+                creditPaymentEntity.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
+                _context.SalePayments.Add(creditPaymentEntity);
+            }
+            else
+            {
+                var currencyCode = ResolvePaymentMethodCurrency(input.Method);
+                var paymentEntity = new SalePayment
+                {
+                    SaleId = sale!.Id,
+                    PaymentMethodId = request.PaymentMethodId,
+                    Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
+                    AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
+                    ExchangeRate = input.Rate,
+                    ReferenceNumber = request.ReferenceNumber,
+                    CreatedAt = DateTime.UtcNow,
+                    CurrencyCode = currencyCode,
+                    OriginalAmount = ResolveOriginalAmount(input.AmountUsd, input.AmountBsS, currencyCode)
+                };
+
+                // Paso 14 (S7): la comision es un costo del negocio; solo se snapshotea en el abono.
+                var feeSnapshot = await ResolvePaymentMethodFeeAsync(
+                    input.Method,
+                    request.PaymentMethodId,
+                    paymentEntity.CreatedAt,
+                    input.AmountUsd,
+                    input.AmountBsS,
+                    input.Rate,
+                    localCurrencyCode,
+                    cancellationToken);
+                paymentEntity.ApplyFeeSnapshot(feeSnapshot);
+
+                _context.SalePayments.Add(paymentEntity);
+
+                // Si es efectivo y monto positivo, registrar en sesión activa de caja
+                if (input.Method != null && input.Method.IsCash && input.AmountUsd > 0 && _cashDrawerService != null)
+                {
+                    var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
+                    // 8.202-H1 (S2): venta (clase 2) -> sesión; el lock cubre el alta del movimiento.
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                    var cashTx = new CashTransaction
+                    {
+                        SessionId = activeSession.Id,
+                        Type = CashTransactionType.Income,
+                        Source = CashTransactionSource.SalePayment,
+                        AmountUsd = input.AmountUsd,
+                        ExchangeRate = input.Rate,
+                        AmountLocal = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
+                        IsPhysicalCash = true,
+                        Description = $"Abono Venta #{saleId}",
+                        TransactionTime = DateTime.UtcNow,
+                        SaleId = sale.Id,
+                        PaymentMethodId = request.PaymentMethodId,
+                        // 8.211-T3b3 (S6): snapshot de la moneda fisica del abono.
+                        CurrencyCode = currencyCode
+                    };
+                    _context.CashTransactions.Add(cashTx);
+                }
             }
 
             RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/payments", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale)), actingUserId);
@@ -219,7 +272,7 @@ public partial class SalesService
 
                 var freshSale = await _context.Sales
                     .Where(s => s.Id == saleId)
-                    .Select(s => new { s.Status, s.TotalUSD, s.TotalBsS, s.AppliedRate })
+                    .Select(s => new { s.Status, s.TotalUSD, s.TotalBsS, s.AppliedRate, s.CustomerId })
                     .FirstOrDefaultAsync(cancellationToken);
                 if (freshSale == null)
                 {
@@ -238,12 +291,18 @@ public partial class SalesService
                 decimal runningPaidUsd = existingPayments.Sum(p => p.Amount);
                 decimal runningPaidBsS = existingPayments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : PricingCalculator.ToBsS(p.Amount, freshSale.AppliedRate));
 
-                var requestedMethodIds = payments.Select(p => p.PaymentMethodId).Distinct().ToList();
-                var preloadedMethods = await _context.PaymentMethods
-                    .AsNoTracking()
-                    .IgnoreQueryFilters()
-                    .Where(pm => requestedMethodIds.Contains(pm.Id))
-                    .ToDictionaryAsync(pm => pm.Id, cancellationToken);
+                var requestedMethodIds = payments
+                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+                    .Select(p => p.PaymentMethodId)
+                    .Distinct()
+                    .ToList();
+                var preloadedMethods = requestedMethodIds.Count > 0
+                    ? await _context.PaymentMethods
+                        .AsNoTracking()
+                        .IgnoreQueryFilters()
+                        .Where(pm => requestedMethodIds.Contains(pm.Id))
+                        .ToDictionaryAsync(pm => pm.Id, cancellationToken)
+                    : new Dictionary<int, PaymentMethod>();
                 bool hasConfiguredPaymentMethods = preloadedMethods.Count > 0
                     || await _context.PaymentMethods.AsNoTracking().IgnoreQueryFilters().AnyAsync(cancellationToken);
 
@@ -256,16 +315,42 @@ public partial class SalesService
                     computedInputs.Add((request, input));
                 }
 
+                bool hasCustomerCreditBatch = computedInputs.Any(ci => !string.IsNullOrWhiteSpace(ci.Request.CustomerCreditCurrency));
+                if (hasCustomerCreditBatch)
+                {
+                    if (_customerCreditService == null)
+                    {
+                        throw new InvalidOperationException("El servicio de saldo a favor no está configurado en esta instancia.");
+                    }
+
+                    if (!freshSale.CustomerId.HasValue)
+                    {
+                        throw new ArgumentException("La venta en espera debe tener un cliente registrado para consumir Saldo a Favor.");
+                    }
+
+                    if (_context.Database.IsNpgsql())
+                    {
+                        await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, freshSale.CustomerId.Value }, cancellationToken);
+                    }
+                }
+
                 // Paso 14 (F2-S5): contextos de comision del lote cargados una sola vez para
                 // todos los metodos distintos; cada abono calcula su snapshot en memoria.
-                var feeRuleContexts = await PaymentMethodFeeResolver.LoadRuleContextsAsync(
-                    _context,
-                    computedInputs.Select(item => item.Request.PaymentMethodId).Distinct().ToList(),
-                    DateTime.UtcNow,
-                    cancellationToken);
+                var commercialBatchMethodIds = computedInputs
+                    .Where(item => string.IsNullOrWhiteSpace(item.Request.CustomerCreditCurrency))
+                    .Select(item => item.Request.PaymentMethodId)
+                    .Distinct()
+                    .ToList();
+                var feeRuleContexts = commercialBatchMethodIds.Count > 0
+                    ? await PaymentMethodFeeResolver.LoadRuleContextsAsync(
+                        _context,
+                        commercialBatchMethodIds,
+                        DateTime.UtcNow,
+                        cancellationToken)
+                    : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
                 CashDrawerSessionResponseDto? activeSession = null;
-                var firstCashInput = computedInputs.FirstOrDefault(ci => ci.Input.Method != null && ci.Input.Method.IsCash && ci.Input.AmountUsd > 0);
+                var firstCashInput = computedInputs.FirstOrDefault(ci => string.IsNullOrWhiteSpace(ci.Request.CustomerCreditCurrency) && ci.Input.Method != null && ci.Input.Method.IsCash && ci.Input.AmountUsd > 0);
                 if (firstCashInput.Input != null && _cashDrawerService != null)
                 {
                     activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(firstCashInput.Input.Rate, cancellationToken);
@@ -275,6 +360,48 @@ public partial class SalesService
 
                 foreach (var (request, input) in computedInputs)
                 {
+                    if (!string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
+                    {
+                        var normalizedIso = Core.Common.CurrencyCodeNormalizer.NormalizeToIso(request.CustomerCreditCurrency)
+                            ?? request.CustomerCreditCurrency.Trim().ToUpperInvariant();
+                        bool isUsdPocket = string.Equals(normalizedIso, "USD", StringComparison.OrdinalIgnoreCase);
+                        decimal pocketDebit = isUsdPocket
+                            ? Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero)
+                            : Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero);
+
+                        var debit = await _customerCreditService!.DebitPocketInTransactionAsync(
+                            freshSale.CustomerId!.Value,
+                            request.CustomerCreditCurrency!,
+                            pocketDebit,
+                            CustomerCreditMovementType.PosConsumption,
+                            input.Rate,
+                            actingUserId ?? sale?.CashierId ?? 1,
+                            relatedSaleId: sale!.Id,
+                            reason: $"Abono Pedido #{sale.Id}",
+                            cancellationToken: cancellationToken);
+
+                        string creditCurrencyCode = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
+                            ? "Bs.S"
+                            : debit.CanonicalCurrency;
+
+                        var creditPaymentEntity = new SalePayment
+                        {
+                            SaleId = sale.Id,
+                            PaymentMethodId = null,
+                            CustomerCreditMovementId = debit.PrimaryMovementId,
+                            Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
+                            AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
+                            ExchangeRate = input.Rate,
+                            ReferenceNumber = request.ReferenceNumber,
+                            CreatedAt = DateTime.UtcNow,
+                            CurrencyCode = creditCurrencyCode,
+                            OriginalAmount = pocketDebit
+                        };
+                        creditPaymentEntity.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
+                        _context.SalePayments.Add(creditPaymentEntity);
+                        continue;
+                    }
+
                     var currencyCode = ResolvePaymentMethodCurrency(input.Method);
                     var paymentEntity = new SalePayment
                     {
@@ -403,6 +530,11 @@ public partial class SalesService
         if (exceedsUsd && exceedsBsS)
         {
             throw new ArgumentException("El monto del abono excede el total pendiente de la venta.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
+        {
+            return new ComputedPaymentInput(rate, resolvedAmountUsd, resolvedAmountBsS, null);
         }
 
         // SEC-11: Validate payment method is active and not soft-deleted.

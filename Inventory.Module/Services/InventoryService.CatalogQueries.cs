@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,10 +34,11 @@ public partial class InventoryService
         {
             string trimmed = filter.Trim();
             string lower = trimmed.ToLower();
+            string normalizedSku = SkuNormalizer.Normalize(trimmed);
 
             // Direct barcode match check for variants or standalone products
             var exactSkuMatch = await query
-                .Where(p => p.SKU == trimmed)
+                .Where(p => p.SKU == normalizedSku)
                 .Select(p => new Core.DTOs.ProductQuickInfoDto
                 {
                     Id = p.Id,

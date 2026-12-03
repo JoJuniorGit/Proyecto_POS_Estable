@@ -556,6 +556,7 @@
                                                         AutomationProperties.AutomationId="PendingPickups_ViewButton"
                                                         AutomationProperties.Name="Ver detalle del retiro"
                                                         Style="{StaticResource EnterpriseIconButtonStyle}"
+                                                        Margin="0,0,8,0"
                                                         ToolTip="Ver detalle">
                                                     <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16"/>
                                                 </Button>
@@ -936,6 +937,13 @@
                             AutomationProperties.AutomationId="PendingPickups_DetailCloseButton"/>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Devolver"
+                                Command="{Binding ReturnDetailPickupCommand}"
+                                Visibility="{Binding CanReturnDetailPickup, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="38" Padding="14,0" Margin="0,0,8,0"
+                                Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                                AutomationProperties.AutomationId="PendingPickups_ReturnButton"/>
                         <Button Content="Entrega Parcial"
                                 Command="{Binding DetailPartialDeliveryCommand}"
                                 Style="{StaticResource EnterpriseSecondaryButtonStyle}"

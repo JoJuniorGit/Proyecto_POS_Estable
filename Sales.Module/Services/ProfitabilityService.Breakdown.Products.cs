@@ -193,7 +193,7 @@ public partial class ProfitabilityService
             })
             .ToListAsync(cancellationToken);
 
-        var returnItemRows = await (
+        var legacyReturnItems = await (
                 from returnItem in _context.CreditReturnItems.AsNoTracking()
                 join creditReturn in _context.CreditReturns.AsNoTracking()
                     on returnItem.CreditReturnId equals creditReturn.Id
@@ -203,9 +203,27 @@ public partial class ProfitabilityService
                     SaleId = creditReturn.SaleId,
                     SaleItemId = returnItem.SaleItemId,
                     Quantity = returnItem.Quantity,
+                    RecoveredCostQuantity = returnItem.Quantity,
                     AmountUSD = returnItem.AmountUSD
                 })
             .ToListAsync(cancellationToken);
+
+        var phase2ReturnItems = await (
+                from returnItem in _context.SalesReturnItems.AsNoTracking()
+                join salesReturn in _context.SalesReturns.AsNoTracking()
+                    on returnItem.SalesReturnId equals salesReturn.Id
+                where saleIds.Contains(salesReturn.OriginalOrderId)
+                select new RealizedReturnItemRow
+                {
+                    SaleId = salesReturn.OriginalOrderId,
+                    SaleItemId = returnItem.OriginalOrderItemId,
+                    Quantity = returnItem.GoodConditionQty + returnItem.DamagedMermaQty + returnItem.CustodyReleasedQty,
+                    RecoveredCostQuantity = returnItem.GoodConditionQty + returnItem.CustodyReleasedQty,
+                    AmountUSD = returnItem.LineTotalUsd
+                })
+            .ToListAsync(cancellationToken);
+
+        var returnItemRows = legacyReturnItems.Concat(phase2ReturnItems).ToList();
 
         var itemsBySale = itemRows
             .GroupBy(item => item.SaleId)
@@ -215,7 +233,7 @@ public partial class ProfitabilityService
             .ToDictionary(group => group.Key, group => (IReadOnlyList<RealizedReturnItemRow>)group.ToList());
         var returnedQuantityBySaleItem = returnItemRows
             .GroupBy(row => row.SaleItemId)
-            .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.RecoveredCostQuantity));
 
         var metrics = new Dictionary<int, RealizedSaleMetrics>(saleRows.Count);
         var selectedProductIds = productIds ?? Array.Empty<int>();

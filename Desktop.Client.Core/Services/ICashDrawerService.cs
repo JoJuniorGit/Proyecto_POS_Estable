@@ -23,7 +23,12 @@ public enum CashTransactionSource
     // Paso 13 / 8.188-T1 (S6): egreso de caja chica y su reversa compensatoria — mismos ids
     // que el servidor; anexados al final para no renumerar los valores ya persistidos.
     PettyCashExpense = 9,
-    PettyCashReversal = 10
+    PettyCashReversal = 10,
+
+    // Fase 1 (Anticipos): ingreso por anticipo, egreso por anulación y retiro Admin.
+    CustomerAdvance = 11,
+    CustomerAdvanceVoid = 12,
+    CustomerAdvanceRefund = 13
 }
 
 public class CashAdvanceResultClientDto
@@ -208,6 +213,9 @@ public class CashTransactionDto
         // Paso 13 / 8.188-T1 (S6): mismas etiquetas que el espejo web.
         CashTransactionSource.PettyCashExpense => "Caja Chica",
         CashTransactionSource.PettyCashReversal => "Reversa Caja Chica",
+        CashTransactionSource.CustomerAdvance => "Anticipo Cliente",
+        CashTransactionSource.CustomerAdvanceVoid => "Anulación Anticipo",
+        CashTransactionSource.CustomerAdvanceRefund => "Devolución Anticipo",
         _ => Source.ToString()
     };
 

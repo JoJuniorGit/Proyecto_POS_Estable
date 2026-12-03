@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
@@ -97,7 +98,7 @@ public partial class InventoryService : IInventoryService
     {
         if (!string.IsNullOrWhiteSpace(sku))
         {
-            var normalized = sku.Trim().ToUpperInvariant();
+            var normalized = SkuNormalizer.Normalize(sku);
             _cache?.Remove($"product_sku_{normalized}");
             _cache?.Remove($"product_quick_{normalized}");
         }
@@ -223,11 +224,11 @@ public partial class InventoryService : IInventoryService
     public async Task<Core.DTOs.ProductQuickInfoDto?> GetProductQuickInfoAsync(string sku, bool useCache = true, System.Threading.CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(sku)) return null;
-        var normalized = sku.Trim().ToUpperInvariant();
+        var normalized = SkuNormalizer.Normalize(sku);
 
         if (!useCache || _cache == null)
         {
-            return await FetchProductQuickInfoFromDbAsync(sku, cancellationToken);
+            return await FetchProductQuickInfoFromDbAsync(normalized, cancellationToken);
         }
 
         var cacheKey = $"product_quick_{normalized}";
@@ -238,7 +239,7 @@ public partial class InventoryService : IInventoryService
         }
 
         Core.Metrics.CacheMetrics.RecordMiss();
-        var dto = await FetchProductQuickInfoFromDbAsync(sku, cancellationToken);
+        var dto = await FetchProductQuickInfoFromDbAsync(normalized, cancellationToken);
         if (dto != null)
         {
             RegisterProductCacheKey(cacheKey);
@@ -367,7 +368,7 @@ public partial class InventoryService : IInventoryService
 
     private async Task<Core.DTOs.ProductQuickInfoDto?> FetchProductQuickInfoFromDbAsync(string sku, System.Threading.CancellationToken cancellationToken = default)
     {
-        var normalized = sku.Trim().ToUpperInvariant();
+        var normalized = SkuNormalizer.Normalize(sku);
         var defaultCashRule = await ResolveDefaultCashRoundingRuleAsync();
         var dto = await _context.Products
             .AsNoTracking()

@@ -151,7 +151,12 @@ public sealed class CreditPaymentReceiptContext
             ReceivedAtUtc = payment.ReceivedAtUtc,
             PaymentRate = payment.PaymentRate,
             TodayRate = effectiveTodayRate,
-            PaymentMethodName = payment.PaymentMethod?.Name,
+            PaymentMethodName = payment.PaymentMethod?.Name
+                ?? (payment.CustomerCreditMovementId.HasValue
+                    ? (string.Equals(payment.CustomerCreditMovement?.Currency, "USD", StringComparison.OrdinalIgnoreCase)
+                        ? "Saldo a Favor (USD)"
+                        : "Saldo a Favor (Bs.S)")
+                    : null),
             ReferenceNumber = payment.ReferenceNumber,
             TotalAmountUSD = payment.AmountUSD,
             TotalAmountBsS = payment.AmountBsS,

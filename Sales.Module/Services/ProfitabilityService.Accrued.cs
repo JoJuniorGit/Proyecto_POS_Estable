@@ -259,17 +259,31 @@ public partial class ProfitabilityService
         DateTime toUtc,
         CancellationToken cancellationToken)
     {
-        var query =
+        var creditReturnsQuery =
             from creditReturn in _context.CreditReturns.AsNoTracking()
             join sale in merchandiseSalesQuery on creditReturn.SaleId equals sale.Id
             where creditReturn.CreatedAtUtc >= fromUtc && creditReturn.CreatedAtUtc < toUtc
             select new ReturnAmountRow
             {
                 ReturnedUSD = creditReturn.ReturnedUSD,
+                ReturnedBsS = null,
                 AppliedRate = sale.AppliedRate
             };
 
-        return await query.ToListAsync(cancellationToken);
+        var salesReturnsQuery =
+            from salesReturn in _context.SalesReturns.AsNoTracking()
+            join sale in merchandiseSalesQuery on salesReturn.OriginalOrderId equals sale.Id
+            where salesReturn.CreatedAtUtc >= fromUtc && salesReturn.CreatedAtUtc < toUtc
+            select new ReturnAmountRow
+            {
+                ReturnedUSD = salesReturn.TotalReturnedUsd,
+                ReturnedBsS = salesReturn.TotalReturnedBsS,
+                AppliedRate = sale.AppliedRate
+            };
+
+        var rows = await creditReturnsQuery.ToListAsync(cancellationToken);
+        rows.AddRange(await salesReturnsQuery.ToListAsync(cancellationToken));
+        return rows;
     }
 
     private async Task<List<ReturnItemRow>> LoadReturnItemsAsync(
@@ -280,7 +294,7 @@ public partial class ProfitabilityService
         bool hasProductFilter,
         CancellationToken cancellationToken)
     {
-        var query =
+        var legacyQuery =
             from returnItem in _context.CreditReturnItems.AsNoTracking()
             join creditReturn in _context.CreditReturns.AsNoTracking()
                 on returnItem.CreditReturnId equals creditReturn.Id
@@ -293,7 +307,33 @@ public partial class ProfitabilityService
                 SaleItemId = returnItem.SaleItemId,
                 ProductId = saleItem.ProductId,
                 Quantity = returnItem.Quantity,
+                RecoveredCostQuantity = returnItem.Quantity,
                 AmountUSD = returnItem.AmountUSD,
+                AmountBsS = null,
+                AppliedRate = sale.AppliedRate,
+                ItemQuantity = saleItem.Quantity,
+                ItemSubtotal = saleItem.Subtotal,
+                ItemSubtotalBsS = saleItem.SubtotalBsS,
+                UnitCostUSD = saleItem.UnitCostUSD,
+                UnitCostLocal = saleItem.UnitCostLocal
+            };
+
+        var phase2Query =
+            from returnItem in _context.SalesReturnItems.AsNoTracking()
+            join salesReturn in _context.SalesReturns.AsNoTracking()
+                on returnItem.SalesReturnId equals salesReturn.Id
+            join sale in merchandiseSalesQuery on salesReturn.OriginalOrderId equals sale.Id
+            join saleItem in _context.SaleItems.AsNoTracking()
+                on returnItem.OriginalOrderItemId equals saleItem.Id
+            where salesReturn.CreatedAtUtc >= fromUtc && salesReturn.CreatedAtUtc < toUtc
+            select new ReturnItemRow
+            {
+                SaleItemId = returnItem.OriginalOrderItemId,
+                ProductId = saleItem.ProductId,
+                Quantity = returnItem.GoodConditionQty + returnItem.DamagedMermaQty + returnItem.CustodyReleasedQty,
+                RecoveredCostQuantity = returnItem.GoodConditionQty + returnItem.CustodyReleasedQty,
+                AmountUSD = returnItem.LineTotalUsd,
+                AmountBsS = returnItem.LineTotalBsS,
                 AppliedRate = sale.AppliedRate,
                 ItemQuantity = saleItem.Quantity,
                 ItemSubtotal = saleItem.Subtotal,
@@ -304,10 +344,13 @@ public partial class ProfitabilityService
 
         if (hasProductFilter)
         {
-            query = query.Where(row => productIds.Contains(row.ProductId));
+            legacyQuery = legacyQuery.Where(row => productIds.Contains(row.ProductId));
+            phase2Query = phase2Query.Where(row => productIds.Contains(row.ProductId));
         }
 
-        return await query.ToListAsync(cancellationToken);
+        var rows = await legacyQuery.ToListAsync(cancellationToken);
+        rows.AddRange(await phase2Query.ToListAsync(cancellationToken));
+        return rows;
     }
 
     private async Task<decimal> LoadServiceCommissionsAsync(
@@ -407,13 +450,14 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         var salePayments = await (
                 from payment in salePaymentSource
                 join method in _context.PaymentMethods.AsNoTracking()
-                    on payment.PaymentMethodId equals method.Id into methods
+                    on payment.PaymentMethodId equals (int?)method.Id into methods
                 from method in methods.DefaultIfEmpty()
                 where payment.CreatedAt >= fromUtc && payment.CreatedAt < toUtc
                 select new FeeRow
@@ -477,7 +521,8 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             paymentSource = paymentSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         return await (
@@ -535,7 +580,7 @@ public partial class ProfitabilityService
             if (HasKnownCost(row.UnitCostUSD, row.UnitCostLocal, isSingle))
             {
                 knownRevenue -= revenue;
-                knownCogs -= UnitCost(row.UnitCostUSD, row.UnitCostLocal, isSingle) * row.Quantity;
+                knownCogs -= UnitCost(row.UnitCostUSD, row.UnitCostLocal, isSingle) * row.RecoveredCostQuantity;
             }
             else
             {
@@ -575,14 +620,13 @@ public partial class ProfitabilityService
     private static decimal ReturnAmount(ReturnAmountRow row, bool isSingle)
     {
         // F2-WU4: Single returned invoice revenue uses the immutable sale snapshot
-        // (Sale.AppliedRate), not CreditReturn.RefundRate (the cash-refund rate), matching the
-        // realized and breakdown engines. RefundedBsS stays the cash refund.
-        return isSingle ? row.ReturnedUSD * row.AppliedRate : row.ReturnedUSD;
+        // (Sale.AppliedRate) or exact Line/Header Bs.S on SalesReturn.
+        return isSingle ? (row.ReturnedBsS ?? row.ReturnedUSD * row.AppliedRate) : row.ReturnedUSD;
     }
 
     private static decimal ReturnAmount(ReturnItemRow row, bool isSingle)
     {
-        return isSingle ? row.AmountUSD * row.AppliedRate : row.AmountUSD;
+        return isSingle ? (row.AmountBsS ?? row.AmountUSD * row.AppliedRate) : row.AmountUSD;
     }
 
     private static decimal ReturnItemRevenue(ReturnItemRow row, bool isSingle)
@@ -666,6 +710,8 @@ public partial class ProfitabilityService
     {
         public decimal ReturnedUSD { get; init; }
 
+        public decimal? ReturnedBsS { get; init; }
+
         public decimal AppliedRate { get; init; }
     }
 
@@ -677,7 +723,11 @@ public partial class ProfitabilityService
 
         public decimal Quantity { get; init; }
 
+        public decimal RecoveredCostQuantity { get; init; }
+
         public decimal AmountUSD { get; init; }
+
+        public decimal? AmountBsS { get; init; }
 
         public decimal AppliedRate { get; init; }
 

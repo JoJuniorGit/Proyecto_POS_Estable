@@ -370,7 +370,7 @@
                         CornerRadius="12,12,0,0" Padding="20,14">
                     <DockPanel LastChildFill="True">
                         <TextBlock DockPanel.Dock="Right"
-                                   Text="{Binding HistoryRows.Count, StringFormat={}{0} registros}"
+                                   Text="{Binding HistoryTotalCount, StringFormat={}{0} registros}"
                                    Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
                         <TextBlock Text="Historial de Tasas" Style="{StaticResource EnterpriseSectionTitleStyle}" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -453,10 +453,95 @@
                            Visibility="{Binding HasNoHistoryRecords, Converter={StaticResource BoolToVis}}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
                            Margin="0,40" Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"/>
-                <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}">
-                    <TextBlock Style="{StaticResource EnterprisePaginationCountTextStyle}">
-                        <Run Text="Mostrando "/><Run Text="{Binding HistoryRows.Count, Mode=OneWay}" FontWeight="Bold"/><Run Text=" registros históricos"/>
-                    </TextBlock>
+                <Border Grid.Row="2"
+                        Style="{StaticResource EnterprisePaginationFooterStyle}"
+                        AutomationProperties.AutomationId="ExchangeRate_HistoryPagination">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Style="{StaticResource EnterprisePaginationCountTextStyle}">
+                            <Run Text="Mostrando "/>
+                            <Run Text="{Binding HistoryVisibleCount, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" de "/>
+                            <Run Text="{Binding HistoryTotalCount, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" registros · Página "/>
+                            <Run Text="{Binding HistoryPage, Mode=OneWay}" FontWeight="Bold"/>
+                            <Run Text=" de "/>
+                            <Run Text="{Binding HistoryTotalPages, Mode=OneWay}" FontWeight="Bold"/>
+                        </TextBlock>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Command="{Binding HistoryFirstPageCommand}"
+                                    IsEnabled="{Binding CanGoHistoryFirst}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,4,0"
+                                    ToolTip="Primera Página">
+                                <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
+                            </Button>
+                            <Button Command="{Binding HistoryPreviousPageCommand}"
+                                    IsEnabled="{Binding CanGoHistoryPrevious}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,6,0"
+                                    ToolTip="Página Anterior">
+                                <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
+                            </Button>
+
+                            <ItemsControl ItemsSource="{Binding HistoryPageNumbers}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.HistoryGoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding PageNumber}"
+                                                Content="{Binding PageNumber}"
+                                                MinWidth="34" Padding="6,0" Margin="2,0"
+                                                Style="{StaticResource EnterprisePagerNumberButtonStyle}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Button Command="{Binding HistoryNextPageCommand}"
+                                    IsEnabled="{Binding CanGoHistoryNext}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="6,0,4,0"
+                                    ToolTip="Página Siguiente">
+                                <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
+                            </Button>
+                            <Button Command="{Binding HistoryLastPageCommand}"
+                                    IsEnabled="{Binding CanGoHistoryLast}"
+                                    Style="{StaticResource EnterprisePagerButtonStyle}"
+                                    Margin="0,0,10,0"
+                                    ToolTip="Última Página">
+                                <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
+                            </Button>
+
+                            <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,10,0"/>
+
+                            <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
+                                       Margin="0,0,6,0" Foreground="#334155"/>
+                            <TextBox Text="{Binding HistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="ExchangeRate_TargetPage"
+                                     Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                     Margin="0,0,6,0">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding HistorySubmitGoToPageCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <Button Command="{Binding HistorySubmitGoToPageCommand}"
+                                    Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                    ToolTip="Ir a la página especificada">
+                                <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
                 </Border>
             </Grid>        </Border>
     </Grid>

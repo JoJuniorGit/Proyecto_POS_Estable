@@ -20,6 +20,7 @@ export default function OrderDetailModal({
   canGoNext = false,
   footerActions = null,
   lockBanner = null,
+  onOpenReturnTicket = null,
   ariaLabel = '',
 }) {
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
@@ -34,6 +35,7 @@ export default function OrderDetailModal({
 
   const items = Array.isArray(detail.items) ? detail.items : [];
   const payments = Array.isArray(detail.payments) ? detail.payments : [];
+  const returns = Array.isArray(detail.salesReturns) ? detail.salesReturns : [];
   const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
   const showNav = Boolean(onPrevious || onNext);
   const showDeliveryProgress = Boolean(detail.showDeliveryProgress);
@@ -89,6 +91,11 @@ export default function OrderDetailModal({
                 <span className={`odm-status-pill is-${statusTone}`}>
                   {statusTone === 'success' && <CheckCircle2 size={13} aria-hidden="true" />}
                   {detail.statusLabel}
+                </span>
+              )}
+              {detail.returnBadgeLabel && (
+                <span className="odm-status-pill is-info" title="Trazabilidad de devoluciones">
+                  {detail.returnBadgeLabel}
                 </span>
               )}
             </div>
@@ -257,6 +264,42 @@ export default function OrderDetailModal({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </section>
+        )}
+
+        {returns.length > 0 && (
+          <section className="odm-payments">
+            <div className="odm-section-head">
+              <h3 className="odm-section-title">Devoluciones y Notas de Crédito</h3>
+              <span className="odm-items-pill">{returns.length}</span>
+            </div>
+            <div className="odm-returns-list">
+              {returns.map((ret) => (
+                <div className="odm-return-card" key={ret.id}>
+                  <div>
+                    <div className="odm-return-title">
+                      <strong>{ret.returnNumber}</strong> · {ret.resolutionLabel}
+                    </div>
+                    <div className="odm-return-sub">
+                      {ret.createdAtUtc ? new Date(ret.createdAtUtc).toLocaleString() : ''}
+                      {ret.exchangeInvoiceNumber ? ` · Cambio Fac. N° ${String(ret.exchangeInvoiceNumber).padStart(6, '0')}` : ''}
+                    </div>
+                  </div>
+                  <div className="odm-return-right">
+                    <span className="odm-num odm-num-strong">{formatSecondary(ret.totalReturnedBsS || 0)}</span>
+                    {typeof onOpenReturnTicket === 'function' && (
+                      <button
+                        type="button"
+                        className="ent-btn ent-btn-secondary ent-btn-xs"
+                        onClick={() => onOpenReturnTicket(ret.id)}
+                      >
+                        Ver Comprobante
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
         )}

@@ -32,8 +32,8 @@ public partial class SalesService
                 s.ClaimAction,
                 s.ClaimedAtUtc,
                 PendingItems = s.Items
-                    .Where(item => item.Quantity > item.DeliveredQuantity)
-                    .Select(item => new { item.Id, item.Quantity, item.DeliveredQuantity })
+                    .Where(item => (item.Quantity - item.DeliveredQuantity - item.ReturnedFromCustodyQuantity) > 0m)
+                    .Select(item => new { item.Id, item.Quantity, item.DeliveredQuantity, item.ReturnedFromCustodyQuantity })
                     .ToList()
             })
             .FirstOrDefaultAsync(cancellationToken);
@@ -61,7 +61,7 @@ public partial class SalesService
         }
 
         var pendingItems = pickup.PendingItems
-            .Select(item => (SaleItemId: item.Id, Quantity: item.Quantity - item.DeliveredQuantity))
+            .Select(item => (SaleItemId: item.Id, Quantity: item.Quantity - item.DeliveredQuantity - item.ReturnedFromCustodyQuantity))
             .Where(item => item.Quantity > 0m)
             .ToList();
         if (pendingItems.Count == 0)

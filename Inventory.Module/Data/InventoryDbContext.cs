@@ -49,9 +49,10 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<Product>().Property(p => p.GroupKey).HasMaxLength(50);
         modelBuilder.Entity<Product>(entity =>
         {
+            // Lookup index for exact/normalized SKU reads. Case-insensitive uniqueness is a
+            // functional index (upper(btrim("SKU"))) created by the migration: EF/Npgsql cannot
+            // model expression indexes, so it is intentionally not declared here.
             entity.HasIndex(p => p.SKU)
-                .IsUnique()
-                .HasFilter("\"IsDeleted\" = false")
                 .HasDatabaseName("IX_Products_SKU");
 
             entity.HasIndex(p => p.Name)
@@ -137,6 +138,7 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_ReasonCode");
         // 8.180-T1: lookup de trazabilidad por sesión de conteo físico.
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.StockCountSessionId).HasDatabaseName("IX_StockMovements_StockCountSessionId");
+        modelBuilder.Entity<StockMovement>().HasIndex(m => m.SalesReturnId).HasDatabaseName("IX_StockMovements_SalesReturnId");
 
         modelBuilder.Entity<StockMovementArchive>(entity =>
         {
@@ -152,6 +154,7 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(m => m.MovementDate).HasDatabaseName("IX_StockMovements_Archive_MovementDate");
             entity.HasIndex(m => m.ProductId).HasDatabaseName("IX_StockMovements_Archive_ProductId");
             entity.HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_Archive_ReasonCode");
+            entity.HasIndex(m => m.SalesReturnId).HasDatabaseName("IX_StockMovements_Archive_SalesReturnId");
         });
 
         // Token de concurrencia basado en la pseudo-columna de sistema `xmin` de PostgreSQL

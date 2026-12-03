@@ -73,7 +73,36 @@ public interface IInventoryService
     Task EnrollInTransactionAsync(System.Data.Common.DbTransaction transaction, System.Threading.CancellationToken cancellationToken = default);
     /// <summary>Restaura la conexión propia del scope tras una transacción compartida (8.7-B7).</summary>
     Task DetachFromTransactionAsync(System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Fase 2 (Devoluciones): registra movimientos atómicos de reingreso vendible y asiento doble de
+    /// merma enlazados a un SalesReturnId, preservando el costo unitario histórico de la venta y
+    /// devolviendo los IDs generados en Kardex dentro de la transacción activa.
+    /// </summary>
+    Task<IReadOnlyList<ReturnStockMovementItemResult>> ApplyReturnStockMovementsAsync(
+        IReadOnlyList<ReturnStockMovementItemRequest> items,
+        string? userId = null,
+        System.Threading.CancellationToken cancellationToken = default);
 }
+
+public sealed record ReturnStockMovementItemRequest(
+    int OriginalOrderItemId,
+    int ProductId,
+    decimal GoodConditionQty,
+    decimal DamagedMermaQty,
+    decimal CustodyReleasedQty,
+    int SaleId,
+    int SalesReturnId,
+    string ReturnNumber,
+    int? InvoiceNumber,
+    decimal? HistoricalUnitCostUsd,
+    string? ReasonSummary = null,
+    string? AuthorizedByUserId = null);
+
+public sealed record ReturnStockMovementItemResult(
+    int OriginalOrderItemId,
+    int? KardexReturnMovementId,
+    int? KardexMermaMovementId);
 
 // 8.177-T1 (S1): campos de auditoría opcionales para los movimientos del Kardex. Nullable para no
 // clasificar movimientos históricos/legados; los defaults centrales (venta → Sistema/Venta +

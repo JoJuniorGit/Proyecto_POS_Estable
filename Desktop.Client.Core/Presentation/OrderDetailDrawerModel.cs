@@ -35,6 +35,18 @@ public sealed class OrderDetailPaymentItemModel
     public string? Reference { get; init; }
 }
 
+/// <summary>Resumen de una nota de devolución vinculada a la factura en el slide-over compartido.</summary>
+public sealed class OrderDetailReturnItemModel
+{
+    public int ReturnId { get; init; }
+    public string ReturnNumber { get; init; } = string.Empty;
+    public string ResolutionLabel { get; init; } = string.Empty;
+    public string TotalReturnedFormatted { get; init; } = string.Empty;
+    public string DateFormatted { get; init; } = string.Empty;
+    public string? ExchangeBadge { get; init; }
+    public bool HasExchangeBadge => !string.IsNullOrWhiteSpace(ExchangeBadge);
+}
+
 /// <summary>
 /// Presentation-only contract consumed by <c>OrderDetailSlideOverControl</c>. It carries already
 /// formatted strings so the control stays free of financial arithmetic and currency knowledge.
@@ -45,6 +57,8 @@ public sealed class OrderDetailDrawerModel
     public string Subtitle { get; init; } = string.Empty;
     public string StatusLabel { get; init; } = string.Empty;
     public OrderDetailStatusTone StatusTone { get; init; } = OrderDetailStatusTone.Info;
+    public string? ReturnBadgeLabel { get; init; }
+    public bool HasReturnBadge => !string.IsNullOrWhiteSpace(ReturnBadgeLabel);
 
     public string CustomerName { get; init; } = "Consumidor Final";
     public string? CustomerDocument { get; init; }
@@ -74,6 +88,8 @@ public sealed class OrderDetailDrawerModel
     public string? LoadingMessage { get; init; }
     public string? ErrorMessage { get; init; }
 
+    public IReadOnlyList<OrderDetailReturnItemModel> Returns { get; init; } = Array.Empty<OrderDetailReturnItemModel>();
+    public bool HasReturns => Returns.Count > 0;
     public bool HasItems => Items.Count > 0;
     public bool HasPayments => Payments.Count > 0;
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
@@ -119,12 +135,14 @@ public static class OrderDetailProjection
             Subtitle = $"Emitida: {sale.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture)}",
             StatusLabel = statusLabel,
             StatusTone = statusTone,
+            ReturnBadgeLabel = sale.ReturnStatusBadgeText,
             CustomerName = FirstNonEmpty(sale.CustomerName, "Consumidor Final"),
             CustomerDocument = sale.CustomerCedula,
             OperatorLabel = "Cajero",
             OperatorName = FirstNonEmpty(sale.CashierName, "Usuario Desconocido"),
             Items = effectiveItems.Select(MapHistoryItem).ToList(),
             Payments = effectivePayments.Select(MapHistoryPayment).ToList(),
+            Returns = (sale.SalesReturns ?? new List<SalesReturnSummaryDto>()).Select(MapReturnSummary).ToList(),
             ShowPaymentsSection = true,
             IsDualCurrency = !CurrencyDisplay.IsSingle,
             RateLabel = "Tasa aplicada",
@@ -247,6 +265,19 @@ public static class OrderDetailProjection
         OnHoldStatus => ("En Espera", OrderDetailStatusTone.Warning),
         null or "" => ("—", OrderDetailStatusTone.Info),
         _ => (status, OrderDetailStatusTone.Info)
+    };
+
+    private static OrderDetailReturnItemModel MapReturnSummary(SalesReturnSummaryDto summary) => new()
+    {
+        ReturnId = summary.Id,
+        ReturnNumber = summary.ReturnNumber,
+        ResolutionLabel = summary.ResolutionLabel,
+        TotalReturnedFormatted = CurrencyDisplay.FormatSecondary(summary.TotalReturnedBsS),
+        DateFormatted = Core.Helpers.TimeZoneHelper.ToVenezuelaTime(summary.CreatedAtUtc)
+            .ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture),
+        ExchangeBadge = summary.ExchangeInvoiceNumber.HasValue
+            ? $"Cambio Fac. N° {summary.ExchangeInvoiceNumber.Value:D6}"
+            : null
     };
 
     private static string FormatInvoiceNumber(int? invoiceNumber)

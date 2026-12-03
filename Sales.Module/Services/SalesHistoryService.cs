@@ -57,8 +57,9 @@ internal sealed class SalesHistoryService
                 TotalUSD = s.TotalUSD,
                 TotalBsS = s.TotalBsS,
                 AppliedRate = s.AppliedRate,
-                TotalUnits = s.Items.Sum(i => i.Quantity),
+                TotalUnits = s.Items.Sum(i => i.Quantity - i.ReturnedFromCustodyQuantity),
                 DeliveredUnits = s.Items.Sum(i => i.DeliveredQuantity),
+                ReturnedFromCustodyUnits = s.Items.Sum(i => i.ReturnedFromCustodyQuantity),
                 DeliveryStatus = s.DeliveryStatus.ToString(),
                 PickupDate = s.PickupDate,
                 Items = s.Items.Select(i => new PendingPickupItemDto
@@ -68,7 +69,8 @@ internal sealed class SalesHistoryService
                     ProductName = i.ProductName,
                     Quantity = i.Quantity,
                     DeliveredQuantity = i.DeliveredQuantity,
-                    PendingQuantity = i.Quantity - i.DeliveredQuantity,
+                    ReturnedFromCustodyQuantity = i.ReturnedFromCustodyQuantity,
+                    PendingQuantity = i.Quantity - i.DeliveredQuantity - i.ReturnedFromCustodyQuantity,
                     UnitPrice = i.UnitPrice,
                     UnitPriceBsS = i.UnitPriceBsS,
                     SubtotalBsS = i.SubtotalBsS,
@@ -190,7 +192,7 @@ internal sealed class SalesHistoryService
             // Final Id tiebreak: without it, two sales with the same pending units and date
             // could swap position across pages and duplicate or skip rows.
             return query
-                .OrderByDescending(s => s.Items.Sum(i => i.Quantity - i.DeliveredQuantity))
+                .OrderByDescending(s => s.Items.Sum(i => i.Quantity - i.DeliveredQuantity - i.ReturnedFromCustodyQuantity))
                 .ThenByDescending(s => s.Date)
                 .ThenByDescending(s => s.Id);
         }
@@ -271,6 +273,54 @@ internal sealed class SalesHistoryService
             })
             .ToListAsync(cancellationToken);
 
+        var saleIds = items.Select(s => s.Id).ToList();
+        if (saleIds.Count > 0)
+        {
+            var returnAggs = await _context.SalesReturns
+                .AsNoTracking()
+                .Where(r => saleIds.Contains(r.OriginalOrderId))
+                .GroupBy(r => r.OriginalOrderId)
+                .Select(g => new
+                {
+                    SaleId = g.Key,
+                    Count = g.Count(),
+                    ReturnedBsS = g.Sum(r => r.TotalReturnedBsS),
+                    ReturnedUsd = g.Sum(r => r.TotalReturnedUsd)
+                })
+                .ToDictionaryAsync(x => x.SaleId, cancellationToken);
+
+            var purchasedBySale = await _context.SaleItems
+                .AsNoTracking()
+                .Where(i => saleIds.Contains(i.SaleId))
+                .GroupBy(i => i.SaleId)
+                .Select(g => new { SaleId = g.Key, TotalQty = g.Sum(i => i.Quantity) })
+                .ToDictionaryAsync(x => x.SaleId, x => x.TotalQty, cancellationToken);
+
+            var returnedQtyBySale = await _context.SalesReturnItems
+                .AsNoTracking()
+                .Where(ri => saleIds.Contains(ri.SalesReturn.OriginalOrderId))
+                .GroupBy(ri => ri.SalesReturn.OriginalOrderId)
+                .Select(g => new
+                {
+                    SaleId = g.Key,
+                    Qty = g.Sum(ri => ri.GoodConditionQty + ri.DamagedMermaQty + ri.CustodyReleasedQty)
+                })
+                .ToDictionaryAsync(x => x.SaleId, x => x.Qty, cancellationToken);
+
+            foreach (var dto in items)
+            {
+                if (returnAggs.TryGetValue(dto.Id, out var agg))
+                {
+                    dto.SalesReturnsCount = agg.Count;
+                    dto.TotalReturnedBsS = agg.ReturnedBsS;
+                    dto.TotalReturnedUsd = agg.ReturnedUsd;
+                    decimal purchased = purchasedBySale.GetValueOrDefault(dto.Id);
+                    decimal returned = returnedQtyBySale.GetValueOrDefault(dto.Id);
+                    dto.IsFullyReturned = purchased > 0m && returned >= purchased;
+                }
+            }
+        }
+
         return (items, totalCount);
     }
 
@@ -284,13 +334,39 @@ internal sealed class SalesHistoryService
             .Include(s => s.Items)
             .Include(s => s.Payments)
                 .ThenInclude(p => p.PaymentMethod)
+            .Include(s => s.Payments)
+                .ThenInclude(p => p.SalesReturn)
             .Include(s => s.Cashier)
             .Include(s => s.Customer)
             .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
 
         if (sale == null) throw new KeyNotFoundException($"Sale {saleId} not found.");
 
-        return MapToHistoryDetail(sale);
+        var dto = MapToHistoryDetail(sale);
+
+        var returns = await _context.SalesReturns
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(r => r.Items)
+            .Include(r => r.ExchangeOrder)
+            .Include(r => r.CreatedByUser)
+            .Include(r => r.AuthorizedByUser)
+            .Where(r => r.OriginalOrderId == saleId)
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        if (returns.Count > 0)
+        {
+            dto.SalesReturns = returns.Select(SalesReturnService.MapSummaryDto).ToList();
+            dto.SalesReturnsCount = returns.Count;
+            dto.TotalReturnedBsS = returns.Sum(r => r.TotalReturnedBsS);
+            dto.TotalReturnedUsd = returns.Sum(r => r.TotalReturnedUsd);
+            decimal purchased = sale.Items.Sum(i => i.Quantity);
+            decimal returnedQty = returns.SelectMany(r => r.Items).Sum(i => i.GoodConditionQty + i.DamagedMermaQty + i.CustodyReleasedQty);
+            dto.IsFullyReturned = purchased > 0m && returnedQty >= purchased;
+        }
+
+        return dto;
     }
 
     // 8.9-M17: mapeo único a SaleHistoryDto para que ConfirmPickup y el detalle produzcan
@@ -324,9 +400,13 @@ internal sealed class SalesHistoryService
             }).ToList(),
             Payments = sale.Payments.Select(p => new PaymentDetailDto
             {
-                MethodName = p.PaymentMethod != null ? p.PaymentMethod.Name : "Desconocido",
+                MethodName = p.PaymentMethod != null
+                    ? p.PaymentMethod.Name
+                    : (p.SalesReturnId.HasValue
+                        ? "Cobro con Crédito de Devolución"
+                        : (p.CustomerCreditMovementId.HasValue ? $"Saldo a Favor ({p.CurrencyCode ?? "Bs.S"})" : "Desconocido")),
                 AmountBsS = p.AmountBsS,
-                Reference = p.ReferenceNumber
+                Reference = p.ReferenceNumber ?? p.SalesReturn?.ReturnNumber
             }).ToList()
         };
     }

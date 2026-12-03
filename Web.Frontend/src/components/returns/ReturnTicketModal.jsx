@@ -1,0 +1,92 @@
+import { useState } from 'react';
+import { Download, Loader2 } from 'lucide-react';
+import Modal from '../ui/Modal';
+import { getReturnReceiptPdf } from '../../services/salesReturnApi';
+import { saveReceiptBlob } from '../credit/receipts';
+import '../credit/credit-advances.css';
+import './salesReturns.css';
+
+export function formatReturnTicketLines(ticket) {
+  if (!ticket) return '';
+  const lines = [
+    ticket.companyName || 'COMMANDCENTER POS',
+    ...(ticket.companyRif ? [`RIF: ${ticket.companyRif}`] : []),
+    '========================================',
+    `COMPROBANTE DE DEVOLUCIÓN: ${ticket.returnNumber || ''}`,
+    ticket.originalInvoiceNumber
+      ? `Factura origen N° ${String(ticket.originalInvoiceNumber).padStart(6, '0')}`
+      : `Venta origen #${ticket.originalOrderId}`,
+    ticket.createdAtUtc ? `Fecha: ${new Date(ticket.createdAtUtc).toLocaleString()}` : null,
+    `Cliente: ${ticket.customerName || 'CLIENTE GENERAL'} (${ticket.customerCedula || 'V-00000000'})`,
+    `Operador: ${ticket.cashierName || 'Sistema'}`,
+    ticket.authorizerName ? `Autorizado por: ${ticket.authorizerName}` : null,
+    `Motivo: ${ticket.reasonLabel || ''}`,
+    ticket.notes ? `Obs.: ${ticket.notes}` : null,
+    '----------------------------------------',
+  ].filter(Boolean);
+
+  for (const item of ticket.items || []) {
+    const qtyParts = [];
+    if (Number(item.goodConditionQty) > 0) qtyParts.push(`Reing:${item.goodConditionQty}`);
+    if (Number(item.damagedMermaQty) > 0) qtyParts.push(`Merma:${item.damagedMermaQty}`);
+    if (Number(item.custodyReleasedQty) > 0) qtyParts.push(`Cust:${item.custodyReleasedQty}`);
+    lines.push(`${item.productName} (${qtyParts.join(', ')})`);
+    lines.push(`  Subtotal: Bs.S ${Number(item.lineTotalBsS || 0).toFixed(2)}`);
+  }
+
+  lines.push('----------------------------------------');
+  lines.push(`TOTAL DEVUELTO: Bs.S ${Number(ticket.totalReturnedBsS || 0).toFixed(2)}`);
+  if (Number(ticket.cxcDebtReducedUsd) > 0) {
+    lines.push(`Abonado a deuda CxC: $ ${Number(ticket.cxcDebtReducedUsd).toFixed(2)}`);
+  }
+  if (Number(ticket.creditNoteGeneratedBsS) > 0) {
+    lines.push(`Nota de Crédito VES: Bs.S ${Number(ticket.creditNoteGeneratedBsS).toFixed(2)}`);
+    if (ticket.creditLotReceiptNumber) {
+      lines.push(`Recibo Billetera: ${ticket.creditLotReceiptNumber}`);
+    }
+  }
+  if (ticket.exchangeInvoiceNumber) {
+    lines.push(`Cambio Factura: N° ${String(ticket.exchangeInvoiceNumber).padStart(6, '0')}`);
+  }
+  lines.push(`Resolución: ${ticket.resolutionLabel || ''}`);
+  lines.push('========================================');
+  lines.push('Política: Cero reembolso en efectivo.');
+
+  return lines.join('\n');
+}
+
+export default function ReturnTicketModal({ isOpen, onClose, ticket }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(null);
+
+  const handleDownloadPdf = async () => {
+    if (!ticket?.returnId || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const blob = await getReturnReceiptPdf(ticket.returnId);
+      saveReceiptBlob(blob, `Devolucion_${ticket.returnNumber || ticket.returnId}.pdf`);
+    } catch (err) {
+      setDownloadError(err?.message || 'No se pudo descargar el PDF del comprobante.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={`Comprobante ${ticket?.returnNumber || ''}`} maxWidth="470px">
+      {ticket && (
+        <div>
+          <pre className="adv-thermal-box">{formatReturnTicketLines(ticket)}</pre>
+          {downloadError && <div className="alert alert-danger mt-2">{downloadError}</div>}
+          <div className="credit-modal-actions mt-3">
+            <button type="button" className="btn btn-outline" onClick={onClose}>Cerrar</button>
+            <button type="button" className="btn btn-primary" onClick={handleDownloadPdf} disabled={downloading}>
+              {downloading ? <><Loader2 size={15} className="animate-spin" /> Generando PDF...</> : <><Download size={15} /> Descargar PDF</>}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}

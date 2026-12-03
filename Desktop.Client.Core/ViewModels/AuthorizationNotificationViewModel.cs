@@ -60,6 +60,12 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
     /// <summary>Quick win 8.188 (Paso 13): etiqueta espanola del gasto de caja chica en supervision.</summary>
     public const string PettyCashExpenseActionLabel = "un gasto de caja chica";
 
+    /// <summary>Fase 1 (Anticipos): etiqueta de devolución en efectivo exclusiva de Administrador.</summary>
+    public const string CustomerAdvanceRefundActionLabel = "devolver efectivo de un anticipo";
+
+    /// <summary>Fase 2 (Devoluciones): etiqueta de devolución de venta autorizable por Supervisor.</summary>
+    public const string SalesReturnActionLabel = "procesar una devolución de venta";
+
     public const string CancelledNoticeMessage = "Solicitud cancelada por el cajero.";
 
     /// <summary>8.151 (W3, R7/design D4d): tope del set own-resolved, espejo de MAX_OWN_RESOLVED_IDS (W2).</summary>
@@ -244,7 +250,11 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
             ? ManualPriceOverrideActionLabel
             : string.Equals(actionType, "PettyCashExpense", StringComparison.OrdinalIgnoreCase)
                 ? PettyCashExpenseActionLabel
-                : actionType;
+                : string.Equals(actionType, "CustomerAdvanceRefund", StringComparison.OrdinalIgnoreCase)
+                    ? CustomerAdvanceRefundActionLabel
+                    : string.Equals(actionType, "SalesReturn", StringComparison.OrdinalIgnoreCase)
+                        ? SalesReturnActionLabel
+                        : actionType;
     }
 
     /// <summary>8.150 (T10): detalle de presentacion del contexto (nunca se hashea, design D3).</summary>
@@ -272,6 +282,23 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
         if (TryGetDecimal(element, "customUnitPriceLocal", out var local))
         {
             parts.Add($"Precio Bs.S: {local.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        if (TryGetString(element, "customerName", out var custName) && !string.IsNullOrWhiteSpace(custName))
+        {
+            parts.Add($"Cliente: {custName}");
+        }
+
+        if (TryGetString(element, "currency", out var advCurr)
+            && TryGetDecimal(element, "amount", out var advAmt))
+        {
+            string sym = string.Equals(advCurr, "USD", StringComparison.OrdinalIgnoreCase) ? "$" : "Bs.S";
+            parts.Add($"Retiro: {sym} {advAmt.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        if (TryGetDecimal(element, "returnTotalBsS", out var retBsS))
+        {
+            parts.Add($"Devolución: Bs.S {retBsS.ToString("0.00", CultureInfo.InvariantCulture)}");
         }
 
         return string.Join(". ", parts);

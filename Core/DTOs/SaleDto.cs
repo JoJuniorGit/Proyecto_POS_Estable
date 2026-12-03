@@ -132,6 +132,11 @@ public class SalePaymentDto
 
     // 8.211-T3c2 (S6): importe original en la moneda del medio de pago.
     public decimal? OriginalAmount { get; set; }
+
+    // Fase 1 (Anticipos): cuando el cobro proviene del bolsillo del cliente, PaymentMethodId es 0
+    // y estas propiedades identifican el bolsillo virtual y su asiento del libro mayor.
+    public string? CustomerCreditCurrency { get; set; }
+    public int? CustomerCreditMovementId { get; set; }
 }
 
 public class HoldSaleRequestDto
@@ -146,6 +151,9 @@ public class HoldSaleRequestDto
 public class AddPaymentRequestDto
 {
     public int PaymentMethodId { get; set; }
+
+    // Fase 1 (Anticipos): si se indica VES/Bs.S o USD, debita el bolsillo virtual en lugar de un PaymentMethod.
+    public string? CustomerCreditCurrency { get; set; }
 
     // 8.7-B2: montos negativos rechazados en el contrato (el servicio valida el total > 0).
     [Range(0, 999_999_999_999.99, ErrorMessage = "El monto en Bs.S del abono no puede ser negativo.")]

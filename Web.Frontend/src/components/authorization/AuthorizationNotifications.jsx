@@ -49,6 +49,8 @@ export const AUTHORIZATION_ACTION_LABELS = Object.freeze({
   ManualPriceOverride: 'modificar el precio manual',
   // Quick win 8.188 (Paso 13): paridad con el label WPF de la caja chica.
   PettyCashExpense: 'un gasto de caja chica',
+  CustomerAdvanceRefund: 'devolución en efectivo de anticipo',
+  SalesReturn: 'procesar una devolución de venta',
 });
 
 function formatCountdown(totalSeconds) {
@@ -124,6 +126,17 @@ export function buildAuthorizationDetail(context, profile) {
       }
     }
     if (amounts.length > 0) parts.push(amounts.join(' / '));
+  }
+
+  if (context.customerCreditCurrency && context.customerCreditAmount != null) {
+    if (context.customerName) parts.push(`Cliente: ${context.customerName}`);
+    const symbol = context.customerCreditCurrency === 'USD' ? labels.primarySymbol : labels.localSymbol;
+    parts.push(`Retiro: ${symbol} ${Number(context.customerCreditAmount).toFixed(2)}`);
+  }
+
+  if (context.returnTotalBsS != null) {
+    if (context.customerName) parts.push(`Cliente: ${context.customerName}`);
+    parts.push(`Devolución: ${labels.localSymbol} ${Number(context.returnTotalBsS).toFixed(2)}`);
   }
 
   return parts.join('. ');

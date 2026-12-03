@@ -168,6 +168,7 @@ public partial class StockKardexService : IStockKardexService
                 AuthorizedByUserId = m.AuthorizedByUserId,
                 SaleId = m.SaleId,
                 SupplierInvoiceId = m.SupplierInvoiceId,
+                SalesReturnId = m.SalesReturnId,
                 Observation = m.Observation
             });
 
@@ -192,6 +193,7 @@ public partial class StockKardexService : IStockKardexService
                 AuthorizedByUserId = m.AuthorizedByUserId,
                 SaleId = m.SaleId,
                 SupplierInvoiceId = m.SupplierInvoiceId,
+                SalesReturnId = m.SalesReturnId,
                 Observation = m.Observation
             });
 

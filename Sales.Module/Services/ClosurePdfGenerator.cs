@@ -188,6 +188,19 @@ public static class ClosurePdfGenerator
         {
             WriteTextRight(contentSb, $"TOTAL ESPERADO:    {currencyLabel} {MoneyFormat.Number(closure.TotalExpectedBsS, format)}", 555, yPos - 32, "/F2 9.5 Tf", "0.15 0.2 0.3 rg", true);
             WriteTextRight(contentSb, $"DIFERENCIA TOTAL:  {currencyLabel} {totalDiffStr}", 555, yPos - 46, "/F2 9.5 Tf", totalDiffColor, true);
+
+            if (closure.CustomerCreditSummary is { } ccs && yPos > 160)
+            {
+                int infoY = yPos - 78;
+                WriteTextLeft(contentSb, $"Anticipos de Clientes: {currencyLabel} {MoneyFormat.Number(ccs.AdvancesLocal, format)} / $ {MoneyFormat.Number(ccs.AdvancesUsd, format)}", 44, infoY, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                WriteTextLeft(contentSb, $"Cobros POS con Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.PosConsumedLocal, format)} / $ {MoneyFormat.Number(ccs.PosConsumedUsd, format)}", 44, infoY - 12, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                WriteTextLeft(contentSb, $"Abonos CxC con Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.CxcConsumedLocal, format)} / $ {MoneyFormat.Number(ccs.CxcConsumedUsd, format)}", 44, infoY - 24, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                WriteTextLeft(contentSb, $"Anulaciones / Retiros Anticipo: {currencyLabel} {MoneyFormat.Number(ccs.VoidsAndRefundsLocal, format)} / $ {MoneyFormat.Number(ccs.VoidsAndRefundsUsd, format)}", 44, infoY - 36, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                if (ccs.ReturnCreditNotesLocal > 0m)
+                {
+                    WriteTextLeft(contentSb, $"Notas de Credito Emitidas por Devolucion: {currencyLabel} {MoneyFormat.Number(ccs.ReturnCreditNotesLocal, format)}", 44, infoY - 48, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                }
+            }
         }
 
         // 7. Footer Signature Box

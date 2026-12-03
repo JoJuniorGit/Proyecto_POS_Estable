@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
@@ -575,9 +576,10 @@ public class StockCountService : IStockCountService
     /// </summary>
     private async Task<Product?> FindProductBySkuAsync(string code, CancellationToken cancellationToken)
     {
+        string normalized = SkuNormalizer.Normalize(code);
         var active = await _context.Products.AsNoTracking()
             .Include(p => p.ParentProduct)
-            .FirstOrDefaultAsync(p => p.SKU == code && !p.IsDeleted, cancellationToken);
+            .FirstOrDefaultAsync(p => p.SKU == normalized && !p.IsDeleted, cancellationToken);
         if (active is not null)
         {
             return active;
@@ -585,7 +587,7 @@ public class StockCountService : IStockCountService
 
         return await _context.Products.AsNoTracking()
             .Include(p => p.ParentProduct)
-            .FirstOrDefaultAsync(p => p.SKU == code, cancellationToken);
+            .FirstOrDefaultAsync(p => p.SKU == normalized, cancellationToken);
     }
 
     private static void ValidateCountableProduct(Product product)

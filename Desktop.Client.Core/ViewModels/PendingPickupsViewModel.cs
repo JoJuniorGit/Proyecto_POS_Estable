@@ -25,6 +25,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private readonly IDialogService _dialogService;
     private readonly Action<DeliveryReceiptClientDto, byte[]>? _openDeliveryNote;
     private readonly UserSession? _userSession;
+    private readonly ISalesReturnClientService? _salesReturnService;
     private readonly ClaimLeaseController _claimLease;
 
     [ObservableProperty]
@@ -49,12 +50,14 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private bool _isDetailOpen;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReturnDetailPickup))]
     private PendingPickupClientDto? _detailPickup;
 
     [ObservableProperty]
     private OrderDetailDrawerModel? _detailModel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReturnDetailPickup))]
     private bool _isDetailReadOnlyByLock;
 
     [ObservableProperty]
@@ -100,13 +103,15 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         ISalesService salesService,
         IDialogService dialogService,
         Action<DeliveryReceiptClientDto, byte[]>? openDeliveryNote = null,
-        UserSession? userSession = null)
+        UserSession? userSession = null,
+        ISalesReturnClientService? salesReturnService = null)
         : base(PaginationSupport.DefaultPageSize, "retiro", "retiros")
     {
         _salesService = salesService;
         _dialogService = dialogService;
         _openDeliveryNote = openDeliveryNote;
         _userSession = userSession;
+        _salesReturnService = salesReturnService;
         _claimLease = new ClaimLeaseController(
             acquireAsync: (saleId, ct) => _salesService.ClaimPendingPickupAsync(saleId, "Management", false, ct),
             heartbeatAsync: (saleId, token, ct) => _salesService.HeartbeatPendingPickupAsync(saleId, token, ct),
@@ -114,6 +119,15 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         _claimLease.LeaseLost += OnClaimLeaseLost;
 
         WeakReferenceMessenger.Default.Register<PendingPickupsRefreshMessage>(this, async (r, _) =>
+        {
+            var vm = (PendingPickupsViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
+
+        WeakReferenceMessenger.Default.Register<SalesReturnCompletedMessage>(this, async (r, _) =>
         {
             var vm = (PendingPickupsViewModel)r;
             if (vm._userSession == null || vm._userSession.IsLoggedIn)
@@ -884,6 +898,48 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             IsLoading = false;
         }
     }
+
+    [RelayCommand]
+    private async Task ReturnDetailPickupAsync()
+    {
+        if (DetailPickup == null || _salesReturnService == null) return;
+        if (_userSession?.IsDriver == true)
+        {
+            _dialogService.ShowWarning("Acceso denegado", "Los conductores no tienen permiso para procesar devoluciones.");
+            return;
+        }
+        if (DetailPickup.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Retiro en gestión", DetailPickup.LockTooltipText);
+            return;
+        }
+
+        int saleId = DetailPickup.SaleId;
+        var claimContext = new SalesReturnClaimClientContext(
+            ClaimToken: _claimLease.ActiveClaimToken,
+            SessionId: null,
+            RequireActiveClaim: _claimLease.ActiveClaimToken.HasValue);
+
+        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+            saleId,
+            _salesReturnService,
+            _dialogService,
+            _userSession,
+            claimContext,
+            onCompletedAsync: async () =>
+            {
+                _claimLease.ClearAfterServerCompletion(saleId);
+                IsDetailOpen = false;
+                DetailPickup = null;
+                await EnsureLoadedAsync();
+            });
+    }
+
+    public bool CanReturnDetailPickup =>
+        DetailPickup != null
+        && !IsDetailReadOnlyByLock
+        && _salesReturnService != null
+        && _userSession?.IsDriver != true;
 
     private async Task PrintDeliveryNoteAsync(DeliveryReceiptClientDto receipt)
     {

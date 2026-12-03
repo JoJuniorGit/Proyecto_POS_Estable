@@ -105,11 +105,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var expectedByMethod = await _context.SalePayments
             .AsNoTracking()
             .Where(sp => sp.Sale != null
+                && sp.PaymentMethodId != null
                 && ((sp.CreatedAt >= startUtc && sp.CreatedAt < endUtc)
                     || (sp.CreatedAt < LegacyPaymentTimestampFloor
                         && sp.Sale.Date >= startUtc
                         && sp.Sale.Date < endUtc)))
-            .GroupBy(sp => sp.PaymentMethodId)
+            .GroupBy(sp => sp.PaymentMethodId!.Value)
             .Select(g => new { PaymentMethodId = g.Key, TotalBsS = g.Sum(sp => sp.AmountBsS) })
             .ToDictionaryAsync(x => x.PaymentMethodId, x => x.TotalBsS, cancellationToken);
 
@@ -127,6 +128,25 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         {
             expectedByMethod[creditPaymentTotal.Key] =
                 expectedByMethod.GetValueOrDefault(creditPaymentTotal.Key) + creditPaymentTotal.Value;
+        }
+
+        // Fase 1 (Anticipos): anticipos y anulaciones por medios electrónicos/bancarios (!IsCash).
+        // Los anticipos en efectivo físico (IsCash) entran por ledgerMovements (IsPhysicalCash = true).
+        var nonCashAdvanceMovements = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => !ct.IsPhysicalCash
+                && ct.PaymentMethodId != null
+                && (ct.Source == CashTransactionSource.CustomerAdvance
+                    || ct.Source == CashTransactionSource.CustomerAdvanceVoid)
+                && ct.TransactionTime >= startUtc
+                && ct.TransactionTime < endUtc)
+            .Select(ct => new { ct.Type, ct.AmountLocal, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .ToListAsync(cancellationToken);
+
+        foreach (var adv in nonCashAdvanceMovements)
+        {
+            decimal signed = adv.Type == CashTransactionType.Expense ? -adv.AmountLocal : adv.AmountLocal;
+            expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + signed;
         }
 
         // Libro físico del turno. Solo aporta las fuentes que NO están ya representadas por los
@@ -307,7 +327,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         if (closure is null) return null;
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary);
+        var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
     }
 
     private async Task<DailyClosure?> LoadClosureEntityAsync(int id, CancellationToken cancellationToken = default)
@@ -337,7 +358,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         if (closure is null) return null;
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary);
+        var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
     }
 
     /// <summary>
@@ -703,7 +725,78 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
+        var creditSummary = await BuildCustomerCreditSummaryAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            cancellationToken);
 
-        return ShiftReportMapper.MapClosure(persisted, pettyCashSummary);
+        return ShiftReportMapper.MapClosure(persisted, pettyCashSummary, creditSummary);
+    }
+
+    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        DateTime? previousClosureDate = await _context.DailyClosures
+            .AsNoTracking()
+            .Where(candidate => candidate.Id != closure.Id
+                && candidate.ClosureDate < closure.ClosureDate)
+            .OrderByDescending(candidate => candidate.ClosureDate)
+            .Select(candidate => (DateTime?)candidate.ClosureDate)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
+            closure.ClosureDate,
+            activeSessionOpenedAtUtc: null,
+            previousClosureDate);
+
+        return await BuildCustomerCreditSummaryAsync(startUtc, endUtc, cancellationToken);
+    }
+
+    private async Task<CustomerCreditClosureSummaryDto?> BuildCustomerCreditSummaryAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken)
+    {
+        var movements = await _context.CustomerCreditMovements
+            .AsNoTracking()
+            .Where(m => m.CreatedAtUtc >= startUtc && m.CreatedAtUtc < endUtc)
+            .Select(m => new { m.MovementType, m.Currency, m.AmountSigned })
+            .ToListAsync(cancellationToken);
+
+        var salesReturns = await _context.SalesReturns
+            .AsNoTracking()
+            .Where(r => r.CreatedAtUtc >= startUtc && r.CreatedAtUtc < endUtc)
+            .Select(r => new { r.CreditNoteGeneratedBsS, r.ExchangeAppliedBsS, r.CxcDebtReducedUsd })
+            .ToListAsync(cancellationToken);
+
+        if (movements.Count == 0 && salesReturns.Count == 0)
+        {
+            return null;
+        }
+
+        static bool IsUsd(string currency) => string.Equals(currency, "USD", StringComparison.OrdinalIgnoreCase);
+
+        decimal advLocal = movements.Where(m => m.MovementType == CustomerCreditMovementType.AdvanceDeposit && !IsUsd(m.Currency)).Sum(m => m.AmountSigned);
+        decimal advUsd = movements.Where(m => m.MovementType == CustomerCreditMovementType.AdvanceDeposit && IsUsd(m.Currency)).Sum(m => m.AmountSigned);
+        decimal posLocal = movements.Where(m => m.MovementType == CustomerCreditMovementType.PosConsumption && !IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal posUsd = movements.Where(m => m.MovementType == CustomerCreditMovementType.PosConsumption && IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal cxcLocal = movements.Where(m => m.MovementType == CustomerCreditMovementType.CxcConsumption && !IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal cxcUsd = movements.Where(m => m.MovementType == CustomerCreditMovementType.CxcConsumption && IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal voidsLocal = movements.Where(m => (m.MovementType == CustomerCreditMovementType.AdvanceVoid || m.MovementType == CustomerCreditMovementType.AdminCashRefund) && !IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal voidsUsd = movements.Where(m => (m.MovementType == CustomerCreditMovementType.AdvanceVoid || m.MovementType == CustomerCreditMovementType.AdminCashRefund) && IsUsd(m.Currency)).Sum(m => Math.Abs(m.AmountSigned));
+        decimal returnCreditLocal = salesReturns.Sum(r => r.CreditNoteGeneratedBsS);
+        decimal returnMerchLocal = salesReturns.Sum(r => r.ExchangeAppliedBsS);
+        decimal returnCxcUsd = salesReturns.Sum(r => r.CxcDebtReducedUsd);
+
+        if (advLocal == 0m && advUsd == 0m && posLocal == 0m && posUsd == 0m && cxcLocal == 0m && cxcUsd == 0m
+            && voidsLocal == 0m && voidsUsd == 0m && returnCreditLocal == 0m && returnMerchLocal == 0m && returnCxcUsd == 0m)
+        {
+            return null;
+        }
+
+        return new CustomerCreditClosureSummaryDto(
+            advLocal, advUsd, posLocal, posUsd, cxcLocal, cxcUsd, voidsLocal, voidsUsd,
+            returnCreditLocal, returnMerchLocal, returnCxcUsd);
     }
 }

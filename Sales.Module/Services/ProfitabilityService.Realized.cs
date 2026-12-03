@@ -46,7 +46,8 @@ public partial class ProfitabilityService
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
-                paymentMethodIds.Contains(payment.PaymentMethodId));
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
         var salePaymentRows = await (
@@ -140,7 +141,7 @@ public partial class ProfitabilityService
         // every returned item of the sale, not only the returns whose event falls in the window.
         // The Refunded amount, by contrast, is a cash outflow only when CreditReturn.CreatedAtUtc
         // falls in the requested window (refundRows above).
-        var returnItemRows = saleIds.Count == 0
+        var legacyReturnItems = saleIds.Count == 0
             ? new List<RealizedReturnItemRow>()
             : await (
                     from returnItem in _context.CreditReturnItems.AsNoTracking()
@@ -152,9 +153,29 @@ public partial class ProfitabilityService
                         SaleId = creditReturn.SaleId,
                         SaleItemId = returnItem.SaleItemId,
                         Quantity = returnItem.Quantity,
+                        RecoveredCostQuantity = returnItem.Quantity,
                         AmountUSD = returnItem.AmountUSD
                     })
                 .ToListAsync(cancellationToken);
+
+        var phase2ReturnItems = saleIds.Count == 0
+            ? new List<RealizedReturnItemRow>()
+            : await (
+                    from returnItem in _context.SalesReturnItems.AsNoTracking()
+                    join salesReturn in _context.SalesReturns.AsNoTracking()
+                        on returnItem.SalesReturnId equals salesReturn.Id
+                    where saleIds.Contains(salesReturn.OriginalOrderId)
+                    select new RealizedReturnItemRow
+                    {
+                        SaleId = salesReturn.OriginalOrderId,
+                        SaleItemId = returnItem.OriginalOrderItemId,
+                        Quantity = returnItem.GoodConditionQty + returnItem.DamagedMermaQty + returnItem.CustodyReleasedQty,
+                        RecoveredCostQuantity = returnItem.GoodConditionQty + returnItem.CustodyReleasedQty,
+                        AmountUSD = returnItem.LineTotalUsd
+                    })
+                .ToListAsync(cancellationToken);
+
+        var returnItemRows = legacyReturnItems.Concat(phase2ReturnItems).ToList();
 
         var itemsBySale = itemRows
             .GroupBy(item => item.SaleId)
@@ -164,7 +185,7 @@ public partial class ProfitabilityService
             .ToDictionary(group => group.Key, group => (IReadOnlyList<RealizedReturnItemRow>)group.ToList());
         var returnedQuantityBySaleItem = returnItemRows
             .GroupBy(row => row.SaleItemId)
-            .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.RecoveredCostQuantity));
 
         var metricsBySale = new Dictionary<int, RealizedSaleMetrics>();
         foreach (var sale in saleRows)
@@ -500,6 +521,8 @@ public partial class ProfitabilityService
         public int SaleItemId { get; init; }
 
         public decimal Quantity { get; init; }
+
+        public decimal RecoveredCostQuantity { get; init; }
 
         public decimal AmountUSD { get; init; }
     }

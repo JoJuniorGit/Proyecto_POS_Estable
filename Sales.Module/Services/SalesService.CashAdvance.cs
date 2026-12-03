@@ -121,7 +121,7 @@ public partial class SalesService
         string customerCedula = defaultCustomer?.CedulaOrRif ?? "V-00000000";
 
         // 4. Consecutivo de Facturación atómico en transacción
-        int nextInvoice = await GenerateNextInvoiceNumberAsync();
+        int nextInvoice = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
 
         // 8.5-A5 (residual): el adelanto de efectivo ancla su tasa a la BCV del día con la misma
         // política que CompleteSale/HoldSale (desvío > tolerancia => ancla; >= ±100% => rechazo).

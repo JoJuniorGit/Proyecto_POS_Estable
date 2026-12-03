@@ -69,6 +69,16 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             return await CreatePettyCashExpenseAsync(request, requesterUserId, requesterName, requesterRole, cancellationToken);
         }
 
+        if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund)
+        {
+            return await CreateCustomerAdvanceRefundAsync(request, requesterUserId, requesterName, requesterRole, cancellationToken);
+        }
+
+        if (request.ActionType == AuthorizationActionType.SalesReturn)
+        {
+            return await CreateSalesReturnAsync(request, requesterUserId, requesterName, requesterRole, cancellationToken);
+        }
+
         if (request.ActionType != AuthorizationActionType.ManualPriceOverride)
         {
             // SaleCancellation u otra accion no habilitada por este contrato: el servicio la
@@ -203,6 +213,104 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             // El gasto de caja chica no pertenece a una venta: la sesión viaja en el contexto
             // canónico y el binding de consumo se resuelve con SaleId NULL.
             SaleId = null,
+            ContextJson = payload.ContextJson,
+            ContextHash = payload.ContextHash,
+            Terminal = request.Terminal
+        };
+
+        var result = await _authorizationService.CreateAsync(command, cancellationToken);
+
+        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
+        {
+            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
+        }
+
+        return result;
+    }
+
+    private async Task<CreateAuthorizationResult> CreateCustomerAdvanceRefundAsync(
+        RequestAuthorizationContract request,
+        int requesterUserId,
+        string requesterName,
+        UserRole requesterRole,
+        CancellationToken cancellationToken)
+    {
+        if (request.CustomerId is null
+            || string.IsNullOrWhiteSpace(request.CustomerCreditCurrency)
+            || request.CustomerCreditAmount is null or <= 0m)
+        {
+            return new CreateAuthorizationResult(
+                CreateAuthorizationOutcome.UnknownAction,
+                Message: "La solicitud de devolución de anticipo requiere cliente, moneda del bolsillo y monto mayor a cero.");
+        }
+
+        var normalizedCurrency = Core.Common.CurrencyCodeNormalizer.NormalizeToIso(request.CustomerCreditCurrency)
+            ?? request.CustomerCreditCurrency.Trim().ToUpperInvariant();
+
+        var operation = new CustomerAdvanceRefundAuthorizationContext
+        {
+            CustomerId = request.CustomerId.Value,
+            Currency = normalizedCurrency,
+            Amount = request.CustomerCreditAmount.Value
+        };
+
+        var payload = AuthorizationContextCanonicalizer.BuildCustomerAdvanceRefundPayload(operation, request.CustomerName);
+
+        var command = new CreateAuthorizationRequestDto
+        {
+            RequestedByUserId = requesterUserId,
+            RequestedByName = requesterName,
+            RequesterRole = requesterRole,
+            ActionType = AuthorizationActionType.CustomerAdvanceRefund,
+            SaleId = null,
+            ContextJson = payload.ContextJson,
+            ContextHash = payload.ContextHash,
+            Terminal = request.Terminal
+        };
+
+        var result = await _authorizationService.CreateAsync(command, cancellationToken);
+
+        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
+        {
+            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
+        }
+
+        return result;
+    }
+
+    private async Task<CreateAuthorizationResult> CreateSalesReturnAsync(
+        RequestAuthorizationContract request,
+        int requesterUserId,
+        string requesterName,
+        UserRole requesterRole,
+        CancellationToken cancellationToken)
+    {
+        if (request.SaleId is null or <= 0
+            || request.ReturnResolutionType is null
+            || request.ReturnTotalBsS is null or <= 0m)
+        {
+            return new CreateAuthorizationResult(
+                CreateAuthorizationOutcome.UnknownAction,
+                Message: "La solicitud de devolución requiere factura original, resolución y monto mayor a cero.");
+        }
+
+        var operation = new SalesReturnAuthorizationContext
+        {
+            SaleId = request.SaleId.Value,
+            ResolutionType = request.ReturnResolutionType.Value,
+            TotalReturnedBsS = Math.Round(request.ReturnTotalBsS.Value, 2, MidpointRounding.AwayFromZero),
+            CustomerId = request.CustomerId
+        };
+
+        var payload = AuthorizationContextCanonicalizer.BuildSalesReturnPayload(operation, request.CustomerName);
+
+        var command = new CreateAuthorizationRequestDto
+        {
+            RequestedByUserId = requesterUserId,
+            RequestedByName = requesterName,
+            RequesterRole = requesterRole,
+            ActionType = AuthorizationActionType.SalesReturn,
+            SaleId = request.SaleId,
             ContextJson = payload.ContextJson,
             ContextHash = payload.ContextHash,
             Terminal = request.Terminal
@@ -384,6 +492,82 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             actingUserId.Value,
             AuthorizationActionType.PettyCashExpense,
             saleId: null,
+            contextHash,
+            cancellationToken);
+
+        if (result.Outcome != ConsumeAuthorizationOutcome.Consumed)
+        {
+            return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
+        }
+
+        var request = await _authorizationService.GetAsync(claims.RequestId, viewerUserId: 0, viewerIsElevated: true, cancellationToken);
+        return new AuthorizationConsumeResult(AuthorizationConsumeStatus.Consumed, null, claims.RequestId, request?.ResolvedByUserId);
+    }
+
+    public async Task<AuthorizationConsumeResult> ConsumeCustomerAdvanceRefundAsync(
+        string rawToken,
+        int? actingUserId,
+        CustomerAdvanceRefundAuthorizationContext operation,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        var claims = _tokenService.Validate(rawToken);
+        if (claims is null)
+        {
+            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
+        }
+
+        if (actingUserId is null)
+        {
+            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
+        }
+
+        var contextHash = AuthorizationContextCanonicalizer.ComputeCustomerAdvanceRefundHash(operation);
+
+        var result = await _authorizationService.TryConsumeAsync(
+            claims.RequestId,
+            actingUserId.Value,
+            AuthorizationActionType.CustomerAdvanceRefund,
+            saleId: null,
+            contextHash,
+            cancellationToken);
+
+        if (result.Outcome != ConsumeAuthorizationOutcome.Consumed)
+        {
+            return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
+        }
+
+        var request = await _authorizationService.GetAsync(claims.RequestId, viewerUserId: 0, viewerIsElevated: true, cancellationToken);
+        return new AuthorizationConsumeResult(AuthorizationConsumeStatus.Consumed, null, claims.RequestId, request?.ResolvedByUserId);
+    }
+
+    public async Task<AuthorizationConsumeResult> ConsumeSalesReturnAsync(
+        string rawToken,
+        int? actingUserId,
+        SalesReturnAuthorizationContext operation,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        var claims = _tokenService.Validate(rawToken);
+        if (claims is null)
+        {
+            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
+        }
+
+        if (actingUserId is null)
+        {
+            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
+        }
+
+        var contextHash = AuthorizationContextCanonicalizer.ComputeSalesReturnHash(operation);
+
+        var result = await _authorizationService.TryConsumeAsync(
+            claims.RequestId,
+            actingUserId.Value,
+            AuthorizationActionType.SalesReturn,
+            saleId: operation.SaleId,
             contextHash,
             cancellationToken);
 

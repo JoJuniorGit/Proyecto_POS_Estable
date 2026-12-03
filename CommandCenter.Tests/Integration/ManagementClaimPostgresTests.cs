@@ -414,7 +414,7 @@ public class ManagementClaimPostgresTests
         var (saleId, saleItemId) = await SeedPendingPickupSaleAsync(setupCtx, qty: 3m);
         var (cashierA, cashierB, _) = await SeedActorsAsync(setupCtx);
 
-        var clock = new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
+        var clock = DateTime.UtcNow;
         await using var ctxA = database.CreateSalesDbContext();
         var claimsA = new ManagementClaimService(ctxA, leaseDuration: TimeSpan.FromSeconds(90), utcNow: () => clock);
 
@@ -481,7 +481,7 @@ public class ManagementClaimPostgresTests
         var (customer, rec1, _) = await SeedCreditPortfolioAsync(setupCtx);
         var (cashierA, cashierB, adminId) = await SeedActorsAsync(setupCtx);
 
-        var clock = new DateTime(2026, 11, 30, 14, 0, 0, DateTimeKind.Utc);
+        var clock = DateTime.UtcNow;
 
         // 1. Caja A adquiere y su TTL expira
         await using var ctx1 = database.CreateSalesDbContext();

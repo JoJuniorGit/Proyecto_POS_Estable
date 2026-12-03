@@ -21,6 +21,8 @@ export const AUTHORIZATION_ACTION_TYPES = Object.freeze({
   SaleCancellation: 2,
   CreditOverLimit: 3,
   PettyCashExpense: 4,
+  CustomerAdvanceRefund: 5,
+  SalesReturn: 6,
 });
 
 // Campos del contrato RequestAuthorizationContract: el contexto de UI jamas viaja crudo.
@@ -46,10 +48,43 @@ const PETTY_CASH_REQUEST_CONTRACT_FIELDS = Object.freeze([
   'terminal',
 ]);
 
+const CUSTOMER_ADVANCE_REFUND_FIELDS = Object.freeze([
+  'customerId',
+  'customerName',
+  'customerCreditCurrency',
+  'customerCreditAmount',
+  'terminal',
+]);
+
+const SALES_RETURN_FIELDS = Object.freeze([
+  'saleId',
+  'returnResolutionType',
+  'returnTotalBsS',
+  'customerId',
+  'customerName',
+  'terminal',
+]);
+
 export function buildAuthorizationRequestPayload(context = {}) {
   if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.PettyCashExpense) {
     const payload = { actionType: AUTHORIZATION_ACTION_TYPES.PettyCashExpense };
     for (const field of PETTY_CASH_REQUEST_CONTRACT_FIELDS) {
+      payload[field] = context[field] ?? null;
+    }
+    return payload;
+  }
+
+  if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.CustomerAdvanceRefund) {
+    const payload = { actionType: AUTHORIZATION_ACTION_TYPES.CustomerAdvanceRefund };
+    for (const field of CUSTOMER_ADVANCE_REFUND_FIELDS) {
+      payload[field] = context[field] ?? null;
+    }
+    return payload;
+  }
+
+  if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.SalesReturn) {
+    const payload = { actionType: AUTHORIZATION_ACTION_TYPES.SalesReturn };
+    for (const field of SALES_RETURN_FIELDS) {
       payload[field] = context[field] ?? null;
     }
     return payload;

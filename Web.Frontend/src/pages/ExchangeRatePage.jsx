@@ -10,9 +10,11 @@ import { resolveLocalCurrencyProfile } from '../components/register/registerForm
 import { RefreshCw, Save, Loader2, History, DollarSign, ArrowLeft, AlertTriangle, Lock } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import './ExchangeRatePage.css';
 
 export const HISTORY_LIMIT = 90;
+export const HISTORY_PAGE_SIZE = 25;
 export const EXCHANGE_RATE_HISTORY_ENDPOINT = `/api/exchange-rate/history?limit=${HISTORY_LIMIT}`;
 
 const OUTDATED_NOTICE = 'Tasa desactualizada: no se ha registrado una actualización en más de 24 horas. Sincronice con el BCV o ingrese la tasa oficial del día.';
@@ -130,7 +132,17 @@ export function buildHistoryRows(history) {
 /**
  * Tabla presentacional del historial (sin efectos) para poder montarla en tests SSR.
  */
-export function ExchangeRateHistory({ rows = [], loading = false }) {
+export function ExchangeRateHistory({
+  rows = [],
+  loading = false,
+  page = 1,
+  pageSize = HISTORY_PAGE_SIZE,
+  onPageChange,
+}) {
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = rows.length === 0 ? 1 : Math.min(Math.max(1, page), totalPages);
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   return (
     <section className="ent-table-card xr-history-card">
       <div className="ent-table-header-strip">
@@ -167,7 +179,7 @@ export function ExchangeRateHistory({ rows = [], loading = false }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, index) => (
+              {visibleRows.map((row, index) => (
                 <tr
                   key={`${row.date}-${index}`}
                   className={row.isCurrent ? 'xr-history-current' : undefined}
@@ -191,13 +203,15 @@ export function ExchangeRateHistory({ rows = [], loading = false }) {
       )}
 
       {!loading && rows.length > 0 && (
-        <div className="ent-pagination">
-          <div className="ent-pagination-info">
-            <span className="ent-pagination-count">
-              Mostrando <strong>{rows.length}</strong> registros históricos
-            </span>
-          </div>
-        </div>
+        <EnterprisePagination
+          currentPage={safePage}
+          totalPages={totalPages}
+          totalCount={rows.length}
+          onPageChange={onPageChange}
+          loading={loading}
+          itemLabel="registros"
+          pageSize={pageSize}
+        />
       )}
     </section>
   );
@@ -224,6 +238,7 @@ function ExchangeRatePageContent() {
 
   const [newRateText, setNewRateText] = useState('');
   const [historyRows, setHistoryRows] = useState([]);
+  const [historyPage, setHistoryPage] = useState(1);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -240,6 +255,7 @@ function ExchangeRatePageContent() {
     try {
       const data = await api.get(EXCHANGE_RATE_HISTORY_ENDPOINT);
       setHistoryRows(buildHistoryRows(data));
+      setHistoryPage(1);
     } catch (err) {
       console.error('[ExchangeRatePage] Error al cargar historial:', err);
     } finally {
@@ -429,7 +445,12 @@ function ExchangeRatePageContent() {
         )}
       </div>
 
-      <ExchangeRateHistory rows={historyRows} loading={loadingHistory} />
+      <ExchangeRateHistory
+        rows={historyRows}
+        loading={loadingHistory}
+        page={historyPage}
+        onPageChange={setHistoryPage}
+      />
     </div>
   );
 }

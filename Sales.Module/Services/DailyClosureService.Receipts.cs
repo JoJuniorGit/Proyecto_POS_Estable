@@ -90,6 +90,27 @@ public partial class DailyClosureService
             {
                 sb.AppendLine($"Notas: {closure.Observation}");
             }
+            if (!isBlind && closure.CustomerCreditSummary is { } ccs)
+            {
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("SALDO A FAVOR Y ANTICIPOS DE CLIENTES (INFORMATIVO):");
+                sb.AppendLine($"  Anticipos recibidos:      {currencyLabel} {MoneyFormat.Number(ccs.AdvancesLocal, format)} / USD {MoneyFormat.Number(ccs.AdvancesUsd, format)}");
+                sb.AppendLine($"  Cobros POS Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.PosConsumedLocal, format)} / USD {MoneyFormat.Number(ccs.PosConsumedUsd, format)}");
+                sb.AppendLine($"  Abonos CxC Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.CxcConsumedLocal, format)} / USD {MoneyFormat.Number(ccs.CxcConsumedUsd, format)}");
+                sb.AppendLine($"  Anulaciones/Retiros:      {currencyLabel} {MoneyFormat.Number(ccs.VoidsAndRefundsLocal, format)} / USD {MoneyFormat.Number(ccs.VoidsAndRefundsUsd, format)}");
+                if (ccs.ReturnCreditNotesLocal > 0m)
+                {
+                    sb.AppendLine($"  Notas de Crédito Emitidas por Devolución: {currencyLabel} {MoneyFormat.Number(ccs.ReturnCreditNotesLocal, format)}");
+                }
+                if (ccs.ReturnMerchandiseAppliedLocal > 0m)
+                {
+                    sb.AppendLine($"  Cobros por Cambio Mercancía: {currencyLabel} {MoneyFormat.Number(ccs.ReturnMerchandiseAppliedLocal, format)}");
+                }
+                if (ccs.ReturnCxcReducedUsd > 0m)
+                {
+                    sb.AppendLine($"  Reducción CxC por Devolución: USD {MoneyFormat.Number(ccs.ReturnCxcReducedUsd, format)}");
+                }
+            }
             sb.AppendLine("==========================================================================================");
         }
 
