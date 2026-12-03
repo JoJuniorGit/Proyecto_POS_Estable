@@ -162,7 +162,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         // el 403 del backend) para que el token quede ligado al mismo hash.
         if (context is PettyCashExpenseAuthorizationRequestContext pettyCash)
         {
-            return new Dictionary<string, object?>
+            var dict = new Dictionary<string, object?>
             {
                 ["actionType"] = (int)AuthorizationActionType.PettyCashExpense,
                 ["pettyCashSessionId"] = pettyCash.SessionId,
@@ -172,6 +172,11 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                 ["pettyCashCategory"] = (int)pettyCash.Category,
                 ["terminal"] = pettyCash.Terminal
             };
+            if (pettyCash.IsCancellation)
+            {
+                dict["pettyCashIsCancellation"] = true;
+            }
+            return dict;
         }
 
         if (context is CustomerAdvanceRefundAuthorizationRequestContext refund)

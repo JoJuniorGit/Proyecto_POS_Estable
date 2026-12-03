@@ -40,6 +40,7 @@ public class CashAdvanceEnvelopeTests
     private static (CashAdvanceCoordinator coordinator, ICashDrawerService drawerService) CreateCoordinator(SalesDbContext context)
     {
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 
@@ -95,6 +96,7 @@ public class CashAdvanceEnvelopeTests
         var settingsMock = CreateSettingsMock();
 
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ThrowsAsync(new InvalidOperationException("Simulated DB failure"));
 
@@ -129,6 +131,7 @@ public class CashAdvanceEnvelopeTests
         await using var context = database.CreateSalesDbContext();
 
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 

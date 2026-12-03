@@ -522,6 +522,7 @@ public class CashTransactionCurrencySnapshotTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest>
                 {
                     new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m }

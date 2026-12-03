@@ -281,7 +281,7 @@ public partial class ProfitabilityService
         if (HasKnownCost(item.UnitCostUSD, item.UnitCostLocal, isSingle))
         {
             aggregate.KnownRevenue -= revenue;
-            aggregate.Cogs -= UnitCost(item.UnitCostUSD, item.UnitCostLocal, isSingle) * item.Quantity;
+            aggregate.Cogs -= UnitCost(item.UnitCostUSD, item.UnitCostLocal, isSingle) * item.RecoveredCostQuantity;
         }
     }
 

@@ -26,13 +26,17 @@ public sealed class PettyCashAuthorizationRequiredException : InvalidOperationEx
     /// <summary>Id persistido de PettyCashCategory.</summary>
     public int Category { get; }
 
+    /// <summary>Indica si la autorización corresponde a una anulación (exige Admin estricto).</summary>
+    public bool IsCancellation { get; }
+
     public PettyCashAuthorizationRequiredException(
         int sessionId,
         int currency,
         decimal amountBsS,
         decimal amountUsd,
         int category,
-        string message)
+        string message,
+        bool isCancellation = false)
         : base(message)
     {
         SessionId = sessionId;
@@ -40,5 +44,6 @@ public sealed class PettyCashAuthorizationRequiredException : InvalidOperationEx
         AmountBsS = amountBsS;
         AmountUsd = amountUsd;
         Category = category;
+        IsCancellation = isCancellation;
     }
 }

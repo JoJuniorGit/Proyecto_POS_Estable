@@ -131,7 +131,7 @@ public partial class DailyClosureService
                 if (requiresExplicitCount)
                 {
                     throw new ArgumentException(
-                        $"Debe declarar el monto del método electrónico '{exp.PaymentMethodName}' (esperado {exp.ExpectedAmountBsS:0.00} {exp.PaymentMethodCurrency ?? localCurrency}) antes de cerrar.",
+                        $"Debe declarar el monto del método electrónico '{exp.PaymentMethodName}' antes de cerrar.",
                         nameof(expectedTotals));
                 }
 

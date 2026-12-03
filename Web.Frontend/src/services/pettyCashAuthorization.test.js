@@ -69,6 +69,29 @@ describe('pettyCashAuthorization — contexto canonico del 403', () => {
     assert.strictEqual(context.pettyCashAmountBsS, 1825);
     assert.strictEqual(context.pettyCashAmountUsd, 50);
     assert.strictEqual(context.terminal, 'Caja-Web-02');
+    assert.ok(!('pettyCashIsCancellation' in context), 'el alta regular no emite pettyCashIsCancellation');
+  });
+
+  it('1c. maps isCancellation true to pettyCashIsCancellation and omits it when false', () => {
+    const cancellationContext = buildPettyCashExpenseAuthorizationContext(
+      { ...CONTEXT_403, isCancellation: true },
+      { terminal: 'Caja-Web-01' }
+    );
+    assert.deepStrictEqual(cancellationContext, {
+      ...AUTHORIZED_CONTEXT,
+      pettyCashIsCancellation: true,
+    });
+    assert.deepStrictEqual(buildAuthorizationRequestPayload(cancellationContext), {
+      ...AUTHORIZED_CONTEXT,
+      pettyCashIsCancellation: true,
+    });
+
+    const regularContext = buildPettyCashExpenseAuthorizationContext(
+      { ...CONTEXT_403, isCancellation: false },
+      { terminal: 'Caja-Web-01' }
+    );
+    assert.ok(!('pettyCashIsCancellation' in regularContext));
+    assert.ok(!('pettyCashIsCancellation' in buildAuthorizationRequestPayload(regularContext)));
   });
 
   it('2. fails closed when the 403 context is missing, incomplete or out of the catalog', () => {

@@ -99,7 +99,7 @@ public class CashDrawerCashAdvanceSecurityTests
         currentUser.Setup(u => u.UserId).Returns(userId);
 
         var inventory = new Mock<IInventoryService>();
-        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
 
         var coordinator = new CashAdvanceCoordinator(salesDb, sales.Object, drawer.Object, settings.Object);
         var controller = new CashDrawerController(

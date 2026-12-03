@@ -578,52 +578,10 @@ public partial class SalesService
         return new ComputedPaymentInput(rate, resolvedAmountUsd, resolvedAmountBsS, method);
     }
 
-    private const decimal PaymentAmountConsistencyToleranceUsd = 0.01m;
+    private const decimal PaymentAmountConsistencyToleranceUsd = PaymentValidationHelper.PaymentAmountConsistencyToleranceUsd;
 
     private static (decimal AmountUsd, decimal AmountBsS) ResolveConsistentPaymentAmounts(decimal amountUsd, decimal amountBsS, decimal rate)
-    {
-        if (amountUsd < 0m || amountBsS < 0m)
-        {
-            throw new ArgumentException("Los montos del pago no pueden ser negativos.");
-        }
-
-        if (amountUsd > 0m && amountBsS > 0m)
-        {
-            if (rate <= 0m)
-            {
-                throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
-            }
-
-            if (Math.Abs(amountBsS / rate - amountUsd) > PaymentAmountConsistencyToleranceUsd)
-            {
-                throw new ArgumentException("Los montos en USD y Bs.S del pago no son consistentes con la tasa aplicada.");
-            }
-
-            return (amountUsd, amountBsS);
-        }
-
-        if (amountUsd > 0m)
-        {
-            if (rate <= 0m)
-            {
-                throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
-            }
-
-            return (amountUsd, PricingCalculator.ToBsS(amountUsd, rate));
-        }
-
-        if (amountBsS > 0m)
-        {
-            if (rate <= 0m)
-            {
-                throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
-            }
-
-            return (PricingCalculator.ToUSD(amountBsS, rate), amountBsS);
-        }
-
-        return (0m, 0m);
-    }
+        => PaymentValidationHelper.ResolveConsistentPaymentAmounts(amountUsd, amountBsS, rate);
 
     // 8.211-T3b1 (S6/S8): moneda congelada del abono. La autoridad es la moneda PERSISTIDA del
     // método; el nombre solo se usa como fallback legacy; un método ausente cae a la moneda local.

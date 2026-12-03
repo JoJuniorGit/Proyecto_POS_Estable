@@ -87,6 +87,7 @@ public sealed record PettyCashExpenseAuthorizationRequestContext : IAuthorizatio
     public decimal AmountUsd { get; init; }
     public PettyCashCategoryClient Category { get; init; }
     public string? Terminal { get; init; }
+    public bool IsCancellation { get; init; }
 
     // La acción no tiene venta; el contrato del hub acepta SaleId nulo y el servidor lo persiste
     // como NULL. La interfaz histórica exige un entero, por lo que se informa 0 sin enviarse.
@@ -303,6 +304,10 @@ public sealed class AuthorizationRequestedPayload : EventArgs
             return null;
         }
 
+        bool isCancellation = TryGetPropertyIgnoreCase(context, "isCancellation", out var cancelElement)
+            && cancelElement.ValueKind is JsonValueKind.True or JsonValueKind.False
+            && cancelElement.GetBoolean();
+
         return new PettyCashExpenseAuthorizationRequestContext
         {
             SessionId = sessionId,
@@ -310,7 +315,8 @@ public sealed class AuthorizationRequestedPayload : EventArgs
             AmountBsS = amountBsS,
             AmountUsd = amountUsd,
             Category = (PettyCashCategoryClient)categoryValue,
-            Terminal = Terminal
+            Terminal = Terminal,
+            IsCancellation = isCancellation
         };
     }
 

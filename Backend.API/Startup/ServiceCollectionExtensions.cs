@@ -137,7 +137,8 @@ public static class ServiceCollectionExtensions
             new Sales.Module.Services.AuthorizationService(
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
                 authorizationRequestTimeout,
-                authorizationTokenTtl));
+                authorizationTokenTtl,
+                sp.GetService<Core.Interfaces.ISystemSettingsService>()));
         builder.Services.AddScoped<Backend.API.Services.IAuthorizationTokenService>(sp =>
             new Backend.API.Services.AuthorizationTokenService(builder.Configuration, authorizationTokenTtl));
         builder.Services.AddScoped<Sales.Module.Interfaces.IAuthorizationNotifier, Backend.API.Services.SignalRAuthorizationNotifier>();
@@ -155,10 +156,12 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<Sales.Module.Interfaces.IDailyClosureService, Sales.Module.Services.DailyClosureService>();
         builder.Services.AddScoped<Core.Interfaces.ITodayExchangeRateProvider, Backend.API.Services.TodayExchangeRateProvider>();
         var idempotencyTtlHours = builder.Configuration.GetValue<double?>("Idempotency:TtlHours") ?? 24.0;
+        builder.Services.AddSingleton<Sales.Module.Services.IdempotencyMetrics>();
         builder.Services.AddScoped<Core.Interfaces.IIdempotencyService>(sp =>
             new Sales.Module.Services.IdempotencyService(
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
-                TimeSpan.FromHours(idempotencyTtlHours)));
+                TimeSpan.FromHours(idempotencyTtlHours),
+                sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
         builder.Services.AddHostedService<Backend.API.Jobs.ReservationExpiryJob>();

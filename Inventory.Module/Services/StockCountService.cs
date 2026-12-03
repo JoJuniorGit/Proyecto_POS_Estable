@@ -412,8 +412,16 @@ public class StockCountService : IStockCountService
 
             // b) Pre-validación estricta de TODOS los productos escaneados: si algo no es contable,
             // se aborta sin tocar stock ni estado (la transacción revierte todo).
-            var productIds = session.Items.Select(i => i.ProductId).Distinct().ToList();
-            var products = await _context.Products.AsNoTracking()
+            var productIds = session.Items.Select(i => i.ProductId).Distinct().OrderBy(pid => pid).ToList();
+            if (_context.Database.IsNpgsql() && productIds.Count > 0)
+            {
+                var idArray = productIds.ToArray();
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"Products\" WHERE \"Id\" = ANY({idArray}) ORDER BY \"Id\" FOR UPDATE",
+                    cancellationToken);
+            }
+
+            var products = await _context.Products
                 .Include(p => p.ParentProduct)
                 .Where(p => productIds.Contains(p.Id))
                 .ToListAsync(cancellationToken);

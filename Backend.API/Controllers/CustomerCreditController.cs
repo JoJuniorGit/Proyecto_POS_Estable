@@ -267,6 +267,24 @@ public class CustomerCreditController : ControllerBase
             return this.ApiUnauthorized("No se pudo identificar al usuario autenticado.");
         }
 
+        string requestPath = $"/api/customer-credit/customers/{customerId}/refund";
+        MirrorIdempotencyHeader(request.IdempotencyKey);
+        string bodyJson = actorUserId + "|" + JsonSerializer.Serialize(request);
+        var resolved = await _idempotencyResolver.ResolveIfPresentAsync(
+            this,
+            requestPath,
+            bodyJson,
+            parseNumericBodyAsInvoice: false);
+        if (resolved.ShouldStop)
+        {
+            return (ActionResult<RefundCustomerAdvanceResultDto>)resolved.BlockingResult!;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         int authorizedByAdminId;
         if (User.IsInRole("Admin"))
         {
@@ -311,24 +329,6 @@ public class CustomerCreditController : ControllerBase
                     "Solo un Administrador puede autorizar el retiro / devolución en efectivo de un anticipo.",
                     BuildRefundForbiddenExtensions(customerId, normalizedCurrency, request.Amount));
             }
-        }
-
-        string requestPath = $"/api/customer-credit/customers/{customerId}/refund";
-        MirrorIdempotencyHeader(request.IdempotencyKey);
-        string bodyJson = actorUserId + "|" + JsonSerializer.Serialize(request);
-        var resolved = await _idempotencyResolver.ResolveIfPresentAsync(
-            this,
-            requestPath,
-            bodyJson,
-            parseNumericBodyAsInvoice: false);
-        if (resolved.ShouldStop)
-        {
-            return (ActionResult<RefundCustomerAdvanceResultDto>)resolved.BlockingResult!;
-        }
-
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
-        {
-            request.IdempotencyKey = resolved.Key;
         }
 
         try

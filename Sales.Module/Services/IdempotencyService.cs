@@ -12,6 +12,25 @@ using Sales.Module.Data;
 
 namespace Sales.Module.Services;
 
+/// <summary>
+/// Contadores thread-safe acumulados en singleton para exponer métricas reales de
+/// idempotencia entre múltiples scopes HTTP sin perder el ciclo Scoped de DbContext.
+/// </summary>
+public sealed class IdempotencyMetrics
+{
+    private long _hits;
+    private long _misses;
+    private long _conflicts;
+
+    public long Hits => Interlocked.Read(ref _hits);
+    public long Misses => Interlocked.Read(ref _misses);
+    public long Conflicts => Interlocked.Read(ref _conflicts);
+
+    public void RecordHit() => Interlocked.Increment(ref _hits);
+    public void RecordMiss() => Interlocked.Increment(ref _misses);
+    public void RecordConflict() => Interlocked.Increment(ref _conflicts);
+}
+
 public class IdempotencyService : IIdempotencyService
 {
     private static readonly Regex KeyRegex = new(@"^[a-zA-Z0-9_\-\.]{1,128}$", RegexOptions.Compiled);
@@ -21,23 +40,19 @@ public class IdempotencyService : IIdempotencyService
     // instalaciones pueden alargarlo (retención forense de reintentos) vía appsettings
     // "Idempotency:TtlHours" sin tocar el código.
     private readonly TimeSpan _ttl;
+    private readonly IdempotencyMetrics _metrics;
 
-    // 8.7-M5: contadores por-instancia (servicio Scoped), no estáticos — el estado mutable no
-    // debe compartirse entre scopes de request.
-    private long _hits;
-    private long _misses;
-    private long _conflicts;
+    public long Hits => _metrics.Hits;
+    public long Misses => _metrics.Misses;
+    public long Conflicts => _metrics.Conflicts;
 
-    public long Hits => Interlocked.Read(ref _hits);
-    public long Misses => Interlocked.Read(ref _misses);
-    public long Conflicts => Interlocked.Read(ref _conflicts);
-
-    public IdempotencyService(SalesDbContext context, TimeSpan? ttl = null)
+    public IdempotencyService(SalesDbContext context, TimeSpan? ttl = null, IdempotencyMetrics? metrics = null)
     {
         _context = context;
         // 8.14-W4: si TtlHours <= 0 se ignora y se usa el default de 24 h.
         var configured = ttl ?? TimeSpan.FromHours(24);
         _ttl = configured > TimeSpan.Zero ? configured : TimeSpan.FromHours(24);
+        _metrics = metrics ?? new IdempotencyMetrics();
     }
 
     public static bool IsValidKey(string? key)
@@ -96,31 +111,31 @@ public class IdempotencyService : IIdempotencyService
 
         if (existing == null)
         {
-            Interlocked.Increment(ref _misses);
+            _metrics.RecordMiss();
             return IdempotencyCheckResult.New();
         }
 
         if (existing.ExpiresAtUtc <= DateTime.UtcNow)
         {
             await PurgeExpiredRecordAsync(existing.Id, cancellationToken);
-            Interlocked.Increment(ref _misses);
+            _metrics.RecordMiss();
             return IdempotencyCheckResult.New();
         }
 
         if (existing.UserId != userId)
         {
-            Interlocked.Increment(ref _conflicts);
+            _metrics.RecordConflict();
             return IdempotencyCheckResult.Mismatch();
         }
 
         bool match = CryptographicOperations.FixedTimeEquals(existing.PayloadHash, payloadHash);
         if (match)
         {
-            Interlocked.Increment(ref _hits);
+            _metrics.RecordHit();
             return IdempotencyCheckResult.Replay(existing.StatusCode, existing.ResponseBody);
         }
 
-        Interlocked.Increment(ref _conflicts);
+        _metrics.RecordConflict();
         return IdempotencyCheckResult.Mismatch();
     }
 
@@ -145,7 +160,7 @@ public class IdempotencyService : IIdempotencyService
 
     public async Task<IdempotencyCheckResult> HandleConcurrentCollisionAsync(string key, string requestPath, byte[] payloadHash, int? userId = null, CancellationToken cancellationToken = default)
     {
-        Interlocked.Increment(ref _conflicts);
+        _metrics.RecordConflict();
 
         // Intento de lectura de la fila confirmada por la transacción paralela
         var existing = await _context.IdempotentRequests
@@ -167,7 +182,7 @@ public class IdempotencyService : IIdempotencyService
 
             if (CryptographicOperations.FixedTimeEquals(existing.PayloadHash, payloadHash))
             {
-                Interlocked.Increment(ref _hits);
+                _metrics.RecordHit();
                 return IdempotencyCheckResult.Replay(existing.StatusCode, existing.ResponseBody);
             }
             return IdempotencyCheckResult.Mismatch();

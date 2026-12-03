@@ -186,6 +186,17 @@ public partial class SalesService
 
         decimal totalPaidUsd = Math.Round(sale.Payments.Sum(p => p.Amount) + preparedCustomerCreditPayments.Sum(p => p.AmountUsd), 2, MidpointRounding.AwayFromZero);
         decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
+        decimal commercialPaidUsd = Math.Round(sale.Payments.Where(p => p.CustomerCreditMovementId == null).Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
+        decimal commercialPaidBsS = PricingCalculator.RoundToDigital(sale.Payments.Where(p => p.CustomerCreditMovementId == null).Sum(p => p.AmountBsS));
+        decimal totalPaidBsS = PricingCalculator.RoundToDigital(sale.Payments.Sum(p => p.AmountBsS) + preparedCustomerCreditPayments.Sum(p => p.AmountBsS));
+        decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsS);
+
+        if (preparedCustomerCreditPayments.Count > 0
+            && ((remainingBalanceBsS < -0.05m * anchoredHoldRate && Math.Abs(remainingBalanceBsS) > commercialPaidBsS + 0.05m * anchoredHoldRate)
+                || (remainingBalanceUsd < -0.05m && Math.Abs(remainingBalanceUsd) > commercialPaidUsd + 0.05m)))
+        {
+            throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
+        }
 
         sale.CustomerId = customer.Id;
         sale.CustomerName = customer.Name;
@@ -214,53 +225,7 @@ public partial class SalesService
                     sale,
                     cancellationToken: cancellationToken,
                     calculationRate: ResolveCalculationRate(anchoredHoldRate, monetaryProfile));
-                foreach (var (prepPayment, prepCashTx) in preparedInitialEntries)
-                {
-                    var clonedPayment = new SalePayment
-                    {
-                        SaleId = sale.Id,
-                        PaymentMethodId = prepPayment.PaymentMethodId,
-                        Amount = prepPayment.Amount,
-                        AmountBsS = prepPayment.AmountBsS,
-                        ExchangeRate = prepPayment.ExchangeRate,
-                        ReferenceNumber = prepPayment.ReferenceNumber,
-                        CreatedAt = prepPayment.CreatedAt,
-                        CurrencyCode = prepPayment.CurrencyCode,
-                        OriginalAmount = prepPayment.OriginalAmount,
-                        // Paso 14 (S7): el reintento copia el snapshot congelado; nunca re-resuelve
-                        // la regla (una reconfiguracion concurrente no debe reescribir el cobro).
-                        PaymentMethodFeeRuleId = prepPayment.PaymentMethodFeeRuleId,
-                        FeeType = prepPayment.FeeType,
-                        FeePercentage = prepPayment.FeePercentage,
-                        FeeFixedAmount = prepPayment.FeeFixedAmount,
-                        FeeCurrencyCode = prepPayment.FeeCurrencyCode,
-                        FeeAmountUsd = prepPayment.FeeAmountUsd,
-                        FeeAmountLocal = prepPayment.FeeAmountLocal,
-                        FeeRate = prepPayment.FeeRate,
-                        FeeConfigured = prepPayment.FeeConfigured,
-                        FeeRuleEffectiveFromUtc = prepPayment.FeeRuleEffectiveFromUtc
-                    };
-                    sale.Payments.Add(clonedPayment);
-                    if (prepCashTx != null)
-                    {
-                        _context.CashTransactions.Add(new CashTransaction
-                        {
-                            SessionId = prepCashTx.SessionId,
-                            Type = prepCashTx.Type,
-                            Source = prepCashTx.Source,
-                            AmountUsd = prepCashTx.AmountUsd,
-                            ExchangeRate = prepCashTx.ExchangeRate,
-                            AmountLocal = prepCashTx.AmountLocal,
-                            IsPhysicalCash = prepCashTx.IsPhysicalCash,
-                            Description = prepCashTx.Description,
-                            TransactionTime = prepCashTx.TransactionTime,
-                            SaleId = sale.Id,
-                            PaymentMethodId = prepCashTx.PaymentMethodId,
-                            // 8.211-T3b3 (S6): el clon del retry conserva la moneda congelada.
-                            CurrencyCode = prepCashTx.CurrencyCode
-                        });
-                    }
-                }
+                ReattachPreparedInitialEntries(sale, preparedInitialEntries);
             }
             IDbContextTransaction? txn = null;
             if (_context.Database.ProviderName != null && !_context.Database.ProviderName.Contains("InMemory"))
@@ -274,6 +239,20 @@ public partial class SalesService
             }
             try
             {
+                if (_context.Database.IsNpgsql())
+                {
+                    await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 2, sale.Id }, cancellationToken);
+                    var currentDbStatus = await _context.Sales
+                        .AsNoTracking()
+                        .Where(s => s.Id == sale.Id)
+                        .Select(s => (SaleStatus?)s.Status)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (currentDbStatus != SaleStatus.Pending && currentDbStatus != SaleStatus.OnHold)
+                    {
+                        throw new InvalidOperationException("La venta ya fue completada o modificada por otra operación.");
+                    }
+                }
+
                 sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
                 sale.Status = SaleStatus.Completed;
                 sale.Date = DateTime.UtcNow;
@@ -402,6 +381,7 @@ public partial class SalesService
 
                 // 8.202-H1 (S2): el abono inicial en efectivo se preparó como entidad tracked antes
                 // de abrir la transacción. Se revalida su sesión bajo el lock antes de persistirlo.
+                int? lockedSessionId = null;
                 if (_cashDrawerService != null)
                 {
                     int? initialCashSessionId = preparedInitialEntries
@@ -411,6 +391,7 @@ public partial class SalesService
                     if (initialCashSessionId.HasValue)
                     {
                         await _cashDrawerService.LockOpenSessionForWriteAsync(initialCashSessionId.Value, cancellationToken);
+                        lockedSessionId = initialCashSessionId.Value;
                     }
                 }
 
@@ -423,26 +404,52 @@ public partial class SalesService
                     }
 
                     decimal changeBsS = Math.Round(changeUsd * anchoredHoldRate, 2, MidpointRounding.AwayFromZero);
+                    string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
 
                     var paidMethodIds = sale.Payments
                         .Where(p => p.PaymentMethodId.HasValue)
                         .Select(p => p.PaymentMethodId!.Value)
                         .Distinct()
                         .ToList();
-                    var paidMethods = await _context.PaymentMethods
-                        .Where(pm => paidMethodIds.Contains(pm.Id))
-                        .ToDictionaryAsync(pm => pm.Id, cancellationToken);
-                    int? cashMethodId = sale.Payments
-                        .FirstOrDefault(p => p.PaymentMethodId.HasValue && paidMethods.TryGetValue(p.PaymentMethodId.Value, out var pm) && pm.IsCash)
-                        ?.PaymentMethodId;
+                    var paidMethods = paidMethodIds.Count > 0
+                        ? await _context.PaymentMethods
+                            .AsNoTracking()
+                            .Where(pm => paidMethodIds.Contains(pm.Id))
+                            .ToDictionaryAsync(pm => pm.Id, cancellationToken)
+                        : new Dictionary<int, PaymentMethod>();
+                    int? cashMethodId = null;
+                    foreach (var paymentMethodId in paidMethodIds)
+                    {
+                        if (paidMethods.TryGetValue(paymentMethodId, out var pm)
+                            && pm.IsCash
+                            && string.Equals(
+                                PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name),
+                                localDrawerCurrency,
+                                StringComparison.Ordinal))
+                        {
+                            cashMethodId = paymentMethodId;
+                            break;
+                        }
+                    }
 
                     var changeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(anchoredHoldRate, cancellationToken);
+                    if (lockedSessionId != changeSession.Id)
+                    {
+                        await _cashDrawerService.LockOpenSessionForWriteAsync(changeSession.Id, cancellationToken);
+                    }
 
                     decimal pendingCashIncomeBsS = _context.CashTransactions.Local
                         .Where(t => t.SessionId == changeSession.Id
                                  && t.Type == CashTransactionType.Income
                                  && t.Source == CashTransactionSource.SalePayment
-                                 && t.IsPhysicalCash)
+                                 && t.IsPhysicalCash
+                                 && t.PaymentMethodId.HasValue
+                                 && paidMethods.TryGetValue(t.PaymentMethodId.Value, out var localCashMethod)
+                                 && localCashMethod.IsCash
+                                 && string.Equals(
+                                     PaymentMethodCurrencyResolver.ResolveStoredOrName(localCashMethod.Currency, localCashMethod.Name),
+                                     localDrawerCurrency,
+                                     StringComparison.Ordinal))
                         .Sum(t => t.AmountLocal);
 
                     await _cashDrawerService.RecordSaleChangeAsync(
@@ -507,12 +514,33 @@ public partial class SalesService
         }
         else
         {
-            ClearHoldClaim(sale);
-            sale.Status = SaleStatus.OnHold;
-            sale.DeliveryStatus = SaleDeliveryStatus.PendingPickup;
+            int holdPartialRetryAttempt = 0;
+            int? initialCashSessionId = preparedInitialEntries
+                .Where(entry => entry.CashTx != null)
+                .Select(entry => (int?)entry.CashTx!.SessionId)
+                .FirstOrDefault();
 
-            if (preparedCustomerCreditPayments.Count > 0)
+            await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
             {
+                if (holdPartialRetryAttempt++ > 0)
+                {
+                    _context.ChangeTracker.Clear();
+                    sale = await GetSaleEntityAsync(saleId);
+                    sale.AppliedRate = RoundSnapshotRate(anchoredHoldRate, monetaryProfile);
+                    sale.CustomerId = customer.Id;
+                    sale.CustomerName = customer.Name;
+                    sale.CustomerCedula = customer.CedulaOrRif;
+                    await RecalculateTotalAsync(
+                        sale,
+                        cancellationToken: cancellationToken,
+                        calculationRate: ResolveCalculationRate(anchoredHoldRate, monetaryProfile));
+                    ReattachPreparedInitialEntries(sale, preparedInitialEntries);
+                }
+
+                ClearHoldClaim(sale);
+                sale.Status = SaleStatus.OnHold;
+                sale.DeliveryStatus = SaleDeliveryStatus.PendingPickup;
+
                 await using var holdTxn = _context.Database.IsRelational()
                     ? await _context.Database.BeginTransactionAsync(cancellationToken)
                     : null;
@@ -520,7 +548,25 @@ public partial class SalesService
                 if (_context.Database.IsNpgsql())
                 {
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 2, sale.Id }, cancellationToken);
-                    await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, customer.Id }, cancellationToken);
+                    var currentDbStatus = await _context.Sales
+                        .AsNoTracking()
+                        .Where(s => s.Id == sale.Id)
+                        .Select(s => (SaleStatus?)s.Status)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (currentDbStatus != SaleStatus.Pending && currentDbStatus != SaleStatus.OnHold)
+                    {
+                        throw new InvalidOperationException("La venta ya fue completada o modificada por otra operación.");
+                    }
+
+                    if (preparedCustomerCreditPayments.Count > 0)
+                    {
+                        await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, customer.Id }, cancellationToken);
+                    }
+                }
+
+                if (_cashDrawerService != null && initialCashSessionId.HasValue)
+                {
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(initialCashSessionId.Value, cancellationToken);
                 }
 
                 foreach (var (creditReq, creditRate, creditUsd, creditBsS) in preparedCustomerCreditPayments)
@@ -575,21 +621,65 @@ public partial class SalesService
                 {
                     await holdTxn.CommitAsync(cancellationToken);
                 }
-            }
-            else
-            {
-                await _context.SaveChangesAsync(cancellationToken);
-                if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
-                {
-                    RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/hold", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale)), actingUserId);
-                    await _context.SaveChangesAsync(cancellationToken);
-                }
-            }
+            }, cancellationToken);
         }
 
         await NotifyHoldOrdersChangedAsync();
         await PopulateItemsMetadataAsync(sale);
         return MapToDto(sale);
+    }
+
+    private void ReattachPreparedInitialEntries(
+        Sale sale,
+        IReadOnlyList<(SalePayment Payment, CashTransaction? CashTx)> preparedInitialEntries)
+    {
+        foreach (var (prepPayment, prepCashTx) in preparedInitialEntries)
+        {
+            var clonedPayment = new SalePayment
+            {
+                SaleId = sale.Id,
+                PaymentMethodId = prepPayment.PaymentMethodId,
+                Amount = prepPayment.Amount,
+                AmountBsS = prepPayment.AmountBsS,
+                ExchangeRate = prepPayment.ExchangeRate,
+                ReferenceNumber = prepPayment.ReferenceNumber,
+                CreatedAt = prepPayment.CreatedAt,
+                CurrencyCode = prepPayment.CurrencyCode,
+                OriginalAmount = prepPayment.OriginalAmount,
+                // Paso 14 (S7): el reintento copia el snapshot congelado; nunca re-resuelve
+                // la regla (una reconfiguracion concurrente no debe reescribir el cobro).
+                PaymentMethodFeeRuleId = prepPayment.PaymentMethodFeeRuleId,
+                FeeType = prepPayment.FeeType,
+                FeePercentage = prepPayment.FeePercentage,
+                FeeFixedAmount = prepPayment.FeeFixedAmount,
+                FeeCurrencyCode = prepPayment.FeeCurrencyCode,
+                FeeAmountUsd = prepPayment.FeeAmountUsd,
+                FeeAmountLocal = prepPayment.FeeAmountLocal,
+                FeeRate = prepPayment.FeeRate,
+                FeeConfigured = prepPayment.FeeConfigured,
+                FeeRuleEffectiveFromUtc = prepPayment.FeeRuleEffectiveFromUtc
+            };
+            sale.Payments.Add(clonedPayment);
+            if (prepCashTx != null)
+            {
+                _context.CashTransactions.Add(new CashTransaction
+                {
+                    SessionId = prepCashTx.SessionId,
+                    Type = prepCashTx.Type,
+                    Source = prepCashTx.Source,
+                    AmountUsd = prepCashTx.AmountUsd,
+                    ExchangeRate = prepCashTx.ExchangeRate,
+                    AmountLocal = prepCashTx.AmountLocal,
+                    IsPhysicalCash = prepCashTx.IsPhysicalCash,
+                    Description = prepCashTx.Description,
+                    TransactionTime = prepCashTx.TransactionTime,
+                    SaleId = sale.Id,
+                    PaymentMethodId = prepCashTx.PaymentMethodId,
+                    // 8.211-T3b3 (S6): el clon del retry conserva la moneda congelada.
+                    CurrencyCode = prepCashTx.CurrencyCode
+                });
+            }
+        }
     }
 
     public async Task<SaleDto> UpdateSaleItemsAsync(int saleId, UpdateSaleItemsRequestDto request, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)

@@ -432,7 +432,10 @@ public class CashDrawerService : ICashDrawerService
                 AmountBsS = amountBsS,
                 AmountUsd = amountUsd,
                 Category = (PettyCashCategoryClient)categoryValue,
-                Terminal = System.Environment.MachineName
+                Terminal = System.Environment.MachineName,
+                IsCancellation = TryGetJsonProperty(payload, "isCancellation", out var cancelElement)
+                    && cancelElement.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    && cancelElement.GetBoolean()
             };
             return true;
         }

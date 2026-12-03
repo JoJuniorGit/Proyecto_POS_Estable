@@ -36,6 +36,7 @@ public class CheckoutAndPaymentTests
     private (SalesService service, SalesDbContext context) CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();

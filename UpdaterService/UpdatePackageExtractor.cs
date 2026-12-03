@@ -93,20 +93,21 @@ public static class UpdatePackageExtractor
                 throw new SecurityException($"[ZipSlip] Intento de extracción fuera del directorio destino detectado: '{entry.FullName}'");
             }
 
+            string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
+
             // 4. Regla de preservación de configuraciones SOLO en la raíz del paquete
-            bool isRootConfigFile = (entry.FullName.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase) ||
-                                     entry.FullName.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase));
+            bool isRootConfigFile = relativePath.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase);
 
             if (isRootConfigFile)
             {
-                log($"[Updater] Preservando archivo de configuración existente del usuario: {entry.FullName}");
+                log($"[Updater] Preservando archivo de configuración existente del usuario: {relativePath}");
                 continue;
             }
 
             EnsureNoReparsePointComponents(canonicalTargetDir, destinationPath, entry.FullName, log);
 
             // 5. Extracción al staging (mismo layout relativo que el destino)
-            string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
             string stagedPath = Path.Combine(stagingDir, relativePath);
             string? stagedDirectory = Path.GetDirectoryName(stagedPath);
             if (stagedDirectory != null && !Directory.Exists(stagedDirectory))

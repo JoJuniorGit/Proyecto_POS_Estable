@@ -93,6 +93,11 @@ public class PettyCashController : ControllerBase
             return idempotency.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(idempotency.Key))
+        {
+            request.IdempotencyKey = idempotency.Key;
+        }
+
         // El usuario autenticado prevalece como ejecutor del gasto (la firma no es delegable por
         // el cuerpo de la petición; mismo contrato del cierre de venta y del abono CxC).
         int? actingUserId = GetActorUserId();
@@ -378,7 +383,8 @@ public class PettyCashController : ControllerBase
                         actingUserId,
                         actingRole,
                         consume.AuthorizedByUserId,
-                        cancellationToken);
+                        cancellationToken,
+                        consume.RequestId);
 
                     await _idempotencyResolver.RegisterSuccessAsync(
                         idempotency,
@@ -442,7 +448,8 @@ public class PettyCashController : ControllerBase
         Currency = (PettyCashCurrency)signal.Currency,
         AmountBsS = signal.AmountBsS,
         AmountUsd = signal.AmountUsd,
-        Category = (PettyCashCategory)signal.Category
+        Category = (PettyCashCategory)signal.Category,
+        IsCancellation = signal.IsCancellation
     };
 
     /// <summary>
@@ -461,7 +468,8 @@ public class PettyCashController : ControllerBase
                 ["currency"] = signal.Currency,
                 ["amountBss"] = signal.AmountBsS,
                 ["amountUsd"] = signal.AmountUsd,
-                ["category"] = signal.Category
+                ["category"] = signal.Category,
+                ["isCancellation"] = signal.IsCancellation
             }
         };
 

@@ -170,13 +170,21 @@ public partial class SalesController : ControllerBase
             return this.ApiForbidden("Acceso denegado: no tiene permisos para modificar esta venta.");
         }
 
+        string requestPath = $"/api/sales/{id}/items";
+        string bodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
+        var preResolved = await _idempotencyResolver.ResolveIfPresentAsync(this, requestPath, bodyJson);
+        if (preResolved.ShouldStop)
+        {
+            return preResolved.BlockingResult!;
+        }
+
         bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
         bool hasCustomPrice = request.CustomUnitPriceUsd.HasValue || request.CustomUnitPriceLocal.HasValue;
 
         // 8.150 (T5, design D5): el precio manual de un usuario no elevado exige un token
-        // efimero single-use. El gate corre ANTES de la idempotencia para todos los rechazos:
-        // sin token, token invalido/reusado/expirado o contexto distinto no hay mutacion ni
-        // efecto de idempotencia. Un token ausente y sin precio custom se ignora.
+        // efimero single-use. Si ya existe replay idempotente HIT se devolvió arriba sin
+        // quemar un token nuevo; en MISS, sin token o token inválido, rechaza con 403 sin
+        // persistir idempotencia.
         if (hasCustomPrice && !isAuthorized)
         {
             string? authorizationToken = Request.Headers.TryGetValue(AuthorizationTokenHeader, out var headerValues)
@@ -207,9 +215,7 @@ public partial class SalesController : ControllerBase
                 // D5: con el token ya consumido, un reintento con la misma clave debe replicar
                 // la respuesta almacenada (HIT) en vez de fallar; un MISS devuelve el 403 sin
                 // ejecutar. La idempotencia se resuelve una sola vez por peticion.
-                string replayPath = $"/api/sales/{id}/items";
-                string replayBodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
-                var replay = await _idempotencyResolver.ResolveAsync(this, replayPath, replayBodyJson);
+                var replay = await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
                 if (replay.ShouldStop) return replay.BlockingResult!;
 
                 return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
@@ -221,9 +227,9 @@ public partial class SalesController : ControllerBase
         }
 
         // 8.149 (SRE-02): clave obligatoria + replay/422 antes de tocar la venta.
-        string requestPath = $"/api/sales/{id}/items";
-        string bodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
-        var resolved = await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
+        var resolved = !string.IsNullOrWhiteSpace(preResolved.Key)
+            ? preResolved
+            : await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
         if (resolved.ShouldStop) return resolved.BlockingResult!;
 
         try

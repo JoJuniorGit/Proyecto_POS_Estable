@@ -429,7 +429,7 @@ public class ProtectedActionAuthorizationTests
             inventory.Setup(service => service.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<int> productIds, CancellationToken _) => productIds.Select(CreateProductInfo).ToArray());
             inventory.Setup(service => service.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(0m);
+                .ReturnsAsync(ExchangeRate);
 
             var mediator = new Mock<IMediator>();
             var cashDrawerService = new CashDrawerService(db);

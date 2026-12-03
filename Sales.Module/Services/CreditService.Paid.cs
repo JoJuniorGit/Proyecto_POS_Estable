@@ -141,12 +141,19 @@ public partial class CreditService
             .ThenBy(allocation => allocation.Id)
             .ToListAsync(cancellationToken);
 
-        var paymentAllocationCounts = await _context.CreditPaymentAllocations
-            .AsNoTracking()
-            .Where(allocation => allocation.ReceivableId == obligationId)
-            .GroupBy(allocation => allocation.ReceivablePaymentId)
-            .Select(group => new { PaymentId = group.Key, Count = group.Count() })
-            .ToDictionaryAsync(entry => entry.PaymentId, entry => entry.Count, cancellationToken);
+        var paymentIds = allocations
+            .Select(allocation => allocation.ReceivablePaymentId)
+            .Distinct()
+            .ToList();
+
+        var paymentAllocationCounts = paymentIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await _context.CreditPaymentAllocations
+                .AsNoTracking()
+                .Where(allocation => paymentIds.Contains(allocation.ReceivablePaymentId))
+                .GroupBy(allocation => allocation.ReceivablePaymentId)
+                .Select(group => new { PaymentId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(entry => entry.PaymentId, entry => entry.Count, cancellationToken);
 
         decimal runningBalance = Math.Round(receivable.OriginalUSD, 4, MidpointRounding.AwayFromZero);
         var timeline = new List<ObligationPaymentTimelineItemDto>(allocations.Count);

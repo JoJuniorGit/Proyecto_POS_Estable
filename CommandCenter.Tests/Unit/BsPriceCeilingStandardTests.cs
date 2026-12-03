@@ -66,6 +66,7 @@ public class BsPriceCeilingStandardTests
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(842.21m);
         var mediatorMock = new Mock<MediatR.IMediator>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<Core.Interfaces.ISystemSettingsService>();

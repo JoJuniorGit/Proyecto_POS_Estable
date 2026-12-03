@@ -1,4 +1,6 @@
+using Core.Entities;
 using Core.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Sales.Module.DTOs;
 using Sales.Module.Receipts;
 
@@ -117,13 +119,16 @@ public partial class DailyClosureService
         return sb.ToString();
     }
 
-    public async Task WriteClosedClosureReceiptsAsync(DailyClosureResponseDto closure, CancellationToken cancellationToken = default)
+    public async Task WriteClosedClosureReceiptsAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(closure);
 
         try
         {
-            bool isBlind = closure.UserId?.Contains("Cajero", StringComparison.OrdinalIgnoreCase) == true;
+            bool isBlind = await ResolveIsBlindReceiptAsync(closure, closingUserRole, cancellationToken);
 
             // 8.143: los comprobantes de cierre honran el ajuste CurrencyFormat; best-effort con default Venezuelan.
             var format = MoneyDisplayFormat.Venezuelan;
@@ -210,6 +215,33 @@ public partial class DailyClosureService
             Core.Logging.AppLogger.LogWarn($"[DailyClosureReceipts] No se pudo leer el perfil monetario ({ex.Message}); se usa Bs.S en los rótulos del cierre.");
             return ReceiptCurrencyFormatter.LegacyLocalCode;
         }
+    }
+
+    private async Task<bool> ResolveIsBlindReceiptAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole,
+        CancellationToken cancellationToken)
+    {
+        if (closingUserRole.HasValue)
+        {
+            return closingUserRole.Value is not (UserRole.Admin or UserRole.Manager);
+        }
+
+        if (int.TryParse(closure.UserId, out int numericUserId))
+        {
+            UserRole? dbRole = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Id == numericUserId)
+                .Select(u => (UserRole?)u.Role)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (dbRole.HasValue)
+            {
+                return dbRole.Value is not (UserRole.Admin or UserRole.Manager);
+            }
+        }
+
+        return closure.UserId?.Contains("Cajero", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static async Task TryWriteFileWithRetryAsync(string path, byte[] bytes, CancellationToken cancellationToken)

@@ -43,6 +43,7 @@ public class SaleFlowIntegrationTests
         var productInfo2 = product2.ToSaleProductInfo();
 
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(101)).ReturnsAsync(productInfo1);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(102)).ReturnsAsync(productInfo2);
         inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { productInfo1, productInfo2 });

@@ -474,7 +474,9 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking();
+        var receivablePaymentSource = _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => !payment.IsVoided);
         if (hasPaymentMethodFilter)
         {
             receivablePaymentSource = receivablePaymentSource.Where(payment =>

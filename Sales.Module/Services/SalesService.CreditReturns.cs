@@ -344,6 +344,23 @@ public partial class SalesService
                     .Select(group => new { SaleItemId = group.Key, Quantity = group.Sum(item => item.Quantity) })
                     .ToDictionaryAsync(entry => entry.SaleItemId, entry => entry.Quantity, cancellationToken);
 
+                // Simetría cruzada con Fase 2 (SalesReturnService.cs): descontar también las cantidades
+                // ya devueltas por el motor unificado para evitar doble devolución sobre la misma venta.
+                var phase2Returned = await _context.SalesReturnItems
+                    .AsNoTracking()
+                    .Where(item => itemIds.Contains(item.OriginalOrderItemId) && item.SalesReturn.OriginalOrderId == saleId)
+                    .GroupBy(item => item.OriginalOrderItemId)
+                    .Select(group => new
+                    {
+                        SaleItemId = group.Key,
+                        Quantity = group.Sum(item => item.GoodConditionQty + item.DamagedMermaQty + item.CustodyReleasedQty)
+                    })
+                    .ToDictionaryAsync(entry => entry.SaleItemId, entry => entry.Quantity, cancellationToken);
+                foreach (var entry in phase2Returned)
+                {
+                    cumulativeReturned[entry.Key] = cumulativeReturned.GetValueOrDefault(entry.Key) + entry.Value;
+                }
+
                 decimal returnedUsd = 0m;
                 var returnItems = new List<CreditReturnItem>();
                 foreach (var (saleItem, quantity) in requestedLines)
@@ -369,19 +386,68 @@ public partial class SalesService
                 }
 
                 decimal balanceBefore = receivable.BalanceUSD;
-                bool hasPayments = await _context.CreditPaymentAllocations
+                decimal nonVoidedCreditPaymentsUsd = await _context.CreditPaymentAllocations
                     .AsNoTracking()
-                    .AnyAsync(allocation => allocation.ReceivableId == receivable.Id, cancellationToken);
-                // El pago inicial de una venta mixta también es dinero recibido: habilita el
-                // reembolso del overpago y conserva la factura (su ingreso sigue contando en Z).
-                bool hasSalePayments = sale.Payments.Count > 0;
+                    .Where(allocation => allocation.ReceivableId == receivable.Id
+                                      && !allocation.ReceivablePayment.IsVoided)
+                    .SumAsync(allocation => (decimal?)allocation.AmountUSD, cancellationToken) ?? 0m;
+                bool hasPayments = nonVoidedCreditPaymentsUsd > CreditService.BalanceToleranceUsd;
+
+                // El pago inicial neto de una venta mixta también es dinero recibido (se descuenta cualquier
+                // vuelto físico entregado al cerrar y se excluyen tramos ligados a devoluciones).
+                decimal initialSaleChangeUsd = await _context.CashTransactions
+                    .AsNoTracking()
+                    .Where(tx => tx.SaleId == sale.Id
+                              && tx.Source == CashTransactionSource.SalePayment
+                              && tx.Type == CashTransactionType.Expense)
+                    .SumAsync(tx => (decimal?)tx.AmountUsd, cancellationToken) ?? 0m;
+                decimal initialSalePaidUsd = Math.Max(0m, Math.Round(
+                    sale.Payments.Where(p => p.SalesReturnId == null).Sum(p => p.Amount) - initialSaleChangeUsd,
+                    4, MidpointRounding.AwayFromZero));
+                bool hasSalePayments = initialSalePaidUsd > CreditService.BalanceToleranceUsd;
                 bool hasReceivedMoney = hasPayments || hasSalePayments;
 
-                // Overpago: excedente del valor devuelto sobre el saldo pendiente. Sin dinero
-                // recibido el exceso solo puede ser polvo decimal (≤ 0.005 USD) y se absorbe sin
-                // salida de caja (F1 no abre modelo de saldo a favor).
+                // Tope real de reembolso en efectivo: jamás superar lo efectivamente cobrado
+                // (abonos CxC no anulados + abono inicial neto) menos reembolsos y créditos ya emitidos.
+                decimal priorCreditRefundedUsd = await _context.CreditReturns
+                    .AsNoTracking()
+                    .Where(cr => cr.SaleId == sale.Id)
+                    .SumAsync(cr => (decimal?)cr.RefundedUSD, cancellationToken) ?? 0m;
+
+                var phase2Returns = await _context.SalesReturns
+                    .AsNoTracking()
+                    .Where(sr => sr.OriginalOrderId == sale.Id)
+                    .Select(sr => new { sr.CreditNoteGeneratedBsS, sr.ExchangeAppliedBsS, sr.OriginalExchangeRate })
+                    .ToListAsync(cancellationToken);
+                decimal priorPhase2CreditsUsd = 0m;
+                foreach (var sr in phase2Returns)
+                {
+                    decimal emittedBsS = sr.CreditNoteGeneratedBsS + sr.ExchangeAppliedBsS;
+                    if (emittedBsS > 0m)
+                    {
+                        decimal srRate = sr.OriginalExchangeRate > 0m
+                            ? sr.OriginalExchangeRate
+                            : (sale.AppliedRate > 0m ? sale.AppliedRate : 1m);
+                        priorPhase2CreditsUsd = Math.Round(
+                            priorPhase2CreditsUsd + PricingCalculator.ToUSD(emittedBsS, srRate, 4),
+                            4, MidpointRounding.AwayFromZero);
+                    }
+                }
+
+                decimal totalReceivedUsd = Math.Round(nonVoidedCreditPaymentsUsd + initialSalePaidUsd, 4, MidpointRounding.AwayFromZero);
+                decimal netRefundablePaidUsd = Math.Max(0m, Math.Round(
+                    totalReceivedUsd - priorCreditRefundedUsd - priorPhase2CreditsUsd,
+                    4, MidpointRounding.AwayFromZero));
+
+                // Overpago: excedente del valor devuelto sobre el saldo pendiente, acotado al neto cobrado.
                 decimal rawOverpayUsd = Math.Round(returnedUsd - balanceBefore, 4, MidpointRounding.AwayFromZero);
-                decimal overpayUsd = rawOverpayUsd > CreditService.BalanceToleranceUsd && hasReceivedMoney ? rawOverpayUsd : 0m;
+                decimal overpayUsd = rawOverpayUsd > CreditService.BalanceToleranceUsd && hasReceivedMoney
+                    ? Math.Min(rawOverpayUsd, netRefundablePaidUsd)
+                    : 0m;
+                if (overpayUsd <= CreditService.BalanceToleranceUsd)
+                {
+                    overpayUsd = 0m;
+                }
 
                 decimal newBalance = Math.Round(balanceBefore - returnedUsd, 4, MidpointRounding.AwayFromZero);
                 if (newBalance <= CreditService.BalanceToleranceUsd)
@@ -402,7 +468,8 @@ public partial class SalesService
                     // reembolso restituye el valor efectivamente pagado a la tasa de ese pago.
                     var latestAllocation = await _context.ReceivablePayments
                         .AsNoTracking()
-                        .Where(payment => payment.Allocations.Any(allocation => allocation.ReceivableId == receivable.Id))
+                        .Where(payment => !payment.IsVoided
+                                       && payment.Allocations.Any(allocation => allocation.ReceivableId == receivable.Id))
                         .OrderByDescending(payment => payment.ReceivedAtUtc)
                         .ThenByDescending(payment => payment.Id)
                         .Select(payment => new { payment.PaymentRate, payment.PaymentMethodId })
@@ -546,9 +613,12 @@ public partial class SalesService
                     }
                 }
 
+                Core.Logging.AppLogger.LogSecurityAudit(
+                    $"[LEGACY_CREDIT_RETURN] SaleId={sale.Id}, CreditReturnId={creditReturn.Id}, ActorUserId={actingUserId}, ReturnedUsd={returnedUsd}, RefundedUsd={refundedUsd}, RefundedBsS={refundedBsS}, Reason={creditReturn.Reason}");
+
                 _logger?.LogInformation(
-                    "[SalesService] Devolución CxC venta #{SaleId}: ${ReturnedUsd} devueltos, saldo ${Balance} ({Status}) y reembolso ${RefundedUsd} ({RefundedLocal} local a tasa {RefundRate}).",
-                    sale.Id, returnedUsd, newBalance, receivable.Status, refundedUsd, refundedBsS, refundRate);
+                    "[SalesService] Devolución CxC legacy venta #{SaleId} por Usuario #{ActorUserId} (Motivo: {Reason}): ${ReturnedUsd} devueltos, saldo ${Balance} ({Status}) y reembolso ${RefundedUsd} ({RefundedLocal} local a tasa {RefundRate}).",
+                    sale.Id, actingUserId, creditReturn.Reason, returnedUsd, newBalance, receivable.Status, refundedUsd, refundedBsS, refundRate);
 
                 return MapCreditReturnResult(creditReturn, sale, receivable, isReplay: false);
             }
@@ -715,7 +785,12 @@ public partial class SalesService
             throw new ArgumentException("La devolución debe incluir al menos un ítem de la venta.");
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Reason) && request.Reason.Trim().Length > 500)
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ArgumentException("El motivo de la devolución es obligatorio.");
+        }
+
+        if (request.Reason.Trim().Length > 500)
         {
             throw new ArgumentException("El motivo de la devolución excede la longitud máxima permitida (500 caracteres).");
         }

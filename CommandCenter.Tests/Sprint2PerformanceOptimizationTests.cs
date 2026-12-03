@@ -76,6 +76,7 @@ public class Sprint2PerformanceOptimizationTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<MediatR.IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -140,6 +141,7 @@ public class Sprint2PerformanceOptimizationTests
         var mockSettings = new Mock<ISystemSettingsService>();
 
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync()).ReturnsAsync(50m);
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
 
         var salesService = new SalesService(context, mockInventory.Object, mockMediator.Object, mockCashDrawer.Object, mockSettings.Object);
 

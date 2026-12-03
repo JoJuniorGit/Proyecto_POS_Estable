@@ -64,6 +64,8 @@ public sealed class RequestAuthorizationContract : IValidatableObject
 
     public Sales.Module.Entities.PettyCashCategory? PettyCashCategory { get; set; }
 
+    public bool? PettyCashIsCancellation { get; set; }
+
     // Contexto CustomerAdvanceRefund (Fase 1): devolución en efectivo exclusiva de Admin.
     [StringLength(10)]
     public string? CustomerCreditCurrency { get; set; }
@@ -74,6 +76,8 @@ public sealed class RequestAuthorizationContract : IValidatableObject
     public int? ReturnResolutionType { get; set; }
 
     public decimal? ReturnTotalBsS { get; set; }
+
+    public List<SalesReturnExchangeCustomPriceContract>? ExchangeCustomPrices { get; set; }
 
     [StringLength(100)]
     public string? Terminal { get; set; }
@@ -232,6 +236,21 @@ public sealed class RequestAuthorizationContract : IValidatableObject
             "La acción de autorización no está registrada.",
             new[] { nameof(ActionType) });
     }
+}
+
+/// <summary>
+/// Precios manuales propuestos en un Cambio por Mercancía (ligados al hash de SalesReturn).
+/// </summary>
+public sealed class SalesReturnExchangeCustomPriceContract
+{
+    [Range(1, int.MaxValue)]
+    public int ProductId { get; set; }
+
+    public decimal Quantity { get; set; }
+
+    public decimal? CustomUnitPriceUsd { get; set; }
+
+    public decimal? CustomUnitPriceLocal { get; set; }
 }
 
 /// <summary>

@@ -23,6 +23,7 @@ public partial class SalesReturnService
         int actorUserId,
         int? authorizedByUserId = null,
         ClaimExecutionContext? claimContext = null,
+        bool isPriceOverrideAuthorized = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -465,6 +466,7 @@ public partial class SalesReturnService
                         profile,
                         actorUserId,
                         authorizedByUserId ?? actorUserId,
+                        isPriceOverrideAuthorized,
                         cancellationToken);
 
                     exchangeOrder = exchangeOutcome.ExchangeSale;

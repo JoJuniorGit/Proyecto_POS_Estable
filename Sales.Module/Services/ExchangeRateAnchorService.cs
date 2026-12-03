@@ -37,12 +37,10 @@ public sealed record ExchangeRateAnchorResult(
 /// </summary>
 public sealed class ExchangeRateAnchorService
 {
-    private const decimal DefaultTolerancePct = 0.10m;
     private const string UsdCode = "USD";
     private const string VesCode = "VES";
 
     private readonly IInventoryService? _inventoryService;
-    private readonly ISystemSettingsService? _settingsService;
     private readonly ILogger? _logger;
     // 8.211-T3c3b1 (S4): optional profile lookup so Single mode can resolve identity before
     // any validation or BCV query. Null preserves the historical Dual behavior.
@@ -59,7 +57,7 @@ public sealed class ExchangeRateAnchorService
         ICurrencyRateService? currencyRateService = null)
     {
         _inventoryService = inventoryService;
-        _settingsService = settingsService;
+        _ = settingsService;
         _logger = logger;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
@@ -137,7 +135,7 @@ public sealed class ExchangeRateAnchorService
                     $"La tasa manual configurada para el par {UsdCode}/{dualSecondary} no es válida.");
             }
 
-            return await EvaluateAgainstOfficialRateAsync(
+            return EvaluateAgainstOfficialRate(
                 manualClientRate,
                 manualOfficialRate,
                 quote.Source,
@@ -151,8 +149,9 @@ public sealed class ExchangeRateAnchorService
 
         if (_inventoryService == null)
         {
-            LogWarning("[A5-AUDIT] Servicio de inventario/BCV no disponible en {Context} #{Ref}. Se usa la tasa recibida: {Rate}", contextLabel, referenceId, clientRate);
-            return NoOfficialRate(clientRate);
+            LogWarning("[A5-AUDIT] Servicio de inventario/BCV no disponible en {Context} #{Ref}. Fail-closed: operación abortada.", contextLabel, referenceId);
+            throw new InvalidOperationException(
+                $"No hay servicio de tasa BCV configurado para {contextLabel} #{referenceId}.");
         }
 
         decimal officialRate;
@@ -160,20 +159,26 @@ public sealed class ExchangeRateAnchorService
         {
             officialRate = await _inventoryService.GetTodayExchangeRateAsync(cancellationToken);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            // 8.5-A5: SIN catch-swallow. Se audita el fallo y se continúa con fail-open ordenado.
-            LogError(ex, "[A5-AUDIT] Error obteniendo la tasa BCV del día en {Context} #{Ref}. Fail-open: se usa la tasa recibida {Rate}.", contextLabel, referenceId, clientRate);
-            return NoOfficialRate(clientRate);
+            LogError(ex, "[A5-AUDIT] Error obteniendo la tasa BCV del día en {Context} #{Ref}. Fail-closed: operación abortada.", contextLabel, referenceId);
+            throw new InvalidOperationException(
+                $"No se pudo obtener la tasa BCV oficial del día para {contextLabel} #{referenceId}. Reintente cuando el servicio esté disponible.",
+                ex);
         }
 
         if (officialRate <= 0m)
         {
-            LogWarning("[A5-AUDIT] Sin tasa BCV del día registrada en {Context} #{Ref}. Fail-open: se usa la tasa recibida {Rate}.", contextLabel, referenceId, clientRate);
-            return NoOfficialRate(clientRate);
+            LogWarning("[A5-AUDIT] Sin tasa BCV del día registrada en {Context} #{Ref}. Fail-closed: operación abortada.", contextLabel, referenceId);
+            throw new InvalidOperationException(
+                $"No existe una tasa BCV oficial vigente para {contextLabel} #{referenceId}. Configure o sincronice la tasa del día antes de operar.");
         }
 
-        return await EvaluateAgainstOfficialRateAsync(
+        return EvaluateAgainstOfficialRate(
             clientRate,
             officialRate,
             CurrencyRateSource.Bcv,
@@ -183,11 +188,11 @@ public sealed class ExchangeRateAnchorService
     }
 
     /// <summary>
-    /// 8.211-T3c3c1 (S4): single tolerance/rejection kernel shared by the BCV and manual pair
-    /// paths. Thresholds and observable outcomes are the historical ones: ±100% rejects and a
-    /// deviation above the configured tolerance anchors to the official rate.
+    /// Endurecimiento Lote 4: cuando existe tasa oficial vigente (&gt; 0), todo desvío &lt; ±100%
+    /// se ancla estrictamente a <paramref name="officialRate"/> para impedir descuentos silenciosos
+    /// (p. ej. 9.99% debajo de BCV); desvíos &gt;= ±100% se rechazan como manipulación.
     /// </summary>
-    private async Task<ExchangeRateAnchorResult> EvaluateAgainstOfficialRateAsync(
+    private ExchangeRateAnchorResult EvaluateAgainstOfficialRate(
         decimal clientRate,
         decimal officialRate,
         CurrencyRateSource rateSource,
@@ -200,41 +205,20 @@ public sealed class ExchangeRateAnchorService
         if (deviationPct >= 1.0m)
         {
             LogWarning("[A5-AUDIT] Tasa rechazada por posible manipulación. {Context} #{Ref}, TasaRecibida={Received}, TasaOficial={Official}, Desvío={Deviation:P2}", contextLabel, referenceId, clientRate, officialRate, deviationPct);
-            return new ExchangeRateAnchorResult(clientRate, clientRate, officialRate, deviationPct, DefaultTolerancePct, ExchangeRateAnchorOutcome.Rejected, rateSource);
+            return new ExchangeRateAnchorResult(clientRate, clientRate, officialRate, deviationPct, 0m, ExchangeRateAnchorOutcome.Rejected, rateSource);
         }
 
-        decimal tolerancePct = DefaultTolerancePct;
-        if (_settingsService != null)
+        if (clientRate != officialRate)
         {
-            try
-            {
-                var toleranceSetting = await _settingsService.GetSettingAsync("RateDeviationTolerancePct");
-                if (decimal.TryParse(toleranceSetting, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
-                    && parsed > 0m && parsed < 1.0m)
-                {
-                    tolerancePct = parsed;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogWarning("[A5-AUDIT] No se pudo leer la tolerancia configurada en {Context} #{Ref}; se usa el default {Tolerance:P2}. Error: {Error}", contextLabel, referenceId, DefaultTolerancePct, ex.Message);
-            }
+            LogWarning("[A5-AUDIT] Desvío de tasa ({Deviation:P2}) en {Context} #{Ref}. Se ANCLA estrictamente a la tasa {SourceLabel} del día: {Received} -> {Official}", deviationPct, contextLabel, referenceId, officialLabel, clientRate, officialRate);
+            return new ExchangeRateAnchorResult(officialRate, clientRate, officialRate, deviationPct, 0m, ExchangeRateAnchorOutcome.Anchored, rateSource);
         }
 
-        if (deviationPct > tolerancePct)
-        {
-            LogWarning("[A5-AUDIT] Desvío de tasa significativo ({Deviation:P2} > {Tolerance:P2}) en {Context} #{Ref}. Se ANCLA a la tasa {SourceLabel} del día: {Received} -> {Official}", deviationPct, tolerancePct, contextLabel, referenceId, officialLabel, clientRate, officialRate);
-            return new ExchangeRateAnchorResult(officialRate, clientRate, officialRate, deviationPct, tolerancePct, ExchangeRateAnchorOutcome.Anchored, rateSource);
-        }
-
-        return new ExchangeRateAnchorResult(clientRate, clientRate, officialRate, deviationPct, tolerancePct, ExchangeRateAnchorOutcome.Accepted, rateSource);
+        return new ExchangeRateAnchorResult(officialRate, clientRate, officialRate, 0m, 0m, ExchangeRateAnchorOutcome.Accepted, rateSource);
     }
 
     private static ExchangeRateAnchorResult Identity(decimal clientRate)
         => new(1m, clientRate, 0m, 0m, 0m, ExchangeRateAnchorOutcome.Identity, CurrencyRateSource.Identity);
-
-    private static ExchangeRateAnchorResult NoOfficialRate(decimal clientRate)
-        => new(clientRate, clientRate, 0m, 0m, DefaultTolerancePct, ExchangeRateAnchorOutcome.NoOfficialRate);
 
     private void LogWarning(string message, params object?[] args)
     {

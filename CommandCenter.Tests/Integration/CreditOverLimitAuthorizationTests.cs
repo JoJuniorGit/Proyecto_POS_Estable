@@ -777,6 +777,9 @@ public class CreditOverLimitAuthorizationTests
     private static SalesService CreateSalesHarness(SalesDbContext context)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory
+            .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
@@ -796,7 +799,7 @@ public class CreditOverLimitAuthorizationTests
         var inventory = new Mock<IInventoryService>();
         inventory
             .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0m);
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))

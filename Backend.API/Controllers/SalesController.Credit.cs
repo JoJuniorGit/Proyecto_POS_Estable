@@ -72,6 +72,11 @@ public partial class SalesController
             return resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         try
         {
             return await CompleteCreditSaleCoreAsync(id, request, creditOverLimitAuthorized: false, resolved, requestPath, cancellationToken);
@@ -263,6 +268,11 @@ public partial class SalesController
             return (ActionResult<CreditPaymentResultDto>)resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         try
         {
             var claimContext = ResolveClaimExecutionContext(actingUserId);
@@ -450,7 +460,7 @@ public partial class SalesController
     /// movimientos.
     /// </summary>
     [RequireSecurityStampValidation]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager")]
     [HttpPost("{id}/credit-return")]
     [ProducesResponseType(typeof(CreditReturnResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -462,6 +472,14 @@ public partial class SalesController
         [FromBody] CreditReturnRequest request,
         CancellationToken cancellationToken = default)
     {
+        bool isElevated = User?.IsInRole("Admin") == true
+            || User?.IsInRole("Manager") == true
+            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+        if (!isElevated)
+        {
+            return this.ApiForbidden("Acceso denegado: solo un Administrador o Supervisor puede registrar devoluciones sobre ventas a crédito.");
+        }
+
         if (request == null)
         {
             return this.ApiBadRequest("La solicitud de la devolución es requerida.");

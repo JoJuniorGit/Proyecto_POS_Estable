@@ -45,16 +45,11 @@ public class PairingController : ControllerBase
                        || remoteIp.ToString() == "127.0.0.1" 
                        || remoteIp.ToString() == "::1");
 
-        // Si hay cabeceras de proxy, usamos LocalIpAddress o Request.Host como validación adicional si es necesario, 
-        // pero principalmente revocamos isLocal si detectamos spoofing.
+        // Si hay cabeceras de proxy, revocamos isLocal incondicionalmente (aun si LocalIpAddress
+        // es loopback), impidiendo bypass de autenticación detrás de reverse proxy.
         if (isLocal && (Request.Headers.ContainsKey("X-Forwarded-For") || Request.Headers.ContainsKey("X-Forwarded-Host")))
         {
-            // Validar de forma más estricta con LocalIpAddress
-            var localIp = HttpContext.Connection.LocalIpAddress;
-            if (localIp == null || (!IPAddress.IsLoopback(localIp) && localIp.ToString() != "127.0.0.1" && localIp.ToString() != "::1"))
-            {
-                isLocal = false;
-            }
+            isLocal = false;
         }
 
         // 2. Si no es local, verificar que el usuario esté autenticado con rol elevado (Admin/Manager).

@@ -57,7 +57,7 @@ public class CheckoutPreviewRateAnchorTests
 
         var rate = await service.ResolveCheckoutRateAsync(SaleId, 52m);
 
-        Assert.Equal(52m, rate);
+        Assert.Equal(OfficialRate, rate);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public class CheckoutPreviewRateAnchorTests
 
         var rate = await service.ResolveCheckoutRateAsync(SaleId, 52.001m);
 
-        Assert.Equal(52.01m, rate);
+        Assert.Equal(OfficialRate, rate);
     }
 
     [Fact]
@@ -100,18 +100,17 @@ public class CheckoutPreviewRateAnchorTests
     }
 
     [Fact]
-    public async Task ResolveCheckoutRateAsync_WhenBcvRateIsZero_FailsOpenWithClientRate()
+    public async Task ResolveCheckoutRateAsync_WhenBcvRateIsZero_FailsClosed()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var service = CreateService(context, CreateInventoryMock(0m).Object, CreateSettingsMock().Object);
 
-        var rate = await service.ResolveCheckoutRateAsync(SaleId, 77m);
-
-        Assert.Equal(77m, rate);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ResolveCheckoutRateAsync(SaleId, 77m));
     }
 
     [Fact]
-    public async Task ResolveCheckoutRateAsync_WhenBcvLookupThrows_FailsOpenWithRoundedClientRate()
+    public async Task ResolveCheckoutRateAsync_WhenBcvLookupThrows_FailsClosed()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventory = new Mock<IInventoryService>();
@@ -119,9 +118,8 @@ public class CheckoutPreviewRateAnchorTests
             .ThrowsAsync(new HttpRequestException("BCV no disponible"));
         var service = CreateService(context, inventory.Object, CreateSettingsMock().Object);
 
-        var rate = await service.ResolveCheckoutRateAsync(SaleId, 36.502175m);
-
-        Assert.Equal(36.51m, rate);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ResolveCheckoutRateAsync(SaleId, 36.502175m));
     }
 
     [Fact]

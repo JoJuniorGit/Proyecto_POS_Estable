@@ -28,6 +28,8 @@ public partial class OnHoldSalesTests
         var defaultCustomer = new Customer { Id = 1, CedulaOrRif = "V-00000000", Name = "Consumidor Final", IsDefault = true };
         context.Customers.Add(defaultCustomer);
 
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
+
         var sale = new Sale { Id = 1, TotalUSD = 100m, AppliedRate = 40m, Status = SaleStatus.OnHold, CustomerId = 1 };
         sale.ClaimedByUserId = TestActorId;
         sale.ClaimAction = SaleClaimAction.Editing;
@@ -230,6 +232,7 @@ public partial class OnHoldSalesTests
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(60m);
         mockInventory.Setup(i => i.GetSaleProductByIdAsync(10)).ReturnsAsync(new SaleProductInfoDto
         {
             Id = 10,
@@ -340,6 +343,7 @@ public partial class OnHoldSalesTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(784.67m);
         var service = new SalesService(context, mockInventory.Object, mockMediator.Object, mockCashDrawer.Object, mockSettings.Object);
 
         var heldSale = await service.HoldSaleAsync(1, new HoldSaleRequestDto

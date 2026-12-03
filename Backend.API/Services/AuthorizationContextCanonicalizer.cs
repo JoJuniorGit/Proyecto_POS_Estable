@@ -94,6 +94,7 @@ public static class AuthorizationContextCanonicalizer
             ",\"amountBsS\":", FormatDecimal(context.AmountBsS),
             ",\"amountUsd\":", FormatDecimal(context.AmountUsd),
             ",\"category\":", ((int)context.Category).ToString(CultureInfo.InvariantCulture),
+            ",\"isCancellation\":", context.IsCancellation ? "true" : "false",
             "}");
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
@@ -181,7 +182,8 @@ public static class AuthorizationContextCanonicalizer
             currency = (int)context.Currency,
             amountBsS = context.AmountBsS,
             amountUsd = context.AmountUsd,
-            category = (int)context.Category
+            category = (int)context.Category,
+            isCancellation = context.IsCancellation
         });
     }
 
@@ -206,14 +208,38 @@ public static class AuthorizationContextCanonicalizer
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var canonicalJson = string.Concat(
-            "{\"saleId\":", context.SaleId.ToString(CultureInfo.InvariantCulture),
-            ",\"resolutionType\":", context.ResolutionType.ToString(CultureInfo.InvariantCulture),
-            ",\"totalReturnedBsS\":", FormatDecimal(context.TotalReturnedBsS),
-            ",\"customerId\":", context.CustomerId?.ToString(CultureInfo.InvariantCulture) ?? "null",
-            "}");
+        var sb = new StringBuilder();
+        sb.Append("{\"saleId\":").Append(context.SaleId.ToString(CultureInfo.InvariantCulture))
+          .Append(",\"resolutionType\":").Append(context.ResolutionType.ToString(CultureInfo.InvariantCulture))
+          .Append(",\"totalReturnedBsS\":").Append(FormatDecimal(context.TotalReturnedBsS))
+          .Append(",\"customerId\":").Append(context.CustomerId?.ToString(CultureInfo.InvariantCulture) ?? "null");
 
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
+        if (context.ExchangeCustomPrices is { Count: > 0 })
+        {
+            sb.Append(",\"exchangeCustomPrices\":[");
+            var ordered = context.ExchangeCustomPrices
+                .OrderBy(i => i.ProductId)
+                .ThenBy(i => i.Quantity)
+                .ThenBy(i => i.CustomUnitPriceUsd)
+                .ThenBy(i => i.CustomUnitPriceLocal)
+                .ToList();
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var item = ordered[i];
+                sb.Append("{\"productId\":").Append(item.ProductId.ToString(CultureInfo.InvariantCulture))
+                  .Append(",\"quantity\":").Append(FormatDecimal(item.Quantity))
+                  .Append(",\"customUnitPriceUsd\":").Append(FormatNullableDecimal(item.CustomUnitPriceUsd))
+                  .Append(",\"customUnitPriceLocal\":").Append(FormatNullableDecimal(item.CustomUnitPriceLocal))
+                  .Append('}');
+            }
+            sb.Append(']');
+        }
+
+        sb.Append('}');
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
     private static string BuildSalesReturnDisplayJson(
@@ -223,6 +249,19 @@ public static class AuthorizationContextCanonicalizer
         var boundedName = customerName is { Length: > MaxCustomerNameLength }
             ? customerName[..MaxCustomerNameLength]
             : customerName;
+
+        if (context.ExchangeCustomPrices is { Count: > 0 })
+        {
+            return JsonSerializer.Serialize(new
+            {
+                saleId = context.SaleId,
+                resolutionType = context.ResolutionType,
+                totalReturnedBsS = context.TotalReturnedBsS,
+                customerId = context.CustomerId,
+                customerName = boundedName,
+                exchangeCustomPrices = context.ExchangeCustomPrices
+            });
+        }
 
         return JsonSerializer.Serialize(new
         {
@@ -280,6 +319,8 @@ public sealed record PettyCashExpenseAuthorizationContext
     public decimal AmountUsd { get; init; }
 
     public Sales.Module.Entities.PettyCashCategory Category { get; init; }
+
+    public bool IsCancellation { get; init; }
 }
 
 public sealed record CustomerAdvanceRefundAuthorizationContext
@@ -291,6 +332,17 @@ public sealed record CustomerAdvanceRefundAuthorizationContext
     public decimal Amount { get; init; }
 }
 
+public sealed record SalesReturnExchangeCustomPriceContext
+{
+    public int ProductId { get; init; }
+
+    public decimal Quantity { get; init; }
+
+    public decimal? CustomUnitPriceUsd { get; init; }
+
+    public decimal? CustomUnitPriceLocal { get; init; }
+}
+
 public sealed record SalesReturnAuthorizationContext
 {
     public int SaleId { get; init; }
@@ -300,6 +352,8 @@ public sealed record SalesReturnAuthorizationContext
     public decimal TotalReturnedBsS { get; init; }
 
     public int? CustomerId { get; init; }
+
+    public IReadOnlyList<SalesReturnExchangeCustomPriceContext>? ExchangeCustomPrices { get; init; }
 }
 
 public sealed record AuthorizationContextPayload(string ContextHash, string ContextJson);

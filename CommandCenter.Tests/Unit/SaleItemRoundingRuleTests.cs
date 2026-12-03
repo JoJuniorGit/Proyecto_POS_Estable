@@ -63,6 +63,7 @@ public class SaleItemRoundingRuleTests
         await context.SaveChangesAsync();
 
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ExchangeRate);
         inventory.Setup(i => i.GetSaleProductByIdAsync(ProductId, It.IsAny<CancellationToken>())).ReturnsAsync(product);
         inventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { product });

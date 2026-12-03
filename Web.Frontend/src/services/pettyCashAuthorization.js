@@ -67,6 +67,7 @@ export function buildPettyCashExpenseAuthorizationContext(authorizationContext, 
     pettyCashAmountBsS: amountBss,
     pettyCashAmountUsd: amountUsd,
     pettyCashCategory: category,
+    ...(authorizationContext.isCancellation === true ? { pettyCashIsCancellation: true } : {}),
     terminal,
   };
 }

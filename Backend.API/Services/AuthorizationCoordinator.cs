@@ -199,7 +199,8 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Currency = request.PettyCashCurrency.Value,
             AmountBsS = request.PettyCashAmountBsS.Value,
             AmountUsd = request.PettyCashAmountUsd.Value,
-            Category = request.PettyCashCategory.Value
+            Category = request.PettyCashCategory.Value,
+            IsCancellation = request.PettyCashIsCancellation ?? false
         };
 
         var payload = AuthorizationContextCanonicalizer.BuildPettyCashExpensePayload(operation);
@@ -294,12 +295,25 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
                 Message: "La solicitud de devolución requiere factura original, resolución y monto mayor a cero.");
         }
 
+        var exchangeCustomPrices = request.ExchangeCustomPrices is { Count: > 0 }
+            ? request.ExchangeCustomPrices
+                .Select(p => new SalesReturnExchangeCustomPriceContext
+                {
+                    ProductId = p.ProductId,
+                    Quantity = p.Quantity,
+                    CustomUnitPriceUsd = p.CustomUnitPriceUsd,
+                    CustomUnitPriceLocal = p.CustomUnitPriceLocal
+                })
+                .ToList()
+            : null;
+
         var operation = new SalesReturnAuthorizationContext
         {
             SaleId = request.SaleId.Value,
             ResolutionType = request.ReturnResolutionType.Value,
             TotalReturnedBsS = Math.Round(request.ReturnTotalBsS.Value, 2, MidpointRounding.AwayFromZero),
-            CustomerId = request.CustomerId
+            CustomerId = request.CustomerId,
+            ExchangeCustomPrices = exchangeCustomPrices
         };
 
         var payload = AuthorizationContextCanonicalizer.BuildSalesReturnPayload(operation, request.CustomerName);

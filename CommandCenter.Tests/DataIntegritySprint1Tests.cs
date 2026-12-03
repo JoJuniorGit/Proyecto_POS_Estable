@@ -102,6 +102,13 @@ public class DataIntegritySprint1Tests
     {
         using var salesDb = GetInMemorySalesDbContext();
         using var invDb = GetInMemoryInventoryDbContext();
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await invDb.SaveChangesAsync();
         var invService = new InventoryService(invDb);
         var cashDrawerService = new CashDrawerService(salesDb);
 
@@ -124,6 +131,13 @@ public class DataIntegritySprint1Tests
     {
         using var salesDb = GetInMemorySalesDbContext();
         using var invDb = GetInMemoryInventoryDbContext();
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await invDb.SaveChangesAsync();
         var invService = new InventoryService(invDb);
         var cashDrawerService = new CashDrawerService(salesDb);
 

@@ -92,18 +92,11 @@ public partial class SalesService
     /// currency is the persisted one (name is only the legacy fallback) canonicalized to ISO.
     /// </summary>
     private static void EnsurePaymentMethodCurrencyMatchesProfile(MonetaryProfileSnapshot profile, PaymentMethod method)
-    {
-        string? methodCurrency = CurrencyCodeNormalizer.NormalizeToIso(ResolvePaymentMethodCurrency(method));
-        bool isDual = string.Equals(profile.MonetaryMode, "Dual", StringComparison.Ordinal);
-        bool isAllowed = string.Equals(methodCurrency, profile.PrimaryCurrencyCode, StringComparison.Ordinal)
-            || (isDual && string.Equals(methodCurrency, profile.SecondaryCurrencyCode, StringComparison.Ordinal));
-
-        if (!isAllowed)
-        {
-            throw new ArgumentException(
-                $"El método de pago '{method.Name}' usa la moneda {methodCurrency}, pero el perfil actual solo admite {profile.PrimaryCurrencyCode}{(isDual ? $" y {profile.SecondaryCurrencyCode}" : string.Empty)}.");
-        }
-    }
+        => PaymentValidationHelper.EnsurePaymentMethodCurrencyMatchesProfile(
+            profile.PrimaryCurrencyCode,
+            profile.SecondaryCurrencyCode,
+            profile.MonetaryMode,
+            method);
 
     /// <summary>
     /// 8.211-T3c3c1 (S4/S5): local cash unit. Single always uses the primary currency; Dual uses
@@ -111,21 +104,10 @@ public partial class SalesService
     /// therefore keeps the historical integer cash rule.
     /// </summary>
     private static bool AllowsFractionalLocalCash(MonetaryProfileSnapshot profile)
-    {
-        if (string.Equals(profile.MonetaryMode, "Single", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (!string.Equals(profile.MonetaryMode, "Dual", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var secondary = CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode);
-        return secondary is not null
-            && !string.Equals(secondary, "VES", StringComparison.Ordinal);
-    }
+        => PaymentValidationHelper.AllowsFractionalLocalCash(
+            profile.PrimaryCurrencyCode,
+            profile.SecondaryCurrencyCode,
+            profile.MonetaryMode);
 
     /// <summary>
     /// 8.211-T3c3c1 (S4): currency of the physical local drawer. Single uses the primary; Dual
@@ -411,7 +393,7 @@ public partial class SalesService
             {
                 _context.ChangeTracker.Clear();
             }
-            var sale = await GetSaleEntityAsync(saleId);
+            var sale = await GetSaleEntityAsync(saleId, asNoTracking: true);
 
             // Idempotency check: if sale is already completed, return existing InvoiceNumber immediately
             if (sale.Status == SaleStatus.Completed && sale.InvoiceNumber.HasValue)
@@ -489,6 +471,11 @@ public partial class SalesService
                             throw new ArgumentException("Para pagar con Saldo a Favor debe seleccionar un cliente registrado.");
                         }
 
+                        if (p.Amount > 0m || p.AmountLocal > 0m)
+                        {
+                            ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
+                        }
+
                         continue;
                     }
 
@@ -530,6 +517,62 @@ public partial class SalesService
                 if (_context.Database.IsNpgsql())
                 {
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 2, saleId }, cancellationToken);
+                }
+
+                // Recarga obligatoria bajo el advisory lock de venta: una lectura previa puede haber
+                // quedado obsoleta por un abono o cierre concurrente (un Insert en SalePayments no cambia Sale.xmin).
+                if (_context.Database.IsRelational())
+                {
+                    _context.ChangeTracker.Clear();
+                    sale = await GetSaleEntityAsync(saleId);
+                }
+
+                sale.Payments ??= new List<SalePayment>();
+                if (sale.Payments.Count > 0)
+                {
+                    var missingExistingMethodIds = sale.Payments
+                        .Where(p => p.PaymentMethodId.HasValue && !paymentMethodsDict.ContainsKey(p.PaymentMethodId.Value))
+                        .Select(p => p.PaymentMethodId!.Value)
+                        .Distinct()
+                        .ToList();
+                    if (missingExistingMethodIds.Count > 0)
+                    {
+                        var extraMethods = await _context.PaymentMethods
+                            .AsNoTracking()
+                            .Where(pm => missingExistingMethodIds.Contains(pm.Id))
+                            .ToDictionaryAsync(pm => pm.Id, cancellationToken);
+                        foreach (var kv in extraMethods)
+                        {
+                            paymentMethodsDict[kv.Key] = kv.Value;
+                        }
+                    }
+                }
+
+                if (sale.Status == SaleStatus.Completed && sale.InvoiceNumber.HasValue)
+                {
+                    if (transaction != null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        if (_inventoryService != null)
+                        {
+                            await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                        }
+                    }
+
+                    _logger?.LogInformation("[SalesService] Idempotency (post-lock): Venta #{SaleId} ya se encontraba completada con Factura N° {InvoiceNumber}. Retornando consecutivo.", saleId, sale.InvoiceNumber.Value);
+                    return sale.InvoiceNumber.Value;
+                }
+
+                EnsureHoldClaimAccess(sale, actingUserId);
+
+                if (allowFinancedRemainder && !sale.CustomerId.HasValue)
+                {
+                    throw new ArgumentException("Para registrar una venta a crédito se requiere seleccionar o crear un cliente registrado (Nombre, Cédula y Teléfono).");
+                }
+
+                if (hasCustomerCreditPayment && !sale.CustomerId.HasValue)
+                {
+                    throw new ArgumentException("Para pagar con Saldo a Favor debe seleccionar un cliente registrado.");
                 }
 
                 // 8.187-T2 (F2a, S2/S4): sección crítica POR CLIENTE del cierre a crédito. El lock
@@ -590,7 +633,69 @@ public partial class SalesService
                 : 0m;
             decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(existingPaidBsS + newPaymentsPaidBsS);
             decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
-            bool isUnderpaidInBothDomains = remainingBalanceUsd > 0.05m && remainingBalanceBsS > 0.05m * exchangeRate;
+            decimal toleranceBsS = 0.05m * exchangeRate;
+            bool isUnderpaidInBothDomains = remainingBalanceUsd > 0.05m && remainingBalanceBsS > toleranceBsS;
+
+            // Segregación estricta de fuentes de pago: Saldo a Favor y métodos no-efectivo jamás
+            // pueden sobre-enterarse ni originar vuelto en efectivo físico.
+            decimal cashPaidBsS = 0m;
+            decimal nonCashCommercialPaidBsS = 0m;
+            decimal walletPaidBsS = 0m;
+            foreach (var existing in sale.Payments)
+                {
+                    decimal existingBsS = existing.AmountBsS > 0m ? existing.AmountBsS : PricingCalculator.ToBsS(existing.Amount, exchangeRate);
+                    if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
+                    {
+                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
+                    }
+                    else if (existing.PaymentMethodId.HasValue
+                             && paymentMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
+                             && existingPm.IsCash)
+                    {
+                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + existingBsS);
+                    }
+                else
+                {
+                    nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + existingBsS);
+                }
+            }
+
+            if (payments != null)
+            {
+                foreach (var payment in payments)
+                {
+                    var (_, resolvedBsS) = ResolveConsistentPaymentAmounts(payment.Amount, payment.AmountLocal, exchangeRate);
+                    if (resolvedBsS <= 0m)
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency))
+                    {
+                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + resolvedBsS);
+                    }
+                    else if (paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm) && pm.IsCash)
+                    {
+                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + resolvedBsS);
+                    }
+                    else
+                    {
+                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + resolvedBsS);
+                    }
+                }
+            }
+
+            decimal targetAmountBsS = sale.TotalBsS;
+            decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
+            if (nonCashAndWalletPaidBsS > targetAmountBsS + toleranceBsS)
+            {
+                if (walletPaidBsS > targetAmountBsS + toleranceBsS)
+                {
+                    throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
+                }
+
+                throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.");
+            }
 
             if (isPendingPickup)
             {
@@ -616,7 +721,8 @@ public partial class SalesService
             {
                 foreach (var payment in payments)
                 {
-                    if (payment.Amount > 0m
+                    if ((payment.Amount > 0m || payment.AmountLocal > 0m)
+                        && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)
                         && paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var cashMethod)
                         && cashMethod.IsCash)
                     {
@@ -639,14 +745,6 @@ public partial class SalesService
             if (payments != null && payments.Any())
             {
                 string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
-
-                decimal commercialPaidBsS = payments
-                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-                    .Sum(p => p.AmountLocal > 0m ? p.AmountLocal : PricingCalculator.ToBsS(p.Amount, exchangeRate));
-                if (hasCustomerCreditPayment && remainingBalanceBsS < -0.05m * exchangeRate && Math.Abs(remainingBalanceBsS) > commercialPaidBsS + 0.05m * exchangeRate)
-                {
-                    throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
-                }
 
                 // Paso 14 (F2-S5): una sola carga de contextos de comision para todo el
                 // multipago; cada linea calcula su snapshot con la matematica compartida del
@@ -785,9 +883,19 @@ public partial class SalesService
             // exacto el efectivo publicado no devuelve el escalón de la política (queda en caja) y un
             // pago por encima devuelve SOLO el exceso contra el efectivo. Con ExactMath (efectivo ==
             // canónico) el resultado coincide con el contrato previo (tolerancia 0.05 USD escalada).
-            if (remainingBalanceBsS < -0.05m * exchangeRate)
+            if (remainingBalanceBsS < -toleranceBsS)
             {
                 decimal changeBsS = Math.Abs(remainingBalanceBsS);
+                if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
+                {
+                    throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
+                }
+
+                if (changeBsS > cashPaidBsS)
+                {
+                    changeBsS = cashPaidBsS;
+                }
+
                 decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
                 if (changeUsd > 100m && changeUsd > sale.TotalUSD)
                 {

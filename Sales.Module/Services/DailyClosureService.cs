@@ -97,8 +97,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         DateTime startUtc,
         DateTime endUtc,
         string localCurrency,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? voidCutoffUtc = null)
     {
+        DateTime effectiveVoidCutoffUtc = voidCutoffUtc ?? endUtc;
+
         // Cobros de venta por la FECHA REAL del pago: incluye apartados (OnHold) y ventas
         // completadas por igual. Filas legadas sin CreatedAt caen a la fecha de la venta para
         // no perder el movimiento de la ventana.
@@ -119,7 +122,10 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .AsNoTracking()
             .Where(payment => payment.PaymentMethodId != null
                 && payment.ReceivedAtUtc >= startUtc
-                && payment.ReceivedAtUtc < endUtc)
+                && payment.ReceivedAtUtc < endUtc
+                && (!payment.IsVoided
+                    || payment.CashTransactionId != null
+                    || (payment.VoidedAtUtc.HasValue && payment.VoidedAtUtc.Value >= effectiveVoidCutoffUtc)))
             .GroupBy(payment => payment.PaymentMethodId!.Value)
             .Select(group => new { PaymentMethodId = group.Key, TotalBsS = group.Sum(payment => payment.AmountBsS) })
             .ToDictionaryAsync(x => x.PaymentMethodId, x => x.TotalBsS, cancellationToken);
@@ -398,20 +404,24 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             activeSessionOpenedAtUtc: null,
             previousClosureDate);
 
-        return await BuildPettyCashSummaryAsync(startUtc, endUtc, cancellationToken);
+        bool endInclusive = closure.ClosureDate < endUtc;
+        var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
+
+        return await BuildPettyCashSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
     }
 
     private async Task<PettyCashSummaryDto> BuildPettyCashSummaryAsync(
         DateTime startUtc,
         DateTime endUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool endInclusive = false)
     {
         // Solo Active: los gastos anulados no forman parte del renglon OPEX (S2/S5).
         var expenses = await _context.PettyCashExpenses
             .AsNoTracking()
             .Where(expense => expense.Status == PettyCashStatus.Active
                 && expense.CreatedAtUtc >= startUtc
-                && expense.CreatedAtUtc < endUtc)
+                && (endInclusive ? expense.CreatedAtUtc <= endUtc : expense.CreatedAtUtc < endUtc))
             .ToListAsync(cancellationToken);
 
         return ShiftReportMapper.MapPettyCashSummary(expenses);
@@ -570,11 +580,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     MidpointRounding.AwayFromZero);
             }
 
+            var voidCutoffUtc = command.ClosureDateUtc < pettyCashWindowEndUtc
+                ? command.ClosureDateUtc
+                : pettyCashWindowEndUtc;
             var expectedTotals = await GetExpectedTotalsForWindowAsync(
                 pettyCashWindowStartUtc,
                 pettyCashWindowEndUtc,
                 localCurrency,
-                cancellationToken);
+                cancellationToken,
+                voidCutoffUtc);
             var expectedById = expectedTotals.ToDictionary(e => e.PaymentMethodId);
 
             ValidateDeclaredMethods(command.Declarations, expectedById);
@@ -664,7 +678,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
 
             // 8.7-B5: los comprobantes se escriben DESPUÉS del commit, fuera de la transacción Serializable.
-            await WriteClosedClosureReceiptsAsync(savedClosure, cancellationToken);
+            await WriteClosedClosureReceiptsAsync(savedClosure, resolvedUser.Role, cancellationToken);
 
             return result;
         }
@@ -685,19 +699,22 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         }
     }
 
-    private async Task<(string UserId, string CashierName, string CashierCedula, string Observation)> ResolveUserDetailsAsync(
+    private async Task<(string UserId, string CashierName, string CashierCedula, string Observation, UserRole? Role)> ResolveUserDetailsAsync(
         string? inputUserId, CancellationToken cancellationToken)
     {
         string userId = inputUserId ?? "Cajero";
         string cashierName = "Cajero Activo";
         string cashierCedula = "V-00000000";
         string observation = "";
+        UserRole? role = inputUserId != null && inputUserId.Contains("Cajero", StringComparison.OrdinalIgnoreCase)
+            ? UserRole.Cashier
+            : null;
 
         if (int.TryParse(userId, out int userIdInt))
         {
             var user = await _context.Users.AsNoTracking()
                 .Where(u => u.Id == userIdInt)
-                .Select(u => new { u.Id, u.Name, u.Cedula, u.Username })
+                .Select(u => new { u.Id, u.Name, u.Cedula, u.Username, u.Role })
                 .FirstOrDefaultAsync(cancellationToken);
             if (user != null)
             {
@@ -705,10 +722,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 cashierCedula = user.Cedula ?? user.Username ?? "V-00000000";
                 userId = user.Id.ToString();
                 observation = cashierCedula;
+                role = user.Role;
             }
         }
 
-        return (userId, cashierName, cashierCedula, observation);
+        return (userId, cashierName, cashierCedula, observation, role);
     }
 
     private async Task<DailyClosureResponseDto> PersistClosureCoreAsync(
@@ -750,23 +768,29 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             activeSessionOpenedAtUtc: null,
             previousClosureDate);
 
-        return await BuildCustomerCreditSummaryAsync(startUtc, endUtc, cancellationToken);
+        bool endInclusive = closure.ClosureDate < endUtc;
+        var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
+
+        return await BuildCustomerCreditSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
     }
 
     private async Task<CustomerCreditClosureSummaryDto?> BuildCustomerCreditSummaryAsync(
         DateTime startUtc,
         DateTime endUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool endInclusive = false)
     {
         var movements = await _context.CustomerCreditMovements
             .AsNoTracking()
-            .Where(m => m.CreatedAtUtc >= startUtc && m.CreatedAtUtc < endUtc)
+            .Where(m => m.CreatedAtUtc >= startUtc
+                && (endInclusive ? m.CreatedAtUtc <= endUtc : m.CreatedAtUtc < endUtc))
             .Select(m => new { m.MovementType, m.Currency, m.AmountSigned })
             .ToListAsync(cancellationToken);
 
         var salesReturns = await _context.SalesReturns
             .AsNoTracking()
-            .Where(r => r.CreatedAtUtc >= startUtc && r.CreatedAtUtc < endUtc)
+            .Where(r => r.CreatedAtUtc >= startUtc
+                && (endInclusive ? r.CreatedAtUtc <= endUtc : r.CreatedAtUtc < endUtc))
             .Select(r => new { r.CreditNoteGeneratedBsS, r.ExchangeAppliedBsS, r.CxcDebtReducedUsd })
             .ToListAsync(cancellationToken);
 

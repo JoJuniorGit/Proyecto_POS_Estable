@@ -206,6 +206,7 @@ export function extractPettyCashAuthorizationContext(error) {
     amountBss: Number.isFinite(amountBss) ? amountBss : 0,
     amountUsd: Number.isFinite(amountUsd) ? amountUsd : 0,
     category: Number.isInteger(Number(raw.category)) ? Number(raw.category) : null,
+    ...(raw.isCancellation === true ? { isCancellation: true } : {}),
   };
 }
 

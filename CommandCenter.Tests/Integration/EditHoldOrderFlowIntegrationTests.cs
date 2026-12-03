@@ -44,6 +44,7 @@ public class EditHoldOrderFlowIntegrationTests
         var productB = new ProductBuilder().WithId(402).WithName("Filtro Aceite").WithCostAndMargin(8.00m, 50.00m).BuildSaleProductInfo();  // $12.00 USD
 
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(401)).ReturnsAsync(productA);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(402)).ReturnsAsync(productB);
         inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { productA, productB });

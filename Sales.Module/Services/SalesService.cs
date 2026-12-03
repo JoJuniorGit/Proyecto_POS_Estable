@@ -343,6 +343,11 @@ public partial class SalesService : ISalesService
 
         sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "AddItem", referenceId: sale.Id);
 
+        if (customUnitPriceLocal.HasValue && !customUnitPriceUsd.HasValue && sale.AppliedRate > 0m)
+        {
+            customUnitPriceUsd = PricingCalculator.ToUSD(customUnitPriceLocal.Value, sale.AppliedRate, 4);
+        }
+
         // 8.185-T2 (S5/S8): regla efectiva (override ?? default global) resuelta UNA vez al agregar
         // y persistida como snapshot de la línea nueva/mergeada. Sin consultas extra de producto.
         var effectiveCashRule = await ResolveEffectiveCashRuleAsync(product);

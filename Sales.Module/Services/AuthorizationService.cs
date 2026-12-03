@@ -1,11 +1,14 @@
 using Core.Entities;
+using Core.Interfaces;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using Sales.Module.Interfaces;
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Sales.Module.Services;
@@ -40,8 +43,13 @@ public class AuthorizationService : IAuthorizationService
     private readonly SalesDbContext _db;
     private readonly TimeSpan _requestTimeout;
     private readonly TimeSpan _tokenTtl;
+    private readonly ISystemSettingsService? _settingsService;
 
-    public AuthorizationService(SalesDbContext db, TimeSpan? requestTimeout = null, TimeSpan? tokenTtl = null)
+    public AuthorizationService(
+        SalesDbContext db,
+        TimeSpan? requestTimeout = null,
+        TimeSpan? tokenTtl = null,
+        ISystemSettingsService? settingsService = null)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -59,6 +67,7 @@ public class AuthorizationService : IAuthorizationService
         }
 
         _db = db;
+        _settingsService = settingsService;
     }
 
     public static bool IsElevatedRole(UserRole role) => role is UserRole.Admin or UserRole.Manager;
@@ -837,7 +846,126 @@ public class AuthorizationService : IAuthorizationService
         }
 
         var requesterRole = await FindUserRoleAsync(request.RequestedByUserId, cancellationToken);
-        return requesterRole == UserRole.Cashier;
+        if (requesterRole != UserRole.Cashier)
+        {
+            return false;
+        }
+
+        // Fail-closed sobre ContextJson: un Manager jamás puede aprobar una anulación de caja chica
+        // ni un monto USD que supere el umbral operativo vigente.
+        if (!TryParsePettyCashContextValues(request.ContextJson, out decimal amountUsd, out bool isCancellation))
+        {
+            return false;
+        }
+
+        if (isCancellation)
+        {
+            return false;
+        }
+
+        decimal thresholdUsd = await ResolvePettyCashThresholdAsync(cancellationToken);
+        return amountUsd <= thresholdUsd;
+    }
+
+    private async Task<decimal> ResolvePettyCashThresholdAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_settingsService is null)
+        {
+            return PettyCashAuthorizationPolicy.DefaultThresholdUsd;
+        }
+
+        try
+        {
+            string? raw = await _settingsService.GetSettingAsync(PettyCashAuthorizationPolicy.ThresholdSettingKey);
+            return PettyCashAuthorizationPolicy.ResolveThresholdUsd(raw);
+        }
+        catch
+        {
+            return PettyCashAuthorizationPolicy.DefaultThresholdUsd;
+        }
+    }
+
+    private static bool TryParsePettyCashContextValues(string? contextJson, out decimal amountUsd, out bool isCancellation)
+    {
+        amountUsd = 0m;
+        isCancellation = false;
+
+        if (string.IsNullOrWhiteSpace(contextJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(contextJson);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (TryGetJsonPropertyIgnoreCase(root, "isCancellation", out var cancelElement))
+            {
+                if (cancelElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return false;
+                }
+
+                isCancellation = cancelElement.GetBoolean();
+            }
+
+            if (!TryGetJsonPropertyIgnoreCase(root, "amountUsd", out var usdElement)
+                || !TryReadDecimal(usdElement, out amountUsd)
+                || amountUsd < 0m)
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetJsonPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.TryGetProperty(name, out value))
+        {
+            return true;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static bool TryReadDecimal(JsonElement element, out decimal value)
+    {
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out value))
+        {
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.String
+            && decimal.TryParse(element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        value = 0m;
+        return false;
     }
 
     /// <summary>

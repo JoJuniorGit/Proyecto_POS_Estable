@@ -401,6 +401,7 @@ public class CreditSaleCheckoutTests
         ICurrencyRateService? currencyRateService = null)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mediator = new Mock<IMediator>();
         var cashDrawer = new Mock<ICashDrawerService>();
         var settings = new Mock<ISystemSettingsService>();

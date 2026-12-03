@@ -150,10 +150,36 @@ public class SalesReturnsController : ControllerBase
             return this.ApiUnauthorized("No se pudo identificar al usuario autenticado.");
         }
 
+        string requestPath = $"/api/sales-returns/sales/{saleId}";
+        if (Request?.Headers != null
+            && string.IsNullOrWhiteSpace(Request.Headers["Idempotency-Key"])
+            && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            Request.Headers["Idempotency-Key"] = request.IdempotencyKey;
+        }
+
+        string bodyJson = actorUserId + "|" + JsonSerializer.Serialize(request);
+        var resolved = await _idempotencyResolver.ResolveIfPresentAsync(
+            this,
+            requestPath,
+            bodyJson,
+            parseNumericBodyAsInvoice: false);
+        if (resolved.ShouldStop)
+        {
+            return (ActionResult<SalesReturnResultDto>)resolved.BlockingResult!;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         int? authorizedByUserId;
+        bool isPriceOverrideAuthorized;
         if (User.IsInRole("Admin") || User.IsInRole("Manager"))
         {
             authorizedByUserId = actorUserId;
+            isPriceOverrideAuthorized = true;
         }
         else
         {
@@ -187,12 +213,14 @@ public class SalesReturnsController : ControllerBase
                 ? (int)SalesReturnResolutionType.CxCDebtReductionOnly
                 : (int)request.ResolutionType;
 
+            var exchangeCustomPrices = ExtractExchangeCustomPrices(request, effectiveResolution);
             var authCtx = new SalesReturnAuthorizationContext
             {
                 SaleId = saleId,
                 ResolutionType = effectiveResolution,
                 TotalReturnedBsS = preview.TotalReturnedBsS,
-                CustomerId = request.ReassignCustomerId ?? preview.EffectiveCustomerId
+                CustomerId = request.ReassignCustomerId ?? preview.EffectiveCustomerId,
+                ExchangeCustomPrices = exchangeCustomPrices.Count > 0 ? exchangeCustomPrices : null
             };
 
             string? token = Request?.Headers != null && Request.Headers.TryGetValue(AuthorizationTokenHeader, out var values)
@@ -210,9 +238,15 @@ public class SalesReturnsController : ControllerBase
                 if (consume.Status == AuthorizationConsumeStatus.Consumed && consume.AuthorizedByUserId.HasValue)
                 {
                     authorizedByUserId = consume.AuthorizedByUserId.Value;
+                    isPriceOverrideAuthorized = true;
                 }
                 else
                 {
+                    if (exchangeCustomPrices.Count > 0)
+                    {
+                        Core.Logging.AppLogger.LogSecurityAudit(
+                            $"[EXCHANGE_CUSTOM_PRICE_DENIED] SaleId={saleId}, ActorUserId={actorUserId}, Outcome={consume.Status}, CustomItems={exchangeCustomPrices.Count}");
+                    }
                     return this.ApiForbidden(
                         "La confirmación de devoluciones por Cajero requiere autorización de un Administrador o Supervisor.",
                         BuildForbiddenExtensions(authCtx));
@@ -220,34 +254,15 @@ public class SalesReturnsController : ControllerBase
             }
             else
             {
+                if (exchangeCustomPrices.Count > 0)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[EXCHANGE_CUSTOM_PRICE_DENIED] SaleId={saleId}, ActorUserId={actorUserId}, Outcome=MissingToken, CustomItems={exchangeCustomPrices.Count}");
+                }
                 return this.ApiForbidden(
                     "La confirmación de devoluciones requiere autorización de un Administrador o Supervisor.",
                     BuildForbiddenExtensions(authCtx));
             }
-        }
-
-        string requestPath = $"/api/sales-returns/sales/{saleId}";
-        if (Request?.Headers != null
-            && string.IsNullOrWhiteSpace(Request.Headers["Idempotency-Key"])
-            && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
-        {
-            Request.Headers["Idempotency-Key"] = request.IdempotencyKey;
-        }
-
-        string bodyJson = actorUserId + "|" + JsonSerializer.Serialize(request);
-        var resolved = await _idempotencyResolver.ResolveIfPresentAsync(
-            this,
-            requestPath,
-            bodyJson,
-            parseNumericBodyAsInvoice: false);
-        if (resolved.ShouldStop)
-        {
-            return (ActionResult<SalesReturnResultDto>)resolved.BlockingResult!;
-        }
-
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
-        {
-            request.IdempotencyKey = resolved.Key;
         }
 
         try
@@ -259,6 +274,7 @@ public class SalesReturnsController : ControllerBase
                 actorUserId,
                 authorizedByUserId,
                 claimContext,
+                isPriceOverrideAuthorized,
                 HttpContext?.RequestAborted ?? cancellationToken);
 
             await _idempotencyResolver.RegisterSuccessAsync(
@@ -268,6 +284,10 @@ public class SalesReturnsController : ControllerBase
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return this.ApiForbidden(ex.Message);
         }
         catch (ResourceLockedException ex)
         {
@@ -378,16 +398,61 @@ public class SalesReturnsController : ControllerBase
         };
     }
 
-    private static Dictionary<string, object?> BuildForbiddenExtensions(SalesReturnAuthorizationContext ctx) => new()
+    private static IReadOnlyList<SalesReturnExchangeCustomPriceContext> ExtractExchangeCustomPrices(
+        CreateSalesReturnRequest request,
+        int effectiveResolution)
     {
-        ["authorizationRequired"] = true,
-        ["authorizationAction"] = "SalesReturn",
-        ["authorizationContext"] = new Dictionary<string, object?>
+        if (effectiveResolution != (int)SalesReturnResolutionType.MerchandiseExchange
+            || request.ExchangeOrder?.Items is null
+            || request.ExchangeOrder.Items.Count == 0)
+        {
+            return Array.Empty<SalesReturnExchangeCustomPriceContext>();
+        }
+
+        var list = new List<SalesReturnExchangeCustomPriceContext>();
+        foreach (var item in request.ExchangeOrder.Items)
+        {
+            bool isCustom = item.IsCustomPrice
+                || item.CustomUnitPriceUsd.HasValue
+                || item.CustomUnitPriceLocal.HasValue
+                || item.CustomUnitPrice.HasValue;
+            if (!isCustom)
+            {
+                continue;
+            }
+
+            list.Add(new SalesReturnExchangeCustomPriceContext
+            {
+                ProductId = item.ProductId,
+                Quantity = item.Quantity,
+                CustomUnitPriceUsd = item.CustomUnitPriceUsd ?? item.CustomUnitPrice,
+                CustomUnitPriceLocal = item.CustomUnitPriceLocal
+            });
+        }
+
+        return list;
+    }
+
+    private static Dictionary<string, object?> BuildForbiddenExtensions(SalesReturnAuthorizationContext ctx)
+    {
+        var contextMap = new Dictionary<string, object?>
         {
             ["saleId"] = ctx.SaleId,
             ["returnResolutionType"] = ctx.ResolutionType,
             ["returnTotalBsS"] = ctx.TotalReturnedBsS,
             ["customerId"] = ctx.CustomerId
+        };
+
+        if (ctx.ExchangeCustomPrices is { Count: > 0 })
+        {
+            contextMap["exchangeCustomPrices"] = ctx.ExchangeCustomPrices;
         }
-    };
+
+        return new Dictionary<string, object?>
+        {
+            ["authorizationRequired"] = true,
+            ["authorizationAction"] = "SalesReturn",
+            ["authorizationContext"] = contextMap
+        };
+    }
 }

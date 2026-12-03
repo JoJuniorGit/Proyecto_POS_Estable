@@ -30,6 +30,7 @@ public class SalesServiceUnitTests
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mediatorMock = new Mock<IMediator>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<ISystemSettingsService>();
@@ -379,6 +380,7 @@ public class SalesServiceUnitTests
             .WithCostAndMargin(20.00m, 25.00m)
             .BuildSaleProductInfo();
         inventoryMock.Setup(i => i.GetSaleProductByIdAsync(60)).ReturnsAsync(product);
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
 
         var sale = await service.StartSaleAsync();
         var itemAdded = await service.AddItemAsync(sale.Id, 60, 2, 50.00m, customUnitPriceUsd: 15.00m, customUnitPriceLocal: 750.00m, isPriceOverrideAuthorized: true);
@@ -388,6 +390,7 @@ public class SalesServiceUnitTests
         Assert.Equal(15.00m, addedItem.UnitPrice);
         Assert.True(addedItem.IsCustomPrice);
 
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(62.00m);
         var recalculated = await service.UpdateExchangeRateAsync(sale.Id, 62.00m);
 
         var recalculatedItem = recalculated.Items.Single(i => i.ProductId == 60);
@@ -413,6 +416,7 @@ public class SalesServiceUnitTests
         var sale = await service.StartSaleAsync();
         await service.AddItemAsync(sale.Id, 61, 1, 50.00m);
 
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(62.00m);
         var recalculated = await service.UpdateExchangeRateAsync(sale.Id, 62.00m);
 
         var item = recalculated.Items.Single(i => i.ProductId == 61);

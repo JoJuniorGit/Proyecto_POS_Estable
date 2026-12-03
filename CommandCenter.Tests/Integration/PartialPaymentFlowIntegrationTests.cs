@@ -49,6 +49,7 @@ public class PartialPaymentFlowIntegrationTests
 
         var product = new ProductBuilder().WithId(201).WithName("Batería 12V").WithCostAndMargin(80.00m, 25.00m).BuildSaleProductInfo(); // $100.00 USD
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(201)).ReturnsAsync(product);
 
         var mediatorMock = new Mock<IMediator>();
@@ -142,6 +143,7 @@ public class PartialPaymentFlowIntegrationTests
         // Producto de 1.44 USD (1.20 + 20%); a tasa 10 el matemático 14.40 baja al escalón 14.00.
         var product = new ProductBuilder().WithId(220).WithName("Jabón").WithCostAndMargin(1.20m, 20.00m).BuildSaleProductInfo();
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(10.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(220)).ReturnsAsync(product);
 
         var settingsMock = new Mock<ISystemSettingsService>();
@@ -238,6 +240,7 @@ public class PartialPaymentFlowIntegrationTests
         // Producto de 1.04 USD; a tasa 10 con never-down el escalón entero es 11.00 por unidad.
         var product = new ProductBuilder().WithId(221).WithName("Clavo").WithCostAndMargin(0.80m, 30.00m).BuildSaleProductInfo();
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(10.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(221)).ReturnsAsync(product);
 
         var settingsMock = new Mock<ISystemSettingsService>();
@@ -308,6 +311,7 @@ public class PartialPaymentFlowIntegrationTests
 
         var product = new ProductBuilder().WithId(210).WithName("Bombillo LED").WithCostAndMargin(40.00m, 25.00m).BuildSaleProductInfo();
         var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(210)).ReturnsAsync(product);
 
         var mediatorMock = new Mock<IMediator>();

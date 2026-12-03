@@ -71,6 +71,9 @@ export function buildAuthorizationRequestPayload(context = {}) {
     for (const field of PETTY_CASH_REQUEST_CONTRACT_FIELDS) {
       payload[field] = context[field] ?? null;
     }
+    if (context?.pettyCashIsCancellation === true) {
+      payload.pettyCashIsCancellation = true;
+    }
     return payload;
   }
 

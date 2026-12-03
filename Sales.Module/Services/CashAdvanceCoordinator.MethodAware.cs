@@ -369,13 +369,16 @@ public partial class CashAdvanceCoordinator
         }
 
         amount = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
-        decimal rate = exchangeRate;
         bool dispensedIsUsd = string.Equals(dispensedCurrency, "USD", StringComparison.Ordinal);
         bool receivedIsUsd = string.Equals(receiverCurrency, "USD", StringComparison.Ordinal);
-        if (rate <= 0m && !(dispensedIsUsd && receivedIsUsd))
+        if (exchangeRate <= 0m && !(dispensedIsUsd && receivedIsUsd))
         {
             throw new ArgumentException("La tasa de cambio debe ser mayor a cero para el cruce de monedas.", nameof(exchangeRate));
         }
+
+        decimal rate = exchangeRate > 0m
+            ? await _salesService.ResolveCheckoutRateAsync(0, exchangeRate, cancellationToken)
+            : exchangeRate;
 
         decimal dispensedUsd = dispensedIsUsd
             ? amount

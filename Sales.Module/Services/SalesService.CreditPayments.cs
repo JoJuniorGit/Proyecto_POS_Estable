@@ -673,6 +673,11 @@ public partial class SalesService
                     throw new ArgumentException($"La moneda de Saldo a Favor '{iso}' no pertenece al perfil monetario activo.");
                 }
 
+                if (line.AmountUSD < 0m || line.AmountLocal < 0m || (line.AmountUSD > 0m && line.AmountLocal > 0m))
+                {
+                    ResolveConsistentPaymentAmounts(line.AmountUSD, line.AmountLocal, paymentRate);
+                }
+
                 bool isUsdPocket = string.Equals(iso, "USD", StringComparison.Ordinal);
                 decimal pocketDebit;
                 decimal lineUsd;
@@ -721,6 +726,11 @@ public partial class SalesService
 
                 EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
 
+                if (line.AmountUSD < 0m || line.AmountLocal < 0m || (line.AmountUSD > 0m && line.AmountLocal > 0m))
+                {
+                    ResolveConsistentPaymentAmounts(line.AmountUSD, line.AmountLocal, paymentRate);
+                }
+
                 decimal lineUsd = line.AmountUSD > 0m
                     ? Math.Round(line.AmountUSD, 4, MidpointRounding.AwayFromZero)
                     : Math.Round(line.AmountLocal / paymentRate, 4, MidpointRounding.AwayFromZero);
@@ -732,6 +742,17 @@ public partial class SalesService
                 if (lineUsd <= 0m)
                 {
                     throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
+                }
+
+                bool isLocalCashMethod = paymentMethod.IsCash
+                    && string.Equals(
+                        ResolvePaymentMethodCurrency(paymentMethod),
+                        ResolveLocalDrawerCurrency(monetaryProfile),
+                        StringComparison.Ordinal);
+                decimal effectiveLocalCashAmount = explicitLocal ?? PricingCalculator.ToBsS(lineUsd, paymentRate);
+                if (isLocalCashMethod && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
+                {
+                    throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
                 }
 
                 resolved.Add(new ResolvedCreditTenderInput(

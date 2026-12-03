@@ -66,14 +66,16 @@ public class PettyCashAuthorizationTests
         PettyCashCurrency currency = PettyCashCurrency.BsS,
         decimal amountBsS = 365.50m,
         decimal amountUsd = 10.0000m,
-        PettyCashCategory category = PettyCashCategory.InsumosLimpieza) => new()
+        PettyCashCategory category = PettyCashCategory.InsumosLimpieza,
+        bool isCancellation = false) => new()
         {
             ActionType = AuthorizationActionType.PettyCashExpense,
             PettyCashSessionId = sessionId,
             PettyCashCurrency = currency,
             PettyCashAmountBsS = amountBsS,
             PettyCashAmountUsd = amountUsd,
-            PettyCashCategory = category
+            PettyCashCategory = category,
+            PettyCashIsCancellation = isCancellation ? true : null
         };
 
     private static AuthorizationTokenService CreateTokenService(int ttlSeconds = 60) =>
@@ -134,7 +136,7 @@ public class PettyCashAuthorizationTests
             settings.Setup(s => s.GetSettingAsync(It.IsAny<string>())).ReturnsAsync(threshold);
 
             Service = new PettyCashService(Db, Drawer, inventory.Object, settings.Object);
-            AuthService = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+            AuthService = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), settings.Object);
             TokenService = CreateTokenService();
             Coordinator = new AuthorizationCoordinator(AuthService, TokenService, Notifier, Db);
         }
@@ -690,7 +692,8 @@ public class PettyCashAuthorizationTests
         var created = await stack.Coordinator.CreateAsync(PettyCashContract(
             sessionId: session.Id,
             amountBsS: 100m,
-            amountUsd: expense.AmountUsd), 70, "Cajero 70", UserRole.Cashier);
+            amountUsd: expense.AmountUsd,
+            isCancellation: true), 70, "Cajero 70", UserRole.Cashier);
         await stack.Coordinator.ResolveAsync(created.Request!.Id, 2, "Admin Uno", approved: true);
         var token = stack.Notifier.ResolvedNotifications.Single().Token!;
         controller.ControllerContext.HttpContext.Request.Headers["X-Authorization-Token"] = token;
@@ -998,7 +1001,8 @@ public class PettyCashAuthorizationTests
             PettyCashContract(
                 sessionId: session.Id,
                 amountBsS: (decimal)context["amountBss"]!,
-                amountUsd: (decimal)context["amountUsd"]!),
+                amountUsd: (decimal)context["amountUsd"]!,
+                isCancellation: true),
             ManagerUserId,
             "Manager Tres",
             UserRole.Manager);

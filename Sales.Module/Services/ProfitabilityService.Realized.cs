@@ -42,7 +42,9 @@ public partial class ProfitabilityService
         var merchandiseSales = filteredSales.Where(sale =>
             sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
-        var salePaymentSource = _context.SalePayments.AsNoTracking();
+        var salePaymentSource = _context.SalePayments
+            .AsNoTracking()
+            .Where(payment => payment.SalesReturnId == null);
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
@@ -62,7 +64,21 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking();
+        var cancelledSalePaymentRows = await (
+                from payment in salePaymentSource
+                join sale in merchandiseSales on payment.SaleId equals sale.Id
+                where sale.CancelledAtUtc >= fromUtc && sale.CancelledAtUtc < toUtc
+                select new RealizedCollectionRow
+                {
+                    SaleId = sale.Id,
+                    AmountUsd = -payment.Amount,
+                    AmountLocal = -payment.AmountBsS
+                })
+            .ToListAsync(cancellationToken);
+
+        var receivablePaymentSource = _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => !payment.IsVoided);
         if (hasPaymentMethodFilter)
         {
             receivablePaymentSource = receivablePaymentSource.Where(payment =>
@@ -101,7 +117,10 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var collectionRows = salePaymentRows.Concat(allocationRows).ToList();
+        var collectionRows = salePaymentRows
+            .Concat(allocationRows)
+            .Concat(cancelledSalePaymentRows)
+            .ToList();
         var saleIds = collectionRows.Select(row => row.SaleId)
             .Concat(refundRows.Select(row => row.SaleId))
             .Distinct()

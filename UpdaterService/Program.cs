@@ -5,9 +5,9 @@ using System.Threading;
 
 namespace UpdaterService;
 
-class Program
+public class Program
 {
-    static void Main(string[] args)
+    public static int Main(string[] args)
     {
         Console.WriteLine("=== POS Backend Service Auto-Updater ===");
 
@@ -15,7 +15,6 @@ class Program
         string serviceName = "PosBackendService";
         string packagePath = string.Empty;
         string expectedHash = string.Empty;
-        string updateUrl = string.Empty;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -23,7 +22,6 @@ class Program
             if (args[i] == "--serviceName" && i + 1 < args.Length) serviceName = args[i + 1];
             if (args[i] == "--package" && i + 1 < args.Length) packagePath = args[i + 1];
             if (args[i] == "--hash" && i + 1 < args.Length) expectedHash = args[i + 1];
-            if (args[i] == "--updateUrl" && i + 1 < args.Length) updateUrl = args[i + 1];
         }
 
         Console.WriteLine($"[Updater] Service Name: {serviceName}");
@@ -33,13 +31,7 @@ class Program
         if (!ServiceNamePolicy.IsAllowed(serviceName))
         {
             Console.WriteLine($"[Updater] ERROR CRÍTICO: Nombre de servicio no permitido: '{serviceName}'. Cancelando la actualización.");
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(updateUrl) && !UpdateUrlPolicy.IsAllowed(updateUrl))
-        {
-            Console.WriteLine($"[Updater] ERROR DE SEGURIDAD: URL de actualización rechazada (se requiere HTTPS fuera de loopback): '{updateUrl}'. Cancelando sin descargar ni aplicar paquetes.");
-            return;
+            return 1;
         }
 
         // Step 0: SHA-256 Integrity Verification (fail-closed — 8.20-A03/8U-N2)
@@ -48,7 +40,7 @@ class Program
         if (string.IsNullOrWhiteSpace(packagePath) || !File.Exists(packagePath))
         {
             Console.WriteLine("[Updater] ERROR CRÍTICO: No se proporcionó un paquete de actualización. Cancelando.");
-            return;
+            return 1;
         }
 
         if (string.IsNullOrWhiteSpace(expectedHash) && File.Exists(packagePath + ".sha256"))
@@ -59,13 +51,13 @@ class Program
         if (string.IsNullOrWhiteSpace(expectedHash))
         {
             Console.WriteLine("[Updater] ERROR CRÍTICO DE INTEGRIDAD: No se proporcionó hash esperado (ni --hash ni sidecar .sha256). Fail-closed: cancelando la actualización.");
-            return;
+            return 1;
         }
 
         string? verifiedPackagePath = VerifiedPackageCopy.CopyAndVerify(packagePath, expectedHash);
         if (verifiedPackagePath == null)
         {
-            return;
+            return 1;
         }
 
         try
@@ -76,7 +68,7 @@ class Program
             if (!WaitForServiceStopped(serviceName))
             {
                 Console.WriteLine("[Updater] ERROR CRÍTICO: El servicio no se detuvo dentro del tiempo límite. Cancelando la actualización para no reemplazar binarios en ejecución.");
-                return;
+                return 1;
             }
 
             // Step 2: Replace Binaries preserving appsettings.Production.json safely
@@ -89,13 +81,14 @@ class Program
                 Console.WriteLine($"[Updater] ERROR CRÍTICO durante la extracción del paquete: {ex.Message}");
                 Console.WriteLine("[Updater] Restaurando binarios previos y reiniciando el servicio para no dejarlo detenido...");
                 ControlService("start", serviceName, targetDir);
-                return;
+                return 1;
             }
 
             // Step 3: Restart Backend Service
             Console.WriteLine("[Updater] Restarting Backend Windows Service...");
             ControlService("start", serviceName, targetDir);
             Console.WriteLine("[Updater] Update process completed successfully.");
+            return 0;
         }
         finally
         {

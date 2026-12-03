@@ -62,7 +62,9 @@ public partial class ProfitabilityService
             join method in _context.PaymentMethods.AsNoTracking()
                 on payment.PaymentMethodId equals (int?)method.Id into methods
             from method in methods.DefaultIfEmpty()
-            where payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
+            where !payment.IsVoided
+                && payment.ReceivedAtUtc >= fromUtc
+                && payment.ReceivedAtUtc < toUtc
             select new PaymentMethodRow
             {
                 PaymentMethodId = payment.PaymentMethodId
@@ -191,7 +193,9 @@ public partial class ProfitabilityService
         var merchandiseIssuedSales = filteredSales.Where(sale =>
             sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
-        var salePaymentSource = _context.SalePayments.AsNoTracking();
+        var salePaymentSource = _context.SalePayments
+            .AsNoTracking()
+            .Where(payment => payment.SalesReturnId == null);
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
@@ -212,7 +216,22 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking();
+        var cancelledSaleCollections = await (
+                from payment in salePaymentSource
+                join sale in merchandiseIssuedSales on payment.SaleId equals sale.Id
+                where sale.CancelledAtUtc >= fromUtc && sale.CancelledAtUtc < toUtc
+                select new BreakdownCollectionRow
+                {
+                    SaleId = sale.Id,
+                    EventAtUtc = sale.CancelledAtUtc!.Value,
+                    AmountUsd = -payment.Amount,
+                    AmountLocal = -payment.AmountBsS
+                })
+            .ToListAsync(cancellationToken);
+
+        var receivablePaymentSource = _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => !payment.IsVoided);
         if (hasPaymentMethodFilter)
         {
             receivablePaymentSource = receivablePaymentSource.Where(payment =>
@@ -250,7 +269,10 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var collections = saleCollections.Concat(allocationCollections).ToList();
+        var collections = saleCollections
+            .Concat(allocationCollections)
+            .Concat(cancelledSaleCollections)
+            .ToList();
         hasAnyEvent |= collections.Count > 0 || refundRows.Count > 0;
 
         var realizedSaleIds = collections.Select(row => row.SaleId)
@@ -353,7 +375,9 @@ public partial class ProfitabilityService
             })
             .ToListAsync(cancellationToken);
 
-        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking();
+        var receivablePaymentSource = _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => !payment.IsVoided);
         if (hasPaymentMethodFilter)
         {
             receivablePaymentSource = receivablePaymentSource.Where(payment =>

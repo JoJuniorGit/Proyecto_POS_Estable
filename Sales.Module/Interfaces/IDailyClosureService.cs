@@ -1,3 +1,4 @@
+using Core.Entities;
 using Sales.Module.DTOs;
 using System;
 using System.Collections.Generic;
@@ -68,5 +69,8 @@ public interface IDailyClosureService
 
     // 8.7-B5: los comprobantes se escriben DESPUÉS del commit de la transacción Serializable,
     // nunca dentro de ella (evita I/O de disco bloqueando aislamiento Serializable).
-    Task WriteClosedClosureReceiptsAsync(DailyClosureResponseDto closure, CancellationToken cancellationToken = default);
+    Task WriteClosedClosureReceiptsAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole = null,
+        CancellationToken cancellationToken = default);
 }

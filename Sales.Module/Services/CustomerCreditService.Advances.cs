@@ -366,6 +366,18 @@ public partial class CustomerCreditService
                 decimal txLocal = isUsd ? PricingCalculator.ToBsS(voidAmount, rate) : voidAmount;
 
                 bool isCash = lot.PaymentMethod?.IsCash ?? false;
+                if (isCash)
+                {
+                    var pettyCurrency = isUsd && ctx.IsDual
+                        ? PettyCashCurrency.Usd
+                        : PettyCashCurrency.BsS;
+                    decimal physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, pettyCurrency, cancellationToken);
+                    if (physicalBalance < voidAmount)
+                    {
+                        throw new InvalidOperationException(
+                            $"Efectivo físico insuficiente en caja ({ResolveDisplayCurrencySymbol(lot.Currency, ctx)}) para anular el anticipo {lot.ReceiptNumber}.");
+                    }
+                }
                 string drawerCurrencyCode = isUsd
                     ? PaymentMethodCurrencyResolver.Usd
                     : (string.Equals(lot.Currency, LocalPocketCode, StringComparison.OrdinalIgnoreCase)

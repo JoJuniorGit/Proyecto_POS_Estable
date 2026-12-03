@@ -23,6 +23,17 @@ public partial class SalesReturnService
         decimal SurplusCreditBsS,
         int? CashShiftId);
 
+    private sealed record ResolvedExchangePaymentLine(
+        bool IsWallet,
+        string? CustomerCreditCurrency,
+        bool IsUsdPocket,
+        decimal DebitQuantity,
+        PaymentMethod? PaymentMethod,
+        string? MethodCurrency,
+        decimal AmountUsd,
+        decimal AmountLocal,
+        string? Reference);
+
     private async Task<ExchangeSettlementOutcome> CreateAndSettleExchangeOrderAsync(
         SalesReturn salesReturn,
         Sale originalSale,
@@ -32,6 +43,7 @@ public partial class SalesReturnService
         ReturnProfileContext profile,
         int actorUserId,
         int authorizedByUserId,
+        bool isPriceOverrideAuthorized,
         CancellationToken cancellationToken)
     {
         if (request.Items == null || request.Items.Count == 0)
@@ -130,6 +142,14 @@ public partial class SalesReturnService
             bool isCustomPrice = lineReq.IsCustomPrice || lineReq.CustomUnitPriceUsd.HasValue || lineReq.CustomUnitPriceLocal.HasValue || lineReq.CustomUnitPrice.HasValue;
             if (isCustomPrice)
             {
+                if (!isPriceOverrideAuthorized)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[EXCHANGE_CUSTOM_PRICE_REJECTED] Return={salesReturn.ReturnNumber}, OriginalSaleId={originalSale.Id}, ProductId={product.Id}, ActorUserId={actorUserId}, CustomUsd={lineReq.CustomUnitPriceUsd ?? lineReq.CustomUnitPrice}, CustomLocal={lineReq.CustomUnitPriceLocal}");
+                    throw new UnauthorizedAccessException(
+                        "Modificación de precios en cambio por mercancía no autorizada. Se requiere rol de Administrador o Supervisor.");
+                }
+
                 decimal? requestedUsd = lineReq.CustomUnitPriceUsd ?? lineReq.CustomUnitPrice;
                 if (!requestedUsd.HasValue && lineReq.CustomUnitPriceLocal.HasValue && effectiveRate > 0m)
                 {
@@ -156,6 +176,12 @@ public partial class SalesReturnService
             decimal unitPriceBsS = isCustomPrice && lineReq.CustomUnitPriceLocal.HasValue && lineReq.CustomUnitPriceLocal.Value > 0m
                 ? PricingCalculator.RoundToDigital(lineReq.CustomUnitPriceLocal.Value)
                 : SalesService.ApplyCashRoundingPolicy(unitPriceUsd, isCustomPrice, lineCashRule, effectiveRate, neverRoundDown, useVesCashRules);
+
+            if (isCustomPrice)
+            {
+                Core.Logging.AppLogger.LogSecurityAudit(
+                    $"[EXCHANGE_CUSTOM_PRICE_APPROVED] Return={salesReturn.ReturnNumber}, OriginalSaleId={originalSale.Id}, ProductId={product.Id}, Qty={qty}, UnitPriceUsd={unitPriceUsd}, UnitPriceBsS={unitPriceBsS}, ActorUserId={actorUserId}, AuthorizedByUserId={authorizedByUserId}");
+            }
 
             decimal lineSubtotalUsd = Math.Round(qty * unitPriceUsd, 4, MidpointRounding.AwayFromZero);
             decimal lineSubtotalBsS = PricingCalculator.RoundToDigital(qty * unitPriceBsS);
@@ -188,7 +214,6 @@ public partial class SalesReturnService
         exchangeSale.TotalBsS = PricingCalculator.RoundToDigital(exchangeSale.SubtotalBsS);
         exchangeSale.PrimaryAmount = exchangeSale.TotalUSD;
         exchangeSale.SecondaryAmount = profile.IsDual ? exchangeSale.TotalBsS : null;
-        exchangeSale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
 
         decimal appliedFromReturnBsS = Math.Min(exchangeSale.TotalBsS, availableCreditBsS);
         decimal appliedFromReturnUsd = effectiveRate > 0m
@@ -214,15 +239,164 @@ public partial class SalesReturnService
             ? await _context.PaymentMethods.AsNoTracking().Where(m => commercialMethodIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, cancellationToken)
             : new Dictionary<int, PaymentMethod>();
 
-        int? cashShiftId = null;
-        decimal commercialPaidBsS = 0m;
-        decimal commercialCashBsS = 0m;
+        string monetaryMode = profile.IsDual ? "Dual" : "Single";
+        string? secondaryIso = profile.IsDual ? profile.SecondaryCurrencyCode : null;
+        bool allowsFractionalLocalCash = PaymentValidationHelper.AllowsFractionalLocalCash(
+            profile.PrimaryCurrencyCode,
+            secondaryIso,
+            monetaryMode);
+
+        // Pre-validación integral de pagos ANTES de consumir factura o debitar Saldo a Favor.
+        decimal walletPaidBsS = 0m;
+        decimal nonCashCommercialPaidBsS = 0m;
+        decimal cashPaidBsS = 0m;
+        decimal localCashPaidBsS = 0m;
         int? firstLocalCashMethodId = null;
+        bool needsCashDrawer = false;
+        var resolvedPayments = new List<ResolvedExchangePaymentLine>(payments.Count);
 
-        bool needsCashDrawer = payments.Any(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency)
-            && (p.Amount > 0m || p.AmountLocal > 0m)
-            && methodsById.TryGetValue(p.PaymentMethodId, out var pm) && pm.IsCash);
+        foreach (var p in payments)
+        {
+            if (p.Amount < 0m || p.AmountLocal < 0m)
+            {
+                throw new ArgumentException("Los montos de pago de la diferencia no pueden ser negativos.");
+            }
 
+            if (p.Amount == 0m && p.AmountLocal == 0m)
+            {
+                continue;
+            }
+
+            var (consistentUsd, consistentLocal) = PaymentValidationHelper.ResolveConsistentPaymentAmounts(
+                p.Amount,
+                p.AmountLocal,
+                effectiveRate);
+            decimal amountUsd = Math.Round(consistentUsd, 2, MidpointRounding.AwayFromZero);
+            decimal amountLocal = PricingCalculator.RoundToDigital(consistentLocal);
+
+            if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
+            {
+                if (exchangeCustomer == null || !CustomerCreditService.IsCustomerEligibleForAdvance(exchangeCustomer))
+                {
+                    throw new ArgumentException("Para consumir Saldo a Favor adicional debe seleccionar un cliente registrado.");
+                }
+
+                PaymentValidationHelper.EnsureCurrencyMatchesProfile(
+                    profile.PrimaryCurrencyCode,
+                    secondaryIso,
+                    monetaryMode,
+                    p.CustomerCreditCurrency,
+                    "El Saldo a Favor");
+
+                string normIso = CurrencyCodeNormalizer.NormalizeToIso(p.CustomerCreditCurrency)
+                    ?? p.CustomerCreditCurrency.Trim().ToUpperInvariant();
+                bool isUsdPocket = string.Equals(normIso, "USD", StringComparison.OrdinalIgnoreCase);
+                decimal debitQty = isUsdPocket ? amountUsd : amountLocal;
+                decimal pocketLineUsd = isUsdPocket ? debitQty : PricingCalculator.ToUSD(debitQty, effectiveRate);
+                decimal pocketLineBsS = isUsdPocket ? PricingCalculator.ToBsS(debitQty, effectiveRate) : debitQty;
+
+                walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + pocketLineBsS);
+                resolvedPayments.Add(new ResolvedExchangePaymentLine(
+                    IsWallet: true,
+                    CustomerCreditCurrency: p.CustomerCreditCurrency,
+                    IsUsdPocket: isUsdPocket,
+                    DebitQuantity: debitQty,
+                    PaymentMethod: null,
+                    MethodCurrency: null,
+                    AmountUsd: pocketLineUsd,
+                    AmountLocal: pocketLineBsS,
+                    Reference: p.Reference));
+                continue;
+            }
+
+            if (!methodsById.TryGetValue(p.PaymentMethodId, out var pm) || !pm.IsActive || pm.IsDeleted)
+            {
+                throw new ArgumentException($"Método de pago inválido o inactivo (ID {p.PaymentMethodId}).");
+            }
+
+            PaymentValidationHelper.EnsurePaymentMethodCurrencyMatchesProfile(
+                profile.PrimaryCurrencyCode,
+                secondaryIso,
+                monetaryMode,
+                pm);
+
+            string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name);
+            bool isLocalCashMethod = pm.IsCash && MonetaryRateResolver.IsSameCurrency(methodCurrency, profile.LocalPocketCode);
+            if (isLocalCashMethod && !allowsFractionalLocalCash && amountLocal % 1m != 0m)
+            {
+                throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
+            }
+
+            if (pm.IsCash)
+            {
+                needsCashDrawer = true;
+                cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + amountLocal);
+                if (isLocalCashMethod)
+                {
+                    firstLocalCashMethodId ??= pm.Id;
+                    localCashPaidBsS = PricingCalculator.RoundToDigital(localCashPaidBsS + amountLocal);
+                }
+            }
+            else
+            {
+                nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + amountLocal);
+            }
+
+            resolvedPayments.Add(new ResolvedExchangePaymentLine(
+                IsWallet: false,
+                CustomerCreditCurrency: null,
+                IsUsdPocket: false,
+                DebitQuantity: 0m,
+                PaymentMethod: pm,
+                MethodCurrency: methodCurrency,
+                AmountUsd: amountUsd,
+                AmountLocal: amountLocal,
+                Reference: p.Reference));
+        }
+
+        decimal toleranceBsS = 0.05m * effectiveRate;
+        decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
+        if (nonCashAndWalletPaidBsS > remainingDifferenceBsS + toleranceBsS)
+        {
+            if (walletPaidBsS > remainingDifferenceBsS + toleranceBsS)
+            {
+                throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder la diferencia por pagar del cambio.");
+            }
+
+            throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder la diferencia por pagar del cambio ni generar vuelto en efectivo.");
+        }
+
+        decimal totalDifferencePaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS + cashPaidBsS);
+        decimal shortfallBsS = PricingCalculator.RoundToDigital(remainingDifferenceBsS - totalDifferencePaidBsS);
+        if (shortfallBsS > toleranceBsS)
+        {
+            throw new ArgumentException($"El pago de la diferencia de cambio es insuficiente. Faltan {profile.LocalCurrencySymbol} {shortfallBsS:N2}.");
+        }
+
+        decimal changeBsS = PricingCalculator.RoundToDigital(totalDifferencePaidBsS - remainingDifferenceBsS);
+        decimal changeUsd = 0m;
+        if (changeBsS > toleranceBsS)
+        {
+            if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
+            {
+                throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
+            }
+
+            if (changeBsS > cashPaidBsS)
+            {
+                changeBsS = cashPaidBsS;
+            }
+
+            changeUsd = PricingCalculator.ToUSD(changeBsS, effectiveRate);
+            if (changeUsd > 100m && changeUsd > exchangeSale.TotalUSD)
+            {
+                throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
+            }
+
+            needsCashDrawer = true;
+        }
+
+        int? cashShiftId = null;
         Sales.Module.DTOs.CashDrawerSessionResponseDto? activeSession = null;
         if (needsCashDrawer)
         {
@@ -231,6 +405,7 @@ public partial class SalesReturnService
             cashShiftId = activeSession.Id;
         }
 
+        exchangeSale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
         _context.Sales.Add(exchangeSale);
         await _context.SaveChangesAsync(cancellationToken);
 
@@ -258,35 +433,14 @@ public partial class SalesReturnService
             ? await PaymentMethodFeeResolver.LoadRuleContextsAsync(_context, commercialMethodIds, DateTime.UtcNow, cancellationToken)
             : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
-        foreach (var p in payments)
+        foreach (var line in resolvedPayments)
         {
-            if (p.Amount < 0m || p.AmountLocal < 0m)
+            if (line.IsWallet)
             {
-                throw new ArgumentException("Los montos de pago de la diferencia no pueden ser negativos.");
-            }
-
-            if (p.Amount == 0m && p.AmountLocal == 0m)
-            {
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-            {
-                if (exchangeCustomer == null || !CustomerCreditService.IsCustomerEligibleForAdvance(exchangeCustomer))
-                {
-                    throw new ArgumentException("Para consumir Saldo a Favor adicional debe seleccionar un cliente registrado.");
-                }
-
-                decimal pocketUsd = p.Amount > 0m ? Math.Round(p.Amount, 2, MidpointRounding.AwayFromZero) : PricingCalculator.ToUSD(p.AmountLocal, effectiveRate);
-                decimal pocketLocal = p.AmountLocal > 0m ? PricingCalculator.RoundToDigital(p.AmountLocal) : PricingCalculator.ToBsS(pocketUsd, effectiveRate);
-                string normIso = CurrencyCodeNormalizer.NormalizeToIso(p.CustomerCreditCurrency) ?? p.CustomerCreditCurrency.Trim().ToUpperInvariant();
-                bool isUsdPocket = string.Equals(normIso, "USD", StringComparison.OrdinalIgnoreCase);
-                decimal debitQty = isUsdPocket ? pocketUsd : pocketLocal;
-
                 var debit = await _customerCreditService.DebitPocketInTransactionAsync(
-                    exchangeCustomer.Id,
-                    p.CustomerCreditCurrency,
-                    debitQty,
+                    exchangeCustomer!.Id,
+                    line.CustomerCreditCurrency!,
+                    line.DebitQuantity,
                     CustomerCreditMovementType.PosConsumption,
                     effectiveRate,
                     actorUserId,
@@ -299,65 +453,50 @@ public partial class SalesReturnService
                     SaleId = exchangeSale.Id,
                     PaymentMethodId = null,
                     CustomerCreditMovementId = debit.PrimaryMovementId,
-                    Amount = isUsdPocket ? debitQty : PricingCalculator.ToUSD(debitQty, effectiveRate),
-                    AmountBsS = isUsdPocket ? PricingCalculator.ToBsS(debitQty, effectiveRate) : debitQty,
+                    Amount = line.AmountUsd,
+                    AmountBsS = line.AmountLocal,
                     ExchangeRate = snapshotRate,
-                    ReferenceNumber = p.Reference ?? salesReturn.ReturnNumber,
+                    ReferenceNumber = line.Reference ?? salesReturn.ReturnNumber,
                     CreatedAt = DateTime.UtcNow,
-                    CurrencyCode = isUsdPocket ? "USD" : profile.LocalCurrencySymbol,
-                    OriginalAmount = debitQty
+                    CurrencyCode = line.IsUsdPocket ? "USD" : profile.LocalCurrencySymbol,
+                    OriginalAmount = line.DebitQuantity
                 };
                 walletPay.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
                 exchangeSale.Payments.Add(walletPay);
-                commercialPaidBsS = PricingCalculator.RoundToDigital(commercialPaidBsS + walletPay.AmountBsS);
                 continue;
             }
 
-            if (!methodsById.TryGetValue(p.PaymentMethodId, out var pm) || !pm.IsActive || pm.IsDeleted)
-            {
-                throw new ArgumentException($"Método de pago inválido o inactivo (ID {p.PaymentMethodId}).");
-            }
-
-            decimal amountUsd = p.Amount > 0m ? Math.Round(p.Amount, 2, MidpointRounding.AwayFromZero) : PricingCalculator.ToUSD(p.AmountLocal, effectiveRate);
-            decimal amountLocal = p.AmountLocal > 0m ? PricingCalculator.RoundToDigital(p.AmountLocal) : PricingCalculator.ToBsS(amountUsd, effectiveRate);
-            string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name);
-
-            var feeSnapshot = feeRuleContexts.TryGetValue(p.PaymentMethodId, out var feeCtx)
-                ? PaymentMethodFeeResolver.ComputeSnapshot(feeCtx, amountUsd, amountLocal, effectiveRate, profile.LocalPocketCode)
+            var pm = line.PaymentMethod!;
+            string methodCurrency = line.MethodCurrency!;
+            var feeSnapshot = feeRuleContexts.TryGetValue(pm.Id, out var feeCtx)
+                ? PaymentMethodFeeResolver.ComputeSnapshot(feeCtx, line.AmountUsd, line.AmountLocal, effectiveRate, profile.LocalPocketCode)
                 : PaymentMethodFeeSnapshot.None;
 
             var salePayment = new SalePayment
             {
                 SaleId = exchangeSale.Id,
                 PaymentMethodId = pm.Id,
-                Amount = amountUsd,
-                AmountBsS = amountLocal,
+                Amount = line.AmountUsd,
+                AmountBsS = line.AmountLocal,
                 ExchangeRate = snapshotRate,
-                ReferenceNumber = p.Reference,
+                ReferenceNumber = line.Reference,
                 CreatedAt = DateTime.UtcNow,
                 CurrencyCode = methodCurrency,
-                OriginalAmount = MonetaryRateResolver.IsSameCurrency(methodCurrency, "USD") ? amountUsd : amountLocal
+                OriginalAmount = MonetaryRateResolver.IsSameCurrency(methodCurrency, "USD") ? line.AmountUsd : line.AmountLocal
             };
             salePayment.ApplyFeeSnapshot(feeSnapshot);
             exchangeSale.Payments.Add(salePayment);
-            commercialPaidBsS = PricingCalculator.RoundToDigital(commercialPaidBsS + amountLocal);
 
             if (pm.IsCash && activeSession != null)
             {
-                if (MonetaryRateResolver.IsSameCurrency(methodCurrency, profile.LocalPocketCode))
-                {
-                    firstLocalCashMethodId ??= pm.Id;
-                    commercialCashBsS += amountLocal;
-                }
-
                 _context.CashTransactions.Add(new CashTransaction
                 {
                     SessionId = activeSession.Id,
                     Type = CashTransactionType.Income,
                     Source = CashTransactionSource.SalePayment,
-                    AmountUsd = amountUsd,
+                    AmountUsd = line.AmountUsd,
                     ExchangeRate = snapshotRate,
-                    AmountLocal = amountLocal,
+                    AmountLocal = line.AmountLocal,
                     IsPhysicalCash = true,
                     Description = $"Factura N° {exchangeSale.InvoiceNumber} (Dif. cambio {salesReturn.ReturnNumber})",
                     TransactionTime = DateTime.UtcNow,
@@ -368,26 +507,19 @@ public partial class SalesReturnService
             }
         }
 
-        decimal shortfallBsS = PricingCalculator.RoundToDigital(remainingDifferenceBsS - commercialPaidBsS);
-        if (shortfallBsS > 0.05m * effectiveRate)
+        // Vuelto solo sobre el efectivo físico entregado en exceso contra la diferencia (nunca desde
+        // Saldo a Favor, pagos electrónicos ni crédito de la devolución).
+        if (changeBsS > toleranceBsS && activeSession != null)
         {
-            throw new ArgumentException($"El pago de la diferencia de cambio es insuficiente. Faltan {profile.LocalCurrencySymbol} {shortfallBsS:N2}.");
-        }
-
-        // Vuelto solo sobre el pago comercial en exceso contra la diferencia (nunca del crédito de devolución).
-        decimal commercialExcessBsS = PricingCalculator.RoundToDigital(commercialPaidBsS - remainingDifferenceBsS);
-        if (commercialExcessBsS > 0.05m * effectiveRate && activeSession != null)
-        {
-            decimal changeUsd = PricingCalculator.ToUSD(commercialExcessBsS, effectiveRate);
             await _cashDrawerService.RecordSaleChangeAsync(
                 sessionId: activeSession.Id,
                 changeUsd: changeUsd,
-                changeBsS: commercialExcessBsS,
+                changeBsS: changeBsS,
                 exchangeRate: snapshotRate,
                 description: $"Vuelto dif. cambio Factura N° {exchangeSale.InvoiceNumber}",
                 saleId: exchangeSale.Id,
                 cashPaymentMethodId: firstLocalCashMethodId,
-                pendingCashIncomeBsS: commercialCashBsS,
+                pendingCashIncomeBsS: localCashPaidBsS,
                 cancellationToken: cancellationToken);
         }
 

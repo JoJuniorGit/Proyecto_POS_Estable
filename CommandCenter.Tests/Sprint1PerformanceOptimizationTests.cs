@@ -34,6 +34,7 @@ public class Sprint1PerformanceOptimizationTests
     private (SalesService service, SalesDbContext context, Mock<IInventoryService> mockInventory) CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -89,6 +90,7 @@ public class Sprint1PerformanceOptimizationTests
         Assert.Equal(9.60m, updatedSale.TotalUSD); // 4*1.50 + 3*1.20 = 6.00 + 3.60 = 9.60
 
         // 4. Update exchange rate to 60
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(60m);
         updatedSale = await service.UpdateExchangeRateAsync(saleId, 60m);
         Assert.Equal(9.60m, updatedSale.TotalUSD);
         Assert.Equal(576.00m, updatedSale.TotalBsS); // 9.60 * 60 = 576.00
@@ -186,6 +188,7 @@ public class Sprint1PerformanceOptimizationTests
         await context.SaveChangesAsync();
 
         var prod1 = new SaleProductInfoDto { Id = 301, Name = "Arroz 1kg", PriceUSD = 1.50m, PriceRetailUSD = 1.50m, IsActive = true };
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(36.51m);
         mockInventory.Setup(i => i.GetSaleProductByIdAsync(301)).ReturnsAsync(prod1);
         mockInventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>()))
             .ReturnsAsync((IEnumerable<int> ids, CancellationToken _) => new List<SaleProductInfoDto> { prod1 }.Where(p => ids.Contains(p.Id)).ToList());
@@ -207,6 +210,7 @@ public class Sprint1PerformanceOptimizationTests
         await context.SaveChangesAsync();
 
         var prod1 = new SaleProductInfoDto { Id = 302, Name = "Harina PAN", PriceUSD = 1.20m, PriceRetailUSD = 1.20m, IsActive = true };
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(36.51m);
         mockInventory.Setup(i => i.GetSaleProductByIdAsync(302)).ReturnsAsync(prod1);
         mockInventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>()))
             .ReturnsAsync((IEnumerable<int> ids, CancellationToken _) => new List<SaleProductInfoDto> { prod1 }.Where(p => ids.Contains(p.Id)).ToList());
@@ -234,6 +238,7 @@ public class Sprint1PerformanceOptimizationTests
         await context.SaveChangesAsync();
 
         var prod1 = new SaleProductInfoDto { Id = 303, Name = "Aceite 1L", PriceUSD = 1.50m, PriceRetailUSD = 1.50m, IsActive = true };
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(36.51m);
         mockInventory.Setup(i => i.GetSaleProductByIdAsync(303)).ReturnsAsync(prod1);
         mockInventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>()))
             .ReturnsAsync((IEnumerable<int> ids, CancellationToken _) => new List<SaleProductInfoDto> { prod1 }.Where(p => ids.Contains(p.Id)).ToList());
