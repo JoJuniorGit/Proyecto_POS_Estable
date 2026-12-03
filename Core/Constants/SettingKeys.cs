@@ -3,6 +3,9 @@ namespace Core.Constants;
 public static class SettingKeys
 {
     public const string AllowNegativeStock = "Inventory.AllowNegativeStock";
+
+    // La tasa BCV no se replica como setting genérico: tiene su flujo append-only (handoff 02).
+    public const string ExchangeRate = "ExchangeRate";
     public const string CashAdvanceTransferCommissionPct = "CashAdvance.TransferCommissionPct";
 
     // Facturacion propia del punto de venta. Ausente o ilegible = apagada (default seguro).

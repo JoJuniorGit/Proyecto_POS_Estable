@@ -1,3 +1,5 @@
+using Core.Common;
+using Core.Constants;
 using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
@@ -6,6 +8,7 @@ using Microsoft.Extensions.Caching.Memory;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Inventory.Module.Services;
@@ -18,11 +21,16 @@ public class SystemSettingsService : ISystemSettingsService
     private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromSeconds(15);
     private readonly InventoryDbContext _context;
     private readonly IMemoryCache? _cache;
+    private readonly ICurrentUserService? _currentUserService;
 
-    public SystemSettingsService(InventoryDbContext context, IMemoryCache? cache = null)
+    public SystemSettingsService(
+        InventoryDbContext context,
+        IMemoryCache? cache = null,
+        ICurrentUserService? currentUserService = null)
     {
         _context = context;
         _cache = cache;
+        _currentUserService = currentUserService;
     }
 
     // 8.7-M6 / PERF-03: caché de 30 s por clave con negative caching (15 s) para claves inexistentes
@@ -134,12 +142,18 @@ public class SystemSettingsService : ISystemSettingsService
             .ToDictionary(s => s.Key, StringComparer.Ordinal);
 
         var now = DateTime.UtcNow;
+        var changedValues = new List<KeyValuePair<string, string>>();
         foreach (var pair in values)
         {
             if (existingSettings.TryGetValue(pair.Key, out var setting))
             {
+                var valueChanged = !string.Equals(setting.Value, pair.Value, StringComparison.Ordinal);
                 setting.Value = pair.Value;
                 setting.LastUpdated = now;
+                if (valueChanged)
+                {
+                    changedValues.Add(pair);
+                }
                 continue;
             }
 
@@ -149,6 +163,36 @@ public class SystemSettingsService : ISystemSettingsService
                 Value = pair.Value,
                 LastUpdated = now
             });
+            changedValues.Add(pair);
+        }
+
+        // Handoff 01: un cambio de settings hecho en el hub también debe llegar por pull. El
+        // SyncChange se agrega al mismo SaveChanges para que setting y evento sean atómicos.
+        if (changedValues.Count > 0)
+        {
+            int? auditUserId = int.TryParse(_currentUserService?.UserId, out var parsedUserId)
+                ? parsedUserId
+                : null;
+
+            foreach (var pair in changedValues)
+            {
+                if (string.Equals(pair.Key, SettingKeys.ExchangeRate, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _context.SyncChanges.Add(new SyncChange
+                {
+                    DeviceId = Guid.Empty,
+                    ClientChangeId = Guid.CreateVersion7(),
+                    EntityType = SyncEntityTypes.SystemSetting,
+                    EntitySyncId = SyncIdentity.ForSystemSetting(pair.Key),
+                    Operation = SyncOperation.Upsert,
+                    PayloadJson = JsonSerializer.Serialize(new { key = pair.Key, value = pair.Value }),
+                    AppliedAtUtc = now,
+                    AppliedByUserId = auditUserId
+                });
+            }
         }
 
         await _context.SaveChangesAsync();
