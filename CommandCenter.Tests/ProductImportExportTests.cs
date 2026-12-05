@@ -612,7 +612,7 @@ internal class MockProductImportServiceWithReadHeaderError : Desktop.Client.Serv
 {
     public Task<List<string>> ReadHeadersAsync(string filePath) => throw new System.IO.IOException("Simulated file read exception");
     public Task<List<ProductImportDto>> ParseFileWithMappingAsync(string filePath, Dictionary<string, string> columnMapping, decimal currentExchangeRate) => Task.FromResult(new List<ProductImportDto>());
-    public Task<(int added, int updated)> CommitImportAsync(IEnumerable<ProductImportDto> products, bool overwriteMerge) => Task.FromResult((0, 0));
+    public Task<(int added, int updated)> CommitImportAsync(IEnumerable<ProductImportDto> products, bool overwriteMerge, string? idempotencyKey = null) => Task.FromResult((0, 0));
     public Task<string> GenerateTemplateAsync(string destinationPath) => Task.FromResult(destinationPath);
     public Task<string> ExportProductsToFileAsync(string destinationPath, bool activeOnly = true, string? filter = null) => Task.FromResult(destinationPath);
 }

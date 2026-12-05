@@ -233,7 +233,7 @@ public partial class ProfitabilityService
             .ToDictionary(group => group.Key, group => (IReadOnlyList<RealizedReturnItemRow>)group.ToList());
         var returnedQuantityBySaleItem = returnItemRows
             .GroupBy(row => row.SaleItemId)
-            .ToDictionary(group => group.Key, group => group.Sum(row => row.RecoveredCostQuantity));
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
 
         var metrics = new Dictionary<int, RealizedSaleMetrics>(saleRows.Count);
         var selectedProductIds = productIds ?? Array.Empty<int>();

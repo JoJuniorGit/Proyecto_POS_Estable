@@ -584,6 +584,29 @@ public class ProfitabilityAccruedTests
         Assert.Equal("El catálogo de productos no está disponible para resolver el filtro por categoría.", exception.Message);
     }
 
+    [Fact]
+    public async Task GetSummaryAsync_ZeroCostSnapshots_AreUnknownCostAndDoNotReport100PercentMargin()
+    {
+        // Lote 7: ventas históricas guardadas con 0m (o productos sin costo) no son costo conocido.
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var item = CreateItem(1, productId: 10, quantity: 1m, subtotalUsd: 100m, subtotalBsS: 5000m,
+            unitCostUsd: 0m, unitCostLocal: 0m);
+        var sale = CreateSale(1, new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc),
+            SaleStatus.Completed, SaleType.Merchandise, totalUsd: 100m, totalBsS: 5000m, rate: 50m,
+            items: item);
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var summary = await CreateService(context, MonetaryMode.Dual).GetSummaryAsync(CreateWindowFilter());
+
+        Assert.Equal(1, summary.Coverage.UnknownCostLinesCount);
+        Assert.Equal(0m, summary.Coverage.KnownCostRevenue);
+        Assert.Equal(0m, summary.Coverage.CostCoveragePercent);
+        Assert.Equal(0m, summary.Accrued.Cogs);
+        Assert.Equal(0m, summary.Accrued.GrossProfit);
+        Assert.NotEqual(100m, summary.Accrued.GrossMarginPercent);
+    }
+
     private static ProfitabilityFilterDto CreateWindowFilter() => new()
     {
         Preset = ProfitabilityPeriodPreset.Custom,

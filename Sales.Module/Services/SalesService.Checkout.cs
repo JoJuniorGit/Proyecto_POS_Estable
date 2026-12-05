@@ -737,11 +737,7 @@ public partial class SalesService
                 await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
             }
 
-            if (!sale.InvoiceNumber.HasValue)
-            {
-                sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
-            }
-
+            var addedCashIncomeTransactions = new List<CashTransaction>();
             if (payments != null && payments.Any())
             {
                 string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
@@ -794,7 +790,7 @@ public partial class SalesService
                             exchangeRate,
                             actingUserId ?? sale.CashierId ?? 1,
                             relatedSaleId: sale.Id,
-                            reason: $"Cobro en POS - Factura N° {sale.InvoiceNumber}",
+                            reason: $"Cobro en POS - Venta #{sale.Id}",
                             cancellationToken: cancellationToken);
 
                         string creditCurrencyLabel = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
@@ -852,7 +848,7 @@ public partial class SalesService
 
                     sale.Payments.Add(paymentEntity);
 
-                    if (amountUsd > 0 && paymentMethod != null && paymentMethod.IsCash)
+                    if ((amountUsd > 0m || amountLocal > 0m) && paymentMethod != null && paymentMethod.IsCash)
                     {
                         var cashTx = new CashTransaction
                         {
@@ -863,7 +859,7 @@ public partial class SalesService
                             ExchangeRate = exchangeRate,
                             AmountLocal = amountLocal,
                             IsPhysicalCash = true,
-                            Description = $"Factura N° {sale.InvoiceNumber}",
+                            Description = $"Venta #{sale.Id}",
                             TransactionTime = DateTime.UtcNow,
                             SaleId = sale.Id,
                             PaymentMethodId = p.PaymentMethodId,
@@ -871,6 +867,7 @@ public partial class SalesService
                             CurrencyCode = currencyCode
                         };
                         _context.CashTransactions.Add(cashTx);
+                        addedCashIncomeTransactions.Add(cashTx);
                     }
                 }
             }
@@ -942,18 +939,29 @@ public partial class SalesService
                                  StringComparison.Ordinal))
                     .Sum(t => t.AmountLocal);
 
+                var existingChangeLocalEntries = _context.CashTransactions.Local
+                    .Where(t => t.SessionId == activeSession.Id && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment)
+                    .ToHashSet();
+
                 await _cashDrawerService.RecordSaleChangeAsync(
                     sessionId: activeSession.Id,
                     changeUsd: changeUsd,
                     changeBsS: changeBsS,
                     exchangeRate: exchangeRate,
-                    description: $"Vuelto Factura N° {sale.InvoiceNumber}",
+                    description: $"Vuelto Venta #{sale.Id}",
                     saleId: sale.Id,
                     cashPaymentMethodId: cashMethodId,
                     pendingCashIncomeBsS: pendingCashIncomeBsS,
                     cancellationToken: cancellationToken);
-                _logger?.LogInformation("[SalesService] Vuelto registrado en caja: ${ChangeUsd} USD / Bs. {ChangeBsS} para Factura N° {InvoiceNumber}",
-                    changeUsd, changeBsS, sale.InvoiceNumber);
+
+                foreach (var changeTx in _context.CashTransactions.Local
+                    .Where(t => t.SessionId == activeSession.Id && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment && !existingChangeLocalEntries.Contains(t)))
+                {
+                    changeTx.Description = $"__CHANGE_SALE_{sale.Id}__";
+                }
+
+                _logger?.LogInformation("[SalesService] Vuelto registrado en caja: ${ChangeUsd} USD / Bs. {ChangeBsS} para Venta #{SaleId}",
+                    changeUsd, changeBsS, sale.Id);
             }
 
             // 8.187-T2 (F2a, S2/S6): remanente financiado del cierre a crédito derivado del TotalBsS
@@ -975,7 +983,7 @@ public partial class SalesService
             }
 
             // 1. Defensive Aggregated Total Validation:
-            if (sale.Payments.Sum(p => p.Amount) <= 0 && !sale.IsZeroAmountOrder && !hasFinancedRemainder)
+            if (sale.Payments.Sum(p => p.Amount) <= 0m && sale.Payments.Sum(p => p.AmountBsS) <= 0m && !sale.IsZeroAmountOrder && !hasFinancedRemainder)
             {
                 throw new InvalidOperationException("Rechazo Defensivo: El total acumulado de los métodos de pago es <= 0. Se aborta el guardado local.");
             }
@@ -986,7 +994,7 @@ public partial class SalesService
             }
 
             // 2. Pre-Persistence Sanitation compatible with EF Core Change Tracker:
-            var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0).ToList();
+            var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0m && p.AmountBsS == 0m).ToList();
             foreach (var payment in paymentsToRemove)
             {
                 sale.Payments.Remove(payment);
@@ -1053,7 +1061,7 @@ public partial class SalesService
                     stockDeductions.Add(new StockDeductionRequest(
                         item.ProductId,
                         -item.Quantity,
-                        $"Sale #{sale.InvoiceNumber.Value}",
+                        $"Sale #{sale.Id}",
                         sale.Id));
                 }
 
@@ -1066,6 +1074,29 @@ public partial class SalesService
                         allowNegativeStock: allowNegativeStock,
                         cancellationToken: cancellationToken);
                 }
+            }
+
+            // Generar consecutivo fiscal solo después de validar pagos, cupo CxC, liquidez y stock.
+            if (!sale.InvoiceNumber.HasValue)
+            {
+                sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
+            }
+
+            foreach (var cashTx in addedCashIncomeTransactions)
+            {
+                cashTx.Description = $"Factura N° {sale.InvoiceNumber.Value}";
+            }
+
+            foreach (var changeTx in _context.CashTransactions.Local
+                .Where(t => t.SaleId == sale.Id && t.Description == $"__CHANGE_SALE_{sale.Id}__"))
+            {
+                changeTx.Description = $"Vuelto Factura N° {sale.InvoiceNumber.Value}";
+            }
+
+            foreach (var creditMove in _context.CustomerCreditMovements.Local
+                .Where(m => m.RelatedSaleId == sale.Id && m.MovementType == CustomerCreditMovementType.PosConsumption))
+            {
+                creditMove.Reason = $"Cobro en POS - Factura N° {sale.InvoiceNumber.Value}";
             }
 
             // Transactional Outbox Message creation (A1 / H-SAL-2)

@@ -466,17 +466,103 @@ public partial class SalesService
                     throw new InvalidOperationException($"El abono CxC #{paymentId} ya se encuentra anulado.");
                 }
 
+                var allocatedReceivables = targetPayments
+                    .SelectMany(p => p.Allocations)
+                    .Where(a => a.Receivable != null)
+                    .Select(a => a.Receivable!)
+                    .GroupBy(r => r.Id)
+                    .Select(g => g.First())
+                    .ToList();
+
+                if (allocatedReceivables.Any(r => r.Status == ReceivableStatus.Anulada))
+                {
+                    throw new InvalidOperationException($"No se puede anular el abono CxC #{paymentId} porque alguna cuenta por cobrar imputada ya fue anulada.");
+                }
+
+                var allocatedReceivableIds = allocatedReceivables.Select(r => r.Id).ToList();
+                var allocatedSaleIds = allocatedReceivables.Select(r => r.SaleId).Distinct().ToList();
+                var earliestPaymentUtc = targetPayments.Min(p => p.ReceivedAtUtc);
+
+                if (allocatedReceivableIds.Count > 0)
+                {
+                    bool hasSubsequentCreditReturn = await _context.CreditReturns
+                        .AsNoTracking()
+                        .AnyAsync(cr => allocatedReceivableIds.Contains(cr.ReceivableId)
+                            && (cr.CreatedAtUtc >= earliestPaymentUtc || cr.RefundedUSD > 0m), cancellationToken);
+                    if (hasSubsequentCreditReturn)
+                    {
+                        throw new InvalidOperationException($"No se puede anular el abono CxC #{paymentId} porque existe una devolución de crédito posterior vinculada a la obligación.");
+                    }
+                }
+
+                if (allocatedReceivableIds.Count > 0 || allocatedSaleIds.Count > 0)
+                {
+                    bool hasSubsequentSalesReturn = await _context.SalesReturns
+                        .AsNoTracking()
+                        .AnyAsync(sr =>
+                            ((sr.ReceivableId.HasValue && allocatedReceivableIds.Contains(sr.ReceivableId.Value))
+                                || allocatedSaleIds.Contains(sr.OriginalOrderId))
+                            && sr.CreatedAtUtc >= earliestPaymentUtc, cancellationToken);
+                    if (hasSubsequentSalesReturn)
+                    {
+                        throw new InvalidOperationException($"No se puede anular el abono CxC #{paymentId} porque existe una devolución posterior sobre la factura imputada.");
+                    }
+                }
+
                 var nowUtc = DateTime.UtcNow;
                 var venezuelaToday = TimeZoneHelper.GetVenezuelaDate(nowUtc);
                 var customer = targetPayments[0].Customer!;
 
-                var cashPaymentsToReverse = targetPayments.Where(p => p.CashTransactionId.HasValue).ToList();
+                var cashPaymentsToReverse = targetPayments
+                    .Where(p => p.CashTransactionId.HasValue && p.CashTransaction != null && p.CashTransaction.IsPhysicalCash)
+                    .ToList();
                 CashDrawerSessionResponseDto? openSession = null;
                 if (cashPaymentsToReverse.Count > 0)
                 {
                     openSession = await _cashDrawerService.GetActiveSessionAsync(cancellationToken)
                         ?? throw new InvalidOperationException("Debe haber una sesión de caja abierta para anular un abono en efectivo.");
                     await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
+
+                    var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
+                    string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
+
+                    decimal requiredUsd = 0m;
+                    decimal requiredLocal = 0m;
+                    foreach (var cashPay in cashPaymentsToReverse)
+                    {
+                        var originalTx = cashPay.CashTransaction!;
+                        string txCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(
+                            originalTx.CurrencyCode,
+                            cashPay.PaymentMethod?.Name);
+                        bool isSeparateUsdBucket = MonetaryRateResolver.IsSameCurrency(txCurrency, PaymentMethodCurrencyResolver.Usd)
+                            && !MonetaryRateResolver.IsSameCurrency(localDrawerCurrency, PaymentMethodCurrencyResolver.Usd);
+                        if (isSeparateUsdBucket)
+                        {
+                            requiredUsd += originalTx.AmountUsd;
+                        }
+                        else
+                        {
+                            requiredLocal += originalTx.AmountLocal;
+                        }
+                    }
+
+                    if (requiredUsd > 0m)
+                    {
+                        decimal availableUsd = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, PettyCashCurrency.Usd, cancellationToken);
+                        if (availableUsd < requiredUsd)
+                        {
+                            throw new InvalidOperationException($"Saldo físico insuficiente en caja (USD) para anular el abono CxC #{paymentId}.");
+                        }
+                    }
+
+                    if (requiredLocal > 0m)
+                    {
+                        decimal availableLocal = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, PettyCashCurrency.BsS, cancellationToken);
+                        if (availableLocal < requiredLocal)
+                        {
+                            throw new InvalidOperationException($"Saldo físico insuficiente en caja ({localDrawerCurrency}) para anular el abono CxC #{paymentId}.");
+                        }
+                    }
                 }
 
                 var creditMovementIdsToReverse = new List<int>();

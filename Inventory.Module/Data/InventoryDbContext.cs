@@ -10,6 +10,37 @@ public class InventoryDbContext : DbContext
     {
     }
 
+    internal async Task<List<int>> ResolveCategorySubtreeIdsAsync(
+        int categoryId,
+        CancellationToken cancellationToken = default)
+    {
+        var nodes = await Categories.AsNoTracking()
+            .Select(c => new { c.Id, c.ParentCategoryId })
+            .ToListAsync(cancellationToken);
+
+        if (!nodes.Any(n => n.Id == categoryId))
+        {
+            return new List<int>();
+        }
+
+        var subtreeIds = new HashSet<int> { categoryId };
+        var queue = new Queue<int>();
+        queue.Enqueue(categoryId);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var child in nodes.Where(n => n.ParentCategoryId == current))
+            {
+                if (subtreeIds.Add(child.Id))
+                {
+                    queue.Enqueue(child.Id);
+                }
+            }
+        }
+
+        return subtreeIds.ToList();
+    }
     public DbSet<Product> Products { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<StockMovementArchive> StockMovements_Archive { get; set; }
@@ -82,6 +113,13 @@ public class InventoryDbContext : DbContext
                 t.HasCheckConstraint("CK_Products_Variant_Flags",
                     "(\"IsGroupHeader\" = TRUE AND \"ParentProductId\" IS NULL) OR (\"IsStockShared\" = FALSE AND \"HasIndependentPricing\" = FALSE)");
                 t.HasCheckConstraint("CK_Products_ConversionFactor", "\"ConversionFactor\" > 0");
+                t.HasCheckConstraint("CK_Products_CostPriceUSD_NonNegative", "\"CostPriceUSD\" >= 0");
+                t.HasCheckConstraint("CK_Products_Cost_NonNegative", "\"Cost\" >= 0");
+                t.HasCheckConstraint("CK_Products_PriceUSD_NonNegative", "\"PriceUSD\" >= 0");
+                t.HasCheckConstraint("CK_Products_PriceRetailUSD_NonNegative", "\"PriceRetailUSD\" >= 0");
+                t.HasCheckConstraint("CK_Products_PriceWholesaleUSD_NonNegative", "\"PriceWholesaleUSD\" >= 0");
+                t.HasCheckConstraint("CK_Products_ReservedQuantity_NonNegative", "\"ReservedQuantity\" >= 0");
+                t.HasCheckConstraint("CK_Products_LowStockThreshold_NonNegative", "\"LowStockThreshold\" >= 0");
             });
 
             entity.HasIndex(p => p.GroupKey)
@@ -100,14 +138,15 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<Product>().Property(p => p.PriceUSD).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.PriceRetailUSD).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.PriceWholesaleUSD).HasPrecision(18, 2);
-        modelBuilder.Entity<Product>().Property(p => p.CostPriceUSD).HasPrecision(18, 2);
+        // Lote 7: 4 decimales para preservar el WAC exacto de facturas de proveedor.
+        modelBuilder.Entity<Product>().Property(p => p.CostPriceUSD).HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.ProfitMarginRetail).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.ProfitMarginWholesale).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.MinWholesaleQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
-        modelBuilder.Entity<Product>().Property(p => p.Cost).HasPrecision(18, 2);
+        modelBuilder.Entity<Product>().Property(p => p.Cost).HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.ProfitPercentage).HasPrecision(18, 2);
-        modelBuilder.Entity<Product>().Property(p => p.StockQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
-        modelBuilder.Entity<Product>().Property(p => p.ReservedQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+        modelBuilder.Entity<Product>().Property(p => p.StockQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
+        modelBuilder.Entity<Product>().Property(p => p.ReservedQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.LowStockThreshold).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
         modelBuilder.Entity<Product>().Property(p => p.PriceBsS).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.LastConversionRate).HasPrecision(18, 4);
@@ -118,15 +157,15 @@ public class InventoryDbContext : DbContext
 
         modelBuilder.Entity<StockMovement>().HasKey(m => m.Id);
         modelBuilder.Entity<StockMovement>().HasOne(m => m.Product).WithMany().HasForeignKey(m => m.ProductId);
-        modelBuilder.Entity<StockMovement>().Property(m => m.QuantityChange).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
-        modelBuilder.Entity<StockMovement>().Property(m => m.NewStockLevel).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+        modelBuilder.Entity<StockMovement>().Property(m => m.QuantityChange).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
+        modelBuilder.Entity<StockMovement>().Property(m => m.NewStockLevel).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         // 8.177-T1: auditoría del Kardex. Enums persistidos como string (estilo del repo) y
         // nullable para no clasificar los movimientos históricos/legados.
         modelBuilder.Entity<StockMovement>().Property(m => m.OriginType).HasConversion<string>().HasMaxLength(32);
         modelBuilder.Entity<StockMovement>().Property(m => m.ReasonCode).HasConversion<string>().HasMaxLength(32);
         // 8.177-T1: costo unitario histórico del movimiento. Se usa numeric(18,4) porque el costo
         // renormalizado de las líneas de factura proveedor (factor de conversión → 4 decimales)
-        // se snapshotea tal cual; las columnas de costo de Product son numeric(18,2).
+        // se snapshotea tal cual. Lote 7: Product.CostPriceUSD también usa 18,4 para el WAC.
         modelBuilder.Entity<StockMovement>().Property(m => m.UnitCostUSD).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         // 8.9-M9: el archiver recorre por MovementDate (StockMovementArchiverJob).
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.MovementDate).HasDatabaseName("IX_StockMovements_MovementDate");
@@ -144,8 +183,8 @@ public class InventoryDbContext : DbContext
         {
             entity.HasKey(m => m.Id);
             entity.ToTable("StockMovements_Archive");
-            entity.Property(m => m.QuantityChange).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
-            entity.Property(m => m.NewStockLevel).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+            entity.Property(m => m.QuantityChange).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
+            entity.Property(m => m.NewStockLevel).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
             // 8.177-T1: espejo de auditoría en el archivo (L2: la consulta une activa + archivo).
             entity.Property(m => m.OriginType).HasConversion<string>().HasMaxLength(32);
             entity.Property(m => m.ReasonCode).HasConversion<string>().HasMaxLength(32);
@@ -171,7 +210,7 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<StockReservation>().HasKey(r => r.Id);
         modelBuilder.Entity<StockReservation>().HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
         modelBuilder.Entity<StockReservation>().HasOne(r => r.SourceProduct).WithMany().HasForeignKey(r => r.SourceProductId).OnDelete(DeleteBehavior.SetNull);
-        modelBuilder.Entity<StockReservation>().Property(r => r.Quantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+        modelBuilder.Entity<StockReservation>().Property(r => r.Quantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         modelBuilder.Entity<StockReservation>()
             .HasIndex(r => new { r.ExpiryDate, r.IsConfirmed })
             .HasDatabaseName("IX_StockReservations_ExpiryDate_IsConfirmed");
@@ -451,8 +490,8 @@ public class InventoryDbContext : DbContext
         // sesión borra sus ítems) y FK Product Restrict (un producto con ítems no se hard-deletea).
         modelBuilder.Entity<StockCountItem>(entity =>
         {
-            entity.Property(i => i.CountedQuantity).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
-            entity.Property(i => i.TheoreticalStock).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
+            entity.Property(i => i.CountedQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
+            entity.Property(i => i.TheoreticalStock).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
             entity.Property(i => i.UnitCostUSD).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
             entity.HasIndex(i => new { i.StockCountSessionId, i.ProductId })
                 .IsUnique()

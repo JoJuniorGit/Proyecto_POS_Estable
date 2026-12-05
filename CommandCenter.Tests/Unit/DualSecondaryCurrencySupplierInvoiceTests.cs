@@ -422,7 +422,7 @@ public class DualSecondaryCurrencySupplierInvoiceTests
 
         var savedProduct = await context.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
         var savedInvoice = await context.SupplierInvoices.AsNoTracking().Include(candidate => candidate.Lines).SingleAsync(candidate => candidate.Id == invoice.Id);
-        Assert.Equal(PricingCalculator.ToUSD(1000m, 51m), savedProduct.CostPriceUSD);
+        Assert.Equal(PricingCalculator.ToUSD(1000m, 51m, decimals: 4), savedProduct.CostPriceUSD);
         Assert.Equal(51m, savedInvoice.AppliedRate);
         Assert.Equal(CurrencyCodes.BsS, savedInvoice.Currency);
         bcv.Verify(provider => provider.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>()), Times.Once);

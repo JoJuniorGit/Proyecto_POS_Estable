@@ -42,14 +42,20 @@ public partial class ProfitabilityService
         var merchandiseSales = filteredSales.Where(sale =>
             sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
-        var salePaymentSource = _context.SalePayments
+        var salePaymentSource = _context.SalePayments.AsNoTracking();
+        var saleChangeSource = _context.CashTransactions
             .AsNoTracking()
-            .Where(payment => payment.SalesReturnId == null);
+            .Where(tx => tx.SaleId != null
+                && tx.Source == CashTransactionSource.SalePayment
+                && tx.Type == CashTransactionType.Expense);
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
                 payment.PaymentMethodId.HasValue
                 && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
+            saleChangeSource = saleChangeSource.Where(tx =>
+                tx.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(tx.PaymentMethodId.Value));
         }
 
         var salePaymentRows = await (
@@ -64,6 +70,18 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
+        var saleChangeRows = await (
+                from tx in saleChangeSource
+                join sale in merchandiseSales on tx.SaleId!.Value equals sale.Id
+                where tx.TransactionTime >= fromUtc && tx.TransactionTime < toUtc
+                select new RealizedCollectionRow
+                {
+                    SaleId = sale.Id,
+                    AmountUsd = -tx.AmountUsd,
+                    AmountLocal = -tx.AmountLocal
+                })
+            .ToListAsync(cancellationToken);
+
         var cancelledSalePaymentRows = await (
                 from payment in salePaymentSource
                 join sale in merchandiseSales on payment.SaleId equals sale.Id
@@ -73,6 +91,18 @@ public partial class ProfitabilityService
                     SaleId = sale.Id,
                     AmountUsd = -payment.Amount,
                     AmountLocal = -payment.AmountBsS
+                })
+            .ToListAsync(cancellationToken);
+
+        var cancelledSaleChangeRows = await (
+                from tx in saleChangeSource
+                join sale in merchandiseSales on tx.SaleId!.Value equals sale.Id
+                where sale.CancelledAtUtc >= fromUtc && sale.CancelledAtUtc < toUtc
+                select new RealizedCollectionRow
+                {
+                    SaleId = sale.Id,
+                    AmountUsd = tx.AmountUsd,
+                    AmountLocal = tx.AmountLocal
                 })
             .ToListAsync(cancellationToken);
 
@@ -117,114 +147,45 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
+        var phase2Events = await LoadPhase2RealizedReturnEventsAsync(
+            merchandiseSales,
+            fromUtc,
+            toUtc,
+            productIds,
+            hasProductFilter,
+            paymentMethodIds,
+            hasPaymentMethodFilter,
+            isSingle,
+            cancellationToken);
+        foreach (var ev in phase2Events)
+        {
+            refundRows.Add(new RealizedRefundRow
+            {
+                SaleId = ev.SaleId,
+                RefundedUsd = ev.ReversedUsd,
+                RefundedBsS = ev.ReversedBsS,
+                IsPhase2Return = true,
+                MermaCogs = ev.MermaCogs
+            });
+        }
+
         var collectionRows = salePaymentRows
+            .Concat(saleChangeRows)
             .Concat(allocationRows)
             .Concat(cancelledSalePaymentRows)
+            .Concat(cancelledSaleChangeRows)
             .ToList();
         var saleIds = collectionRows.Select(row => row.SaleId)
             .Concat(refundRows.Select(row => row.SaleId))
             .Distinct()
             .ToList();
 
-        var saleRows = saleIds.Count == 0
-            ? new List<RealizedSaleRow>()
-            : await _context.Sales.AsNoTracking()
-                .Where(sale => saleIds.Contains(sale.Id))
-                .Select(sale => new RealizedSaleRow
-                {
-                    Id = sale.Id,
-                    TotalUSD = sale.TotalUSD,
-                    TotalBsS = sale.TotalBsS,
-                    AppliedRate = sale.AppliedRate
-                })
-                .ToListAsync(cancellationToken);
-
-        var itemRows = saleIds.Count == 0
-            ? new List<RealizedSaleItemRow>()
-            : await _context.SaleItems.AsNoTracking()
-                .Where(item => saleIds.Contains(item.SaleId))
-                .Select(item => new RealizedSaleItemRow
-                {
-                    Id = item.Id,
-                    SaleId = item.SaleId,
-                    ProductId = item.ProductId,
-                    Quantity = item.Quantity,
-                    Subtotal = item.Subtotal,
-                    SubtotalBsS = item.SubtotalBsS,
-                    UnitCostUSD = item.UnitCostUSD,
-                    UnitCostLocal = item.UnitCostLocal
-                })
-                .ToListAsync(cancellationToken);
-
-        // Returns are cumulative for the invoice's net basis: NetTotal and NetCogs must reflect
-        // every returned item of the sale, not only the returns whose event falls in the window.
-        // The Refunded amount, by contrast, is a cash outflow only when CreditReturn.CreatedAtUtc
-        // falls in the requested window (refundRows above).
-        var legacyReturnItems = saleIds.Count == 0
-            ? new List<RealizedReturnItemRow>()
-            : await (
-                    from returnItem in _context.CreditReturnItems.AsNoTracking()
-                    join creditReturn in _context.CreditReturns.AsNoTracking()
-                        on returnItem.CreditReturnId equals creditReturn.Id
-                    where saleIds.Contains(creditReturn.SaleId)
-                    select new RealizedReturnItemRow
-                    {
-                        SaleId = creditReturn.SaleId,
-                        SaleItemId = returnItem.SaleItemId,
-                        Quantity = returnItem.Quantity,
-                        RecoveredCostQuantity = returnItem.Quantity,
-                        AmountUSD = returnItem.AmountUSD
-                    })
-                .ToListAsync(cancellationToken);
-
-        var phase2ReturnItems = saleIds.Count == 0
-            ? new List<RealizedReturnItemRow>()
-            : await (
-                    from returnItem in _context.SalesReturnItems.AsNoTracking()
-                    join salesReturn in _context.SalesReturns.AsNoTracking()
-                        on returnItem.SalesReturnId equals salesReturn.Id
-                    where saleIds.Contains(salesReturn.OriginalOrderId)
-                    select new RealizedReturnItemRow
-                    {
-                        SaleId = salesReturn.OriginalOrderId,
-                        SaleItemId = returnItem.OriginalOrderItemId,
-                        Quantity = returnItem.GoodConditionQty + returnItem.DamagedMermaQty + returnItem.CustodyReleasedQty,
-                        RecoveredCostQuantity = returnItem.GoodConditionQty + returnItem.CustodyReleasedQty,
-                        AmountUSD = returnItem.LineTotalUsd
-                    })
-                .ToListAsync(cancellationToken);
-
-        var returnItemRows = legacyReturnItems.Concat(phase2ReturnItems).ToList();
-
-        var itemsBySale = itemRows
-            .GroupBy(item => item.SaleId)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<RealizedSaleItemRow>)group.ToList());
-        var returnItemsBySale = returnItemRows
-            .GroupBy(row => row.SaleId)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<RealizedReturnItemRow>)group.ToList());
-        var returnedQuantityBySaleItem = returnItemRows
-            .GroupBy(row => row.SaleItemId)
-            .ToDictionary(group => group.Key, group => group.Sum(row => row.RecoveredCostQuantity));
-
-        var metricsBySale = new Dictionary<int, RealizedSaleMetrics>();
-        foreach (var sale in saleRows)
-        {
-            var saleItems = itemsBySale.TryGetValue(sale.Id, out var loadedItems)
-                ? loadedItems
-                : Array.Empty<RealizedSaleItemRow>();
-            var saleReturns = returnItemsBySale.TryGetValue(sale.Id, out var loadedReturns)
-                ? loadedReturns
-                : Array.Empty<RealizedReturnItemRow>();
-
-            metricsBySale[sale.Id] = BuildRealizedSaleMetrics(
-                sale,
-                saleItems,
-                saleReturns,
-                returnedQuantityBySaleItem,
-                productIds,
-                hasProductFilter,
-                isSingle);
-        }
+        var metricsBySale = await LoadRealizedSaleMetricsAsync(
+            saleIds,
+            productIds,
+            hasProductFilter,
+            isSingle,
+            cancellationToken);
 
         var knownCollected = 0m;
         var unknownCollected = 0m;
@@ -261,6 +222,11 @@ public partial class ProfitabilityService
             if (metrics.HasFullCoverage)
             {
                 knownCollected -= attributedRefund;
+                if (refund.IsPhase2Return)
+                {
+                    realizedCogs -= amount * metrics.CogsShare;
+                    realizedCogs += refund.MermaCogs;
+                }
             }
             else
             {
@@ -374,7 +340,7 @@ public partial class ProfitabilityService
         // Sale-level coverage: a sale without item rows has no historical cost evidence and is
         // reported as unknown instead of fabricating a 100% margin (F2-S8).
         var hasFullCoverage = items.Count > 0
-            && items.All(item => isSingle ? item.UnitCostLocal.HasValue : item.UnitCostUSD.HasValue);
+            && items.All(item => isSingle ? item.UnitCostLocal is > 0m : item.UnitCostUSD is > 0m);
 
         var netCogs = 0m;
         var selectedCogs = 0m;
@@ -385,7 +351,7 @@ public partial class ProfitabilityService
             returnedQuantityBySaleItem.TryGetValue(item.Id, out var returnedQuantity);
             var netQuantity = item.Quantity - returnedQuantity;
             var unitCost = isSingle ? item.UnitCostLocal : item.UnitCostUSD;
-            if (unitCost.HasValue)
+            if (unitCost is > 0m)
             {
                 var itemCogs = unitCost.Value * netQuantity;
                 netCogs += itemCogs;
@@ -479,6 +445,126 @@ public partial class ProfitabilityService
         return Math.Round(row.FxDifferenceBsS / row.PaymentRate, 4, MidpointRounding.AwayFromZero);
     }
 
+    private async Task<List<Phase2RealizedReturnEvent>> LoadPhase2RealizedReturnEventsAsync(
+        IQueryable<Sale> merchandiseSales,
+        DateTime fromUtc,
+        DateTime toUtc,
+        IReadOnlyList<int> productIds,
+        bool hasProductFilter,
+        IReadOnlyList<int> paymentMethodIds,
+        bool hasPaymentMethodFilter,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        var baseQuery =
+            from sr in _context.SalesReturns.AsNoTracking()
+            join sale in merchandiseSales on sr.OriginalOrderId equals sale.Id
+            where sr.CreatedAtUtc >= fromUtc && sr.CreatedAtUtc < toUtc
+            select new
+            {
+                sr.Id,
+                sr.OriginalOrderId,
+                sr.CreatedAtUtc,
+                sr.CreditNoteGeneratedBsS,
+                sr.ExchangeAppliedBsS,
+                sr.TotalReturnedUsd,
+                sr.CxcDebtReducedUsd,
+                sr.OriginalExchangeRate,
+                SaleAppliedRate = sale.AppliedRate
+            };
+
+        if (hasPaymentMethodFilter)
+        {
+            baseQuery = baseQuery.Where(sr =>
+                _context.SalePayments.AsNoTracking().Any(sp =>
+                    sp.SaleId == sr.OriginalOrderId
+                    && sp.PaymentMethodId.HasValue
+                    && paymentMethodIds.Contains(sp.PaymentMethodId.Value))
+                || (from allocation in _context.CreditPaymentAllocations.AsNoTracking()
+                    join receivable in _context.Receivables.AsNoTracking() on allocation.ReceivableId equals receivable.Id
+                    join recPayment in _context.ReceivablePayments.AsNoTracking() on allocation.ReceivablePaymentId equals recPayment.Id
+                    where receivable.SaleId == sr.OriginalOrderId
+                        && !recPayment.IsVoided
+                        && recPayment.PaymentMethodId.HasValue
+                        && paymentMethodIds.Contains(recPayment.PaymentMethodId.Value)
+                    select allocation.Id).Any());
+        }
+
+        var returnHeaders = await baseQuery.ToListAsync(cancellationToken);
+        if (returnHeaders.Count == 0)
+        {
+            return new List<Phase2RealizedReturnEvent>();
+        }
+
+        var returnIds = returnHeaders.Select(r => r.Id).ToList();
+        var mermaQuery =
+            from returnItem in _context.SalesReturnItems.AsNoTracking()
+            join saleItem in _context.SaleItems.AsNoTracking()
+                on returnItem.OriginalOrderItemId equals saleItem.Id
+            where returnIds.Contains(returnItem.SalesReturnId)
+                && returnItem.DamagedMermaQty > 0m
+            select new
+            {
+                returnItem.SalesReturnId,
+                saleItem.ProductId,
+                returnItem.DamagedMermaQty,
+                saleItem.UnitCostUSD,
+                saleItem.UnitCostLocal
+            };
+
+        if (hasProductFilter)
+        {
+            mermaQuery = mermaQuery.Where(row => productIds.Contains(row.ProductId));
+        }
+
+        var mermaRows = await mermaQuery.ToListAsync(cancellationToken);
+        var mermaCogsByReturnId = new Dictionary<int, decimal>();
+        foreach (var row in mermaRows)
+        {
+            decimal? unitCost = isSingle ? row.UnitCostLocal : row.UnitCostUSD;
+            if (unitCost is not > 0m)
+            {
+                continue;
+            }
+
+            mermaCogsByReturnId[row.SalesReturnId] =
+                mermaCogsByReturnId.GetValueOrDefault(row.SalesReturnId) + (row.DamagedMermaQty * unitCost.Value);
+        }
+
+        var events = new List<Phase2RealizedReturnEvent>(returnHeaders.Count);
+        foreach (var sr in returnHeaders)
+        {
+            decimal reversedBsS = sr.CreditNoteGeneratedBsS + sr.ExchangeAppliedBsS;
+            decimal fallbackUsd = Math.Max(0m, sr.TotalReturnedUsd - sr.CxcDebtReducedUsd);
+            decimal effectiveRate = sr.OriginalExchangeRate > 0m ? sr.OriginalExchangeRate : sr.SaleAppliedRate;
+            decimal reversedUsd = reversedBsS > 0m
+                ? PricingCalculator.EffectiveUsdFromBsS(reversedBsS, effectiveRate, fallbackUsd)
+                : 0m;
+            decimal mermaCogs = mermaCogsByReturnId.GetValueOrDefault(sr.Id);
+
+            if (reversedBsS == 0m && reversedUsd == 0m && mermaCogs == 0m)
+            {
+                continue;
+            }
+
+            events.Add(new Phase2RealizedReturnEvent(
+                sr.OriginalOrderId,
+                sr.CreatedAtUtc,
+                reversedUsd,
+                reversedBsS,
+                mermaCogs));
+        }
+
+        return events;
+    }
+
+    private sealed record Phase2RealizedReturnEvent(
+        int SaleId,
+        DateTime EventAtUtc,
+        decimal ReversedUsd,
+        decimal ReversedBsS,
+        decimal MermaCogs);
+
     private sealed record RealizedSaleMetrics(
         bool HasFullCoverage,
         decimal PaymentShare,
@@ -501,6 +587,10 @@ public partial class ProfitabilityService
         public decimal RefundedUsd { get; init; }
 
         public decimal RefundedBsS { get; init; }
+
+        public bool IsPhase2Return { get; init; }
+
+        public decimal MermaCogs { get; init; }
     }
 
     private sealed class RealizedSaleRow

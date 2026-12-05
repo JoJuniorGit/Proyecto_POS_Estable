@@ -138,7 +138,8 @@ public partial class SalesService
                 // que promete cero movimiento de caja.
                 bool hasAllocations = await _context.CreditPaymentAllocations
                     .AsNoTracking()
-                    .AnyAsync(allocation => allocation.ReceivableId == receivable.Id, cancellationToken);
+                    .AnyAsync(allocation => allocation.ReceivableId == receivable.Id
+                        && !allocation.ReceivablePayment.IsVoided, cancellationToken);
                 bool hasSalePayments = sale.Payments.Count > 0;
                 if (hasAllocations || hasSalePayments || receivable.BalanceUSD != receivable.OriginalUSD)
                 {

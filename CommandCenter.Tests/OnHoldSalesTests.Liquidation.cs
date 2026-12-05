@@ -224,7 +224,7 @@ public partial class OnHoldSalesTests
     }
 
     [Fact]
-    public async Task AddItemAsync_TruncatesDecimalQuantityForNonFractionalProducts()
+    public async Task AddItemAsync_RejectsDecimalQuantityForNonFractionalProducts()
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
@@ -247,11 +247,10 @@ public partial class OnHoldSalesTests
 
         var service = new SalesService(context, mockInventory.Object, mockMediator.Object, mockCashDrawer.Object, mockSettings.Object);
 
-        var updatedSale = await service.AddItemAsync(1, 10, 1.5m, 60m);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.AddItemAsync(1, 10, 1.5m, 60m));
 
-        Assert.NotNull(updatedSale);
-        Assert.Single(updatedSale.Items);
-        Assert.Equal(1m, updatedSale.Items[0].Quantity);
+        Assert.Contains("número entero", ex.Message);
+        Assert.Empty(await context.SaleItems.AsNoTracking().ToListAsync());
     }
 
     [Fact]

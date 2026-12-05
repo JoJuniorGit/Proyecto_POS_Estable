@@ -17,7 +17,10 @@ public sealed class SalesReturnAuthorizationException : Exception
         int saleId,
         int resolutionType,
         decimal totalReturnedBsS,
-        int? customerId)
+        int? customerId,
+        IReadOnlyList<SalesReturnLineClientContext>? returnLines = null,
+        string? exchangePriceListType = null,
+        IReadOnlyList<SalesReturnExchangeCustomPriceClientContext>? exchangeCustomPrices = null)
         : base(string.IsNullOrWhiteSpace(message)
             ? "La devolución requiere autorización de un Administrador o Supervisor."
             : message)
@@ -26,12 +29,18 @@ public sealed class SalesReturnAuthorizationException : Exception
         ResolutionType = resolutionType;
         TotalReturnedBsS = totalReturnedBsS;
         CustomerId = customerId;
+        ReturnLines = returnLines;
+        ExchangePriceListType = exchangePriceListType;
+        ExchangeCustomPrices = exchangeCustomPrices;
     }
 
     public int SaleId { get; }
     public int ResolutionType { get; }
     public decimal TotalReturnedBsS { get; }
     public int? CustomerId { get; }
+    public IReadOnlyList<SalesReturnLineClientContext>? ReturnLines { get; }
+    public string? ExchangePriceListType { get; }
+    public IReadOnlyList<SalesReturnExchangeCustomPriceClientContext>? ExchangeCustomPrices { get; }
     public string AuthorizationAction => "SalesReturn";
 }
 

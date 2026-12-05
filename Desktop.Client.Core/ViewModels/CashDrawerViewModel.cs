@@ -371,9 +371,14 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         try
         {
             var balances = ActiveSession.PhysicalMethodBalances;
-            if (balances is null)
+            if (balances is null && CanViewTheoreticalBalance)
             {
                 balances = (await _cashDrawerService.GetPhysicalMethodBalancesAsync(ActiveSession.Id)).ToList();
+            }
+
+            if (balances is null)
+            {
+                return;
             }
 
             foreach (var balance in balances

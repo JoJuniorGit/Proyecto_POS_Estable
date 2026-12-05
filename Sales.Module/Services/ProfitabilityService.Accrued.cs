@@ -468,7 +468,7 @@ public partial class ProfitabilityService
                     AmountLocal = payment.AmountBsS,
                     FeeUsd = payment.FeeAmountUsd,
                     FeeLocal = payment.FeeAmountLocal,
-                    FeeConfigured = payment.FeeConfigured,
+                    FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null,
                     FxDifferenceBsS = 0m,
                     PaymentRate = 0m
                 })
@@ -498,7 +498,7 @@ public partial class ProfitabilityService
                     AmountLocal = payment.AmountBsS,
                     FeeUsd = payment.FeeAmountUsd,
                     FeeLocal = payment.FeeAmountLocal,
-                    FeeConfigured = payment.FeeConfigured,
+                    FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null,
                     FxDifferenceBsS = payment.FxDifferenceBsS,
                     PaymentRate = payment.PaymentRate
                 })
@@ -540,7 +540,7 @@ public partial class ProfitabilityService
                     AmountLocal = 0m,
                     FeeUsd = payment.FeeAmountUsd,
                     FeeLocal = payment.FeeAmountLocal,
-                    FeeConfigured = payment.FeeConfigured,
+                    FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null,
                     FxDifferenceBsS = 0m,
                     PaymentRate = 0m
                 })
@@ -644,7 +644,9 @@ public partial class ProfitabilityService
 
     private static bool HasKnownCost(decimal? unitCostUsd, decimal? unitCostLocal, bool isSingle)
     {
-        return isSingle ? unitCostLocal.HasValue : unitCostUsd.HasValue;
+        // Lote 7: un snapshot persistido en 0m tampoco es evidencia de costo conocido
+        // (ventas históricas previas a la proyección nullable del producto).
+        return isSingle ? unitCostLocal is > 0m : unitCostUsd is > 0m;
     }
 
     private static decimal UnitCost(decimal? unitCostUsd, decimal? unitCostLocal, bool isSingle)

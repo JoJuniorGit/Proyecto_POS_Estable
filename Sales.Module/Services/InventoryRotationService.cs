@@ -92,12 +92,25 @@ public sealed class InventoryRotationService : IInventoryRotationService
         }
 
         var productIdList = products.Select(product => product.ProductId).ToList();
+        var variantToParent = new Dictionary<int, (int ParentProductId, decimal ConversionFactor)>();
+        foreach (var product in products)
+        {
+            foreach (var variant in product.SharedStockVariants)
+            {
+                var factor = variant.ConversionFactor > 0m ? variant.ConversionFactor : 1m;
+                variantToParent.TryAdd(variant.VariantProductId, (product.ProductId, factor));
+            }
+        }
+
+        var salesQueryProductIds = variantToParent.Count == 0
+            ? productIdList
+            : productIdList.Concat(variantToParent.Keys).Distinct().ToList();
         var fromUtc = nowUtc.AddDays(-filter.SalesWindowDays);
 
-        var sales = await (
+        var rawSales = await (
                 from item in _context.SaleItems.AsNoTracking()
                 join sale in _context.Sales.AsNoTracking() on item.SaleId equals sale.Id
-                where productIdList.Contains(item.ProductId)
+                where salesQueryProductIds.Contains(item.ProductId)
                     && sale.SaleType == SaleType.Merchandise
                     && sale.InvoiceNumber != null
                     && sale.Status == SaleStatus.Completed
@@ -114,12 +127,25 @@ public sealed class InventoryRotationService : IInventoryRotationService
                 })
             .ToListAsync(cancellationToken);
 
+        var sales = variantToParent.Count == 0
+            ? rawSales
+            : rawSales
+                .Select(row => variantToParent.TryGetValue(row.ProductId, out var mapping)
+                    ? new InventoryRotationSalesAggregateDto
+                    {
+                        ProductId = mapping.ParentProductId,
+                        UnitsSold = Math.Round(row.UnitsSold * mapping.ConversionFactor, 4, MidpointRounding.AwayFromZero),
+                        SalesRevenueUsd = row.SalesRevenueUsd
+                    }
+                    : row)
+                .ToList();
+
         // Ultima venta sin limite de ventana: un producto puede no vender en los ultimos 90 dias y
         // seguir teniendo una fecha real que explique su antiguedad comercial.
-        var lastSales = await (
+        var rawLastSales = await (
                 from item in _context.SaleItems.AsNoTracking()
                 join sale in _context.Sales.AsNoTracking() on item.SaleId equals sale.Id
-                where productIdList.Contains(item.ProductId)
+                where salesQueryProductIds.Contains(item.ProductId)
                     && sale.SaleType == SaleType.Merchandise
                     && sale.InvoiceNumber != null
                     && sale.Status == SaleStatus.Completed
@@ -132,6 +158,18 @@ public sealed class InventoryRotationService : IInventoryRotationService
                 LastSaleDateUtc = group.Max(row => row.Date)
             })
             .ToListAsync(cancellationToken);
+
+        var lastSales = variantToParent.Count == 0
+            ? rawLastSales
+            : rawLastSales
+                .Select(row => variantToParent.TryGetValue(row.ProductId, out var mapping)
+                    ? new InventoryRotationLastSaleDto
+                    {
+                        ProductId = mapping.ParentProductId,
+                        LastSaleDateUtc = row.LastSaleDateUtc
+                    }
+                    : row)
+                .ToList();
 
         return InventoryRotationCalculator.BuildUniverse(
             products,

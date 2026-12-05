@@ -71,6 +71,7 @@ function RegisterPageContent() {
   const role = normalizeRole(user?.role);
   const showPettyCash = canUsePettyCash(role);
   const showCloseCashDrawer = canCloseCashDrawerSession(role);
+  const canViewTheoreticalBalance = role === 'Admin' || role === 'Manager';
 
   const [session, setSession] = useState(null);
   const [physicalMethodBalances, setPhysicalMethodBalances] = useState([]);
@@ -130,7 +131,7 @@ function RegisterPageContent() {
       const rows = await getPettyCashExpenses(sessionId);
       setPettyCashExpenses(Array.isArray(rows) ? rows : []);
 
-      if (showCloseCashDrawer) {
+      if (canViewTheoreticalBalance) {
         try {
           setPettyCashBalances(await getPettyCashPhysicalBalances(sessionId));
         } catch (balancesErr) {
@@ -147,7 +148,7 @@ function RegisterPageContent() {
     } finally {
       setPettyCashLoading(false);
     }
-  }, [showPettyCash, showCloseCashDrawer]);
+  }, [showPettyCash, canViewTheoreticalBalance]);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -166,7 +167,7 @@ function RegisterPageContent() {
       let balances = Array.isArray(sessionData?.physicalMethodBalances)
         ? sessionData.physicalMethodBalances
         : null;
-      if (!balances && sessionData?.id) {
+      if (!balances && sessionData?.id && canViewTheoreticalBalance) {
         try {
           balances = await getPhysicalMethodBalances(sessionData.id);
         } catch (balancesErr) {
@@ -189,7 +190,7 @@ function RegisterPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [loadPettyCash]);
+  }, [loadPettyCash, canViewTheoreticalBalance]);
 
   useEffect(() => {
     loadSession();
@@ -439,7 +440,7 @@ function RegisterPageContent() {
             <PettyCashPanel
               expenses={pettyCashExpenses}
               balances={pettyCashBalances}
-              canViewBalances={showCloseCashDrawer}
+              canViewBalances={canViewTheoreticalBalance}
               loading={pettyCashLoading}
               onRegister={() => setIsPettyCashExpenseOpen(true)}
               onCancelExpense={(expense) => setCancelTargetExpense(expense)}

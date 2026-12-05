@@ -338,7 +338,11 @@ public sealed class Lote1FinancialIntegrityUnitTests
             CustomerId = customer.Id,
             CustomerName = customer.Name,
             ReturnResolutionType = (int)SalesReturnResolutionType.MerchandiseExchange,
-            ReturnTotalBsS = 500m
+            ReturnTotalBsS = 500m,
+            ReturnLines = new List<SalesReturnLineContract>
+            {
+                new() { OriginalOrderItemId = origItemId, GoodConditionQty = 1m }
+            }
         }, cashier.Id, cashier.Name, UserRole.Cashier);
         Assert.Equal(CreateAuthorizationOutcome.Created, created.Outcome);
 
@@ -398,6 +402,10 @@ public sealed class Lote1FinancialIntegrityUnitTests
             CustomerName = customer.Name,
             ReturnResolutionType = (int)SalesReturnResolutionType.MerchandiseExchange,
             ReturnTotalBsS = 500m,
+            ReturnLines = new List<SalesReturnLineContract>
+            {
+                new() { OriginalOrderItemId = origItemId, GoodConditionQty = 1m }
+            },
             ExchangeCustomPrices = new List<SalesReturnExchangeCustomPriceContract>
             {
                 new() { ProductId = exchProd.Id, Quantity = 1m, CustomUnitPriceUsd = 10m }
@@ -773,7 +781,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var returnService = new Mock<ISalesReturnService>();
         returnService.Setup(s => s.PreviewReturnAsync(15, It.IsAny<PreviewSalesReturnRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SalesReturnPreviewDto { OriginalSaleId = 15, AvailableCreditBsS = 500m, TotalReturnedBsS = 500m, EffectiveCustomerId = 42 });
-        returnService.Setup(s => s.ExecuteReturnAsync(15, It.IsAny<CreateSalesReturnRequest>(), 7, 1, It.IsAny<ClaimExecutionContext?>(), true, It.IsAny<CancellationToken>()))
+        returnService.Setup(s => s.ExecuteReturnAsync(15, It.IsAny<CreateSalesReturnRequest>(), 7, 1, It.IsAny<ClaimExecutionContext?>(), true, It.IsAny<CancellationToken>(), It.IsAny<int?>()))
             .ReturnsAsync(new SalesReturnResultDto { Id = 88, ReturnNumber = "DEV-00088", OriginalOrderId = 15, TotalReturnedBsS = 500m });
 
         var coordinator = new Mock<IAuthorizationCoordinator>();
@@ -798,7 +806,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         Assert.Equal("HIT", c2.Response.Headers["X-Cache-Lookup"].ToString());
 
         coordinator.Verify(c => c.ConsumeSalesReturnAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<SalesReturnAuthorizationContext>(), It.IsAny<CancellationToken>()), Times.Once);
-        returnService.Verify(s => s.ExecuteReturnAsync(It.IsAny<int>(), It.IsAny<CreateSalesReturnRequest>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<ClaimExecutionContext?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+        returnService.Verify(s => s.ExecuteReturnAsync(It.IsAny<int>(), It.IsAny<CreateSalesReturnRequest>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<ClaimExecutionContext?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()), Times.Once);
     }
 
     [Fact]

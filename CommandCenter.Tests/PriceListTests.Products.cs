@@ -39,7 +39,7 @@ public partial class PriceListTests
     }
 
     [Fact]
-    public async Task AddSaleItem_WithNonFractionalProduct_TruncatesDecimalQuantity()
+    public async Task AddSaleItem_WithNonFractionalProduct_RejectsDecimalQuantity()
     {
         using var context = GetInMemoryDbContext();
         var product = new Product { Id = 102, Name = "Refresco", PriceUSD = 2m, IsFractional = false, UnitOfMeasure = UnitOfMeasureType.Und };
@@ -51,9 +51,10 @@ public partial class PriceListTests
 
         var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
-        var result = await service.AddItemAsync(1, 102, 1.5m, 40m);
-        Assert.Single(result.Items);
-        Assert.Equal(1m, result.Items[0].Quantity);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.AddItemAsync(1, 102, 1.5m, 40m));
+
+        Assert.Contains("número entero", ex.Message);
+        Assert.Empty(await context.SaleItems.AsNoTracking().ToListAsync());
     }
 
     [Fact]
@@ -95,7 +96,7 @@ public partial class PriceListTests
     }
 
     [Fact]
-    public async Task UpdateSaleItems_WithNonFractionalProduct_TruncatesDecimalQuantity()
+    public async Task UpdateSaleItems_WithNonFractionalProduct_RejectsDecimalQuantity()
     {
         using var context = GetInMemoryDbContext();
         var product = new Product { Id = 105, Name = "Aceite", PriceUSD = 3m, IsFractional = false };
@@ -119,9 +120,10 @@ public partial class PriceListTests
             }
         };
 
-        var result = await service.UpdateSaleItemsAsync(1, req, actingUserId: 42);
-        Assert.Single(result.Items);
-        Assert.Equal(2m, result.Items[0].Quantity);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateSaleItemsAsync(1, req, actingUserId: 42));
+
+        Assert.Contains("número entero", ex.Message);
+        Assert.Empty(await context.SaleItems.AsNoTracking().ToListAsync());
     }
 
     [Fact]

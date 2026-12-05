@@ -139,13 +139,16 @@ public static class PricingCalculator
             ? unitCostDocument
             : Math.Round(unitCostDocument / effectiveFactor, 4, MidpointRounding.AwayFromZero);
 
-        if (appliedRate == 1m
-            || string.Equals(currency, CurrencyCodes.Usd, StringComparison.OrdinalIgnoreCase))
+        // Lote 7: la moneda primaria ya opera con appliedRate == 1m. No se cortocircuita por el
+        // código USD: en un perfil Dual EUR/USD, un documento en USD es la moneda secundaria y
+        // debe dividirse por la tasa aplicada.
+        // 4 decimales: un artículo unitario barato en Bs.S (2.20 @ 500 = 0.0044) no se trunca.
+        if (appliedRate == 1m)
         {
             return unitDocumentCost;
         }
 
-        return ToUSD(unitDocumentCost, appliedRate);
+        return ToUSD(unitDocumentCost, appliedRate, decimals: 4);
     }
 
     /// <summary>

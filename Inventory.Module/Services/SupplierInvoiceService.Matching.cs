@@ -172,8 +172,13 @@ public partial class SupplierInvoiceService
         var candidatesByName = new Dictionary<string, List<SupplierProductSimilarityCandidate>>(StringComparer.Ordinal);
         var allCandidateIds = new HashSet<int>();
 
-        void AddCandidates(string productName, IReadOnlyList<SupplierProductSimilarityCandidate> candidates)
+        void AddCandidates(string productName, IReadOnlyList<SupplierProductSimilarityCandidate>? candidates)
         {
+            if (candidates is null || candidates.Count == 0)
+            {
+                return;
+            }
+
             var eligibleCandidates = candidates
                 .Where(candidate => candidate.ProductId > 0
                     && double.IsFinite(candidate.Similarity)
@@ -347,8 +352,12 @@ public sealed class PostgresSupplierProductSimilaritySearch : ISupplierProductSi
         return await _context.Products
             .AsNoTracking()
             .Where(product => !product.IsDeleted
-                && product.IsActive
                 && !product.IsGroupHeader
+                && (product.IsActive
+                    || _context.SupplierInvoiceLines.Any(line =>
+                        line.ResolvedProductId == product.Id
+                        && line.MatchMethod == MatchMethod.None
+                        && line.SupplierInvoice.Status == SupplierInvoiceStatus.Draft))
                 && EF.Functions.TrigramsAreSimilar(product.Name, productName))
             .Select(product => new
             {
@@ -403,7 +412,15 @@ public sealed class PostgresSupplierProductSimilaritySearch : ISupplierProductSi
                 FROM unnest({0}::text[]) AS n(name)
                 JOIN "Products" p ON p."Name" % n.name
                 WHERE p."IsDeleted" = FALSE
-                  AND p."IsActive" = TRUE
+                  AND (p."IsActive" = TRUE
+                       OR EXISTS (
+                           SELECT 1
+                           FROM "SupplierInvoiceLines" l
+                           JOIN "SupplierInvoices" si ON si."Id" = l."SupplierInvoiceId"
+                           WHERE l."ResolvedProductId" = p."Id"
+                             AND l."MatchMethod" = 'None'
+                             AND si."Status" = 'Draft'
+                       ))
                   AND p."IsGroupHeader" = FALSE
                   AND similarity(p."Name", n.name) >= {1}
             )

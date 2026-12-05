@@ -14,6 +14,12 @@ public class ExpectedTotalDto
     public decimal ExpectedAmountBsS { get; set; }
 
     /// <summary>
+    /// Saldo esperado acumulado en su moneda nativa USD para métodos denominados en USD
+    /// (cuando todas las transacciones del método registran su monto nativo en USD).
+    /// </summary>
+    public decimal? ExpectedAmountUsd { get; set; }
+
+    /// <summary>
     /// 8.211-T3b2 (S8): moneda persistida del método de pago, ya normalizada por
     /// <see cref="Sales.Module.PaymentMethodCurrencyResolver"/>. El servicio de cierre siempre la
     /// informa (persistida o fallback por nombre); vacía solo si un llamador construye el DTO por

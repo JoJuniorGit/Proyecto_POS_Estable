@@ -205,6 +205,33 @@
     "docs/coding-guidelines-core.md"
   ],
   "mcp": {
+    "servers": {
+      "altfins": {
+        "type": "remote",
+        "url": "https://mcp.altfins.com/mcp",
+        "disabled": true
+      },
+      "coingecko": {
+        "type": "remote",
+        "url": "https://mcp.api.coingecko.com/mcp",
+        "disabled": true
+      },
+      "coinmarketcap": {
+        "type": "remote",
+        "url": "https://mcp.coinmarketcap.com/mcp",
+        "disabled": true
+      },
+      "crypto-news": {
+        "type": "remote",
+        "url": "https://cryptocurrency.cv/api/mcp",
+        "disabled": true
+      },
+      "cryptoquant": {
+        "type": "remote",
+        "url": "https://mcp.cryptoquant.com/mcp",
+        "disabled": true
+      }
+    },
     "context7": {
       "enabled": true,
       "type": "remote",

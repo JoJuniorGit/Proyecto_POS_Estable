@@ -26,7 +26,7 @@ public partial class InventoryService
         // 8.179-T1 (S4): filtro por subárbol completo de la categoría (POS Web).
         if (categoryId.HasValue)
         {
-            var subtreeIds = await ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
+            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
             query = query.Where(p => _context.ProductCategories.Any(pc => pc.ProductId == p.Id && subtreeIds.Contains(pc.CategoryId)));
         }
 
@@ -144,7 +144,7 @@ public partial class InventoryService
         // posicionales existentes; filtra por la categoría y todas sus descendientes.
         if (categoryId.HasValue)
         {
-            var subtreeIds = await ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
+            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
             query = query.Where(p => _context.ProductCategories.Any(pc => pc.ProductId == p.Id && subtreeIds.Contains(pc.CategoryId)));
         }
 
@@ -320,7 +320,7 @@ public partial class InventoryService
 
             // ResolveCategorySubtreeIdsAsync includes the root and returns an empty set when the
             // category does not exist, so unknown ids never magnify the report.
-            foreach (var subtreeId in await ResolveCategorySubtreeIdsAsync(categoryId, cancellationToken))
+            foreach (var subtreeId in await _context.ResolveCategorySubtreeIdsAsync(categoryId, cancellationToken))
             {
                 resolvedCategoryIds.Add(subtreeId);
             }
@@ -391,7 +391,8 @@ public partial class InventoryService
     }
 
     // Paso 15 (S1-S3): snapshot de catalogo del reporte de rotacion. Dos consultas acotadas
-    // (productos + puente de categorias), sin cargar entidades completas ni navegar variantes.
+    // (productos + puente de categorias), sin cargar entidades completas. Los filtros resuelven
+    // la familia compartida con EXISTS sobre variantes, sin materializarlas.
     public async Task<IReadOnlyList<Core.DTOs.InventoryRotationProductSnapshotDto>> GetInventoryRotationProductsAsync(
         IReadOnlyCollection<int>? productIds,
         string? searchText,
@@ -402,13 +403,25 @@ public partial class InventoryService
             return Array.Empty<Core.DTOs.InventoryRotationProductSnapshotDto>();
         }
 
+        // Lote 9: incluye cabeceras de grupo con stock compartido (donde vive el stock físico/costo
+        // compartido) y excluye sus variantes para no perder capital ni duplicar alertas de agotado.
         IQueryable<Product> query = _context.Products.AsNoTracking()
-            .Where(product => !product.IsDeleted && !product.IsCashAdvance && !product.IsGroupHeader);
+            .Where(product =>
+                !product.IsDeleted
+                && !product.IsCashAdvance
+                && (!product.IsGroupHeader || product.IsStockShared)
+                && (product.ParentProductId == null || product.ParentProduct == null || !product.ParentProduct.IsStockShared));
 
         if (productIds is not null)
         {
             var ids = productIds.Distinct().ToList();
-            query = query.Where(product => ids.Contains(product.Id));
+            // Rotación: una categoría puede estar vinculada solo a una variante; como la fila del
+            // padre compartido es la que conserva el stock/costo, el filtro debe resolver la familia.
+            query = query.Where(product =>
+                ids.Contains(product.Id) ||
+                (product.IsGroupHeader
+                    && product.IsStockShared
+                    && product.Variants.Any(variant => !variant.IsDeleted && ids.Contains(variant.Id))));
         }
 
         if (!string.IsNullOrWhiteSpace(searchText))
@@ -418,13 +431,25 @@ public partial class InventoryService
             {
                 query = query.Where(product =>
                     EF.Functions.ILike(product.Name, $"%{term}%") ||
-                    EF.Functions.ILike(product.SKU, $"%{term}%"));
+                    EF.Functions.ILike(product.SKU, $"%{term}%") ||
+                    (product.IsGroupHeader
+                        && product.IsStockShared
+                        && product.Variants.Any(variant =>
+                            !variant.IsDeleted &&
+                            (EF.Functions.ILike(variant.Name, $"%{term}%") ||
+                             EF.Functions.ILike(variant.SKU, $"%{term}%")))));
             }
             else
             {
                 query = query.Where(product =>
                     product.Name.ToLower().Contains(term) ||
-                    product.SKU.ToLower().Contains(term));
+                    product.SKU.ToLower().Contains(term) ||
+                    (product.IsGroupHeader
+                        && product.IsStockShared
+                        && product.Variants.Any(variant =>
+                            !variant.IsDeleted &&
+                            (variant.Name.ToLower().Contains(term) ||
+                             variant.SKU.ToLower().Contains(term)))));
             }
         }
 
@@ -435,6 +460,8 @@ public partial class InventoryService
                 product.SKU,
                 product.Name,
                 product.IsActive,
+                product.IsGroupHeader,
+                product.IsStockShared,
                 product.StockQuantity,
                 product.CostPriceUSD,
                 product.CreatedAt
@@ -446,9 +473,42 @@ public partial class InventoryService
             return Array.Empty<Core.DTOs.InventoryRotationProductSnapshotDto>();
         }
 
+        var sharedParentIds = products
+            .Where(product => product.IsGroupHeader && product.IsStockShared)
+            .Select(product => product.ProductId)
+            .ToList();
+
+        var variantsByParent = sharedParentIds.Count == 0
+            ? new Dictionary<int, IReadOnlyList<Core.DTOs.InventoryRotationSharedVariantDto>>()
+            : (await _context.Products.AsNoTracking()
+                .Where(variant => !variant.IsDeleted
+                    && variant.ParentProductId.HasValue
+                    && sharedParentIds.Contains(variant.ParentProductId.Value))
+                .Select(variant => new
+                {
+                    variant.Id,
+                    ParentId = variant.ParentProductId!.Value,
+                    variant.ConversionFactor
+                })
+                .ToListAsync(cancellationToken))
+                .GroupBy(variant => variant.ParentId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<Core.DTOs.InventoryRotationSharedVariantDto>)group
+                        .Select(variant => new Core.DTOs.InventoryRotationSharedVariantDto(
+                            variant.Id,
+                            variant.ConversionFactor > 0m ? variant.ConversionFactor : 1m))
+                        .ToList());
+
         var productIdSet = products.Select(product => product.ProductId).ToList();
+        // La categoría de una familia con stock compartido puede estar solo en sus variantes:
+        // se cargan esos vínculos para que la fila del padre no quede "sin categoría".
+        var categoryLookupProductIds = productIdSet
+            .Concat(variantsByParent.Values.SelectMany(variants => variants).Select(variant => variant.VariantProductId))
+            .Distinct()
+            .ToList();
         var links = await _context.ProductCategories.AsNoTracking()
-            .Where(link => productIdSet.Contains(link.ProductId))
+            .Where(link => categoryLookupProductIds.Contains(link.ProductId))
             .Select(link => new { link.ProductId, link.CategoryId, link.Category.Name })
             .ToListAsync(cancellationToken);
 
@@ -462,6 +522,17 @@ public partial class InventoryService
             .Select(product =>
             {
                 firstCategoryByProduct.TryGetValue(product.ProductId, out var category);
+                variantsByParent.TryGetValue(product.ProductId, out var sharedVariants);
+                if (category is null && sharedVariants is not null)
+                {
+                    category = sharedVariants
+                        .Select(variant => firstCategoryByProduct.TryGetValue(variant.VariantProductId, out var variantCategory)
+                            ? variantCategory
+                            : null)
+                        .Where(variantCategory => variantCategory is not null)
+                        .OrderBy(variantCategory => variantCategory!.CategoryId)
+                        .FirstOrDefault();
+                }
                 return new Core.DTOs.InventoryRotationProductSnapshotDto
                 {
                     ProductId = product.ProductId,
@@ -472,41 +543,11 @@ public partial class InventoryService
                     IsActive = product.IsActive,
                     StockQuantity = product.StockQuantity,
                     CostPriceUsd = product.CostPriceUSD,
-                    CreatedAtUtc = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc)
+                    CreatedAtUtc = DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc),
+                    SharedStockVariants = sharedVariants
+                        ?? Array.Empty<Core.DTOs.InventoryRotationSharedVariantDto>()
                 };
             })
             .ToList();
-    }
-
-    // 8.179-T1 (S4): set categoría + descendientes calculado en memoria (BFS) para ser
-    // provider-agnóstico (InMemory/SQLite/PostgreSQL) sin CTE recursivo. Categoría desconocida → vacío.
-    private async Task<List<int>> ResolveCategorySubtreeIdsAsync(int categoryId, System.Threading.CancellationToken cancellationToken)
-    {
-        var nodes = await _context.Categories.AsNoTracking()
-            .Select(c => new { c.Id, c.ParentCategoryId })
-            .ToListAsync(cancellationToken);
-
-        if (!nodes.Any(n => n.Id == categoryId))
-        {
-            return new List<int>();
-        }
-
-        var subtreeIds = new HashSet<int> { categoryId };
-        var queue = new Queue<int>();
-        queue.Enqueue(categoryId);
-
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            foreach (var child in nodes.Where(n => n.ParentCategoryId == current))
-            {
-                if (subtreeIds.Add(child.Id))
-                {
-                    queue.Enqueue(child.Id);
-                }
-            }
-        }
-
-        return subtreeIds.ToList();
     }
 }

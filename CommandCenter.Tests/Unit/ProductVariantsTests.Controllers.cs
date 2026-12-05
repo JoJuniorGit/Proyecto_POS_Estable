@@ -323,6 +323,7 @@ public partial class ProductVariantsTests
             Name = "Huevos Tipo A Pool",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 100m
         };
         var savedParent = await service.CreateProductFromDtoAsync(parent);
@@ -349,7 +350,8 @@ public partial class ProductVariantsTests
         {
             Name = "Camisa Polo Tallas",
             IsGroupHeader = true,
-            IsStockShared = false
+            IsStockShared = false,
+            PriceRetailUSD = 10m
         };
         var savedParent = await service.CreateProductFromDtoAsync(parent);
 
@@ -371,6 +373,7 @@ public partial class ProductVariantsTests
             Name = "Cerveza Artesanal Pool",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 500m
         };
         var savedParent = await service.CreateProductFromDtoAsync(parent);

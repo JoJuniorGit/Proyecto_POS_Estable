@@ -153,7 +153,15 @@ public partial class InventoryService
                     : string.Empty;
 
                 decimal? unitCostUsd = req.HistoricalUnitCostUsd ?? entry.TargetInfo.CostPriceUSD;
-                if (unitCostUsd.HasValue && entry.Factor > 0m && entry.SourceInfo.ParentId.HasValue && entry.SourceInfo.ParentIsStockShared)
+                // Lote 7: el costo histórico de una variante con precios independientes viene por
+                // paquete y se divide una sola vez. Si el costo se hereda del padre (precios
+                // compartidos) o cae al costo del producto destino, ya está en unidades base.
+                if (req.HistoricalUnitCostUsd.HasValue
+                    && unitCostUsd.HasValue
+                    && entry.Factor > 0m
+                    && entry.SourceInfo.ParentId.HasValue
+                    && entry.SourceInfo.ParentIsStockShared
+                    && entry.SourceInfo.ParentHasIndependentPricing)
                 {
                     unitCostUsd = Math.Round(unitCostUsd.Value / entry.Factor, 4, MidpointRounding.AwayFromZero);
                 }

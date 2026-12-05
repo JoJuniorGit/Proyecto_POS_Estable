@@ -102,10 +102,14 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     {
         DateTime effectiveVoidCutoffUtc = voidCutoffUtc ?? endUtc;
 
+        var expectedByMethod = new Dictionary<int, decimal>();
+        var expectedUsdByMethod = new Dictionary<int, decimal>();
+        var methodsWithMissingNativeUsd = new HashSet<int>();
+
         // Cobros de venta por la FECHA REAL del pago: incluye apartados (OnHold) y ventas
         // completadas por igual. Filas legadas sin CreatedAt caen a la fecha de la venta para
         // no perder el movimiento de la ventana.
-        var expectedByMethod = await _context.SalePayments
+        var salePaymentRows = await _context.SalePayments
             .AsNoTracking()
             .Where(sp => sp.Sale != null
                 && sp.PaymentMethodId != null
@@ -113,12 +117,26 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     || (sp.CreatedAt < LegacyPaymentTimestampFloor
                         && sp.Sale.Date >= startUtc
                         && sp.Sale.Date < endUtc)))
-            .GroupBy(sp => sp.PaymentMethodId!.Value)
-            .Select(g => new { PaymentMethodId = g.Key, TotalBsS = g.Sum(sp => sp.AmountBsS) })
-            .ToDictionaryAsync(x => x.PaymentMethodId, x => x.TotalBsS, cancellationToken);
+            .Select(sp => new
+            {
+                PaymentMethodId = sp.PaymentMethodId!.Value,
+                sp.AmountBsS,
+                sp.Amount
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var sp in salePaymentRows)
+        {
+            expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
+            expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.Amount;
+            if (sp.Amount == 0m && sp.AmountBsS != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(sp.PaymentMethodId);
+            }
+        }
 
         // Abonos CxC por la fecha de recepción real (incluye métodos electrónicos).
-        var creditPaymentTotals = await _context.ReceivablePayments
+        var creditPaymentRows = await _context.ReceivablePayments
             .AsNoTracking()
             .Where(payment => payment.PaymentMethodId != null
                 && payment.ReceivedAtUtc >= startUtc
@@ -126,14 +144,24 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 && (!payment.IsVoided
                     || payment.CashTransactionId != null
                     || (payment.VoidedAtUtc.HasValue && payment.VoidedAtUtc.Value >= effectiveVoidCutoffUtc)))
-            .GroupBy(payment => payment.PaymentMethodId!.Value)
-            .Select(group => new { PaymentMethodId = group.Key, TotalBsS = group.Sum(payment => payment.AmountBsS) })
-            .ToDictionaryAsync(x => x.PaymentMethodId, x => x.TotalBsS, cancellationToken);
+            .Select(payment => new
+            {
+                PaymentMethodId = payment.PaymentMethodId!.Value,
+                payment.AmountBsS,
+                payment.AmountUSD
+            })
+            .ToListAsync(cancellationToken);
 
-        foreach (var creditPaymentTotal in creditPaymentTotals)
+        foreach (var creditPaymentRow in creditPaymentRows)
         {
-            expectedByMethod[creditPaymentTotal.Key] =
-                expectedByMethod.GetValueOrDefault(creditPaymentTotal.Key) + creditPaymentTotal.Value;
+            expectedByMethod[creditPaymentRow.PaymentMethodId] =
+                expectedByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountBsS;
+            expectedUsdByMethod[creditPaymentRow.PaymentMethodId] =
+                expectedUsdByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountUSD;
+            if (creditPaymentRow.AmountUSD == 0m && creditPaymentRow.AmountBsS != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(creditPaymentRow.PaymentMethodId);
+            }
         }
 
         // Fase 1 (Anticipos): anticipos y anulaciones por medios electrónicos/bancarios (!IsCash).
@@ -146,13 +174,19 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     || ct.Source == CashTransactionSource.CustomerAdvanceVoid)
                 && ct.TransactionTime >= startUtc
                 && ct.TransactionTime < endUtc)
-            .Select(ct => new { ct.Type, ct.AmountLocal, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .Select(ct => new { ct.Type, ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
             .ToListAsync(cancellationToken);
 
         foreach (var adv in nonCashAdvanceMovements)
         {
-            decimal signed = adv.Type == CashTransactionType.Expense ? -adv.AmountLocal : adv.AmountLocal;
-            expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + signed;
+            decimal signedLocal = adv.Type == CashTransactionType.Expense ? -adv.AmountLocal : adv.AmountLocal;
+            decimal signedUsd = adv.Type == CashTransactionType.Expense ? -adv.AmountUsd : adv.AmountUsd;
+            expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + signedLocal;
+            expectedUsdByMethod[adv.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(adv.PaymentMethodId) + signedUsd;
+            if (adv.AmountUsd == 0m && adv.AmountLocal != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(adv.PaymentMethodId);
+            }
         }
 
         // Libro físico del turno. Solo aporta las fuentes que NO están ya representadas por los
@@ -169,7 +203,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 && ct.Source != CashTransactionSource.Closing
                 && ct.TransactionTime >= startUtc
                 && ct.TransactionTime < endUtc)
-            .Select(ct => new { ct.Type, ct.Source, ct.AmountLocal, ct.PaymentMethodId })
+            .Select(ct => new { ct.Type, ct.Source, ct.AmountLocal, ct.AmountUsd, ct.PaymentMethodId })
             .ToListAsync(cancellationToken);
 
         var allMethods = await _context.PaymentMethods
@@ -185,6 +219,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             ?? allMethods.FirstOrDefault(p => p.IsCash)?.Id;
 
         decimal unattributedNetBsS = 0m;
+        decimal unattributedNetUsd = 0m;
+        bool unattributedMissingNativeUsd = false;
         foreach (var movement in ledgerMovements)
         {
             if (movement.Source == CashTransactionSource.CreditPayment)
@@ -206,20 +242,38 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             decimal signedAmount = movement.Type == CashTransactionType.Expense
                 ? -movement.AmountLocal
                 : movement.AmountLocal;
+            decimal signedUsd = movement.Type == CashTransactionType.Expense
+                ? -movement.AmountUsd
+                : movement.AmountUsd;
 
             if (movement.PaymentMethodId is int methodId)
             {
                 expectedByMethod[methodId] = expectedByMethod.GetValueOrDefault(methodId) + signedAmount;
+                expectedUsdByMethod[methodId] = expectedUsdByMethod.GetValueOrDefault(methodId) + signedUsd;
+                if (movement.AmountUsd == 0m && movement.AmountLocal != 0m)
+                {
+                    methodsWithMissingNativeUsd.Add(methodId);
+                }
             }
             else
             {
                 unattributedNetBsS += signedAmount;
+                unattributedNetUsd += signedUsd;
+                if (movement.AmountUsd == 0m && movement.AmountLocal != 0m)
+                {
+                    unattributedMissingNativeUsd = true;
+                }
             }
         }
 
-        if (firstCashMethodId is int firstCashId && unattributedNetBsS != 0m)
+        if (firstCashMethodId is int firstCashId && (unattributedNetBsS != 0m || unattributedNetUsd != 0m))
         {
             expectedByMethod[firstCashId] = expectedByMethod.GetValueOrDefault(firstCashId) + unattributedNetBsS;
+            expectedUsdByMethod[firstCashId] = expectedUsdByMethod.GetValueOrDefault(firstCashId) + unattributedNetUsd;
+            if (unattributedMissingNativeUsd)
+            {
+                methodsWithMissingNativeUsd.Add(firstCashId);
+            }
         }
 
         // Caja chica: cada gasto Active de la ventana se deduce UNA vez del método cash de su
@@ -230,29 +284,46 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .Where(expense => expense.Status == PettyCashStatus.Active
                 && expense.CreatedAtUtc >= startUtc
                 && expense.CreatedAtUtc < endUtc)
-            .Select(expense => new PettyCashExpenseAmount(expense.Currency, expense.AmountBsS))
+            .Select(expense => new PettyCashExpenseAmount(expense.Currency, expense.AmountBsS, expense.AmountUsd))
             .ToListAsync(cancellationToken);
 
         foreach (var pettyCashDeduction in ResolvePettyCashDeductions(pettyCashExpenses, allMethods, localCurrency))
         {
             expectedByMethod[pettyCashDeduction.Key] =
-                expectedByMethod.GetValueOrDefault(pettyCashDeduction.Key) - pettyCashDeduction.Value;
+                expectedByMethod.GetValueOrDefault(pettyCashDeduction.Key) - pettyCashDeduction.Value.AmountBsS;
+            expectedUsdByMethod[pettyCashDeduction.Key] =
+                expectedUsdByMethod.GetValueOrDefault(pettyCashDeduction.Key) - pettyCashDeduction.Value.AmountUsd;
+            if (pettyCashDeduction.Value.MissingNativeUsd)
+            {
+                methodsWithMissingNativeUsd.Add(pettyCashDeduction.Key);
+            }
         }
 
         var relevantMethods = allMethods
             .Where(p => p.IsActive
                 || expectedByMethod.ContainsKey(p.Id)
+                || expectedUsdByMethod.ContainsKey(p.Id)
                 || p.Id == firstCashMethodId)
             .ToList();
 
         return relevantMethods
-            .Select(method => new ExpectedTotalDto
+            .Select(method =>
             {
-                PaymentMethodId = method.Id,
-                PaymentMethodName = method.Name,
-                ExpectedAmountBsS = expectedByMethod.GetValueOrDefault(method.Id),
                 // 8.211-T3b2 (S8): la moneda persistida manda; el nombre solo es fallback legacy.
-                PaymentMethodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)
+                string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name);
+                decimal? nativeUsd = methodCurrency == PaymentMethodCurrencyResolver.Usd
+                    && !methodsWithMissingNativeUsd.Contains(method.Id)
+                    ? expectedUsdByMethod.GetValueOrDefault(method.Id)
+                    : null;
+
+                return new ExpectedTotalDto
+                {
+                    PaymentMethodId = method.Id,
+                    PaymentMethodName = method.Name,
+                    ExpectedAmountBsS = expectedByMethod.GetValueOrDefault(method.Id),
+                    ExpectedAmountUsd = nativeUsd,
+                    PaymentMethodCurrency = methodCurrency
+                };
             })
             .ToList();
     }
@@ -264,12 +335,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     /// deducción (fail-safe) y se registra el aviso; entre métodos de la misma moneda se usa el de
     /// menor Id, el mismo criterio de PettyCashService.
     /// </summary>
-    private static Dictionary<int, decimal> ResolvePettyCashDeductions(
+    private static Dictionary<int, (decimal AmountBsS, decimal AmountUsd, bool MissingNativeUsd)> ResolvePettyCashDeductions(
         IReadOnlyList<PettyCashExpenseAmount> expenses,
         IReadOnlyList<PaymentMethod> methods,
         string localCurrency)
     {
-        var deductions = new Dictionary<int, decimal>();
+        var deductions = new Dictionary<int, (decimal AmountBsS, decimal AmountUsd, bool MissingNativeUsd)>();
 
         foreach (var currencyGroup in expenses.GroupBy(expense => expense.Currency))
         {
@@ -293,14 +364,17 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 continue;
             }
 
-            deductions[target.Id] = currencyGroup.Sum(expense => expense.AmountBsS);
+            deductions[target.Id] = (
+                currencyGroup.Sum(expense => expense.AmountBsS),
+                currencyGroup.Sum(expense => expense.AmountUsd),
+                currencyGroup.Any(expense => expense.AmountUsd == 0m && expense.AmountBsS != 0m));
         }
 
         return deductions;
     }
 
     /// <summary>Proyección liviana del gasto para el cálculo del esperado del cierre.</summary>
-    private sealed record PettyCashExpenseAmount(PettyCashCurrency Currency, decimal AmountBsS);
+    private sealed record PettyCashExpenseAmount(PettyCashCurrency Currency, decimal AmountBsS, decimal AmountUsd);
 
     private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId)> ResolveClosureWindowAsync(
         DateTime dateUtc,
@@ -541,6 +615,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             // Quick win 8.188: la sesion abierta tambien viaja para anclar el cierre.
             var (pettyCashWindowStartUtc, pettyCashWindowEndUtc, pettyCashSessionId) =
                 await ResolveClosureWindowAsync(command.ClosureDateUtc, cancellationToken);
+
+            if (pettyCashSessionId.HasValue)
+            {
+                await _cashDrawerService.LockOpenSessionForWriteAsync(pettyCashSessionId.Value, cancellationToken);
+            }
 
             // SRE-10: el duplicado se evalúa por sesión de caja. El sistema soporta varios
             // cierres por día (turnos); lo que no puede repetirse es el cierre de la misma

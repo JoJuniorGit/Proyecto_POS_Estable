@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Common;
+using Core.DTOs;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,7 +38,14 @@ public partial class InventoryService
             && NonNeg(p.LowStockThreshold);
     }
 
-    public async Task<(int added, int updated)> BulkImportProductsAsync(IEnumerable<Core.DTOs.ProductImportDto> products, bool overwriteMerge, CancellationToken cancellationToken = default)
+    private const int BulkImportAdvisoryLockClass = 8;
+    private const int BulkImportAdvisoryLockKey = 0;
+
+    public async Task<(int added, int updated)> BulkImportProductsAsync(
+        IEnumerable<Core.DTOs.ProductImportDto> products,
+        bool overwriteMerge,
+        CancellationToken cancellationToken = default,
+        BulkImportIdempotency? idempotency = null)
     {
         EnsureCatalogMutationPermission();
         int added = 0;
@@ -79,18 +88,93 @@ public partial class InventoryService
         // para no lanzar InvalidOperationException bajo NpgsqlRetryingExecutionStrategy en producción.
         return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
+            added = 0;
+            updated = 0;
+            if (_context.Database.CurrentTransaction == null)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
             await using var transaction = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
             try
             {
+            if (idempotency is not null && _context.Database.IsNpgsql())
+            {
+                // Micro-Lote 9.5: lock y reserva de idempotencia dentro de la misma tx para bloquear reintentos concurrentes.
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock({0}, {1})",
+                    new object[] { BulkImportAdvisoryLockClass, BulkImportAdvisoryLockKey },
+                    cancellationToken);
+
+                await _context.Database.ExecuteSqlRawAsync(
+                    "DELETE FROM \"IdempotentRequests\" WHERE \"Key\" = {0} AND \"RequestPath\" = {1} AND \"ExpiresAtUtc\" <= NOW()",
+                    new object[] { idempotency.Key, idempotency.RequestPath },
+                    cancellationToken);
+
+                var existingIdempotent = await TryReadBulkImportIdempotencyRowAsync(idempotency, cancellationToken);
+                if (existingIdempotent is not null)
+                {
+                    bool userMatches = existingIdempotent.UserId == idempotency.UserId;
+                    bool hashMatches = existingIdempotent.PayloadHash is not null
+                        && CryptographicOperations.FixedTimeEquals(existingIdempotent.PayloadHash, idempotency.PayloadHash);
+
+                    if (!userMatches || !hashMatches)
+                    {
+                        idempotency.IsMismatch = true;
+                        idempotency.PersistedInTransaction = true;
+                        if (transaction is not null)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                        }
+                        return (0, 0);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(existingIdempotent.ResponseBody))
+                    {
+                        var replay = System.Text.Json.JsonSerializer.Deserialize<BulkImportResponseDto>(existingIdempotent.ResponseBody);
+                        if (replay is not null)
+                        {
+                            idempotency.WasReplay = true;
+                            idempotency.PersistedInTransaction = true;
+                            if (transaction is not null)
+                            {
+                                await transaction.RollbackAsync(cancellationToken);
+                            }
+                            return (replay.Added, replay.Updated);
+                        }
+                    }
+                }
+
+                await ReserveBulkImportIdempotencyAsync(idempotency, cancellationToken);
+            }
+
             var skusToImport = productList.Where(IsImportable).Select(p => SkuNormalizer.Normalize(p.SKU)).Distinct().ToList();
             var existingProducts = await _context.Products
-                .Where(p => skusToImport.Contains(p.SKU))
+                .Where(p => !p.IsDeleted && skusToImport.Contains(p.SKU))
                 .ToDictionaryAsync(p => p.SKU, StringComparer.OrdinalIgnoreCase, cancellationToken);
 
             // First pass: Process groups and normal products to ensure parent IDs exist for variants
-            var groupDictionary = await _context.Products
+            var existingGroups = await _context.Products
                 .Where(p => p.IsGroupHeader && !p.IsDeleted)
-                .ToDictionaryAsync(p => p.GroupKey ?? p.Name, p => p, StringComparer.OrdinalIgnoreCase, cancellationToken);
+                .OrderBy(p => p.Id)
+                .ToListAsync(cancellationToken);
+            var groupDictionary = new Dictionary<string, Product>(StringComparer.OrdinalIgnoreCase);
+            var ambiguousGroupKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var grp in existingGroups)
+            {
+                var key = string.IsNullOrWhiteSpace(grp.GroupKey) ? grp.Name : grp.GroupKey;
+                if (!string.IsNullOrWhiteSpace(key) && !groupDictionary.TryAdd(key, grp))
+                {
+                    ambiguousGroupKeys.Add(key);
+                }
+            }
+
+            // Integridad: una fila sin ProductType/GroupNameOrKey puede apuntar por SKU a una variante
+            // cuyo padre ya es compartido. Sumarle stock a la variante lo vuelve inventario invisible
+            // (ventas y deducciones resuelven al padre), así que el merge se rechaza.
+            var sharedStockParentsById = existingGroups
+                .Where(group => group.IsStockShared)
+                .ToDictionary(group => group.Id);
 
             // AUD-23: identificador de lote compartido por todos los movimientos de esta llamada.
             var importReason = $"Importación masiva IMP-{DateTime.UtcNow:yyyyMMdd-HHmmss}";
@@ -98,6 +182,18 @@ public partial class InventoryService
             // 8.179-T1 (S5): índice de categorías por ruta normalizada ("A>B") para resolver o
             // auto-crear la jerarquía del archivo dentro de la misma transacción.
             var categoriesByPath = await BuildCategoryIndexByPathAsync(cancellationToken);
+
+            // Lote 8: precarga de asignaciones de categoría en una sola consulta (evita N+1 por producto).
+            var existingIds = existingProducts.Values.Select(p => p.Id).ToList();
+            var productCategoriesByProductId = existingIds.Count > 0
+                ? (await _context.ProductCategories
+                    .Where(pc => existingIds.Contains(pc.ProductId))
+                    .ToListAsync(cancellationToken))
+                    .GroupBy(pc => pc.ProductId)
+                    .ToDictionary(g => g.Key, g => g.ToList())
+                : new Dictionary<int, List<ProductCategory>>();
+
+            decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
 
             foreach (var dto in productList)
             {
@@ -115,10 +211,31 @@ public partial class InventoryService
                 var skuClean = SkuNormalizer.Normalize(dto.SKU);
                 var groupKey = !string.IsNullOrWhiteSpace(dto.GroupNameOrKey) ? dto.GroupNameOrKey.Trim() : (isGroup ? dto.Name.Trim() : null);
 
+                Product? linkedParent = null;
+                if (isVariant && !string.IsNullOrWhiteSpace(dto.GroupNameOrKey))
+                {
+                    var requestedGroupKey = dto.GroupNameOrKey.Trim();
+                    if (ambiguousGroupKeys.Contains(requestedGroupKey))
+                    {
+                        throw new ArgumentException($"La clave de grupo '{requestedGroupKey}' es ambigua porque existen múltiples cabeceras activas con esa clave.");
+                    }
+
+                    groupDictionary.TryGetValue(requestedGroupKey, out linkedParent);
+                }
+
+                bool effectiveIsFractional = isVariant && linkedParent is not null && !linkedParent.HasIndependentPricing
+                    ? linkedParent.IsFractional
+                    : isFractional;
+
                 if (existingProducts.TryGetValue(skuClean, out var existingProduct))
                 {
                     if (overwriteMerge)
                     {
+                        if (!effectiveIsFractional && dto.StockQuantity % 1m != 0m)
+                        {
+                            throw new ArgumentException($"El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
+                        }
+
                         decimal stockBefore = existingProduct.StockQuantity;
                         existingProduct.SKU = skuClean;
                         existingProduct.Name = dto.Name.Trim();
@@ -128,16 +245,7 @@ public partial class InventoryService
 
                         if (isGroup)
                         {
-                            existingProduct.CostPriceUSD = cost;
-                            existingProduct.Cost = cost;
-                            existingProduct.ProfitMarginRetail = marginRetail;
-                            existingProduct.ProfitPercentage = marginRetail;
-                            existingProduct.PriceRetailUSD = priceRetail;
-                            existingProduct.PriceUSD = priceRetail;
-                            existingProduct.ProfitMarginWholesale = marginWholesale;
-                            existingProduct.PriceWholesaleUSD = priceWholesale;
-                            existingProduct.MinWholesaleQuantity = minWholesaleQty;
-                            existingProduct.HasWholesale = hasWholesale;
+                            ApplyMergeImportPricing(existingProduct, dto, cost, marginRetail, priceRetail, marginWholesale, priceWholesale, minWholesaleQty, hasWholesale, todayRate);
                             existingProduct.IsFractional = isFractional;
                             existingProduct.UnitOfMeasure = unitEnum;
                             existingProduct.ParentProductId = null;
@@ -148,59 +256,73 @@ public partial class InventoryService
                             }
                             else
                             {
+                                if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                {
+                                    throw new InvalidOperationException(
+                                        $"No se puede convertir '{existingProduct.Name}' (SKU {existingProduct.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                }
+
                                 existingProduct.StockQuantity = 0m;
                                 existingProduct.LowStockThreshold = 0m;
                             }
-                            if (groupKey != null) groupDictionary[groupKey] = existingProduct;
+                            if (groupKey != null)
+                            {
+                                if (groupDictionary.TryGetValue(groupKey, out var currentGroup) && !ReferenceEquals(currentGroup, existingProduct))
+                                {
+                                    ambiguousGroupKeys.Add(groupKey);
+                                }
+                                else
+                                {
+                                    groupDictionary[groupKey] = existingProduct;
+                                }
+                            }
                         }
                         else
                         {
                             existingProduct.IsStockShared = false;
                             existingProduct.HasIndependentPricing = false;
 
-                            if (isVariant && !string.IsNullOrWhiteSpace(dto.GroupNameOrKey) && groupDictionary.TryGetValue(dto.GroupNameOrKey.Trim(), out var parentGrp))
+                            if (linkedParent is not null)
                             {
-                                if (parentGrp.Id > 0)
+                                if (linkedParent.Id > 0)
                                 {
-                                    existingProduct.ParentProductId = parentGrp.Id;
+                                    existingProduct.ParentProductId = linkedParent.Id;
                                 }
                                 else
                                 {
-                                    existingProduct.ParentProduct = parentGrp;
+                                    existingProduct.ParentProduct = linkedParent;
                                 }
-                                if (!parentGrp.HasIndependentPricing)
+                                if (!linkedParent.HasIndependentPricing)
                                 {
-                                    existingProduct.CostPriceUSD = parentGrp.CostPriceUSD;
-                                    existingProduct.Cost = parentGrp.CostPriceUSD;
-                                    existingProduct.ProfitMarginRetail = parentGrp.ProfitMarginRetail;
-                                    existingProduct.ProfitPercentage = parentGrp.ProfitMarginRetail;
-                                    existingProduct.PriceRetailUSD = parentGrp.PriceRetailUSD;
-                                    existingProduct.PriceUSD = parentGrp.PriceRetailUSD;
-                                    existingProduct.ProfitMarginWholesale = parentGrp.ProfitMarginWholesale;
-                                    existingProduct.PriceWholesaleUSD = parentGrp.PriceWholesaleUSD;
-                                    existingProduct.MinWholesaleQuantity = parentGrp.MinWholesaleQuantity;
-                                    existingProduct.HasWholesale = parentGrp.HasWholesale;
-                                    existingProduct.IsFractional = parentGrp.IsFractional;
-                                    existingProduct.UnitOfMeasure = parentGrp.UnitOfMeasure;
+                                    existingProduct.CostPriceUSD = linkedParent.CostPriceUSD;
+                                    existingProduct.Cost = linkedParent.CostPriceUSD;
+                                    existingProduct.ProfitMarginRetail = linkedParent.ProfitMarginRetail;
+                                    existingProduct.ProfitPercentage = linkedParent.ProfitMarginRetail;
+                                    existingProduct.PriceRetailUSD = linkedParent.PriceRetailUSD;
+                                    existingProduct.PriceUSD = linkedParent.PriceRetailUSD;
+                                    existingProduct.PriceBsS = linkedParent.PriceBsS;
+                                    existingProduct.ProfitMarginWholesale = linkedParent.ProfitMarginWholesale;
+                                    existingProduct.PriceWholesaleUSD = linkedParent.PriceWholesaleUSD;
+                                    existingProduct.MinWholesaleQuantity = linkedParent.MinWholesaleQuantity;
+                                    existingProduct.HasWholesale = linkedParent.HasWholesale;
+                                    existingProduct.IsFractional = linkedParent.IsFractional;
+                                    existingProduct.UnitOfMeasure = linkedParent.UnitOfMeasure;
                                 }
                                 else
                                 {
-                                    existingProduct.CostPriceUSD = cost;
-                                    existingProduct.Cost = cost;
-                                    existingProduct.ProfitMarginRetail = marginRetail;
-                                    existingProduct.ProfitPercentage = marginRetail;
-                                    existingProduct.PriceRetailUSD = priceRetail;
-                                    existingProduct.PriceUSD = priceRetail;
-                                    existingProduct.ProfitMarginWholesale = marginWholesale;
-                                    existingProduct.PriceWholesaleUSD = priceWholesale;
-                                    existingProduct.MinWholesaleQuantity = minWholesaleQty;
-                                    existingProduct.HasWholesale = hasWholesale;
+                                    ApplyMergeImportPricing(existingProduct, dto, cost, marginRetail, priceRetail, marginWholesale, priceWholesale, minWholesaleQty, hasWholesale, todayRate);
                                     existingProduct.IsFractional = isFractional;
                                     existingProduct.UnitOfMeasure = unitEnum;
                                 }
 
-                                if (parentGrp.IsStockShared)
+                                if (linkedParent.IsStockShared)
                                 {
+                                    if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                    {
+                                        throw new InvalidOperationException(
+                                            $"No se puede vincular '{existingProduct.Name}' (SKU {existingProduct.SKU}) al grupo con stock compartido '{linkedParent.Name}' mientras tenga stock propio ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                    }
+
                                     existingProduct.StockQuantity = 0m;
                                     existingProduct.LowStockThreshold = 0m;
                                     existingProduct.ConversionFactor = dto.ConversionFactor > 0 ? dto.ConversionFactor : 1.0000m;
@@ -214,22 +336,26 @@ public partial class InventoryService
                             }
                             else
                             {
+                                if (dto.StockQuantity > 0m
+                                    && existingProduct.ParentProductId is int parentId
+                                    && sharedStockParentsById.TryGetValue(parentId, out var sharedParent))
+                                {
+                                    throw new InvalidOperationException(
+                                        $"No se puede sumar stock a '{existingProduct.Name}' (SKU {existingProduct.SKU}): es una variante del grupo con stock compartido '{sharedParent.Name}'. Cargue el stock en la fila de la cabecera del grupo.");
+                                }
+
                                 existingProduct.ConversionFactor = 1.0000m;
-                                existingProduct.CostPriceUSD = cost;
-                                existingProduct.Cost = cost;
-                                existingProduct.ProfitMarginRetail = marginRetail;
-                                existingProduct.ProfitPercentage = marginRetail;
-                                existingProduct.PriceRetailUSD = priceRetail;
-                                existingProduct.PriceUSD = priceRetail;
-                                existingProduct.ProfitMarginWholesale = marginWholesale;
-                                existingProduct.PriceWholesaleUSD = priceWholesale;
-                                existingProduct.MinWholesaleQuantity = minWholesaleQty;
-                                existingProduct.HasWholesale = hasWholesale;
+                                ApplyMergeImportPricing(existingProduct, dto, cost, marginRetail, priceRetail, marginWholesale, priceWholesale, minWholesaleQty, hasWholesale, todayRate);
                                 existingProduct.IsFractional = isFractional;
                                 existingProduct.UnitOfMeasure = unitEnum;
                                 existingProduct.StockQuantity = existingProduct.StockQuantity + Math.Max(0, dto.StockQuantity);
                                 existingProduct.LowStockThreshold = Math.Max(0, dto.LowStockThreshold);
                             }
+                        }
+
+                        if (RequiresPositiveRetailPrice(existingProduct) && existingProduct.PriceRetailUSD <= 0m)
+                        {
+                            throw new ArgumentException($"El producto '{existingProduct.Name}' (SKU {existingProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
                         }
 
                         // AUD-23: los forzados a 0 por regla (grupo sin stock compartido / variante de
@@ -254,17 +380,22 @@ public partial class InventoryService
                                 // factura y se emite en SupplierInvoiceService.Apply).
                                 OriginType = StockMovementOriginType.Import,
                                 ReasonCode = StockMovementReason.ImportAdjustment,
-                                UnitCostUSD = existingProduct.CostPriceUSD
+                                UnitCostUSD = existingProduct.CostPriceUSD > 0m ? existingProduct.CostPriceUSD : null
                             });
                         }
 
                         existingProduct.UpdatedAt = DateTime.UtcNow;
-                        await ApplyImportedCategoryAsync(dto, existingProduct, categoriesByPath, cancellationToken);
+                        ApplyImportedCategory(dto, existingProduct, categoriesByPath, productCategoriesByProductId);
                         updated++;
                     }
                 }
                 else
                 {
+                    if (!effectiveIsFractional && dto.StockQuantity % 1m != 0m)
+                    {
+                        throw new ArgumentException($"El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
+                    }
+
                     var newProduct = new Product
                     {
                         SKU = skuClean,
@@ -290,6 +421,10 @@ public partial class InventoryService
                         newProduct.PriceWholesaleUSD = priceWholesale;
                         newProduct.MinWholesaleQuantity = minWholesaleQty;
                         newProduct.HasWholesale = hasWholesale;
+                        if (todayRate > 0m && newProduct.PriceRetailUSD > 0m)
+                        {
+                            newProduct.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(newProduct.PriceRetailUSD, todayRate);
+                        }
                         newProduct.IsFractional = isFractional;
                         newProduct.UnitOfMeasure = unitEnum;
                         newProduct.ParentProductId = null;
@@ -303,30 +438,37 @@ public partial class InventoryService
                             newProduct.StockQuantity = 0m;
                             newProduct.LowStockThreshold = 0m;
                         }
-                        if (groupKey != null) groupDictionary[groupKey] = newProduct;
+                        if (groupKey != null)
+                        {
+                            if (!groupDictionary.TryAdd(groupKey, newProduct))
+                            {
+                                ambiguousGroupKeys.Add(groupKey);
+                            }
+                        }
                     }
                     else
                     {
                         newProduct.IsStockShared = false;
                         newProduct.HasIndependentPricing = false;
 
-                        if (isVariant && !string.IsNullOrWhiteSpace(dto.GroupNameOrKey) && groupDictionary.TryGetValue(dto.GroupNameOrKey.Trim(), out var parentGrp))
+                        if (linkedParent is not null)
                         {
-                            newProduct.ParentProduct = parentGrp;
-                            if (!parentGrp.HasIndependentPricing)
+                            newProduct.ParentProduct = linkedParent;
+                            if (!linkedParent.HasIndependentPricing)
                             {
-                                newProduct.CostPriceUSD = parentGrp.CostPriceUSD;
-                                newProduct.Cost = parentGrp.CostPriceUSD;
-                                newProduct.ProfitMarginRetail = parentGrp.ProfitMarginRetail;
-                                newProduct.ProfitPercentage = parentGrp.ProfitMarginRetail;
-                                newProduct.PriceRetailUSD = parentGrp.PriceRetailUSD;
-                                newProduct.PriceUSD = parentGrp.PriceRetailUSD;
-                                newProduct.ProfitMarginWholesale = parentGrp.ProfitMarginWholesale;
-                                newProduct.PriceWholesaleUSD = parentGrp.PriceWholesaleUSD;
-                                newProduct.MinWholesaleQuantity = parentGrp.MinWholesaleQuantity;
-                                newProduct.HasWholesale = parentGrp.HasWholesale;
-                                newProduct.IsFractional = parentGrp.IsFractional;
-                                newProduct.UnitOfMeasure = parentGrp.UnitOfMeasure;
+                                newProduct.CostPriceUSD = linkedParent.CostPriceUSD;
+                                newProduct.Cost = linkedParent.CostPriceUSD;
+                                newProduct.ProfitMarginRetail = linkedParent.ProfitMarginRetail;
+                                newProduct.ProfitPercentage = linkedParent.ProfitMarginRetail;
+                                newProduct.PriceRetailUSD = linkedParent.PriceRetailUSD;
+                                newProduct.PriceUSD = linkedParent.PriceRetailUSD;
+                                newProduct.PriceBsS = linkedParent.PriceBsS;
+                                newProduct.ProfitMarginWholesale = linkedParent.ProfitMarginWholesale;
+                                newProduct.PriceWholesaleUSD = linkedParent.PriceWholesaleUSD;
+                                newProduct.MinWholesaleQuantity = linkedParent.MinWholesaleQuantity;
+                                newProduct.HasWholesale = linkedParent.HasWholesale;
+                                newProduct.IsFractional = linkedParent.IsFractional;
+                                newProduct.UnitOfMeasure = linkedParent.UnitOfMeasure;
                             }
                             else
                             {
@@ -340,11 +482,15 @@ public partial class InventoryService
                                 newProduct.PriceWholesaleUSD = priceWholesale;
                                 newProduct.MinWholesaleQuantity = minWholesaleQty;
                                 newProduct.HasWholesale = hasWholesale;
+                                if (todayRate > 0m && newProduct.PriceRetailUSD > 0m)
+                                {
+                                    newProduct.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(newProduct.PriceRetailUSD, todayRate);
+                                }
                                 newProduct.IsFractional = isFractional;
                                 newProduct.UnitOfMeasure = unitEnum;
                             }
 
-                            if (parentGrp.IsStockShared)
+                            if (linkedParent.IsStockShared)
                             {
                                 newProduct.StockQuantity = 0m;
                                 newProduct.LowStockThreshold = 0m;
@@ -370,11 +516,20 @@ public partial class InventoryService
                             newProduct.PriceWholesaleUSD = priceWholesale;
                             newProduct.MinWholesaleQuantity = minWholesaleQty;
                             newProduct.HasWholesale = hasWholesale;
+                            if (todayRate > 0m && newProduct.PriceRetailUSD > 0m)
+                            {
+                                newProduct.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(newProduct.PriceRetailUSD, todayRate);
+                            }
                             newProduct.IsFractional = isFractional;
                             newProduct.UnitOfMeasure = unitEnum;
                             newProduct.StockQuantity = Math.Max(0, dto.StockQuantity);
                             newProduct.LowStockThreshold = Math.Max(0, dto.LowStockThreshold);
                         }
+                    }
+
+                    if (RequiresPositiveRetailPrice(newProduct) && newProduct.PriceRetailUSD <= 0m)
+                    {
+                        throw new ArgumentException($"El producto '{newProduct.Name}' (SKU {newProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
                     }
 
                     if (newProduct.StockQuantity > 0)
@@ -392,25 +547,78 @@ public partial class InventoryService
                             // origen Importación + ajuste por archivo, sin referencia de factura.
                             OriginType = StockMovementOriginType.Import,
                             ReasonCode = StockMovementReason.ImportAdjustment,
-                            UnitCostUSD = newProduct.CostPriceUSD
+                            UnitCostUSD = newProduct.CostPriceUSD > 0m ? newProduct.CostPriceUSD : null
                         });
                     }
 
                     _context.Products.Add(newProduct);
                     existingProducts[skuClean] = newProduct;
-                    await ApplyImportedCategoryAsync(dto, newProduct, categoriesByPath, cancellationToken);
+                    ApplyImportedCategory(dto, newProduct, categoriesByPath, productCategoriesByProductId);
                     added++;
                 }
             }
 
             await _context.SaveChangesAsync(cancellationToken);
+            if (idempotency is not null && _context.Database.IsNpgsql())
+            {
+                var responseJson = System.Text.Json.JsonSerializer.Serialize(new BulkImportResponseDto
+                {
+                    Added = added,
+                    Updated = updated
+                });
+                await _context.Database.ExecuteSqlRawAsync(
+                    "UPDATE \"IdempotentRequests\" SET \"ResponseBody\" = {0}, \"StatusCode\" = 200 WHERE \"Key\" = {1} AND \"RequestPath\" = {2}",
+                    new object[] { responseJson, idempotency.Key, idempotency.RequestPath },
+                    cancellationToken);
+            }
+
             if (transaction != null)
             {
                 await transaction.CommitAsync(cancellationToken);
             }
 
+            if (idempotency is not null && _context.Database.IsNpgsql())
+            {
+                idempotency.PersistedInTransaction = true;
+            }
+
             InvalidateAllProductCaches();
             return (added, updated);
+            }
+            catch (Exception ex) when (idempotency is not null && _context.Database.IsNpgsql() && IsBulkPriceIdempotencyUniqueViolation(ex))
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+
+                _context.ChangeTracker.Clear();
+                var collision = await TryReadBulkImportIdempotencyRowAsync(idempotency, CancellationToken.None);
+                if (collision is not null)
+                {
+                    bool userMatches = collision.UserId == idempotency.UserId;
+                    bool hashMatches = collision.PayloadHash is not null
+                        && CryptographicOperations.FixedTimeEquals(collision.PayloadHash, idempotency.PayloadHash);
+                    if (!userMatches || !hashMatches)
+                    {
+                        idempotency.IsMismatch = true;
+                        idempotency.PersistedInTransaction = true;
+                        return (0, 0);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(collision.ResponseBody))
+                    {
+                        var replay = System.Text.Json.JsonSerializer.Deserialize<BulkImportResponseDto>(collision.ResponseBody);
+                        if (replay is not null)
+                        {
+                            idempotency.WasReplay = true;
+                            idempotency.PersistedInTransaction = true;
+                            return (replay.Added, replay.Updated);
+                        }
+                    }
+                }
+
+                throw;
             }
             catch (Exception)
             {
@@ -422,6 +630,43 @@ public partial class InventoryService
             }
         });
     }
+
+    private sealed class BulkImportIdempotencyRow
+    {
+        public byte[]? PayloadHash { get; set; }
+        public string? ResponseBody { get; set; }
+        public int? UserId { get; set; }
+    }
+
+    private async Task ReserveBulkImportIdempotencyAsync(
+        BulkImportIdempotency idempotency,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        await _context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"IdempotentRequests\" (\"Key\", \"RequestPath\", \"PayloadHash\", \"StatusCode\", \"ResponseBody\", \"UserId\", \"CreatedAtUtc\", \"ExpiresAtUtc\") " +
+            "VALUES ({0}, {1}, {2}, 200, '', {3}, {4}, {5})",
+            new object[]
+            {
+                idempotency.Key,
+                idempotency.RequestPath,
+                idempotency.PayloadHash,
+                idempotency.UserId.HasValue ? idempotency.UserId.Value : DBNull.Value,
+                now,
+                now.Add(idempotency.Ttl)
+            },
+            cancellationToken);
+    }
+
+    private Task<BulkImportIdempotencyRow?> TryReadBulkImportIdempotencyRowAsync(
+        BulkImportIdempotency idempotency,
+        CancellationToken cancellationToken) =>
+        _context.Database
+            .SqlQueryRaw<BulkImportIdempotencyRow>(
+                "SELECT \"PayloadHash\", \"ResponseBody\", \"UserId\" FROM \"IdempotentRequests\" WHERE \"Key\" = {0} AND \"RequestPath\" = {1} AND \"ExpiresAtUtc\" > NOW()",
+                idempotency.Key,
+                idempotency.RequestPath)
+            .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// 8.179-T1 (S5): índice de categorías por ruta normalizada ("ALIMENTOS>LÁCTEOS") construido
@@ -492,11 +737,74 @@ public partial class InventoryService
         return parent;
     }
 
+    private static void ApplyMergeImportPricing(
+        Product target,
+        Core.DTOs.ProductImportDto dto,
+        decimal cost,
+        decimal marginRetail,
+        decimal priceRetail,
+        decimal marginWholesale,
+        decimal priceWholesale,
+        decimal minWholesaleQty,
+        bool hasWholesale,
+        decimal todayRate)
+    {
+        // Lote 8: un merge con CostPriceUSD <= 0 conserva el costo válido previo (no lo borra a 0).
+        decimal effectiveCost = dto.CostPriceUSD > 0m ? cost : target.CostPriceUSD;
+        decimal effectiveRetail = priceRetail;
+        decimal effectiveWholesale = priceWholesale;
+        decimal effectiveMarginWholesale = marginWholesale;
+
+        if (dto.CostPriceUSD <= 0m && dto.PriceRetailUSD <= 0m)
+        {
+            effectiveRetail = effectiveCost > 0m && marginRetail > 0m
+                ? Core.Helpers.PricingCalculator.RoundPriceUp(effectiveCost * (1m + marginRetail / 100m))
+                : target.PriceRetailUSD;
+
+            if (hasWholesale)
+            {
+                effectiveWholesale = effectiveCost > 0m && marginWholesale > 0m
+                    ? Core.Helpers.PricingCalculator.RoundPriceUp(effectiveCost * (1m + marginWholesale / 100m))
+                    : (dto.PriceWholesaleUSD > 0m ? dto.PriceWholesaleUSD : target.PriceWholesaleUSD);
+
+                if (effectiveWholesale > effectiveRetail)
+                {
+                    effectiveWholesale = effectiveRetail;
+                    effectiveMarginWholesale = marginRetail;
+                }
+            }
+            else
+            {
+                effectiveWholesale = effectiveRetail;
+                effectiveMarginWholesale = marginRetail;
+            }
+        }
+
+        target.CostPriceUSD = effectiveCost;
+        target.Cost = effectiveCost;
+        target.ProfitMarginRetail = marginRetail;
+        target.ProfitPercentage = marginRetail;
+        target.PriceRetailUSD = effectiveRetail;
+        target.PriceUSD = effectiveRetail;
+        target.ProfitMarginWholesale = effectiveMarginWholesale;
+        target.PriceWholesaleUSD = effectiveWholesale;
+        target.MinWholesaleQuantity = minWholesaleQty;
+        target.HasWholesale = hasWholesale;
+        if (todayRate > 0m && target.PriceRetailUSD > 0m)
+        {
+            target.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(target.PriceRetailUSD, todayRate);
+        }
+    }
+
     /// <summary>
-    /// 8.179-T1 (S5): asigna la categoría HOJA de la ruta al producto importado, reemplazando las
-    /// asignaciones previas cuando el archivo trae categoría (celda vacía = no tocar).
+    /// 8.179-T1 (S5) + Lote 8: asigna la categoría HOJA de la ruta al producto importado usando el
+    /// índice precargado por lote (sin N+1 contra ProductCategories).
     /// </summary>
-    private async Task ApplyImportedCategoryAsync(Core.DTOs.ProductImportDto dto, Product product, Dictionary<string, Category> categoriesByPath, CancellationToken cancellationToken)
+    private void ApplyImportedCategory(
+        Core.DTOs.ProductImportDto dto,
+        Product product,
+        Dictionary<string, Category> categoriesByPath,
+        Dictionary<int, List<ProductCategory>> productCategoriesByProductId)
     {
         var leaf = ResolveOrCreateCategoryPath(dto.CategoryPath, categoriesByPath);
         if (leaf == null)
@@ -506,10 +814,11 @@ public partial class InventoryService
 
         if (product.Id != 0)
         {
-            var previous = await _context.ProductCategories
-                .Where(pc => pc.ProductId == product.Id)
-                .ToListAsync(cancellationToken);
-            _context.ProductCategories.RemoveRange(previous);
+            if (productCategoriesByProductId.TryGetValue(product.Id, out var previous) && previous.Count > 0)
+            {
+                _context.ProductCategories.RemoveRange(previous);
+                previous.Clear();
+            }
         }
         else
         {
@@ -520,13 +829,19 @@ public partial class InventoryService
             _context.ProductCategories.RemoveRange(pending);
         }
 
-        if (leaf.Id != 0)
+        var addedCategory = leaf.Id != 0
+            ? new ProductCategory { Product = product, CategoryId = leaf.Id }
+            : new ProductCategory { Product = product, Category = leaf };
+        _context.ProductCategories.Add(addedCategory);
+
+        if (product.Id != 0)
         {
-            _context.ProductCategories.Add(new ProductCategory { Product = product, CategoryId = leaf.Id });
-        }
-        else
-        {
-            _context.ProductCategories.Add(new ProductCategory { Product = product, Category = leaf });
+            if (!productCategoriesByProductId.TryGetValue(product.Id, out var list))
+            {
+                list = new List<ProductCategory>();
+                productCategoriesByProductId[product.Id] = list;
+            }
+            list.Add(addedCategory);
         }
     }
 

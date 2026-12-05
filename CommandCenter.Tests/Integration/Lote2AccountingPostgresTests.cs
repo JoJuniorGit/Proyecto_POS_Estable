@@ -273,7 +273,7 @@ public sealed class Lote2AccountingPostgresTests
         }
 
         // Retener lock FOR UPDATE sobre el producto y elevar stock de 10 -> 13 antes de ApplyAsync:
-        // al soltar el lock, ApplyAsync debe leer 13 (no el teórico 10) y ajustar Δ = +2 dejando stock = 15.
+        // al soltar el lock, ApplyAsync debe leer 13 y sumar el delta contra el teórico congelado (Δ = 15 - 10 = +5), dejando stock = 18.
         await using var writerConn = new NpgsqlConnection(database.ConnectionString);
         await writerConn.OpenAsync();
         await using var writerTx = await writerConn.BeginTransactionAsync();
@@ -324,13 +324,13 @@ public sealed class Lote2AccountingPostgresTests
 
         await using var verify = database.CreateInventoryDbContext();
         var finalProduct = await verify.Products.AsNoTracking().SingleAsync(p => p.Id == productId);
-        Assert.Equal(15m, finalProduct.StockQuantity);
+        Assert.Equal(18m, finalProduct.StockQuantity);
 
         var movements = await verify.StockMovements.AsNoTracking()
             .Where(m => m.ProductId == productId && m.ReasonCode == StockMovementReason.PhysicalCountCorrection)
             .ToListAsync();
         var movement = Assert.Single(movements);
-        Assert.Equal(2m, movement.QuantityChange);
-        Assert.Equal(15m, movement.NewStockLevel);
+        Assert.Equal(5m, movement.QuantityChange);
+        Assert.Equal(18m, movement.NewStockLevel);
     }
 }

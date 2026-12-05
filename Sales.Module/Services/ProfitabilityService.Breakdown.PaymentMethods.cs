@@ -120,6 +120,28 @@ public partial class ProfitabilityService
                 FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null
             };
 
+        var saleChangeQuery =
+            from tx in _context.CashTransactions.AsNoTracking()
+            join method in _context.PaymentMethods.AsNoTracking()
+                on tx.PaymentMethodId equals (int?)method.Id into methods
+            from method in methods.DefaultIfEmpty()
+            where tx.SaleId != null
+                && tx.Source == CashTransactionSource.SalePayment
+                && tx.Type == CashTransactionType.Expense
+                && tx.TransactionTime >= fromUtc
+                && tx.TransactionTime < toUtc
+            select new PaymentMethodRow
+            {
+                PaymentMethodId = tx.PaymentMethodId ?? 0,
+                PaymentMethodName = method != null ? method.Name : null,
+                IsCash = true,
+                Amount = -tx.AmountUsd,
+                AmountLocal = -tx.AmountLocal,
+                FeeUsd = 0m,
+                FeeLocal = 0m,
+                FeeConfigured = true
+            };
+
         if (hasPaymentMethodFilter)
         {
             salePaymentQuery = salePaymentQuery.Where(row =>
@@ -128,9 +150,12 @@ public partial class ProfitabilityService
                 row.PaymentMethodId != 0 && paymentMethodIds.Contains(row.PaymentMethodId));
             reversalQuery = reversalQuery.Where(row =>
                 paymentMethodIds.Contains(row.PaymentMethodId));
+            saleChangeQuery = saleChangeQuery.Where(row =>
+                row.PaymentMethodId != 0 && paymentMethodIds.Contains(row.PaymentMethodId));
         }
 
         var rows = await salePaymentQuery.ToListAsync(cancellationToken);
+        rows.AddRange(await saleChangeQuery.ToListAsync(cancellationToken));
         rows.AddRange(await receivablePaymentQuery.ToListAsync(cancellationToken));
         rows.AddRange(await reversalQuery.ToListAsync(cancellationToken));
 
@@ -193,14 +218,20 @@ public partial class ProfitabilityService
         var merchandiseIssuedSales = filteredSales.Where(sale =>
             sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
-        var salePaymentSource = _context.SalePayments
+        var salePaymentSource = _context.SalePayments.AsNoTracking();
+        var saleChangeSource = _context.CashTransactions
             .AsNoTracking()
-            .Where(payment => payment.SalesReturnId == null);
+            .Where(tx => tx.SaleId != null
+                && tx.Source == CashTransactionSource.SalePayment
+                && tx.Type == CashTransactionType.Expense);
         if (hasPaymentMethodFilter)
         {
             salePaymentSource = salePaymentSource.Where(payment =>
                 payment.PaymentMethodId.HasValue
                 && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
+            saleChangeSource = saleChangeSource.Where(tx =>
+                tx.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(tx.PaymentMethodId.Value));
         }
 
         var saleCollections = await (
@@ -216,6 +247,19 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
+        var saleChangeCollections = await (
+                from tx in saleChangeSource
+                join sale in merchandiseIssuedSales on tx.SaleId!.Value equals sale.Id
+                where tx.TransactionTime >= fromUtc && tx.TransactionTime < toUtc
+                select new BreakdownCollectionRow
+                {
+                    SaleId = sale.Id,
+                    EventAtUtc = tx.TransactionTime,
+                    AmountUsd = -tx.AmountUsd,
+                    AmountLocal = -tx.AmountLocal
+                })
+            .ToListAsync(cancellationToken);
+
         var cancelledSaleCollections = await (
                 from payment in salePaymentSource
                 join sale in merchandiseIssuedSales on payment.SaleId equals sale.Id
@@ -226,6 +270,19 @@ public partial class ProfitabilityService
                     EventAtUtc = sale.CancelledAtUtc!.Value,
                     AmountUsd = -payment.Amount,
                     AmountLocal = -payment.AmountBsS
+                })
+            .ToListAsync(cancellationToken);
+
+        var cancelledSaleChangeCollections = await (
+                from tx in saleChangeSource
+                join sale in merchandiseIssuedSales on tx.SaleId!.Value equals sale.Id
+                where sale.CancelledAtUtc >= fromUtc && sale.CancelledAtUtc < toUtc
+                select new BreakdownCollectionRow
+                {
+                    SaleId = sale.Id,
+                    EventAtUtc = sale.CancelledAtUtc!.Value,
+                    AmountUsd = tx.AmountUsd,
+                    AmountLocal = tx.AmountLocal
                 })
             .ToListAsync(cancellationToken);
 
@@ -269,9 +326,35 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
+        var productIds = filter.ProductIds ?? Array.Empty<int>();
+        var phase2Events = await LoadPhase2RealizedReturnEventsAsync(
+            merchandiseIssuedSales,
+            fromUtc,
+            toUtc,
+            productIds,
+            HasProductFilter(filter),
+            paymentMethodIds,
+            hasPaymentMethodFilter,
+            isSingle,
+            cancellationToken);
+        foreach (var ev in phase2Events)
+        {
+            refundRows.Add(new BreakdownRefundRow
+            {
+                SaleId = ev.SaleId,
+                EventAtUtc = ev.EventAtUtc,
+                RefundedUsd = ev.ReversedUsd,
+                RefundedBsS = ev.ReversedBsS,
+                IsPhase2Return = true,
+                MermaCogs = ev.MermaCogs
+            });
+        }
+
         var collections = saleCollections
+            .Concat(saleChangeCollections)
             .Concat(allocationCollections)
             .Concat(cancelledSaleCollections)
+            .Concat(cancelledSaleChangeCollections)
             .ToList();
         hasAnyEvent |= collections.Count > 0 || refundRows.Count > 0;
 
@@ -311,9 +394,14 @@ public partial class ProfitabilityService
 
             var amount = isSingle ? refund.RefundedBsS : refund.RefundedUsd;
             var attributed = amount * metrics.RefundShare;
+            var profitEffect = metrics.HasFullCoverage
+                ? (refund.IsPhase2Return
+                    ? -attributed + (amount * metrics.CogsShare) - refund.MermaCogs
+                    : -attributed)
+                : 0m;
             AddSeriesAmounts(buckets, refund.EventAtUtc, timeZone, filter.GroupBy,
                 realizedCollectedRevenue: -attributed,
-                realizedNetProfit: metrics.HasFullCoverage ? -attributed : 0m);
+                realizedNetProfit: profitEffect);
         }
 
         var feeRows = await LoadRealizedFeeEffectRowsAsync(
@@ -539,6 +627,10 @@ public partial class ProfitabilityService
         public decimal RefundedUsd { get; init; }
 
         public decimal RefundedBsS { get; init; }
+
+        public bool IsPhase2Return { get; init; }
+
+        public decimal MermaCogs { get; init; }
     }
 
     private sealed class BreakdownFxRow

@@ -137,8 +137,8 @@ public partial class ProductVariantsTests
             GroupKey = "GRP-PINTURA",
             IsActive = true
         };
-        var prod1 = new Product { Id = 201, Name = "Pintura Blanca", SKU = "PINT-BLA", PriceRetailUSD = 10m, StockQuantity = 5m, IsActive = true };
-        var prod2 = new Product { Id = 202, Name = "Pintura Negra", SKU = "PINT-NEG", PriceRetailUSD = 12m, StockQuantity = 8m, IsActive = true };
+        var prod1 = new Product { Id = 201, Name = "Pintura Blanca", SKU = "PINT-BLA", PriceRetailUSD = 10m, StockQuantity = 0m, IsActive = true };
+        var prod2 = new Product { Id = 202, Name = "Pintura Negra", SKU = "PINT-NEG", PriceRetailUSD = 12m, StockQuantity = 0m, IsActive = true };
 
         db.Products.AddRange(parent, prod1, prod2);
         await db.SaveChangesAsync();

@@ -39,9 +39,6 @@ public partial class InventoryService
     private const decimal MaxBulkPriceAmount = 1_000_000m;
     private const decimal MaxBulkPriceMargin = 1000m;
 
-    // 8.182-T1 (S1): política pura y stateless (drop-in para inyección futura por DI).
-    private static readonly IPricingRoundingPolicyService RoundingPolicy = new PricingRoundingPolicyService();
-
     public async Task<BulkPriceUpdateResultDto> PreviewBulkPriceUpdateAsync(BulkPriceUpdateRequestDto request, CancellationToken cancellationToken = default)
     {
         EnsureCatalogMutationPermission();
@@ -427,12 +424,22 @@ public partial class InventoryService
         // mantiene porque redondear(redondear(x)) = redondear(x) y el margen no se realimenta (a
         // diferencia del ancla costo×(1+margen) del tramo anterior, que ya no se usa).
 
-        // Los negativos se detectan ANTES de las rutinas vigentes: su derivación
-        // precio=costo×(1+margen) reemplazaría (enmascararía) un resultado negativo silenciosamente.
+        // Los negativos y ceros prohibidos se detectan ANTES de ValidateAndCalculateProductPrices: su
+        // derivación precio=costo×(1+margen) enmascararía un precio o costo igual a 0 silenciosamente.
         var negativeField = FindNegativeBulkPriceField(scratch);
         if (negativeField != null)
         {
             return BulkPriceError(product, scratch, $"El valor resultante no puede ser negativo ({negativeField}).");
+        }
+
+        if (operations.Any(op => op.Field == BulkPriceField.CostPrice) && scratch.CostPriceUSD <= 0m)
+        {
+            return BulkPriceError(product, scratch, "El costo resultante (USD) debe ser mayor a cero.");
+        }
+
+        if (RequiresPositiveRetailPrice(product) && operations.Any(op => op.Field == BulkPriceField.RetailPrice) && EffectiveBulkRetailUsd(scratch) <= 0m)
+        {
+            return BulkPriceError(product, scratch, "El precio al detal resultante (USD) debe ser mayor a cero.");
         }
 
         // S2 "precio fijo manda": el margen recalcula precio=costo×(1+margen) con techo, salvo que
@@ -488,7 +495,7 @@ public partial class InventoryService
             decimal retailUsd = EffectiveBulkRetailUsd(scratch);
             if (retailUsd > 0m)
             {
-                var retailRounding = RoundingPolicy.Round(
+                var retailRounding = PricingRoundingPolicy.Round(
                     retailUsd,
                     effectiveRetailUsdRule,
                     scratch.CostPriceUSD,
@@ -508,7 +515,7 @@ public partial class InventoryService
         // El Bs.S informativo del mayor se calcula en la etapa de proyección cash (más abajo).
         if (wholesaleRoundingActive && !IsVesCashFriendly(effectiveWholesaleUsdRule) && scratch.HasWholesale && scratch.PriceWholesaleUSD > 0m)
         {
-            var wholesaleRounding = RoundingPolicy.Round(
+            var wholesaleRounding = PricingRoundingPolicy.Round(
                 scratch.PriceWholesaleUSD,
                 effectiveWholesaleUsdRule,
                 scratch.CostPriceUSD,
@@ -533,7 +540,7 @@ public partial class InventoryService
             if (retailUsd > 0m && scratch.PriceWholesaleUSD > 0m && scratch.PriceWholesaleUSD >= retailUsd)
             {
                 decimal wholesaleBeforeSalvage = scratch.PriceWholesaleUSD;
-                decimal? lowered = RoundingPolicy.FindLowerStep(wholesaleBeforeSalvage, effectiveWholesaleUsdRule);
+                decimal? lowered = PricingRoundingPolicy.FindLowerStep(wholesaleBeforeSalvage, effectiveWholesaleUsdRule);
                 if (lowered is > 0m && (scratch.CostPriceUSD <= 0m || lowered.Value > scratch.CostPriceUSD))
                 {
                     scratch.PriceWholesaleUSD = lowered.Value;
@@ -591,7 +598,7 @@ public partial class InventoryService
         // día y solo se informa en CashFriendlyAfterBsS del cambio (nunca participa de la persistencia).
         if (IsVesCashFriendly(effectiveCashRule))
         {
-            var retailCashProjection = RoundingPolicy.ProjectCashFriendlyBsS(
+            var retailCashProjection = PricingRoundingPolicy.ProjectCashFriendlyBsS(
                 afterRetail,
                 exchangeRate,
                 effectiveCashRule,
@@ -613,7 +620,7 @@ public partial class InventoryService
             && scratch.HasWholesale && scratch.PriceWholesaleUSD > 0m
             && scratch.PriceWholesaleUSD != product.PriceWholesaleUSD && exchangeRate > 0m)
         {
-            var wholesaleVesRounding = RoundingPolicy.Round(
+            var wholesaleVesRounding = PricingRoundingPolicy.Round(
                 scratch.PriceWholesaleUSD * exchangeRate,
                 effectiveCashRule,
                 scratch.CostPriceUSD * exchangeRate,
@@ -766,6 +773,8 @@ public partial class InventoryService
         Id = product.Id,
         SKU = product.SKU,
         Name = product.Name,
+        IsActive = product.IsActive,
+        IsDeleted = product.IsDeleted,
         IsGroupHeader = product.IsGroupHeader,
         HasIndependentPricing = product.HasIndependentPricing,
         IsCashAdvance = product.IsCashAdvance,

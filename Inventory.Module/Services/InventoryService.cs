@@ -1,5 +1,6 @@
 using Core.Common;
 using Core.Entities;
+using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Microsoft.EntityFrameworkCore;
@@ -64,7 +65,9 @@ public partial class InventoryService : IInventoryService
             IsGroupHeader = p.IsGroupHeader,
             IsFractional = p.IsFractional,
             UnitOfMeasure = p.UnitOfMeasure,
-            CostPriceUSD = (decimal?)p.CostPriceUSD,
+            // Lote 7: un costo 0 significa "sin costo conocido"; proyectarlo como null impide que
+            // el P&L reporte 100% de margen sobre productos que nunca tuvieron costo capturado.
+            CostPriceUSD = p.CostPriceUSD > 0m ? p.CostPriceUSD : (decimal?)null,
             // 8.185-T2 (S5): override crudo; SalesService resuelve la regla efectiva al agregar.
             RoundingRuleCashBs = p.RoundingRuleCashBs
         });
@@ -160,6 +163,11 @@ public partial class InventoryService : IInventoryService
             product.PriceRetailUSD = Core.Helpers.PricingCalculator.RoundPriceUp(rawPrice);
         }
 
+        if (RequiresPositiveRetailPrice(product) && product.PriceRetailUSD <= 0m)
+        {
+            throw new ArgumentException("El precio de venta al detal (USD) debe ser mayor a cero para productos activos vendibles.");
+        }
+
         if (!product.HasWholesale)
         {
             product.PriceWholesaleUSD = product.PriceRetailUSD;
@@ -206,6 +214,12 @@ public partial class InventoryService : IInventoryService
             product.ProfitPercentage = product.ProfitMarginRetail;
         }
     }
+
+    internal static bool RequiresPositiveRetailPrice(Product product) =>
+        product.IsActive
+        && !product.IsDeleted
+        && !product.IsCashAdvance
+        && (!product.IsGroupHeader || !product.HasIndependentPricing);
 
     private static void ValidateProductSku(string? sku, bool isGroupHeader = false)
     {
@@ -324,9 +338,9 @@ public partial class InventoryService : IInventoryService
         foreach (var item in items)
         {
             var rule = item.RoundingRuleCashBs ?? defaultCashRule;
-            item.EffectivePriceBsS = PricingRoundingPolicyService.ProjectEffectiveBsS(ResolveRetailUsd(item), rate, rule, neverRoundDown);
+            item.EffectivePriceBsS = PricingRoundingPolicy.ProjectEffectiveBsS(ResolveRetailUsd(item), rate, rule, neverRoundDown);
             item.EffectiveWholesalePriceBsS = item.HasWholesale && item.PriceWholesaleUSD > 0m
-                ? PricingRoundingPolicyService.ProjectEffectiveBsS(item.PriceWholesaleUSD, rate, rule, neverRoundDown)
+                ? PricingRoundingPolicy.ProjectEffectiveBsS(item.PriceWholesaleUSD, rate, rule, neverRoundDown)
                 : 0m;
         }
     }
@@ -359,9 +373,9 @@ public partial class InventoryService : IInventoryService
         foreach (var item in items)
         {
             var rule = item.RoundingRuleCashBs ?? defaultCashRule;
-            item.EffectivePriceBsS = PricingRoundingPolicyService.ProjectEffectiveBsS(ResolveRetailUsd(item), rate, rule, neverRoundDown);
+            item.EffectivePriceBsS = PricingRoundingPolicy.ProjectEffectiveBsS(ResolveRetailUsd(item), rate, rule, neverRoundDown);
             item.EffectiveWholesalePriceBsS = item.HasWholesale && item.PriceWholesaleUSD > 0m
-                ? PricingRoundingPolicyService.ProjectEffectiveBsS(item.PriceWholesaleUSD, rate, rule, neverRoundDown)
+                ? PricingRoundingPolicy.ProjectEffectiveBsS(item.PriceWholesaleUSD, rate, rule, neverRoundDown)
                 : 0m;
         }
     }

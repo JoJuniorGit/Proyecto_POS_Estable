@@ -525,6 +525,22 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             TotalReturnedBsS = authEx.TotalReturnedBsS > 0m ? authEx.TotalReturnedBsS : LocalTotalReturnedBsS,
             CustomerId = authEx.CustomerId,
             CustomerName = ReassignedCustomer?.Name ?? ReturnableSale?.CustomerName,
+            ReturnLines = request.Items
+                .Select(line => new SalesReturnLineClientContext(
+                    line.OriginalOrderItemId,
+                    line.GoodConditionQty,
+                    line.DamagedMermaQty,
+                    line.CustodyReleasedQty))
+                .ToList(),
+            ExchangePriceListType = request.ExchangeOrder?.PriceListType,
+            ExchangeCustomPrices = request.ExchangeOrder?.Items
+                .Where(item => item.IsCustomPrice || item.CustomUnitPriceUsd.HasValue || item.CustomUnitPriceLocal.HasValue || item.CustomUnitPrice.HasValue)
+                .Select(item => new SalesReturnExchangeCustomPriceClientContext(
+                    item.ProductId,
+                    item.Quantity,
+                    item.CustomUnitPriceUsd ?? item.CustomUnitPrice,
+                    item.CustomUnitPriceLocal))
+                .ToList(),
             Terminal = Environment.MachineName
         };
 

@@ -198,4 +198,51 @@ public class ProductImportStockAuditTests
             Assert.Empty(await db.StockMovements.ToListAsync());
         }
     }
+
+    [Fact]
+    public async Task BulkImport_MergeSharedStockVariantWithStock_IsRejected()
+    {
+        // Una fila sin ProductType/GroupNameOrKey que matchea el SKU de una variante de un padre
+        // con stock compartido no debe sumar stock a la variante: ventas y deducciones resuelven
+        // al padre y ese stock quedaria invisible.
+        var (db, connection) = Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        using (connection)
+        using (db)
+        {
+            var sharedParent = new Product
+            {
+                SKU = "AUD23-SH-PAR",
+                Name = "Grupo Compartido",
+                IsGroupHeader = true,
+                IsStockShared = true,
+                StockQuantity = 40m,
+                IsActive = true
+            };
+            var sharedVariant = new Product
+            {
+                SKU = "AUD23-SH-VAR",
+                Name = "Variante Compartida",
+                ParentProduct = sharedParent,
+                ConversionFactor = 2m,
+                StockQuantity = 0m,
+                CostPriceUSD = 2m,
+                PriceRetailUSD = 3m,
+                UnitOfMeasure = UnitOfMeasureType.Und,
+                IsActive = true
+            };
+            db.Products.AddRange(sharedParent, sharedVariant);
+            await db.SaveChangesAsync();
+
+            var service = new InventoryService(db);
+            var dto = BuildStockDto("AUD23-SH-VAR", "Variante Compartida", 5m);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.BulkImportProductsAsync(new List<ProductImportDto> { dto }, overwriteMerge: true));
+
+            Assert.Contains("stock compartido", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0m, (await db.Products.AsNoTracking().SingleAsync(p => p.Id == sharedVariant.Id)).StockQuantity);
+            Assert.Equal(40m, (await db.Products.AsNoTracking().SingleAsync(p => p.Id == sharedParent.Id)).StockQuantity);
+            Assert.Empty(await db.StockMovements.ToListAsync());
+        }
+    }
 }

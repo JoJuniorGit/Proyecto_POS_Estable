@@ -120,6 +120,7 @@ public partial class ProfitabilityService
                     SaleId = sale.Id,
                     CreatedAtUtc = creditReturn.CreatedAtUtc,
                     ReturnedUSD = creditReturn.ReturnedUSD,
+                    ReturnedBsS = null,
                     AppliedRate = sale.AppliedRate,
                     CashierId = sale.CashierId
                 })
@@ -136,6 +137,7 @@ public partial class ProfitabilityService
                     SaleId = sale.Id,
                     CreatedAtUtc = salesReturn.CreatedAtUtc,
                     ReturnedUSD = salesReturn.TotalReturnedUsd,
+                    ReturnedBsS = salesReturn.TotalReturnedBsS,
                     AppliedRate = sale.AppliedRate,
                     CashierId = sale.CashierId
                 })
@@ -257,8 +259,8 @@ public partial class ProfitabilityService
     /// latter is the rate of the cash refund and can differ from the invoice snapshot (same rule
     /// as the realized engine, WU3).
     /// </summary>
-    private static decimal ReturnedSaleAmount(decimal returnedUsd, decimal appliedRate, bool isSingle)
-        => isSingle ? returnedUsd * appliedRate : returnedUsd;
+    private static decimal ReturnedSaleAmount(decimal returnedUsd, decimal? returnedBsS, decimal appliedRate, bool isSingle)
+        => isSingle ? (returnedBsS ?? returnedUsd * appliedRate) : returnedUsd;
 
     private static decimal ReturnedItemRevenue(BreakdownReturnItemRow item, bool isSingle)
     {
@@ -327,6 +329,8 @@ public partial class ProfitabilityService
         public DateTime CreatedAtUtc { get; init; }
 
         public decimal ReturnedUSD { get; init; }
+
+        public decimal? ReturnedBsS { get; init; }
 
         public decimal AppliedRate { get; init; }
 

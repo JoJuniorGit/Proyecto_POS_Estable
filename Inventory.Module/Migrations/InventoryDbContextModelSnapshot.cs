@@ -139,12 +139,12 @@ namespace Inventory.Module.Migrations
                         .HasDefaultValue(1.0000m);
 
                     b.Property<decimal>("Cost")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<decimal>("CostPriceUSD")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -234,8 +234,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal>("ReservedQuantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("RoundingRuleCashBs")
                         .HasMaxLength(32)
@@ -251,8 +251,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("character varying(50)");
 
                     b.Property<decimal>("StockQuantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("UnitOfMeasure")
                         .IsRequired()
@@ -293,6 +293,20 @@ namespace Inventory.Module.Migrations
                     b.ToTable("Products", t =>
                         {
                             t.HasCheckConstraint("CK_Products_ConversionFactor", "\"ConversionFactor\" > 0");
+
+                            t.HasCheckConstraint("CK_Products_CostPriceUSD_NonNegative", "\"CostPriceUSD\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_Cost_NonNegative", "\"Cost\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_LowStockThreshold_NonNegative", "\"LowStockThreshold\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_PriceRetailUSD_NonNegative", "\"PriceRetailUSD\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_PriceUSD_NonNegative", "\"PriceUSD\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_PriceWholesaleUSD_NonNegative", "\"PriceWholesaleUSD\" >= 0");
+
+                            t.HasCheckConstraint("CK_Products_ReservedQuantity_NonNegative", "\"ReservedQuantity\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Variant_Flags", "(\"IsGroupHeader\" = TRUE AND \"ParentProductId\" IS NULL) OR (\"IsStockShared\" = FALSE AND \"HasIndependentPricing\" = FALSE)");
                         });
@@ -339,8 +353,8 @@ namespace Inventory.Module.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<decimal>("CountedQuantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -352,8 +366,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("integer");
 
                     b.Property<decimal?>("TheoreticalStock")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<decimal?>("UnitCostUSD")
                         .HasPrecision(18, 4)
@@ -476,8 +490,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("NewStockLevel")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("Observation")
                         .HasColumnType("text");
@@ -490,8 +504,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("integer");
 
                     b.Property<decimal>("QuantityChange")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -567,8 +581,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("NewStockLevel")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("Observation")
                         .HasColumnType("text");
@@ -584,8 +598,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("integer");
 
                     b.Property<decimal>("QuantityChange")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -658,8 +672,8 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("integer");
 
                     b.Property<decimal>("Quantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<string>("ReferenceId")
                         .HasColumnType("text");

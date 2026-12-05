@@ -351,7 +351,7 @@ public class SupplierInvoiceStagingTests
 
         var line = Assert.Single(invoice.Lines);
         Assert.Equal(36.51m, invoice.AppliedRate);
-        Assert.Equal(27.39m, line.UnitCostUSD);
+        Assert.Equal(27.3898m, line.UnitCostUSD);
     }
 
     [Fact]
@@ -522,6 +522,35 @@ public class SupplierInvoiceStagingTests
         var lines = invoice.Lines.OrderBy(line => line.Id).ToArray();
         Assert.Equal(12m, lines[0].ConversionFactor);
         Assert.Equal(1m, lines[1].ConversionFactor);
+    }
+
+    [Fact]
+    public async Task StageAsync_RememberedFactorDividesTheLineUnitCost()
+    {
+        // Lote 7: con factor recordado 12 el borrador debe mostrar 4 / 12 = 0.3333, no 4.
+        var (service, context) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Mayonesa Mavesa", "SKU-FACTOR-COST", 4m);
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+        context.SupplierProductFactors.Add(new SupplierProductFactor
+        {
+            SupplierId = supplier.Id,
+            ProductId = product.Id,
+            ConversionFactor = 12m
+        });
+        await context.SaveChangesAsync();
+
+        var invoice = await service.StageAsync(CreateRequest(
+            supplier.Id,
+            null,
+            null,
+            CreateMapping(),
+            new StageLineDto(null, "SKU-FACTOR-COST", "Mayonesa Mavesa", 5m, 4m)));
+
+        var line = Assert.Single(invoice.Lines);
+        Assert.Equal(12m, line.ConversionFactor);
+        Assert.Equal(0.3333m, line.UnitCostUSD);
     }
 
     [Fact]

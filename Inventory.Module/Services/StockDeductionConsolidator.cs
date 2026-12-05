@@ -19,6 +19,7 @@ public sealed record StockDeductionProductInfo
     public decimal ConversionFactor { get; init; }
     public int? ParentId { get; init; }
     public bool ParentIsStockShared { get; init; }
+    public bool ParentHasIndependentPricing { get; init; }
     public string? ParentName { get; init; }
     public string? ParentSKU { get; init; }
 

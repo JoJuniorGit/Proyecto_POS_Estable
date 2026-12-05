@@ -276,7 +276,7 @@ public sealed class SupplierInvoiceClientTests
         viewModel.AppliedRateText = "36,50";
 
         Assert.Equal(36.50m, viewModel.StagedInvoice!.AppliedRate);
-        Assert.Equal(21.49m, stagedLine.UnitCostUSD);
+        Assert.Equal(21.4932m, stagedLine.UnitCostUSD);
         Assert.Equal($"{10m:N2} → {21.49m:N2}", stagedLine.CostComparison);
     }
 
@@ -368,7 +368,7 @@ public sealed class SupplierInvoiceClientTests
         Assert.Equal(10m, Assert.Single(confirmed.Lines).UnitCostUSD);
         var updatedProduct = await context.Products.FindAsync(product.Id);
         Assert.NotNull(updatedProduct);
-        Assert.Equal(10m, updatedProduct!.CostPriceUSD);
+        Assert.Equal(8.5714m, updatedProduct!.CostPriceUSD);
         Assert.Equal(PricingCalculator.RoundPriceUp(10m * 1.25m), updatedProduct.PriceRetailUSD);
     }
 

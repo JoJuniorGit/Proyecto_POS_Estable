@@ -257,6 +257,7 @@ public sealed class StockCountServiceTests
         var parent = await AddCategoryAsync(context, "Almacén", null);
         var child = await AddCategoryAsync(context, "Lácteos", parent.Id);
         var product = await AddProductAsync(context, new ProductBuilder().WithSku("8180-LAC").WithStock(10m));
+        product.IsFractional = true;
         context.ProductCategories.Add(new ProductCategory { ProductId = product.Id, CategoryId = child.Id });
         await context.SaveChangesAsync();
 
@@ -424,7 +425,7 @@ public sealed class StockCountServiceTests
     }
 
     [Fact]
-    public async Task ApplyAsync_AfterPostCloseSale_UsesDeltaAgainstCurrentStock()
+    public async Task ApplyAsync_AfterPostCloseSale_PreservesPostCloseSaleViaFrozenTheoreticalDelta()
     {
         var (service, context, inventoryService, _) = CreateServiceWithInventory();
         var product = await AddProductAsync(context, new ProductBuilder().WithSku("8180-SALE").WithCostAndMargin(1m, 30m).WithStock(10m));
@@ -432,8 +433,8 @@ public sealed class StockCountServiceTests
         await service.ScanAsync(session.Id, new ScanStockCountRequestDto("8180-SALE", 12m));
         await CloseAsync(service, session.Id);
 
-        // Venta posterior al cierre: el Δ del apply se calcula contra el stock ACTUAL, por lo que el
-        // stock final queda EXACTAMENTE en lo contado (12), no en 12−(−3).
+        // Venta posterior al cierre: el Δ (+2 = 12 - 10 congelado) se suma al stock LIVE (7) para
+        // conservar la venta de 3 unidades (7 + 2 = 9).
         await inventoryService.UpdateStockBatchAsync(new[]
         {
             new StockDeductionRequest(product.Id, -3m, "Sale #1", SaleId: 1)
@@ -442,10 +443,10 @@ public sealed class StockCountServiceTests
 
         await service.ApplyAsync(session.Id);
 
-        Assert.Equal(12m, (await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id)).StockQuantity);
+        Assert.Equal(9m, (await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id)).StockQuantity);
         var countMovement = await context.StockMovements.AsNoTracking().SingleAsync(m => m.StockCountSessionId == session.Id);
-        Assert.Equal(5m, countMovement.QuantityChange);
-        Assert.Equal(12m, countMovement.NewStockLevel);
+        Assert.Equal(2m, countMovement.QuantityChange);
+        Assert.Equal(9m, countMovement.NewStockLevel);
     }
 
     [Fact]

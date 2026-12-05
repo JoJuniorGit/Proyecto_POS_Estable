@@ -620,12 +620,13 @@ public sealed class Lote2AccountingAndMoraUnitTests
     }
 
     [Fact]
-    public async Task P4_ProfitabilityService_Realized_ExcludesReturnCreditPayments_AndReversesCancelledSales()
+    public async Task P4_ProfitabilityService_Realized_IncludesExchangeOrderSettlement_AndReversesCancelledSales()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         context.PaymentMethods.Add(new PaymentMethod { Id = 2, Name = "Efectivo", IsCash = true, IsActive = true, DisplayOrder = 1 });
 
-        // Venta 1 (Cambio): total 100 USD, 50 efectivo + 50 crédito de devolución (SalesReturnId != null)
+        // Venta 1 (Cambio, regla Lote 6): total 100 USD, 50 efectivo + 50 crédito de devolución (SalesReturnId != null)
+        // Reconoce sus 100 USD de ingreso y 60 USD de CMV (la reversa de la venta devuelta vive en el SalesReturn origen).
         var exchangeSale = new Sale
         {
             Id = 1,
@@ -689,13 +690,13 @@ public sealed class Lote2AccountingAndMoraUnitTests
 
         var summary = await CreateProfitabilityService(context).GetSummaryAsync(CreateWindowFilter());
 
-        Assert.Equal(50m, summary.Realized.CollectedRevenue);
-        Assert.Equal(30m, summary.Realized.RealizedCogs);
-        Assert.Equal(20m, summary.Realized.RealizedGrossProfit);
+        Assert.Equal(100m, summary.Realized.CollectedRevenue);
+        Assert.Equal(60m, summary.Realized.RealizedCogs);
+        Assert.Equal(40m, summary.Realized.RealizedGrossProfit);
 
         var bucket = Assert.Single(summary.Breakdown.Series);
-        Assert.Equal(50m, bucket.RealizedCollectedRevenue);
-        Assert.Equal(20m, bucket.RealizedNetProfit);
+        Assert.Equal(100m, bucket.RealizedCollectedRevenue);
+        Assert.Equal(40m, bucket.RealizedNetProfit);
     }
 
     [Fact]

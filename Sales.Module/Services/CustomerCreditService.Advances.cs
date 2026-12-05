@@ -128,6 +128,42 @@ public partial class CustomerCreditService
 
                 await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
 
+                // Re-chequeo de idempotencia tras adquirir los locks (carrera concurrente).
+                if (!string.IsNullOrEmpty(idempotencyKey))
+                {
+                    var lockedLot = await _context.CustomerCreditLots
+                        .AsNoTracking()
+                        .Include(l => l.PaymentMethod)
+                        .Include(l => l.CreatedByUser)
+                        .FirstOrDefaultAsync(l => l.IdempotencyKey == idempotencyKey, cancellationToken);
+                    if (lockedLot != null)
+                    {
+                        if (lockedLot.CustomerId != request.CustomerId)
+                        {
+                            throw new InvalidOperationException("La clave de idempotencia ya fue utilizada en otro cliente.");
+                        }
+
+                        var replayDepositMove = await _context.CustomerCreditMovements
+                            .AsNoTracking()
+                            .Where(m => m.LotId == lockedLot.Id && m.MovementType == CustomerCreditMovementType.AdvanceDeposit)
+                            .FirstOrDefaultAsync(cancellationToken);
+                        if (transaction != null)
+                        {
+                            await transaction.CommitAsync(cancellationToken);
+                        }
+
+                        var nowUtcReplay = DateTime.UtcNow;
+                        return new RegisterCustomerAdvanceResultDto
+                        {
+                            Lot = MapLotDto(lockedLot, ctx, nowUtcReplay, nowUtcReplay.AddDays(ExpiringSoonThresholdDays)),
+                            BalanceBeforePocket = replayDepositMove?.BalanceBefore ?? 0m,
+                            BalanceAfterPocket = replayDepositMove?.BalanceAfter ?? lockedLot.OriginalAmount,
+                            CashTransactionId = lockedLot.CashTransactionId,
+                            IsReplay = true
+                        };
+                    }
+                }
+
                 decimal rate = await ResolveEffectiveRateForAdvanceAsync(ctx, cancellationToken);
                 var nowUtc = DateTime.UtcNow;
                 var activeLots = await LockActivePocketLotsAsync(request.CustomerId, pocketCurrency, nowUtc, cancellationToken);
@@ -331,6 +367,38 @@ public partial class CustomerCreditService
                 }
 
                 await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
+
+                // Re-chequeo de idempotencia tras adquirir los locks (carrera concurrente).
+                if (!string.IsNullOrEmpty(idempotencyKey))
+                {
+                    var lockedVoidMovement = await _context.CustomerCreditMovements
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(m => m.IdempotencyKey == idempotencyKey, cancellationToken);
+                    if (lockedVoidMovement != null && lockedVoidMovement.LotId == lotId)
+                    {
+                        var replayCtx = await ResolveProfileContextAsync(cancellationToken);
+                        var replayLot = await _context.CustomerCreditLots
+                            .AsNoTracking()
+                            .Include(l => l.PaymentMethod)
+                            .Include(l => l.CreatedByUser)
+                            .Include(l => l.VoidedByUser)
+                            .FirstAsync(l => l.Id == lotId, cancellationToken);
+                        if (transaction != null)
+                        {
+                            await transaction.CommitAsync(cancellationToken);
+                        }
+
+                        var nowReplay = DateTime.UtcNow;
+                        return new VoidCustomerAdvanceResultDto
+                        {
+                            Lot = MapLotDto(replayLot, replayCtx, nowReplay, nowReplay.AddDays(ExpiringSoonThresholdDays)),
+                            BalanceAfterPocket = lockedVoidMovement.BalanceAfter,
+                            RevertedInOriginalShift = replayLot.CashShiftId == replayLot.VoidCashShiftId,
+                            CashTransactionId = replayLot.VoidCashTransactionId,
+                            IsReplay = true
+                        };
+                    }
+                }
 
                 var nowUtc = DateTime.UtcNow;
                 var lot = await _context.CustomerCreditLots
@@ -558,6 +626,48 @@ public partial class CustomerCreditService
                         cancellationToken);
                 }
 
+                await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
+
+                // Re-chequeo de idempotencia tras adquirir los locks (carrera concurrente).
+                if (!string.IsNullOrEmpty(idempotencyKey))
+                {
+                    var lockedRefundMovement = await _context.CustomerCreditMovements
+                        .AsNoTracking()
+                        .Include(m => m.AuthorizedByAdmin)
+                        .FirstOrDefaultAsync(m => m.IdempotencyKey == idempotencyKey, cancellationToken);
+                    if (lockedRefundMovement != null && lockedRefundMovement.MovementType == CustomerCreditMovementType.AdminCashRefund)
+                    {
+                        var siblings = await _context.CustomerCreditMovements
+                            .AsNoTracking()
+                            .Where(m => m.CashTransactionId == lockedRefundMovement.CashTransactionId
+                                        && m.MovementType == CustomerCreditMovementType.AdminCashRefund)
+                            .OrderBy(m => m.Id)
+                            .ToListAsync(cancellationToken);
+
+                        if (transaction != null)
+                        {
+                            await transaction.CommitAsync(cancellationToken);
+                        }
+
+                        decimal totalRefunded = Math.Abs(siblings.Sum(s => s.AmountSigned));
+                        return new RefundCustomerAdvanceResultDto
+                        {
+                            CustomerId = lockedRefundMovement.CustomerId,
+                            Currency = lockedRefundMovement.Currency,
+                            CurrencyDisplay = ResolveDisplayCurrencySymbol(lockedRefundMovement.Currency, ctx),
+                            RefundedAmount = totalRefunded,
+                            BalanceBeforePocket = siblings.First().BalanceBefore,
+                            BalanceAfterPocket = siblings.Last().BalanceAfter,
+                            CashTransactionId = lockedRefundMovement.CashTransactionId ?? 0,
+                            CashShiftId = lockedRefundMovement.CashShiftId ?? 0,
+                            AuthorizedByAdminId = lockedRefundMovement.AuthorizedByAdminId ?? authorizedByAdminId,
+                            AuthorizedByAdminName = lockedRefundMovement.AuthorizedByAdmin?.Name ?? $"Admin #{authorizedByAdminId}",
+                            AffectedLotIds = siblings.Select(s => s.LotId).ToList(),
+                            IsReplay = true
+                        };
+                    }
+                }
+
                 var nowUtc = DateTime.UtcNow;
                 var activeLots = await LockActivePocketLotsAsync(customerId, pocketCurrency, nowUtc, cancellationToken);
                 decimal balanceBefore = Math.Round(activeLots.Sum(l => l.RemainingAmount), 2, MidpointRounding.AwayFromZero);
@@ -566,8 +676,6 @@ public partial class CustomerCreditService
                     throw new InvalidOperationException(
                         $"Saldo a favor insuficiente en bolsillo {ResolveDisplayCurrencySymbol(pocketCurrency, ctx)}. Disponible: {balanceBefore:N2}, solicitado: {amount:N2}.");
                 }
-
-                await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
 
                 bool isUsd = string.Equals(pocketCurrency, UsdPocketCode, StringComparison.OrdinalIgnoreCase);
                 var pettyCurrency = isUsd ? PettyCashCurrency.Usd : PettyCashCurrency.BsS;

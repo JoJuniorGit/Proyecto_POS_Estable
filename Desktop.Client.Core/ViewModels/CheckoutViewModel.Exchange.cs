@@ -174,6 +174,22 @@ public partial class CheckoutViewModel
                 TotalReturnedBsS = authEx.TotalReturnedBsS > 0m ? authEx.TotalReturnedBsS : _exchangeContext.TotalReturnedBsS,
                 CustomerId = authEx.CustomerId,
                 CustomerName = HasRegisteredCustomer ? _sale.CustomerName : _exchangeContext.CustomerName,
+                ReturnLines = request.Items
+                    .Select(line => new SalesReturnLineClientContext(
+                        line.OriginalOrderItemId,
+                        line.GoodConditionQty,
+                        line.DamagedMermaQty,
+                        line.CustodyReleasedQty))
+                    .ToList(),
+                ExchangePriceListType = request.ExchangeOrder?.PriceListType,
+                ExchangeCustomPrices = request.ExchangeOrder?.Items
+                    .Where(item => item.IsCustomPrice || item.CustomUnitPriceUsd.HasValue || item.CustomUnitPriceLocal.HasValue || item.CustomUnitPrice.HasValue)
+                    .Select(item => new SalesReturnExchangeCustomPriceClientContext(
+                        item.ProductId,
+                        item.Quantity,
+                        item.CustomUnitPriceUsd ?? item.CustomUnitPrice,
+                        item.CustomUnitPriceLocal))
+                    .ToList(),
                 Terminal = Environment.MachineName
             };
 

@@ -23,14 +23,15 @@ namespace Inventory.Module.Services;
 /// - Guards de conteo (fail-fast en el scan/set): producto borrado, adelanto de efectivo, agrupador
 ///   individual y variante con stock compartido no se cuentan.
 /// - Ciclo de vida: scan/set/remove solo en Open; Close congela teórico + costo; Apply (solo desde
-///   Closed) ajusta el stock con Δ = contado − actual en UNA transacción junto al estado Applied
-///   (guard xmin); Cancel desde Open/Closed.
+///   Closed) ajusta el stock con Δ = contado − teórico congelado en UNA transacción junto al estado
+///   Applied (lock transaccional + guard xmin); Cancel desde Open/Closed.
 /// </summary>
 public class StockCountService : IStockCountService
 {
     private const int MaxNameLength = 80;
     private const int MaxNotesLength = 300;
     private const int MaxScopeProducts = 1000;
+    private const int StockCountAdvisoryLockClass = 7;
 
     private readonly InventoryDbContext _context;
     private readonly IInventoryService _inventoryService;
@@ -223,6 +224,10 @@ public class StockCountService : IStockCountService
             ?? throw new KeyNotFoundException($"Código no encontrado: '{code}'. Verifique el SKU o código de barras.");
 
         ValidateCountableProduct(product);
+        if (!product.IsFractional && request.QuantityDelta % 1m != 0m)
+        {
+            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
+        }
         await EnsureProductInScopeAsync(session, product, cancellationToken);
 
         var item = await _context.StockCountItems
@@ -257,6 +262,10 @@ public class StockCountService : IStockCountService
             ?? throw new KeyNotFoundException($"Producto {productId} no encontrado.");
 
         ValidateCountableProduct(product);
+        if (!product.IsFractional && request.CountedQuantity % 1m != 0m)
+        {
+            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
+        }
         await EnsureProductInScopeAsync(session, product, cancellationToken);
 
         var item = await _context.StockCountItems
@@ -387,12 +396,29 @@ public class StockCountService : IStockCountService
     {
         var appliedByUserId = _currentUserService?.UserId;
 
-        // 8.180-T1 (S4): estado Applied + ajustes de stock en UNA transacción. El molde es
-        // UpdateStockBatchAsync: la transacción manual vive DENTRO de CreateExecutionStrategy para
-        // no romper NpgsqlRetryingExecutionStrategy en producción.
+        // 8.180-T1 (S4) + Lote 8: transacción + advisory lock + recarga del estado ANTES de calcular
+        // Δ = contado − teórico congelado (preservando ventas posteriores al cierre).
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
-            // a) Carga TRACKEADA: el token xmin de la sesión corta un apply concurrente.
+            bool hasExistingTx = _context.Database.CurrentTransaction != null;
+            if (!hasExistingTx)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var tx = (!hasExistingTx && _context.Database.IsRelational())
+                ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            if (_context.Database.IsNpgsql())
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock({0}, {1})",
+                    new object[] { StockCountAdvisoryLockClass, id },
+                    cancellationToken);
+            }
+
+            // a) Carga TRACKEADA dentro de la transacción locked: serializa dos ApplyAsync concurrentes.
             var session = await _context.StockCountSessions
                 .Include(s => s.Items)
                 .FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
@@ -404,11 +430,6 @@ public class StockCountService : IStockCountService
                     ? $"La sesión de conteo #{id} ya fue aplicada."
                     : $"La sesión de conteo #{id} debe estar cerrada para aplicarse (estado actual: {session.Status}).");
             }
-
-            bool hasExistingTx = _context.Database.CurrentTransaction != null;
-            await using var tx = (!hasExistingTx && _context.Database.IsRelational())
-                ? await _context.Database.BeginTransactionAsync(cancellationToken)
-                : null;
 
             // b) Pre-validación estricta de TODOS los productos escaneados: si algo no es contable,
             // se aborta sin tocar stock ni estado (la transacción revierte todo).
@@ -460,14 +481,34 @@ public class StockCountService : IStockCountService
                     $"No se puede aplicar la sesión de conteo #{id}: {string.Join(" | ", validationErrors)}");
             }
 
-            // c) Δ = contado − stock actual (el stock queda EXACTAMENTE en lo contado); Δ=0 se omite.
+            var allowNegativeRaw = await _context.SystemSettings.AsNoTracking()
+                .Where(s => s.Key == SettingKeys.AllowNegativeStock)
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(cancellationToken);
+            bool allowNegativeStock = bool.TryParse(allowNegativeRaw, out var parsed) && parsed;
+
+            // c) Δ = contado − teórico congelado; el stock resultante suma ese delta al stock LIVE
+            // para no borrar ventas ocurridas entre CloseAsync y ApplyAsync.
+            var stockGuardErrors = new List<string>();
             var requests = new List<StockDeductionRequest>();
             foreach (var item in session.Items)
             {
-                var currentStock = productById[item.ProductId].StockQuantity;
-                var difference = item.CountedQuantity - currentStock;
+                var product = productById[item.ProductId];
+                var currentStock = product.StockQuantity;
+                var difference = item.CountedQuantity - (item.TheoreticalStock ?? currentStock);
                 if (difference == 0m)
                 {
+                    continue;
+                }
+
+                // Fail-closed: con stock negativo deshabilitado el ajuste no puede dejar el stock
+                // por debajo de cero NI por debajo de las reservas activas.
+                var resultingStock = currentStock + difference;
+                if (!allowNegativeStock && resultingStock < product.ReservedQuantity)
+                {
+                    stockGuardErrors.Add(product.ReservedQuantity > 0m
+                        ? $"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, reservado {product.ReservedQuantity:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}"
+                        : $"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}");
                     continue;
                 }
 
@@ -482,6 +523,12 @@ public class StockCountService : IStockCountService
                     SupplierInvoiceId: null,
                     Observation: $"Toma física #C-{session.Id} {session.Name}",
                     StockCountSessionId: session.Id));
+            }
+
+            if (stockGuardErrors.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"No se puede aplicar la sesión de conteo #{id} porque dejaría stock negativo o por debajo de las reservas en: {string.Join(" | ", stockGuardErrors)}");
             }
 
             // d) Claim del estado con guard xmin: si otro apply ganó la carrera → 409.
@@ -507,7 +554,7 @@ public class StockCountService : IStockCountService
             // e) El batch comparte la transacción AMBIENTE (mismo DbContext scoped; hasExistingTx).
             if (requests.Count > 0)
             {
-                await _inventoryService.UpdateStockBatchAsync(requests, cancellationToken: cancellationToken);
+                await _inventoryService.UpdateStockBatchAsync(requests, allowNegativeStock: allowNegativeStock, cancellationToken: cancellationToken);
             }
 
             // f) Commit único: estado + movimientos.
@@ -635,7 +682,7 @@ public class StockCountService : IStockCountService
                         $"La sesión de conteo #{session.Id} no tiene una categoría de alcance válida.");
                 }
 
-                var subtreeIds = await ResolveCategorySubtreeIdsAsync(scopeCategoryId, cancellationToken);
+                var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(scopeCategoryId, cancellationToken);
                 var inScope = await _context.ProductCategories.AsNoTracking()
                     .AnyAsync(pc => pc.ProductId == product.Id && subtreeIds.Contains(pc.CategoryId), cancellationToken);
 
@@ -664,40 +711,6 @@ public class StockCountService : IStockCountService
                 throw new InvalidOperationException(
                     $"La sesión de conteo #{session.Id} tiene un alcance no válido.");
         }
-    }
-
-    /// <summary>
-    /// 8.180-T1: set categoría + descendientes calculado en memoria (BFS, molde CatalogQueries)
-    /// para ser provider-agnóstico (InMemory/SQLite/PostgreSQL) sin CTE recursivo.
-    /// </summary>
-    private async Task<List<int>> ResolveCategorySubtreeIdsAsync(int categoryId, CancellationToken cancellationToken)
-    {
-        var nodes = await _context.Categories.AsNoTracking()
-            .Select(c => new { c.Id, c.ParentCategoryId })
-            .ToListAsync(cancellationToken);
-
-        if (!nodes.Any(n => n.Id == categoryId))
-        {
-            return new List<int>();
-        }
-
-        var subtreeIds = new HashSet<int> { categoryId };
-        var queue = new Queue<int>();
-        queue.Enqueue(categoryId);
-
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            foreach (var child in nodes.Where(n => n.ParentCategoryId == current))
-            {
-                if (subtreeIds.Add(child.Id))
-                {
-                    queue.Enqueue(child.Id);
-                }
-            }
-        }
-
-        return subtreeIds.ToList();
     }
 
     /// <summary>
@@ -841,7 +854,7 @@ public class StockCountService : IStockCountService
 
         if (session.ScopeType == StockCountScopeType.Category && session.ScopeCategoryId is int scopeId)
         {
-            var subtreeIds = await ResolveCategorySubtreeIdsAsync(scopeId, cancellationToken);
+            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(scopeId, cancellationToken);
             var inScopeProductIds = _context.ProductCategories.AsNoTracking()
                 .Where(pc => subtreeIds.Contains(pc.CategoryId))
                 .Select(pc => pc.ProductId);

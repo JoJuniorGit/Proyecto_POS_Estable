@@ -274,6 +274,9 @@ public class SalesReturnClientService : ISalesReturnClientService
             int ctxResType = fallbackResolutionType;
             decimal ctxTotalBsS = 0m;
             int? ctxCustId = fallbackCustomerId;
+            string? exchangePriceListType = null;
+            List<SalesReturnLineClientContext>? returnLines = null;
+            List<SalesReturnExchangeCustomPriceClientContext>? exchangeCustomPrices = null;
 
             if (root.TryGetProperty("authorizationContext", out var ctxEl) && ctxEl.ValueKind == JsonValueKind.Object)
             {
@@ -293,9 +296,53 @@ public class SalesReturnClientService : ISalesReturnClientService
                 {
                     ctxCustId = parsedCust;
                 }
+                if (ctxEl.TryGetProperty("exchangePriceListType", out var plEl) && plEl.ValueKind == JsonValueKind.String)
+                {
+                    exchangePriceListType = plEl.GetString();
+                }
+                if (ctxEl.TryGetProperty("returnLines", out var linesEl) && linesEl.ValueKind == JsonValueKind.Array)
+                {
+                    returnLines = new List<SalesReturnLineClientContext>();
+                    foreach (var line in linesEl.EnumerateArray())
+                    {
+                        if (line.TryGetProperty("originalOrderItemId", out var idEl) && idEl.TryGetInt32(out int lineId)
+                            && line.TryGetProperty("goodConditionQty", out var goodEl) && goodEl.TryGetDecimal(out decimal good)
+                            && line.TryGetProperty("damagedMermaQty", out var damagedEl) && damagedEl.TryGetDecimal(out decimal damaged)
+                            && line.TryGetProperty("custodyReleasedQty", out var custodyEl) && custodyEl.TryGetDecimal(out decimal custody))
+                        {
+                            returnLines.Add(new SalesReturnLineClientContext(lineId, good, damaged, custody));
+                        }
+                    }
+                }
+                if (ctxEl.TryGetProperty("exchangeCustomPrices", out var pricesEl) && pricesEl.ValueKind == JsonValueKind.Array)
+                {
+                    exchangeCustomPrices = new List<SalesReturnExchangeCustomPriceClientContext>();
+                    foreach (var price in pricesEl.EnumerateArray())
+                    {
+                        if (price.TryGetProperty("productId", out var pIdEl) && pIdEl.TryGetInt32(out int productId)
+                            && price.TryGetProperty("quantity", out var qtyEl) && qtyEl.TryGetDecimal(out decimal qty))
+                        {
+                            decimal? usd = price.TryGetProperty("customUnitPriceUsd", out var usdEl) && usdEl.ValueKind == JsonValueKind.Number && usdEl.TryGetDecimal(out decimal parsedUsd)
+                                ? parsedUsd
+                                : null;
+                            decimal? local = price.TryGetProperty("customUnitPriceLocal", out var localEl) && localEl.ValueKind == JsonValueKind.Number && localEl.TryGetDecimal(out decimal parsedLocal)
+                                ? parsedLocal
+                                : null;
+                            exchangeCustomPrices.Add(new SalesReturnExchangeCustomPriceClientContext(productId, qty, usd, local));
+                        }
+                    }
+                }
             }
 
-            exception = new SalesReturnAuthorizationException(detail, ctxSaleId, ctxResType, ctxTotalBsS, ctxCustId);
+            exception = new SalesReturnAuthorizationException(
+                detail,
+                ctxSaleId,
+                ctxResType,
+                ctxTotalBsS,
+                ctxCustId,
+                returnLines,
+                exchangePriceListType,
+                exchangeCustomPrices);
             return true;
         }
         catch

@@ -120,12 +120,9 @@ public partial class SalesService
         string customerName = defaultCustomer?.Name ?? "CLIENTE CONTADO";
         string customerCedula = defaultCustomer?.CedulaOrRif ?? "V-00000000";
 
-        // 4. Consecutivo de Facturación atómico en transacción
-        int nextInvoice = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
-
         // 8.5-A5 (residual): el adelanto de efectivo ancla su tasa a la BCV del día con la misma
         // política que CompleteSale/HoldSale (desvío > tolerancia => ancla; >= ±100% => rechazo).
-        decimal anchoredRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "CashAdvance", referenceId: nextInvoice);
+        decimal anchoredRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "CashAdvance", referenceId: paymentMethodId);
 
         // 8.211-T3c3d (S4/S5): the advance amounts use the anchored calculation rate (8dp for a
         // manual pair); AppliedRate freezes the schema snapshot (4dp manual / 2dp BCV).
@@ -133,6 +130,9 @@ public partial class SalesService
         decimal totalChargedLocal = receivedTotal ?? (requestedAmountLocal + commissionAmountLocal);
         decimal totalChargedUSD = receivedTotalUsd
             ?? (anchoredRate > 0 ? Math.Round(totalChargedLocal / anchoredRate, 4) : 0m);
+
+        // Consecutivo de Facturación atómico emitido justo antes de persistir venta/ítems/pagos.
+        int nextInvoice = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
 
         // 5. Crear Sale completado con el CashierId resuelto
         var sale = new Sale

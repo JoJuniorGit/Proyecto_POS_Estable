@@ -95,4 +95,64 @@ public class InventoryRotationCatalogQueryTests
         var empty = await service.GetInventoryRotationProductsAsync(Array.Empty<int>(), null);
         Assert.Empty(empty);
     }
+
+    [Fact]
+    public async Task Snapshot_CategoryAndSearchLinkedOnlyToSharedVariant_ResolveSharedParent()
+    {
+        var (context, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        using var _ = context;
+        using var __ = connection;
+
+        context.Categories.Add(new Category { Id = 1, Name = "Bebidas", NormalizedName = "BEBIDAS" });
+        context.Products.AddRange(
+            new Product
+            {
+                Id = 10,
+                Name = "Caja Compartida",
+                SKU = "SH-PAR-10",
+                IsGroupHeader = true,
+                IsStockShared = true,
+                StockQuantity = 24m,
+                CostPriceUSD = 1.5m,
+                IsActive = true
+            },
+            new Product
+            {
+                Id = 11,
+                Name = "Botella Compartida",
+                SKU = "SH-VAR-11",
+                ParentProductId = 10,
+                ConversionFactor = 6m,
+                StockQuantity = 0m,
+                IsActive = true
+            },
+            new Product
+            {
+                Id = 12,
+                Name = "Producto Suelto",
+                SKU = "SOLO-12",
+                StockQuantity = 3m,
+                CostPriceUSD = 1m,
+                IsActive = true
+            });
+        context.ProductCategories.Add(new ProductCategory { Id = 1, ProductId = 11, CategoryId = 1 });
+        await context.SaveChangesAsync();
+
+        var service = new InventoryService(context);
+
+        // La categoria esta vinculada solo a la variante: el reporte debe devolver al padre compartido.
+        var byCategory = await service.GetInventoryRotationProductsAsync(new[] { 11 }, null);
+        var categoryRow = Assert.Single(byCategory);
+        Assert.Equal(10, categoryRow.ProductId);
+        Assert.Equal(24m, categoryRow.StockQuantity);
+
+        // Buscar por SKU o nombre de la variante tambien debe resolver la familia compartida.
+        var bySku = await service.GetInventoryRotationProductsAsync(null, "sh-var-11");
+        Assert.Contains(bySku, product => product.ProductId == 10);
+        Assert.DoesNotContain(bySku, product => product.ProductId == 11);
+
+        var byName = await service.GetInventoryRotationProductsAsync(null, "botella");
+        Assert.Contains(byName, product => product.ProductId == 10);
+        Assert.DoesNotContain(byName, product => product.ProductId == 11);
+    }
 }
