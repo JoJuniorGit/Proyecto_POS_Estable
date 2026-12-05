@@ -20134,6 +20134,8 @@ B3. Filtros focalizados:
 B4. Web.Frontend:
     - npm test: 955/955 superadas (222 suites, 0 fallidas, 0 omitidas).
     - npm run lint: 0 warnings, 0 errors (319 archivos).
+B5. npm audit --audit-level=high: 0 vulnerabilities (ws actualizado de 7.5.13 a 7.5.14).
+B6. npm run build: bundle Web regenerado en Backend.API/wwwroot.
 
 C. RESIDUALES DEL REVIEW CERRADOS
 C1. IsManualOverride como propiedad real de ExchangeRateHistory (no shadow property).
