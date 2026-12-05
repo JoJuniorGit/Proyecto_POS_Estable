@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Linq;
@@ -12,6 +13,8 @@ namespace Desktop.Client.ViewModels;
 
 public partial class PosViewModel
 {
+    private readonly IdempotentAttemptKey _itemAttemptKey = new();
+    private readonly IdempotentAttemptKey _holdAttemptKey = new();
     [RelayCommand]
     private void ClearSearch() => SearchText = string.Empty;
 
@@ -166,7 +169,11 @@ public partial class PosViewModel
             IsProcessing = true;
             try
             {
-                Cart.CurrentSale = await _salesService.AddItemAsync(Cart.CurrentSale.Id, value.Id, 1, CurrentExchangeRate, customPriceUsd, customPriceLocal);
+                string attemptSignature = BuildItemAttemptSignature(Cart.CurrentSale.Id, value.Id, 1m, customPriceUsd, customPriceLocal);
+                string attemptKey = _itemAttemptKey.GetOrCreate(attemptSignature);
+                Cart.CurrentSale = await AddItemForAttemptAsync(
+                    Cart.CurrentSale.Id, value.Id, 1m, CurrentExchangeRate, customPriceUsd, customPriceLocal, null, attemptKey);
+                _itemAttemptKey.Reset();
             }
             catch (AuthorizationRequiredException)
             {
@@ -218,10 +225,13 @@ public partial class PosViewModel
         AuthorizationWaitResult? result;
         try
         {
+            string attemptKey = _itemAttemptKey.GetOrCreate(
+                BuildItemAttemptSignature(sale.Id, product.Id, 1m, customPriceUsd, customPriceLocal));
             result = await dialogService.ShowAuthorizationWaitAsync(context, async token =>
             {
-                var updatedSale = await _salesService.AddItemAsync(
-                    sale.Id, product.Id, 1m, CurrentExchangeRate, customPriceUsd, customPriceLocal, token);
+                var updatedSale = await AddItemForAttemptAsync(
+                    sale.Id, product.Id, 1m, CurrentExchangeRate, customPriceUsd, customPriceLocal, token, attemptKey);
+                _itemAttemptKey.Reset();
                 Cart.CurrentSale = updatedSale;
             });
         }
@@ -252,6 +262,63 @@ public partial class PosViewModel
                 break;
         }
     }
+
+    private async Task<SaleDto> AddItemForAttemptAsync(
+        int saleId,
+        int productId,
+        decimal quantity,
+        decimal exchangeRate,
+        decimal? customPriceUsd,
+        decimal? customPriceLocal,
+        string? authorizationToken,
+        string idempotencyKey)
+    {
+        if (_salesService is IIdempotentSalesAttempts attempts)
+        {
+            return await attempts.AddItemWithIdempotencyKeyAsync(
+                saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken, idempotencyKey);
+        }
+
+        // Legacy test doubles keep their 6/7-argument contract; the production service owns the key.
+        return await _salesService.AddItemAsync(
+            saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken);
+    }
+
+    private static string BuildItemAttemptSignature(int saleId, int productId, decimal quantity, decimal? customPriceUsd, decimal? customPriceLocal)
+        => IdempotentAttemptSignature.Build(new
+        {
+            SaleId = saleId,
+            ProductId = productId,
+            Quantity = quantity,
+            CustomUnitPriceUsd = customPriceUsd,
+            CustomUnitPriceLocal = customPriceLocal
+        });
+
+    private async Task<SaleDto> HoldSaleForAttemptAsync(int saleId, HoldSaleRequestDto request, string idempotencyKey)
+    {
+        if (_salesService is IIdempotentSalesAttempts attempts)
+        {
+            return await attempts.HoldSaleWithIdempotencyKeyAsync(saleId, request, idempotencyKey);
+        }
+
+        return await _salesService.HoldSaleAsync(saleId, request);
+    }
+
+    private string BuildHoldAttemptSignature(int saleId, int customerId, HoldSaleRequestDto request)
+        => IdempotentAttemptSignature.Build(new
+        {
+            SaleId = saleId,
+            CustomerId = customerId,
+            request.ExchangeRate,
+            request.IsProductDelivered,
+            request.InitialPayments,
+            Items = Cart.CartItems.Select(item => new
+            {
+                item.Id,
+                item.UnitPrice,
+                Quantity = item.Model.Quantity
+            })
+        });
 
     [RelayCommand]
     private async Task CheckoutAsync()
@@ -459,7 +526,10 @@ public partial class PosViewModel
                 InitialPayments = null
             };
 
-            var heldSale = await _salesService.HoldSaleAsync(sale.Id, request);
+            string attemptKey = _holdAttemptKey.GetOrCreate(
+                BuildHoldAttemptSignature(sale.Id, selectedCustomer.Id, request));
+            var heldSale = await HoldSaleForAttemptAsync(sale.Id, request, attemptKey);
+            _holdAttemptKey.Reset();
 
             string customerName = heldSale.CustomerName ?? selectedCustomer.Name ?? "Cliente";
             string successMsg = $"¡Pedido #{heldSale.Id} guardado exitosamente en Pedidos Guardados para {customerName}!";

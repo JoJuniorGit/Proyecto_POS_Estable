@@ -46,6 +46,22 @@ public class StockMovementArchiverJob : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Backend.API.Startup.StartupReadiness.WaitUntilReadyAsync(stoppingToken);
+
+        // Lote 12 (S9): primera ejecución inmediata al arrancar; el timer de 24 h recién
+        // empieza a contar después. Antes, la primera purga podía tardar un día completo.
+        try
+        {
+            await ArchiveOldRecordsAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "An error occurred while cleaning up old StockMovement records.");
+        }
+
         using var timer = new PeriodicTimer(_period);
         try
         {
@@ -67,7 +83,7 @@ public class StockMovementArchiverJob : BackgroundService
         }
     }
 
-    private async Task ArchiveOldRecordsAsync(CancellationToken stoppingToken)
+    internal async Task ArchiveOldRecordsAsync(CancellationToken stoppingToken)
     {
         var cutoffDate = DateTime.UtcNow.Subtract(_retentionPeriod);
         _logger.LogInformation("Starting StockMovement maintenance. Archiving records older than {CutoffDate}", cutoffDate);
@@ -142,13 +158,21 @@ public class StockMovementArchiverJob : BackgroundService
                 {
                     if (transaction != null)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
+                        await transaction.RollbackAsync(CancellationToken.None);
                     }
                     return;
                 }
 
                 var archiveEntries = batch
-                    .Select(Core.Entities.StockMovementArchive.FromStockMovement)
+                    .Select(movement =>
+                    {
+                        // Lote 12 (S9): el archivo conserva CreatedAt/UpdatedAt del movimiento original
+                        // (auditoría del Kardex unificado activa + archivo).
+                        var archive = Core.Entities.StockMovementArchive.FromStockMovement(movement);
+                        archive.CreatedAt = movement.CreatedAt;
+                        archive.UpdatedAt = movement.UpdatedAt;
+                        return archive;
+                    })
                     .ToList();
 
                 context.StockMovements_Archive.AddRange(archiveEntries);
@@ -181,16 +205,9 @@ public class StockMovementArchiverJob : BackgroundService
             {
                 if (transaction != null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(CancellationToken.None);
                 }
                 throw;
-            }
-            finally
-            {
-                if (transaction != null)
-                {
-                    await transaction.DisposeAsync();
-                }
             }
         });
 

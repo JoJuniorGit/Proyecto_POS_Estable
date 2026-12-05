@@ -12,6 +12,41 @@ public class SalesDbContext : DbContext
     {
     }
 
+    /// <summary>
+    /// Lote 11 (S1): agrega el registro de idempotencia al ChangeTracker para que se persista en el
+    /// mismo SaveChanges/transacción que la mutación financiera. Un no-op sin clave o hash preserva
+    /// el modo degradado histórico de los tests que no inyectan el servicio de idempotencia.
+    /// </summary>
+    public void AddIdempotentRequestRecord(
+        string? key,
+        byte[]? payloadHash,
+        string requestPath,
+        string responseBody,
+        int? userId,
+        TimeSpan? ttl = null)
+    {
+        if (string.IsNullOrWhiteSpace(key) || payloadHash == null)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var effectiveTtl = ttl is { } configured && configured > TimeSpan.Zero
+            ? configured
+            : global::Sales.Module.Services.IdempotencyTtl.Default;
+        IdempotentRequests.Add(new IdempotentRequest
+        {
+            Key = key,
+            RequestPath = requestPath,
+            PayloadHash = payloadHash,
+            StatusCode = 200,
+            ResponseBody = responseBody,
+            UserId = userId,
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.Add(effectiveTtl)
+        });
+    }
+
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Customer> Customers { get; set; } = null!;
     public DbSet<Sale> Sales { get; set; } = null!;
@@ -673,6 +708,13 @@ modelBuilder.Entity<User>().HasData(
             entity.HasIndex(e => new { e.Status, e.NextRetryUtc })
                 .HasDatabaseName("IX_OutboxMessages_Status_NextRetryUtc")
                 .HasFilter("\"Status\" = 'Pending'");
+            // Lote 12 (S8): reclamo de claims vencidos y purga de procesados sin full-scan.
+            entity.HasIndex(e => e.DispatchedAtUtc)
+                .HasDatabaseName("IX_OutboxMessages_Status_DispatchedAtUtc")
+                .HasFilter("\"Status\" = 'Dispatching'");
+            entity.HasIndex(e => e.ProcessedAtUtc)
+                .HasDatabaseName("IX_OutboxMessages_Status_ProcessedAtUtc")
+                .HasFilter("\"Status\" = 'Processed'");
             entity.HasIndex(e => e.CreatedAtUtc)
                 .HasDatabaseName("IX_OutboxMessages_CreatedAtUtc");
         });

@@ -11,6 +11,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Core.Helpers;
 using Core.Logging;
+using Desktop.Client.Helpers;
 
 namespace Desktop.Client.ViewModels;
 
@@ -142,6 +143,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     private readonly IDailyClosureClientService _closureService;
     private readonly IDialogService _dialogService;
     private readonly IFilePickerDialog _filePicker;
+    private readonly Desktop.Client.Helpers.IdempotentAttemptKey _closureAttemptKey = new();
+    private DateTime? _frozenClosureDate;
+    private string? _closureAttemptSignature;
     private bool _disposed;
     public UserSession? UserSession { get; }
 
@@ -170,6 +174,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
         // Forced true for cashiers, default false for admins
         _isBlindClosing = UserSession?.IsCashier == true;
+
+        DetailRows.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(CanConfirmClosure));
+            ConfirmClosureCommand.NotifyCanExecuteChanged();
+        };
 
         // 8.143: refresco en vivo del formato de moneda para el cierre diario abierto.
         WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.CurrencyFormatChangedMessage>(this, (r, m) =>
@@ -477,6 +487,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isLoading, value))
             {
                 OnPropertyChanged(nameof(IsEmptyStateVisible));
+                OnPropertyChanged(nameof(CanConfirmClosure));
+                ConfirmClosureCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -485,8 +497,18 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     public bool IsSaved
     {
         get => _isSaved;
-        set => SetProperty(ref _isSaved, value);
+        set
+        {
+            if (SetProperty(ref _isSaved, value))
+            {
+                OnPropertyChanged(nameof(CanConfirmClosure));
+                ConfirmClosureCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
+
+    /// <summary>The command must never fire while loading, after a saved closure, or with no rows.</summary>
+    public bool CanConfirmClosure => !IsLoading && !IsSaved && DetailRows.Count > 0;
 
     private void RecalculateTotals()
     {
@@ -538,6 +560,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     {
         if (UserSession != null && !UserSession.IsLoggedIn) return;
 
+        ResetClosureAttempt();
         IsLoading = true;
         IsSaved = false;
         try
@@ -684,7 +707,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         return message + usd.ToString().TrimEnd();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirmClosure))]
     private async Task ConfirmClosure()
     {
         if (!DetailRows.Any())
@@ -707,29 +730,72 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         bool confirmed = _dialogService.ShowConfirm(dialogTitle, confirmMessage);
         if (!confirmed) return;
 
+        var request = new Services.CreateClosureRequest
+        {
+            UserId = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Admin",
+            Observation = Observation,
+            ActualClosingBalanceUsd = actualClosingBalanceUsd,
+            Details = DetailRows.Select(r => new Services.CreateClosureDetailRequest
+            {
+                PaymentMethodId = r.PaymentMethodId,
+                PaymentMethodName = r.PaymentMethodName,
+                ExpectedAmountBsS = r.ExpectedAmountBsS,
+                ActualAmountBsS = r.ActualAmountBsS
+            }).ToList()
+        };
+
+        // Signature excludes the frozen date/key: retrying the same declared payload replays the
+        // exact closure (server hash includes ClosureDate); editing any amount rotates both.
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            request.UserId,
+            request.Observation,
+            request.ActualClosingBalanceUsd,
+            Details = request.Details.Select(d => new
+            {
+                d.PaymentMethodId,
+                d.ExpectedAmountBsS,
+                d.ActualAmountBsS
+            })
+        });
+
+        if (!string.Equals(_closureAttemptSignature, signature, StringComparison.Ordinal))
+        {
+            _closureAttemptSignature = signature;
+            _closureAttemptKey.Reset();
+            _frozenClosureDate = DateTime.UtcNow;
+        }
+
+        request.ClosureDate = _frozenClosureDate ??= DateTime.UtcNow;
+        string idempotencyKey = _closureAttemptKey.GetOrCreate(signature);
+
         IsLoading = true;
         try
         {
-            var request = new Services.CreateClosureRequest
-            {
-                ClosureDate = DateTime.UtcNow,
-                UserId = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Admin",
-                Observation = Observation,
-                ActualClosingBalanceUsd = actualClosingBalanceUsd,
-                Details = DetailRows.Select(r => new Services.CreateClosureDetailRequest
-                {
-                    PaymentMethodId = r.PaymentMethodId,
-                    PaymentMethodName = r.PaymentMethodName,
-                    ExpectedAmountBsS = r.ExpectedAmountBsS,
-                    ActualAmountBsS = r.ActualAmountBsS
-                }).ToList()
-            };
-
-            LastCreatedClosure = await _closureService.CreateClosureAsync(request);
-            IsSaved = true;
-            CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
+            LastCreatedClosure = await _closureService.CreateClosureAsync(request, idempotencyKey);
+            ResetClosureAttempt();
+            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
             _dialogService.ShowInfo("Éxito de Cierre", BuildSuccessMessage());
             await LoadExpectedTotalsAsync();
+            IsSaved = true;
+        }
+        catch (DailyClosureConflictException ex)
+        {
+            // 409 = another terminal already closed this date. Hydrate the result, release the
+            // terminal and reload the (now empty) expected totals instead of showing a raw error.
+            LastCreatedClosure = BuildConflictClosure(request);
+            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
+            _dialogService.ShowInfo("Cierre ya registrado", ex.Message);
+            await LoadExpectedTotalsAsync();
+            IsSaved = true;
+        }
+        catch (OperationCanceledException)
+        {
+            _dialogService.ShowWarning("Cierre Interrumpido", RecoverableOperationMessage.ConnectionInterrupted);
+        }
+        catch (HttpRequestException)
+        {
+            _dialogService.ShowWarning("Cierre Interrumpido", RecoverableOperationMessage.ConnectionInterrupted);
         }
         catch (Exception ex)
         {
@@ -739,6 +805,37 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             IsLoading = false;
         }
+    }
+
+    private void ResetClosureAttempt()
+    {
+        _closureAttemptKey.Reset();
+        _closureAttemptSignature = null;
+        _frozenClosureDate = null;
+    }
+
+    private static DailyClosureDto BuildConflictClosure(Services.CreateClosureRequest request)
+    {
+        decimal expected = request.Details.Sum(d => d.ExpectedAmountBsS);
+        decimal actual = request.Details.Sum(d => d.ActualAmountBsS);
+        return new DailyClosureDto
+        {
+            ClosureDate = request.ClosureDate,
+            UserId = request.UserId,
+            Observation = request.Observation,
+            TotalExpectedBsS = expected,
+            TotalActualBsS = actual,
+            TotalDifferenceBsS = actual - expected,
+            ActualClosingBalanceUsd = request.ActualClosingBalanceUsd,
+            Details = request.Details.Select(d => new ClosureDetailDto
+            {
+                PaymentMethodId = d.PaymentMethodId,
+                PaymentMethodName = d.PaymentMethodName,
+                ExpectedAmountBsS = d.ExpectedAmountBsS,
+                ActualAmountBsS = d.ActualAmountBsS,
+                DifferenceBsS = d.ActualAmountBsS - d.ExpectedAmountBsS
+            }).ToList()
+        };
     }
 
     [RelayCommand]

@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.DTOs;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
 
@@ -176,6 +177,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
     private readonly SalesReturnClaimClientContext? _claimContext;
+    private readonly IdempotentAttemptKey _attemptKey = new();
     private CancellationTokenSource? _previewCts;
     private int _previewVersion;
     private bool _disposed;
@@ -470,18 +472,30 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             };
 
             DialogResult = new RegisterReturnDialogResult(null, exchangeCtx);
+            _attemptKey.Reset();
             RequestClose?.Invoke(this, true);
             return;
         }
+
+        string? notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            ReturnableSale.SaleId,
+            ResolutionType = resolutionType,
+            ReasonCategory = SelectedReason?.Category,
+            Notes = notes,
+            ReassignCustomerId = ReassignedCustomer?.Id,
+            Items = selectedLines
+        });
 
         var request = new CreateSalesReturnRequest
         {
             ResolutionType = resolutionType,
             ReasonCategory = SelectedReason?.Category ?? SalesReturnReasonCategory.DefectiveOrDamaged,
-            Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim(),
+            Notes = notes,
             ReassignCustomerId = ReassignedCustomer?.Id,
             Items = selectedLines,
-            IdempotencyKey = Guid.NewGuid().ToString("N")
+            IdempotencyKey = _attemptKey.GetOrCreate(signature)
         };
 
         IsSubmitting = true;
@@ -495,12 +509,34 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 authorizationToken: null,
                 claimContext: _claimContext);
 
+            _attemptKey.Reset();
             DialogResult = new RegisterReturnDialogResult(result, null);
             RequestClose?.Invoke(this, true);
         }
         catch (SalesReturnAuthorizationException authEx)
         {
             await RequestSupervisorAuthorizationAndRetryAsync(ReturnableSale.SaleId, request, authEx);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!await TryRecoverCommittedReturnAsync(request))
+            {
+                ErrorMessage = RecoverableOperationMessage.ConnectionInterrupted;
+            }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            if (!await TryRecoverCommittedReturnAsync(request))
+            {
+                ErrorMessage = RecoverableOperationMessage.ConnectionInterrupted;
+            }
+        }
+        catch (SalesReturnUnprocessableException ex)
+        {
+            if (!await TryRecoverCommittedReturnAsync(request))
+            {
+                ErrorMessage = ex.Message;
+            }
         }
         catch (Exception ex)
         {
@@ -510,6 +546,44 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             IsSubmitting = false;
             NotifyDerived();
+        }
+    }
+
+    /// <summary>
+    /// After an uncertain POST, the server may already have committed the return. The list endpoint
+    /// is the source of truth; a match closes the dialog exactly as a normal success would.
+    /// </summary>
+    private async Task<bool> TryRecoverCommittedReturnAsync(CreateSalesReturnRequest request)
+    {
+        try
+        {
+            var summaries = await _salesReturnService.GetReturnsForSaleAsync(ReturnableSale!.SaleId);
+            var expectedTotal = Preview?.TotalReturnedBsS ?? LocalTotalReturnedBsS;
+            var match = summaries
+                .Where(r => r.ResolutionType == request.ResolutionType)
+                .Where(r => string.Equals(r.Notes ?? string.Empty, request.Notes ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.Id)
+                .FirstOrDefault(r => Math.Abs(r.TotalReturnedBsS - expectedTotal) <= 0.01m);
+
+            if (match == null)
+            {
+                return false;
+            }
+
+            var full = await _salesReturnService.GetReturnByIdAsync(match.Id);
+            if (full == null)
+            {
+                return false;
+            }
+
+            _attemptKey.Reset();
+            DialogResult = new RegisterReturnDialogResult(full, null);
+            RequestClose?.Invoke(this, true);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -565,6 +639,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
         if (waitResult?.Outcome == AuthorizationWaitOutcome.Granted && authorizedResult != null)
         {
+            _attemptKey.Reset();
             DialogResult = new RegisterReturnDialogResult(authorizedResult, null);
             RequestClose?.Invoke(this, true);
             return;
@@ -585,6 +660,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Cancel()
     {
+        _attemptKey.Reset();
         DialogResult = null;
         RequestClose?.Invoke(this, false);
     }
@@ -692,6 +768,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _attemptKey.Reset();
         var oldCts = Interlocked.Exchange(ref _previewCts, null);
         try { oldCts?.Cancel(); oldCts?.Dispose(); } catch (ObjectDisposedException) { }
         GC.SuppressFinalize(this);

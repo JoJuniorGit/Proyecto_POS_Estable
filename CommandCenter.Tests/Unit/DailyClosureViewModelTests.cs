@@ -33,7 +33,7 @@ public class DailyClosureViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _dialogServiceMock.Verify(d => d.ShowWarning("Advertencia", It.IsAny<string>()), Times.Once);
-        _closureServiceMock.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+        _closureServiceMock.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class DailyClosureViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _dialogServiceMock.Verify(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
-        _closureServiceMock.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+        _closureServiceMock.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public class DailyClosureViewModelTests
             });
 
         _closureServiceMock
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(new DailyClosureDto { Id = 5, TotalExpectedBsS = 350m, TotalActualBsS = 350m });
 
         _dialogServiceMock
@@ -92,7 +92,7 @@ public class DailyClosureViewModelTests
         _closureServiceMock.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(r =>
             r.Details.Count == 2 &&
             r.Details[0].ActualAmountBsS == 100m &&
-            r.Details[1].ActualAmountBsS == 250m)), Times.Once);
+            r.Details[1].ActualAmountBsS == 250m), It.IsAny<string?>()), Times.Once);
 
         _dialogServiceMock.Verify(d => d.ShowInfo("Éxito de Cierre", It.IsAny<string>()), Times.Once);
         _closureServiceMock.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Exactly(2));

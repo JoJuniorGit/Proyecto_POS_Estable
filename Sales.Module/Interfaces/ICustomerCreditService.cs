@@ -64,7 +64,10 @@ public interface ICustomerCreditService
         RefundCustomerAdvanceRequest request,
         int actorUserId,
         int authorizedByAdminId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null);
 
     /// <summary>
     /// Debita saldo activo de un bolsillo dentro de una transacción ya abierta (POS o CxC),

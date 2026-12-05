@@ -176,6 +176,8 @@ public class SalesReturnsController : ControllerBase
 
         int? authorizedByUserId;
         int? effectiveResolution = null;
+        SalesReturnAuthorizationContext? authCtx = null;
+        System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
         bool isElevated = User.IsInRole("Admin") || User.IsInRole("Manager");
         if (isElevated)
         {
@@ -218,7 +220,7 @@ public class SalesReturnsController : ControllerBase
             effectiveResolution = resolvedResolution;
 
             var exchangeCustomPrices = ExtractExchangeCustomPrices(request, resolvedResolution);
-            var authCtx = new SalesReturnAuthorizationContext
+            authCtx = new SalesReturnAuthorizationContext
             {
                 SaleId = saleId,
                 ResolutionType = resolvedResolution,
@@ -235,27 +237,19 @@ public class SalesReturnsController : ControllerBase
 
             if (!string.IsNullOrWhiteSpace(token) && _authorizationCoordinator != null)
             {
-                var consume = await _authorizationCoordinator.ConsumeSalesReturnAsync(
-                    token,
-                    actorUserId,
-                    authCtx,
-                    HttpContext?.RequestAborted ?? cancellationToken);
+                // Lote 11 (S1): el token se consume dentro de la transaccion de la devolucion, no
+                // antes; el replay idempotente ya se resolvio arriba y un rollback no lo quema.
+                consumeAuthorization = async ct =>
+                {
+                    var consume = await _authorizationCoordinator.ConsumeSalesReturnAsync(
+                        token,
+                        actorUserId,
+                        authCtx,
+                        ct);
+                    return consume.ToSalesModuleResult();
+                };
 
-                if (consume.Status == AuthorizationConsumeStatus.Consumed && consume.AuthorizedByUserId.HasValue)
-                {
-                    authorizedByUserId = consume.AuthorizedByUserId.Value;
-                }
-                else
-                {
-                    if (exchangeCustomPrices.Count > 0)
-                    {
-                        Core.Logging.AppLogger.LogSecurityAudit(
-                            $"[EXCHANGE_CUSTOM_PRICE_DENIED] SaleId={saleId}, ActorUserId={actorUserId}, Outcome={consume.Status}, CustomItems={exchangeCustomPrices.Count}");
-                    }
-                    return this.ApiForbidden(
-                        "La confirmación de devoluciones por Cajero requiere autorización de un Administrador o Supervisor.",
-                        BuildForbiddenExtensions(authCtx));
-                }
+                authorizedByUserId = null;
             }
             else
             {
@@ -285,15 +279,24 @@ public class SalesReturnsController : ControllerBase
                 claimContext,
                 isPriceOverrideAuthorized,
                 HttpContext?.RequestAborted ?? cancellationToken,
-                effectiveResolution);
-
-            await _idempotencyResolver.RegisterSuccessAsync(
-                resolved,
+                effectiveResolution,
+                resolved.PayloadHash,
                 requestPath,
-                JsonSerializer.Serialize(result),
-                cancellationToken);
+                consumeAuthorization);
 
             return Ok(result);
+        }
+        catch (Sales.Module.DTOs.AuthorizationConsumeFailedException consumptionFailure)
+        {
+            if (authCtx is not null && ExtractExchangeCustomPrices(request, effectiveResolution ?? (int)request.ResolutionType).Count > 0)
+            {
+                Core.Logging.AppLogger.LogSecurityAudit(
+                    $"[EXCHANGE_CUSTOM_PRICE_DENIED] SaleId={saleId}, ActorUserId={actorUserId}, Outcome={consumptionFailure.Outcome}, CustomItems={ExtractExchangeCustomPrices(request, effectiveResolution ?? (int)request.ResolutionType).Count}");
+            }
+
+            return this.ApiForbidden(
+                "La confirmación de devoluciones por Cajero requiere autorización de un Administrador o Supervisor.",
+                BuildForbiddenExtensions(authCtx!));
         }
         catch (UnauthorizedAccessException ex)
         {

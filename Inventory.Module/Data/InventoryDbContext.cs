@@ -189,7 +189,11 @@ public class InventoryDbContext : DbContext
             entity.Property(m => m.OriginType).HasConversion<string>().HasMaxLength(32);
             entity.Property(m => m.ReasonCode).HasConversion<string>().HasMaxLength(32);
             entity.Property(m => m.UnitCostUSD).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
-            entity.HasIndex(m => m.OriginalMovementId).HasDatabaseName("IX_StockMovements_Archive_OriginalMovementId");
+            // Lote 12 (S9): un movimiento original solo puede archivarse una vez. El índice único
+            // cierra la última ventana de duplicado entre instancias del archiver.
+            entity.HasIndex(m => m.OriginalMovementId)
+                .IsUnique()
+                .HasDatabaseName("IX_StockMovements_Archive_OriginalMovementId");
             entity.HasIndex(m => m.MovementDate).HasDatabaseName("IX_StockMovements_Archive_MovementDate");
             entity.HasIndex(m => m.ProductId).HasDatabaseName("IX_StockMovements_Archive_ProductId");
             entity.HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_Archive_ReasonCode");
@@ -234,6 +238,9 @@ public class InventoryDbContext : DbContext
         {
             entity.HasKey(e => e.Date);
             entity.Property(e => e.Rate).HasPrecision(18, 4);
+            // Lote 12 (S5): marca de override manual. El default false preserva el comportamiento
+            // de todas las filas históricas y el job automático omite estas fechas.
+            entity.Property(e => e.IsManualOverride).HasDefaultValue(false);
         });
 
         // 8.211-T2a (S4): una tasa manual por par y fecha. USD/VES no se persiste aquí (sigue en

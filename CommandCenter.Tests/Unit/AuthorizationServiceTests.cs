@@ -898,7 +898,7 @@ public class AuthorizationServiceTests
     }
 
     [Fact]
-    public async Task TryConsumeAsync_ApprovedWithinWindow_ClaimsAtomicallyAndDoesNotAudit()
+    public async Task TryConsumeAsync_ApprovedWithinWindow_ClaimsAtomicallyAndAppendsConsumptionAudit()
     {
         var (connection, db, service, request) = await CreateApprovedAsync();
         using (connection)
@@ -910,7 +910,11 @@ public class AuthorizationServiceTests
             var persisted = await LoadRequestAsync(db, request.Id);
             Assert.NotNull(persisted.ConsumedAt);
             Assert.Equal(0, persisted.ConsumedAt!.Value.Ticks % TimeSpan.TicksPerSecond);
-            Assert.Equal(1, await db.AuthorizationAudits.CountAsync());
+            var audits = await db.AuthorizationAudits.AsNoTracking().Where(audit => audit.RequestId == request.Id).ToListAsync();
+            Assert.Equal(2, audits.Count);
+            var consumptionAudit = Assert.Single(audits, audit => audit.Reason == AuthorizationService.ConsumptionAuditReason);
+            Assert.Equal(AuthorizationStatus.Approved, consumptionAudit.Status);
+            Assert.Equal(persisted.ResolvedByUserId, consumptionAudit.ResolvedByUserId);
         }
     }
 

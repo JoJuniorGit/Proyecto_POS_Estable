@@ -1,6 +1,7 @@
 using Backend.API.Hubs;
 using Core.Entities;
 using Sales.Module.DTOs;
+using System.Collections.Generic;
 
 namespace Backend.API.Services;
 
@@ -88,6 +89,12 @@ public interface IAuthorizationCoordinator
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lote 11 (S3): replay de solicitudes vigentes para el supervisor recien conectado y el
+    /// endpoint REST <c>GET /api/authorizations/pending</c>.
+    /// </summary>
+    Task<IReadOnlyList<AuthorizationRequestDto>> GetPendingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// D3/D4: estado visible para el GET REST. Cuando el viewer es el solicitante, la solicitud
     /// esta Approved, sin consumir y dentro de la ventana del token, reemite el token anclado a
     /// <c>ResolvedAt</c> (misma ventana, nunca extendida). Para elevados u otros viewers el token
@@ -148,3 +155,37 @@ public sealed record LocalAuthorizationResult(
     int? SupervisorUserId = null,
     string? SupervisorName = null,
     string? Message = null);
+
+/// <summary>
+/// Lote 11 (S1): adapta el resultado del coordinador (Backend.API) al contrato que consumen los
+/// servicios de dominio (Sales.Module) dentro de su transaccion financiera.
+/// </summary>
+public static class AuthorizationConsumeResultExtensions
+{
+    public static ConsumeAuthorizationResult ToSalesModuleResult(this AuthorizationConsumeResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        return new ConsumeAuthorizationResult(
+            MapConsumeStatus(result.Status),
+            result.Message,
+            result.RequestId,
+            result.AuthorizedByUserId);
+    }
+
+    private static ConsumeAuthorizationOutcome MapConsumeStatus(AuthorizationConsumeStatus status) => status switch
+    {
+        AuthorizationConsumeStatus.Consumed => ConsumeAuthorizationOutcome.Consumed,
+        AuthorizationConsumeStatus.NotFound => ConsumeAuthorizationOutcome.NotFound,
+        AuthorizationConsumeStatus.NotApproved => ConsumeAuthorizationOutcome.NotApproved,
+        AuthorizationConsumeStatus.AlreadyConsumed => ConsumeAuthorizationOutcome.AlreadyConsumed,
+        AuthorizationConsumeStatus.WrongUser => ConsumeAuthorizationOutcome.WrongUser,
+        AuthorizationConsumeStatus.WrongAction => ConsumeAuthorizationOutcome.WrongAction,
+        AuthorizationConsumeStatus.WrongSale => ConsumeAuthorizationOutcome.WrongSale,
+        AuthorizationConsumeStatus.ContextMismatch => ConsumeAuthorizationOutcome.ContextMismatch,
+        AuthorizationConsumeStatus.TokenExpired => ConsumeAuthorizationOutcome.TokenExpired,
+        // InvalidToken no existe en el contrato de dominio: el token jamas llego a reclamarse.
+        AuthorizationConsumeStatus.InvalidToken => ConsumeAuthorizationOutcome.NotApproved,
+        _ => ConsumeAuthorizationOutcome.NotApproved
+    };
+}

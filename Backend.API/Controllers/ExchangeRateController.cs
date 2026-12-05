@@ -1,6 +1,7 @@
 using Core.Entities;
 using Core.Interfaces;
 using Core.Logging;
+using Inventory.Module.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
@@ -147,63 +148,119 @@ public class ExchangeRateController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult> SyncBcvAsync(
         [FromServices] Backend.API.Services.BcvScraperService scraperService,
-        [FromServices] IExchangeRateWriteService? rateWriteService = null)
+        [FromServices] IExchangeRateWriteService? rateWriteService = null,
+        [FromServices] InventoryDbContext? inventoryDbContext = null,
+        [FromQuery] bool confirmSpike = false,
+        CancellationToken cancellationToken = default)
     {
         if (!_currentUserService.CanMutateExchangeRate)
         {
             return this.ApiForbidden("El rol Cajero no tiene permisos para sincronizar la tasa de cambio.");
         }
-        decimal? rate;
+
+        if (inventoryDbContext == null)
+        {
+            return this.ApiProblem(
+                "La sincronización del BCV requiere el contexto de inventario para coordinar el bloqueo entre instancias.",
+                StatusCodes.Status500InternalServerError,
+                "Internal Server Error");
+        }
+
+        // Lote 12 (S5): mismo advisory lock que BcvExchangeRateJob; nunca dos syncs simultáneos.
+        bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(inventoryDbContext, cancellationToken);
+        if (!lockAcquired)
+        {
+            return this.ApiProblem(
+                "Ya hay una sincronización del BCV en curso. Intente nuevamente en unos segundos.",
+                StatusCodes.Status409Conflict,
+                "Conflict");
+        }
+
         try
         {
-            rate = await scraperService.GetOfficialUsdRateAsync();
-            if (!rate.HasValue)
+            BcvOfficialUsdQuote? quote;
+            try
             {
-                return this.ApiProblem("No se pudo extraer la tasa oficial del BCV. Verifique el portal o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
+                quote = await scraperService.GetOfficialUsdQuoteAsync(cancellationToken);
+                if (quote == null)
+                {
+                    return this.ApiProblem("No se pudo extraer la tasa oficial del BCV. Verifique el portal o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
+                }
             }
-        }
-        catch (TimeoutException ex)
-        {
-            AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.Timeout");
-            return this.ApiProblem("Tiempo de espera agotado al conectar con el portal del BCV. Puede reintentar la sincronización o ingresar la tasa manualmente.", StatusCodes.Status504GatewayTimeout, "Gateway Timeout");
-        }
-        catch (InvalidOperationException ex)
-        {
-            AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.InvalidOperation");
-            return this.ApiProblem("La estructura del portal del BCV ha cambiado o no contiene el formato esperado. Por favor, reintente o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
-        }
-        catch (HttpRequestException ex)
-        {
-            AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.HttpRequest");
-            return this.ApiProblem("Error de red o conexión al consultar el portal del BCV. Verifique el acceso a internet o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
-        }
-        catch (Exception ex)
-        {
-            AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate");
-            return this.ApiProblem("Error inesperado al sincronizar con el BCV. Intente más tarde o ingrese la tasa manualmente.", StatusCodes.Status500InternalServerError, "Internal Server Error");
-        }
+            catch (TimeoutException ex)
+            {
+                AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.Timeout");
+                return this.ApiProblem("Tiempo de espera agotado al conectar con el portal del BCV. Puede reintentar la sincronización o ingresar la tasa manualmente.", StatusCodes.Status504GatewayTimeout, "Gateway Timeout");
+            }
+            catch (InvalidOperationException ex)
+            {
+                AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.InvalidOperation");
+                return this.ApiProblem("La estructura del portal del BCV ha cambiado o no contiene el formato esperado. Por favor, reintente o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
+            }
+            catch (HttpRequestException ex)
+            {
+                AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate.HttpRequest");
+                return this.ApiProblem("Error de red o conexión al consultar el portal del BCV. Verifique el acceso a internet o ingrese la tasa manualmente.", StatusCodes.Status502BadGateway, "Bad Gateway");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogCrash(ex, "ExchangeRateController.SyncBcvRate");
+                return this.ApiProblem("Error inesperado al sincronizar con el BCV. Intente más tarde o ingrese la tasa manualmente.", StatusCodes.Status500InternalServerError, "Internal Server Error");
+            }
 
-        if (rate.Value <= 0 || rate.Value > 1_000_000m)
-        {
-            return this.ApiBadRequest("La tasa extraída del BCV se encuentra fuera del rango válido (0, 1.000.000].");
+            var effectiveDate = quote.EffectiveDate ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+            var effectiveWriteService = rateWriteService ?? _writeService;
+            if (effectiveWriteService == null)
+            {
+                return this.ApiProblem(
+                    "El servicio de escritura de tasa no está disponible.",
+                    StatusCodes.Status500InternalServerError,
+                    "Internal Server Error");
+            }
+
+            var writeResult = await effectiveWriteService.UpsertRateAsync(
+                quote.Rate,
+                effectiveDate,
+                isManualOverride: false,
+                allowSpike: confirmSpike,
+                cancellationToken);
+
+            if (writeResult.Outcome == ExchangeRateWriteOutcome.SpikeRejected)
+            {
+                return this.ApiProblem(
+                    $"La tasa sincronizada ({writeResult.Rate:F4}) varía más del 25% contra la última tasa persistida ({writeResult.PreviousRate:F4}). Confirme la sincronización como Admin para aceptarla.",
+                    StatusCodes.Status409Conflict,
+                    "Conflict");
+            }
+
+            if (writeResult.Outcome == ExchangeRateWriteOutcome.InvalidRate)
+            {
+                return this.ApiBadRequest("La tasa extraída del BCV se encuentra fuera del rango válido (0, 1.000.000].");
+            }
+
+            var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+            _cache?.Remove($"er_today_{today:yyyy-MM-dd}");
+
+            // La respuesta refleja la tasa ACTIVA de hoy, no una Fecha Valor futura.
+            var (activeRate, activeDate, updatedAt) = await _historyService.GetTodayRateWithMetadataAsync(cancellationToken);
+            var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+            DateTime? utc = updatedAt.HasValue
+                ? (updatedAt.Value.Kind == DateTimeKind.Utc ? updatedAt.Value : DateTime.SpecifyKind(updatedAt.Value, DateTimeKind.Utc))
+                : null;
+            DateTime? local = utc.HasValue ? TimeZoneInfo.ConvertTimeFromUtc(utc.Value, tz) : null;
+
+            return Ok(new ExchangeRateTodayResponseDto
+            {
+                Value = activeRate,
+                Date = activeDate,
+                UpdatedAt = utc,
+                UpdatedAtLocal = local
+            });
         }
-
-        var roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(rate.Value);
-        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-
-        var effectiveWriteService = rateWriteService ?? _writeService;
-        if (effectiveWriteService != null)
+        finally
         {
-            await effectiveWriteService.UpsertTodayRateAsync(roundedRate);
+            await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
         }
-
-        _cache?.Remove($"er_today_{today:yyyy-MM-dd}");
-
-        var tz = await _timeZoneProvider.GetTimeZoneInfoAsync();
-        var nowUtc = DateTime.UtcNow;
-        var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz);
-
-        return Ok(new ExchangeRateTodayResponseDto { Value = roundedRate, Date = today, UpdatedAt = nowUtc, UpdatedAtLocal = nowLocal });
     }
 }
 

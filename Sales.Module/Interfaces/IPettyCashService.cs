@@ -34,7 +34,10 @@ public interface IPettyCashService
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
         int? authorizationRequestId = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null);
 
     /// <summary>
     /// Anula un gasto de su sesión original abierta con motivo obligatorio. Admin anula directo;
@@ -51,7 +54,11 @@ public interface IPettyCashService
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
         CancellationToken cancellationToken = default,
-        int? authorizationRequestId = null);
+        int? authorizationRequestId = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null,
+        string? idempotencyKey = null);
 
     /// <summary>Gastos del turno (activos y anulados) en orden de registro, con su movimiento vinculado.</summary>
     Task<IReadOnlyList<PettyCashExpenseResultDto>> GetSessionExpensesAsync(

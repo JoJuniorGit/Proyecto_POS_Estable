@@ -144,9 +144,23 @@ public partial class CheckoutViewModel
                 IsPendingPickup = IsPendingPickup,
                 Items = exchangeItems,
                 Payments = exchangePayments
-            },
-            IdempotencyKey = _currentIdempotencyKey ?? Guid.NewGuid().ToString("N")
+            }
         };
+
+        // The return + exchange is one financial operation: freeze the key before the first POST and
+        // reuse it on the authorized retry and on an uncertain-outcome reconciliation.
+        string exchangeSignature = IdempotentAttemptSignature.Build(new
+        {
+            OriginalSaleId = _exchangeContext.OriginalSaleId,
+            _exchangeContext.ReasonCategory,
+            _exchangeContext.Notes,
+            ReassignCustomerId = request.ReassignCustomerId,
+            ReturnItems = request.Items,
+            Exchange = request.ExchangeOrder
+        });
+        request.IdempotencyKey = _attemptKey.GetOrCreate(exchangeSignature);
+        _lastExchangeRequest = request;
+        _attemptSignature = exchangeSignature;
 
         try
         {
@@ -226,7 +240,8 @@ public partial class CheckoutViewModel
     private void CompleteExchangeClose(SalesReturnResultDto result)
     {
         ExchangeResult = result;
-        _currentIdempotencyKey = null;
+        _attemptKey.Reset();
+        _attemptSignature = null;
         CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default.UnregisterAll(this);
         _dialogService?.CloseCurrentModal(result);
     }

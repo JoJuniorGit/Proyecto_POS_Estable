@@ -177,6 +177,17 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Terminal = request.Terminal
         };
 
+        return await CreateAndNotifyAsync(command, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 11 (S3): creacion + notificacion unicas para todos los canales protegidos; evita
+    /// repetir el par service/notifier en cada rama de accion.
+    /// </summary>
+    private async Task<CreateAuthorizationResult> CreateAndNotifyAsync(
+        CreateAuthorizationRequestDto command,
+        CancellationToken cancellationToken)
+    {
         var result = await _authorizationService.CreateAsync(command, cancellationToken);
 
         if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
@@ -238,14 +249,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Terminal = request.Terminal
         };
 
-        var result = await _authorizationService.CreateAsync(command, cancellationToken);
-
-        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
-        {
-            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
-        }
-
-        return result;
+        return await CreateAndNotifyAsync(command, cancellationToken);
     }
 
     /// <summary>
@@ -319,14 +323,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Terminal = request.Terminal
         };
 
-        var result = await _authorizationService.CreateAsync(command, cancellationToken);
-
-        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
-        {
-            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
-        }
-
-        return result;
+        return await CreateAndNotifyAsync(command, cancellationToken);
     }
 
     private async Task<CreateAuthorizationResult> CreateCustomerAdvanceRefundAsync(
@@ -378,14 +375,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Terminal = request.Terminal
         };
 
-        var result = await _authorizationService.CreateAsync(command, cancellationToken);
-
-        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
-        {
-            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
-        }
-
-        return result;
+        return await CreateAndNotifyAsync(command, cancellationToken);
     }
 
     private async Task<CreateAuthorizationResult> CreateSalesReturnAsync(
@@ -480,14 +470,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             Terminal = request.Terminal
         };
 
-        var result = await _authorizationService.CreateAsync(command, cancellationToken);
-
-        if (result.Outcome == CreateAuthorizationOutcome.Created && result.Request is not null)
-        {
-            await _notifier.NotifyRequestCreatedAsync(result.Request, cancellationToken);
-        }
-
-        return result;
+        return await CreateAndNotifyAsync(command, cancellationToken);
     }
 
     public async Task<ResolveAuthorizationResult> ResolveAsync(
@@ -551,7 +534,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             result.Message);
     }
 
-    public async Task<AuthorizationConsumeResult> ConsumeAsync(
+    public Task<AuthorizationConsumeResult> ConsumeAsync(
         string rawToken,
         int saleId,
         int? actingUserId,
@@ -564,38 +547,21 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
         // con una sola moneda no puede reproducir el mismo hash y se rechaza antes de quemarlo.
         if (operation.CustomUnitPriceUsd is null or <= 0m || operation.CustomUnitPriceLocal is null or <= 0m)
         {
-            return new AuthorizationConsumeResult(
+            return Task.FromResult(new AuthorizationConsumeResult(
                 AuthorizationConsumeStatus.InvalidToken,
-                "El precio manual requiere monto en USD y en moneda local.");
+                "El precio manual requiere monto en USD y en moneda local."));
         }
 
-        var claims = _tokenService.Validate(rawToken);
-        if (claims is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
-        }
-
-        if (actingUserId is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
-        }
-
-        var contextHash = AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(operation);
-
-        // El binding se valida contra la venta y el usuario REALES de la peticion: derivarlos de
-        // las claims del token los volvia circulares (el token se emitio desde la misma fila).
-        var result = await _authorizationService.TryConsumeAsync(
-            claims.RequestId,
-            actingUserId.Value,
+        return ConsumeCoreAsync(
+            rawToken,
+            actingUserId,
             AuthorizationActionType.ManualPriceOverride,
             saleId,
-            contextHash,
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(operation),
             cancellationToken);
-
-        return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
     }
 
-    public async Task<AuthorizationConsumeResult> ConsumeCreditOverLimitAsync(
+    public Task<AuthorizationConsumeResult> ConsumeCreditOverLimitAsync(
         string rawToken,
         int saleId,
         int? actingUserId,
@@ -604,30 +570,13 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        var claims = _tokenService.Validate(rawToken);
-        if (claims is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
-        }
-
-        if (actingUserId is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
-        }
-
-        // Mismo binding del override manual: la venta y el usuario se validan contra la peticion
-        // REAL (derivarlos de las claims del token los volveria circulares).
-        var contextHash = AuthorizationContextCanonicalizer.ComputeCreditOverLimitHash(operation);
-
-        var result = await _authorizationService.TryConsumeAsync(
-            claims.RequestId,
-            actingUserId.Value,
+        return ConsumeCoreAsync(
+            rawToken,
+            actingUserId,
             AuthorizationActionType.CreditOverLimit,
             saleId,
-            contextHash,
+            AuthorizationContextCanonicalizer.ComputeCreditOverLimitHash(operation),
             cancellationToken);
-
-        return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
     }
 
     /// <summary>
@@ -637,7 +586,7 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
     /// también la solicitud consumida y el supervisor que autorizó, para que el controlador
     /// complete AuthorizedByUserId/AuthorizationRequestId del gasto.
     /// </summary>
-    public async Task<AuthorizationConsumeResult> ConsumePettyCashExpenseAsync(
+    public Task<AuthorizationConsumeResult> ConsumePettyCashExpenseAsync(
         string rawToken,
         int? actingUserId,
         PettyCashExpenseAuthorizationContext operation,
@@ -645,39 +594,16 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        var claims = _tokenService.Validate(rawToken);
-        if (claims is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
-        }
-
-        if (actingUserId is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
-        }
-
-        // El binding se valida contra el usuario y el contexto REALES de la peticion: derivarlos
-        // de las claims del token los volveria circulares (mismo contrato del override manual).
-        var contextHash = AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(operation);
-
-        var result = await _authorizationService.TryConsumeAsync(
-            claims.RequestId,
-            actingUserId.Value,
+        return ConsumeCoreAsync(
+            rawToken,
+            actingUserId,
             AuthorizationActionType.PettyCashExpense,
             saleId: null,
-            contextHash,
+            AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(operation),
             cancellationToken);
-
-        if (result.Outcome != ConsumeAuthorizationOutcome.Consumed)
-        {
-            return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
-        }
-
-        var request = await _authorizationService.GetAsync(claims.RequestId, viewerUserId: 0, viewerIsElevated: true, cancellationToken);
-        return new AuthorizationConsumeResult(AuthorizationConsumeStatus.Consumed, null, claims.RequestId, request?.ResolvedByUserId);
     }
 
-    public async Task<AuthorizationConsumeResult> ConsumeCustomerAdvanceRefundAsync(
+    public Task<AuthorizationConsumeResult> ConsumeCustomerAdvanceRefundAsync(
         string rawToken,
         int? actingUserId,
         CustomerAdvanceRefundAuthorizationContext operation,
@@ -685,37 +611,16 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        var claims = _tokenService.Validate(rawToken);
-        if (claims is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.InvalidToken, "El token de autorización no es válido o ya expiró.");
-        }
-
-        if (actingUserId is null)
-        {
-            return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
-        }
-
-        var contextHash = AuthorizationContextCanonicalizer.ComputeCustomerAdvanceRefundHash(operation);
-
-        var result = await _authorizationService.TryConsumeAsync(
-            claims.RequestId,
-            actingUserId.Value,
+        return ConsumeCoreAsync(
+            rawToken,
+            actingUserId,
             AuthorizationActionType.CustomerAdvanceRefund,
             saleId: null,
-            contextHash,
+            AuthorizationContextCanonicalizer.ComputeCustomerAdvanceRefundHash(operation),
             cancellationToken);
-
-        if (result.Outcome != ConsumeAuthorizationOutcome.Consumed)
-        {
-            return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
-        }
-
-        var request = await _authorizationService.GetAsync(claims.RequestId, viewerUserId: 0, viewerIsElevated: true, cancellationToken);
-        return new AuthorizationConsumeResult(AuthorizationConsumeStatus.Consumed, null, claims.RequestId, request?.ResolvedByUserId);
     }
 
-    public async Task<AuthorizationConsumeResult> ConsumeSalesReturnAsync(
+    public Task<AuthorizationConsumeResult> ConsumeSalesReturnAsync(
         string rawToken,
         int? actingUserId,
         SalesReturnAuthorizationContext operation,
@@ -723,6 +628,28 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
     {
         ArgumentNullException.ThrowIfNull(operation);
 
+        return ConsumeCoreAsync(
+            rawToken,
+            actingUserId,
+            AuthorizationActionType.SalesReturn,
+            operation.SaleId,
+            AuthorizationContextCanonicalizer.ComputeSalesReturnHash(operation),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 11 (S3): validacion del token + binding unica para todos los consumos. El binding se
+    /// valida contra la venta y el usuario REALES de la peticion (derivarlos de las claims del
+    /// token los volveria circulares). El servicio devuelve la solicitud y el autorizador en exito.
+    /// </summary>
+    private async Task<AuthorizationConsumeResult> ConsumeCoreAsync(
+        string rawToken,
+        int? actingUserId,
+        AuthorizationActionType actionType,
+        int? saleId,
+        string contextHash,
+        CancellationToken cancellationToken)
+    {
         var claims = _tokenService.Validate(rawToken);
         if (claims is null)
         {
@@ -734,13 +661,11 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             return new AuthorizationConsumeResult(AuthorizationConsumeStatus.WrongUser);
         }
 
-        var contextHash = AuthorizationContextCanonicalizer.ComputeSalesReturnHash(operation);
-
         var result = await _authorizationService.TryConsumeAsync(
             claims.RequestId,
             actingUserId.Value,
-            AuthorizationActionType.SalesReturn,
-            saleId: operation.SaleId,
+            actionType,
+            saleId,
             contextHash,
             cancellationToken);
 
@@ -749,16 +674,25 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             return new AuthorizationConsumeResult(MapConsumeOutcome(result.Outcome), result.Message);
         }
 
-        var request = await _authorizationService.GetAsync(claims.RequestId, viewerUserId: 0, viewerIsElevated: true, cancellationToken);
-        return new AuthorizationConsumeResult(AuthorizationConsumeStatus.Consumed, null, claims.RequestId, request?.ResolvedByUserId);
+        return new AuthorizationConsumeResult(
+            AuthorizationConsumeStatus.Consumed,
+            null,
+            result.RequestId ?? claims.RequestId,
+            result.AuthorizedByUserId);
     }
 
     public async Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
+        var tokenFloor = now.Subtract(_tokenTtl);
         var candidateIds = await _db.AuthorizationRequests
             .AsNoTracking()
-            .Where(candidate => candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt < now)
+            .Where(candidate =>
+                (candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt <= now)
+                || (candidate.Status == AuthorizationStatus.Approved
+                    && candidate.ConsumedAt == null
+                    && candidate.ResolvedAt != null
+                    && candidate.ResolvedAt <= tokenFloor))
             .OrderBy(candidate => candidate.Id)
             .Select(candidate => candidate.Id)
             .ToListAsync(cancellationToken);
@@ -778,6 +712,9 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
 
         return affected;
     }
+
+    public Task<IReadOnlyList<AuthorizationRequestDto>> GetPendingAsync(CancellationToken cancellationToken = default)
+        => _authorizationService.GetPendingAsync(cancellationToken);
 
     public Task<AuthorizationRequestDto?> GetAsync(
         int requestId,

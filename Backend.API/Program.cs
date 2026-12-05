@@ -176,6 +176,12 @@ try
     // Registro de servicios del backend (DI, EF, JWT, CORS, rate limiting, etc.)
     builder.AddBackendServices(connectionString);
 
+    // Lote 12 (S9): TTL configurado de idempotencia compartido por los flujos que persisten
+    // IdempotentRequests dentro de la transacción de negocio.
+    var idempotencyTtlHours = builder.Configuration.GetValue<double?>("Idempotency:TtlHours") ?? 24.0;
+    builder.Services.AddSingleton(new Sales.Module.Services.IdempotencyTtl(
+        TimeSpan.FromHours(idempotencyTtlHours > 0 ? idempotencyTtlHours : 24.0)));
+
     var deferDatabaseInitialization = builder.Configuration.GetValue<bool>("Startup:DeferDatabaseInitialization");
     if (deferDatabaseInitialization)
     {

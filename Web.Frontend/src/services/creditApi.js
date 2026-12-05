@@ -1,4 +1,5 @@
 import { api } from './api';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 /**
  * 8.187-T5 (Paso 11/12, F4, S1-S7): cliente HTTP del crédito CxC en el POS web.
@@ -102,7 +103,7 @@ export async function getCreditReceivables(filter = {}, signal) {
  * @returns {Promise<number>} Número de factura
  */
 export async function completeCreditSale(saleId, { exchangeRate, payments = [], cashierId = null, authorizationToken = null, idempotencyKey = null } = {}) {
-  const key = idempotencyKey || createIdempotencyKey('credit-complete');
+  const key = idempotencyKey || generateIdempotencyKey('credit-complete');
   const headers = { 'Idempotency-Key': key };
   if (authorizationToken) {
     headers['X-Authorization-Token'] = authorizationToken;
@@ -115,13 +116,6 @@ export async function completeCreditSale(saleId, { exchangeRate, payments = [], 
   }, { headers });
 }
 
-function createIdempotencyKey(prefix) {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-}
-
 /**
  * Registra un abono CxC. El monto se expresa en USD (la deuda está denominada en USD) y la tasa
  * la resuelve el servidor; `receivableIds` vacío/nulo ⇒ FIFO de cartera, con valores ⇒ imputación
@@ -129,7 +123,7 @@ function createIdempotencyKey(prefix) {
  * (mismo contrato del cliente WPF): un reintento replica el abono sin nuevos movimientos.
  */
 export async function registerCreditPayment(payment, idempotencyKey = null, { claimToken = null } = {}) {
-  const key = idempotencyKey || createIdempotencyKey('credit-pay');
+  const key = idempotencyKey || generateIdempotencyKey('credit-pay');
   const receivableIds = Array.isArray(payment?.receivableIds) && payment.receivableIds.length > 0
     ? payment.receivableIds
     : null;
@@ -160,7 +154,7 @@ export async function registerCreditPayment(payment, idempotencyKey = null, { cl
 }
 
 export async function voidCreditPayment(paymentId, reason, idempotencyKey = null) {
-  const key = idempotencyKey || createIdempotencyKey('credit-void');
+  const key = idempotencyKey || generateIdempotencyKey('credit-void');
   return await api.post(`/api/sales/credit-payments/${paymentId}/void`, {
     reason: (reason || '').trim(),
   }, {
@@ -189,7 +183,7 @@ export async function cancelCreditSale(saleId, reason = null, { claimToken = nul
  * @param {{ claimToken?: string|null }} [options]
  */
 export async function registerCreditReturn(saleId, payload = {}, idempotencyKey = null, { claimToken = null } = {}) {
-  const key = idempotencyKey || createIdempotencyKey('credit-ret');
+  const key = idempotencyKey || generateIdempotencyKey('credit-ret');
   const trimmed = typeof payload.reason === 'string' ? payload.reason.trim() : '';
   const headers = { 'Idempotency-Key': key };
   if (claimToken) {

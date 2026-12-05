@@ -193,9 +193,10 @@ public partial class SalesController : ControllerBase
         }
 
         // 8.150 (T5, design D5): el precio manual de un usuario no elevado exige un token
-        // efimero single-use. Si ya existe replay idempotente HIT se devolvió arriba sin
-        // quemar un token nuevo; en MISS, sin token o token inválido, rechaza con 403 sin
-        // persistir idempotencia.
+        // efimero single-use. El replay idempotente ya se resolvio arriba (HIT devuelve la
+        // respuesta guardada sin tocar el token). Lote 11 (S1): el consumo se delega al servicio
+        // para que ocurra dentro de la misma transaccion que la mutacion financiera.
+        System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
         if (hasCustomPrice && !isAuthorized)
         {
             // Lote 10 residual: el token manual liga ambos precios; sin el local explícito el
@@ -222,26 +223,11 @@ public partial class SalesController : ControllerBase
                 CustomUnitPriceLocal = request.CustomUnitPriceLocal
             };
 
-            var consume = await _authorizationCoordinator.ConsumeAsync(authorizationToken, id, GetActorUserId(), operation, cancellationToken);
-
-            if (consume.Status == AuthorizationConsumeStatus.Consumed)
+            consumeAuthorization = async ct =>
             {
-                isAuthorized = true;
-            }
-            else if (consume.Status == AuthorizationConsumeStatus.AlreadyConsumed)
-            {
-                // D5: con el token ya consumido, un reintento con la misma clave debe replicar
-                // la respuesta almacenada (HIT) en vez de fallar; un MISS devuelve el 403 sin
-                // ejecutar. La idempotencia se resuelve una sola vez por peticion.
-                var replay = await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
-                if (replay.ShouldStop) return replay.BlockingResult!;
-
-                return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
-            }
-            else
-            {
-                return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
-            }
+                var consume = await _authorizationCoordinator.ConsumeAsync(authorizationToken, id, GetActorUserId(), operation, ct);
+                return consume.ToSalesModuleResult();
+            };
         }
 
         // 8.149 (SRE-02): clave obligatoria + replay/422 antes de tocar la venta.
@@ -264,7 +250,8 @@ public partial class SalesController : ControllerBase
                 cancellationToken,
                 resolved.Key,
                 resolved.PayloadHash,
-                requestPath);
+                requestPath,
+                consumeAuthorization);
 
             if (Response?.Headers != null)
             {
@@ -272,6 +259,12 @@ public partial class SalesController : ControllerBase
             }
 
             return Ok(sale);
+        }
+        catch (Sales.Module.DTOs.AuthorizationConsumeFailedException)
+        {
+            // El token no se pudo reclamar (ajeno, vencido, de otro contexto o ya consumido sin
+            // replay HIT): el servicio ya revirtio la transaccion y la aprobacion sigue intacta.
+            return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {

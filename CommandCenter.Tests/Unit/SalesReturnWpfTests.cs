@@ -63,28 +63,17 @@ public class SalesReturnWpfTests
                 TotalDamagedMermaUnits = 1m
             });
 
+        CreateSalesReturnRequest? initialRequest = null;
         CreateSalesReturnRequest? capturedRequest = null;
-        returns.SetupSequence(r => r.ExecuteReturnAsync(
+        returns.Setup(r => r.ExecuteReturnAsync(
                 15,
                 It.IsAny<CreateSalesReturnRequest>(),
-                It.IsAny<string?>(),
+                null,
                 It.IsAny<SalesReturnClaimClientContext?>(),
                 It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new SalesReturnAuthorizationException("Supervisor required", 15, (int)SalesReturnResolutionType.StoreCredit, 500m, 42))
-            .ReturnsAsync(new SalesReturnResultDto
-            {
-                Id = 300,
-                ReturnNumber = "DEV-00001",
-                OriginalOrderId = 15,
-                OriginalInvoiceNumber = 105,
-                CustomerId = 42,
-                CustomerName = "María Rojas",
-                ResolutionType = SalesReturnResolutionType.StoreCredit,
-                TotalReturnedBsS = 500m,
-                CreditNoteGeneratedBsS = 500m,
-                CreatedByUserId = 3,
-                AuthorizedByUserId = 1
-            });
+            .Callback<int, CreateSalesReturnRequest, string?, SalesReturnClaimClientContext?, CancellationToken>(
+                (_, req, _, _, _) => initialRequest = req)
+            .ThrowsAsync(new SalesReturnAuthorizationException("Supervisor required", 15, (int)SalesReturnResolutionType.StoreCredit, 500m, 42));
 
         returns.Setup(r => r.ExecuteReturnAsync(
                 15,
@@ -150,6 +139,8 @@ public class SalesReturnWpfTests
         Assert.NotNull(authCtx);
         Assert.Equal(15, authCtx!.SaleId);
         Assert.Equal(42, capturedRequest!.ReassignCustomerId);
+        Assert.False(string.IsNullOrWhiteSpace(initialRequest!.IdempotencyKey));
+        Assert.Equal(initialRequest.IdempotencyKey, capturedRequest.IdempotencyKey);
         Assert.NotNull(vm.DialogResult?.CompletedReturn);
         Assert.Equal("DEV-00001", vm.DialogResult!.CompletedReturn!.ReturnNumber);
         Assert.True(closed);
@@ -169,7 +160,7 @@ public class SalesReturnWpfTests
         returns.Setup(r => r.ExecuteReturnAsync(
                 10,
                 It.IsAny<CreateSalesReturnRequest>(),
-                It.IsAny<string?>(),
+                null,
                 It.IsAny<SalesReturnClaimClientContext?>(),
                 It.IsAny<CancellationToken>()))
             .Callback<int, CreateSalesReturnRequest, string?, SalesReturnClaimClientContext?, CancellationToken>((_, req, _, _, _) => captured = req)
@@ -242,6 +233,7 @@ public class SalesReturnWpfTests
 
         Assert.NotNull(captured);
         Assert.Equal(SalesReturnResolutionType.MerchandiseExchange, captured!.ResolutionType);
+        Assert.False(string.IsNullOrWhiteSpace(captured.IdempotencyKey));
         Assert.Equal(42, captured.ReassignCustomerId);
         Assert.Single(captured.ExchangeOrder!.Items);
         Assert.Empty(captured.ExchangeOrder.Payments);

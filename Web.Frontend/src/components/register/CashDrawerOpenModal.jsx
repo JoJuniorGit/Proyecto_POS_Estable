@@ -4,7 +4,8 @@ import AtmAmountInput from '../ui/AtmAmountInput';
 import { Landmark, Loader2, AlertCircle } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
-import { createIdempotencyKey, openCashDrawerSession } from '../../services/pettyCashApi';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { openCashDrawerSession } from '../../services/pettyCashApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import {
   buildCashDrawerOpenMethodBreakdown,
@@ -48,18 +49,20 @@ export default function CashDrawerOpenModal({
   const [methodAmounts, setMethodAmounts] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const idempotencyAttemptRef = useRef(null);
+  const idempotencyHolderRef = useRef(null);
+  if (!idempotencyHolderRef.current) {
+    idempotencyHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   useEffect(() => {
     if (!isOpen) {
-      idempotencyAttemptRef.current = null;
+      idempotencyHolderRef.current.reset();
       return undefined;
     }
     setLocalAmount(0);
     setUsdAmount(0);
     setLoading(false);
     setError('');
-    idempotencyAttemptRef.current = null;
 
     let cancelled = false;
     getActivePaymentMethods()
@@ -147,13 +150,10 @@ export default function CashDrawerOpenModal({
         payload.methodBalances = methodBalances;
       }
       const signature = JSON.stringify(payload);
-      if (idempotencyAttemptRef.current?.signature !== signature) {
-        idempotencyAttemptRef.current = { signature, key: createIdempotencyKey() };
-      }
       const result = await openCashDrawerSession(payload, {
-        idempotencyKey: idempotencyAttemptRef.current.key,
+        idempotencyKey: idempotencyHolderRef.current.getKey(signature),
       });
-      idempotencyAttemptRef.current = null;
+      idempotencyHolderRef.current.reset();
       onSuccess?.(result);
       onClose?.();
     } catch (err) {

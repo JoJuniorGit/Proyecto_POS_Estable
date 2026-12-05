@@ -27,6 +27,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
     private readonly Guid? _claimToken;
+    private readonly IdempotentAttemptKey _attemptKey = new();
     private string _inputCurrencyCode;
     private CancellationTokenSource? _orderDetailCts;
     private CreditPaymentAllocationOption? _orderDetailOption;
@@ -270,7 +271,11 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     partial void OnIsExplicitAllocationChanged(bool value) => NotifyDerived();
 
-    partial void OnIsProcessingChanged(bool value) => NotifyDerived();
+    partial void OnIsProcessingChanged(bool value)
+    {
+        NotifyDerived();
+        ConfirmCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand]
     private void SelectFifoMode()
@@ -288,7 +293,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         IsExplicitAllocation = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
         if (IsProcessing) return;
@@ -324,8 +329,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 AmountUSD = AmountUSD,
                 PaymentMethodId = 0,
                 Payments = MixedPaymentLines.Select(l => l.ToRequestDto()).ToList(),
-                ReceivableIds = receivableIds,
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                ReceivableIds = receivableIds
             };
         }
         else
@@ -368,10 +372,20 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 AmountUSD = AmountUSD,
                 PaymentMethodId = SelectedMethod.Id,
                 ReferenceNumber = string.IsNullOrWhiteSpace(Reference) ? null : Reference.Trim(),
-                ReceivableIds = receivableIds,
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                ReceivableIds = receivableIds
             };
         }
+
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            request.CustomerId,
+            request.AmountUSD,
+            request.PaymentMethodId,
+            request.ReferenceNumber,
+            request.ReceivableIds,
+            request.Payments
+        });
+        request.IdempotencyKey = _attemptKey.GetOrCreate(signature);
 
         IsProcessing = true;
         try
@@ -380,6 +394,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             Result = _claimToken.HasValue
                 ? await _salesService.RegisterCreditPaymentAsync(request, _claimToken)
                 : await _salesService.RegisterCreditPaymentAsync(request);
+            _attemptKey.Reset();
             DialogResult = true;
             _dialogService.CloseCurrentModal(Result);
         }
@@ -389,6 +404,14 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             _dialogService.ShowError("Conflicto de gestión", ex.Message);
             DialogResult = false;
             _dialogService.CloseCurrentModal(null);
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            _dialogService.ShowError("Abono CxC", RecoverableOperationMessage.ConnectionInterrupted);
+        }
+        catch (System.Threading.Tasks.TaskCanceledException)
+        {
+            _dialogService.ShowError("Abono CxC", RecoverableOperationMessage.ConnectionInterrupted);
         }
         catch (Exception ex)
         {
@@ -403,6 +426,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private void Close()
     {
+        _attemptKey.Reset();
         _dialogService.CloseCurrentModal(null);
     }
 
@@ -594,6 +618,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(LiveConversionDisplay));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
         NotifyCustomerCreditDerived();
     }
 
@@ -642,6 +667,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        _attemptKey.Reset();
         _orderDetailCts?.Cancel();
         _orderDetailCts?.Dispose();
     }

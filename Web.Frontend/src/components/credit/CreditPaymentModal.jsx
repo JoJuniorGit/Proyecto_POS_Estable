@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditReceivables, registerCreditPayment } from '../../services/creditApi';
 import { getCustomerBalances } from '../../services/customerCreditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import { isClaimConflictError } from '../../utils/resourceLock';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
@@ -76,6 +77,11 @@ export default function CreditPaymentModal({
   const [mixedLines, setMixedLines] = useState([]);
   const [creditUsdText, setCreditUsdText] = useState('');
   const [creditLocalText, setCreditLocalText] = useState('');
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   const loadData = useCallback(async (id) => {
     setIsLoading(true);
@@ -100,7 +106,10 @@ export default function CreditPaymentModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return;
+    }
     setAmountText(formatNumberEs(0));
     setMethodId('');
     setReference('');
@@ -299,47 +308,59 @@ export default function CreditPaymentModal({
   };
 
   const handleSubmit = async () => {
-    if (isProcessing) return;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
 
-    if (validationMessage) {
-      setSubmitError(validationMessage);
-      return;
-    }
-
-    setIsProcessing(true);
-    setSubmitError(null);
     try {
-      const payload = hasMixedLines
-        ? {
-            customerId,
-            amountUSD,
-            paymentMethodId: 0,
-            payments: mixedLines.map((l) => ({
-              paymentMethodId: l.paymentMethodId,
-              customerCreditCurrency: l.customerCreditCurrency,
-              amountUSD: l.amountUSD,
-              amountLocal: l.amountLocal,
-              referenceNumber: l.referenceNumber,
-            })),
-            receivableIds: isExplicitAllocation ? selectedIds : [],
-          }
-        : {
-            customerId,
-            amountUSD,
-            paymentMethodId: selectedMethod.id,
-            referenceNumber: reference.trim() || null,
-            receivableIds: isExplicitAllocation ? selectedIds : [],
-          };
-      const result = await registerCreditPayment(payload, null, { claimToken });
-      onSuccess?.(result);
-    } catch (err) {
-      if (isClaimConflictError(err) && onClaimConflict) {
-        onClaimConflict(err);
+      if (isProcessing) return;
+
+      if (validationMessage) {
+        setSubmitError(validationMessage);
         return;
       }
-      setSubmitError(err?.message || 'No se pudo registrar el abono.');
+
+      setIsProcessing(true);
+      setSubmitError(null);
+      try {
+        const payload = hasMixedLines
+          ? {
+              customerId,
+              amountUSD,
+              paymentMethodId: 0,
+              payments: mixedLines.map((l) => ({
+                paymentMethodId: l.paymentMethodId,
+                customerCreditCurrency: l.customerCreditCurrency,
+                amountUSD: l.amountUSD,
+                amountLocal: l.amountLocal,
+                referenceNumber: l.referenceNumber,
+              })),
+              receivableIds: isExplicitAllocation ? selectedIds : [],
+            }
+          : {
+              customerId,
+              amountUSD,
+              paymentMethodId: selectedMethod.id,
+              referenceNumber: reference.trim() || null,
+              receivableIds: isExplicitAllocation ? selectedIds : [],
+            };
+        const idempotencyKey = attemptHolderRef.current.getKey(JSON.stringify({
+          kind: 'credit-payment',
+          ...payload,
+        }));
+        const result = await registerCreditPayment(payload, idempotencyKey, { claimToken });
+        attemptHolderRef.current.reset();
+        onSuccess?.(result);
+      } catch (err) {
+        if (isClaimConflictError(err) && onClaimConflict) {
+          onClaimConflict(err);
+          return;
+        }
+        setSubmitError(err?.message || 'No se pudo registrar el abono.');
+      } finally {
+        setIsProcessing(false);
+      }
     } finally {
-      setIsProcessing(false);
+      submitLockRef.current = false;
     }
   };
 

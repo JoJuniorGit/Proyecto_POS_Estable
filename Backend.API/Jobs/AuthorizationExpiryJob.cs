@@ -11,9 +11,10 @@ namespace Backend.API.Jobs;
 
 /// <summary>
 /// 8.150-T6 (spec S5 / design D6): barrido periodico de solicitudes de autorizacion vencidas.
-/// Cada tick delega en <see cref="IAuthorizationCoordinator"/> (expira en lote, audita y hace
-/// push de AuthorizationExpired). Es un notificador, nunca el unico enforcement: la expiracion
-/// perezosa de los caminos resolve/consume sigue vigente, y un tick fallido solo se registra.
+/// Cada tick delega en <see cref="IAuthorizationCoordinator"/> (expira en lote las Pending vencidas
+/// y las Approved abandonadas sin consumir dentro del TTL del token, audita y hace push de
+/// AuthorizationExpired). Es un notificador, nunca el unico enforcement: la expiracion perezosa de
+/// los caminos resolve/consume sigue vigente, y un tick fallido solo se registra.
 /// </summary>
 public class AuthorizationExpiryJob : BackgroundService
 {

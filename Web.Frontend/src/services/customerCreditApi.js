@@ -1,13 +1,7 @@
 import { api } from './api';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 export const CUSTOMER_ADVANCE_REFUND_ACTION = 'CustomerAdvanceRefund';
-
-function createAdvanceIdempotencyKey(prefix) {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-}
 
 export function buildCustomerCreditQuery(filter = {}) {
   const parts = [];
@@ -35,7 +29,7 @@ export async function getCustomerBalances(customerId, signal) {
 }
 
 export async function registerCustomerAdvance(payload = {}, options = {}) {
-  const key = options.idempotencyKey || createAdvanceIdempotencyKey('adv-reg');
+  const key = options.idempotencyKey || generateIdempotencyKey('adv-reg');
   return await api.post('/api/customer-credit/advances', {
     customerId: Number(payload.customerId),
     paymentMethodId: Number(payload.paymentMethodId),
@@ -51,7 +45,7 @@ export async function registerCustomerAdvance(payload = {}, options = {}) {
 }
 
 export async function voidCustomerAdvance(lotId, reason, options = {}) {
-  const key = options.idempotencyKey || createAdvanceIdempotencyKey('adv-void');
+  const key = options.idempotencyKey || generateIdempotencyKey('adv-void');
   return await api.post(`/api/customer-credit/advances/${lotId}/void`, {
     reason: (reason || '').trim(),
     idempotencyKey: key,
@@ -61,7 +55,7 @@ export async function voidCustomerAdvance(lotId, reason, options = {}) {
 }
 
 export async function refundCustomerAdvanceCash(customerId, payload = {}, options = {}) {
-  const key = options.idempotencyKey || createAdvanceIdempotencyKey('adv-ref');
+  const key = options.idempotencyKey || generateIdempotencyKey('adv-ref');
   const headers = { 'Idempotency-Key': key };
   if (options.authorizationToken) {
     headers['X-Authorization-Token'] = options.authorizationToken;

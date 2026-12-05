@@ -58,6 +58,9 @@ public class StockMovementArchive : BaseEntity
             Observation = movement.Observation,
             StockCountSessionId = movement.StockCountSessionId,
             SalesReturnId = movement.SalesReturnId,
+            // Lote 12 (S9): el archivo preserva la auditoría temporal del movimiento original.
+            CreatedAt = movement.CreatedAt,
+            UpdatedAt = movement.UpdatedAt,
             ArchivedAtUtc = DateTime.UtcNow
         };
     }

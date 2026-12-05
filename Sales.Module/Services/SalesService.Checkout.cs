@@ -379,7 +379,9 @@ public partial class SalesService
         string? idempotentRequestPath,
         // T3b1 (S4): exclusivo del cierre a crédito; false preserva byte a byte la ruta regular y
         // la primera pasada del cierre a crédito (que debe señalar el sobregiro sin omitirlo).
-        bool creditOverLimitAuthorized = false)
+        bool creditOverLimitAuthorized = false,
+        // Lote 11 (S1): consumo del token CreditOverLimit dentro de la transaccion del cierre.
+        Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null)
     {
         var correlationId = Guid.NewGuid().ToString("N");
         _logger?.LogInformation("[TX_START] CorrelationId={CorrelationId}, SaleId={SaleId}, IsolationLevel=ReadCommitted", correlationId, saleId);
@@ -1036,7 +1038,7 @@ public partial class SalesService
             // la obligación y la venta entran en el mismo SaveChanges/transacción (factura al emitir).
             if (hasFinancedRemainder)
             {
-                await CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, cancellationToken);
+                await CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken);
             }
 
             // Synchronous Stock Deduction inside Transaction (H-SAL-2 / H-INV-1 / A1)
@@ -1137,7 +1139,7 @@ public partial class SalesService
                     ResponseBody = JsonSerializer.Serialize(sale.InvoiceNumber.Value),
                     UserId = actingUserId,
                     CreatedAtUtc = DateTime.UtcNow,
-                    ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
+                    ExpiresAtUtc = DateTime.UtcNow.Add(_idempotencyTtl)
                 });
             }
 

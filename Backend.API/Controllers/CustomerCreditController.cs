@@ -285,12 +285,9 @@ public class CustomerCreditController : ControllerBase
             request.IdempotencyKey = resolved.Key;
         }
 
-        int authorizedByAdminId;
-        if (User.IsInRole("Admin"))
-        {
-            authorizedByAdminId = actorUserId;
-        }
-        else
+        int authorizedByAdminId = actorUserId;
+        System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
+        if (!User.IsInRole("Admin"))
         {
             string? token = Request?.Headers != null && Request.Headers.TryGetValue(AuthorizationTokenHeader, out var values)
                 ? values.ToString()
@@ -299,36 +296,33 @@ public class CustomerCreditController : ControllerBase
             string normalizedCurrency = CurrencyCodeNormalizer.NormalizeToIso(request.Currency)
                 ?? request.Currency.Trim().ToUpperInvariant();
 
-            if (!string.IsNullOrWhiteSpace(token) && _authorizationCoordinator != null)
-            {
-                var consume = await _authorizationCoordinator.ConsumeCustomerAdvanceRefundAsync(
-                    token,
-                    actorUserId,
-                    new CustomerAdvanceRefundAuthorizationContext
-                    {
-                        CustomerId = customerId,
-                        Currency = normalizedCurrency,
-                        Amount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero)
-                    },
-                    HttpContext?.RequestAborted ?? cancellationToken);
-
-                if (consume.Status == AuthorizationConsumeStatus.Consumed && consume.AuthorizedByUserId.HasValue)
-                {
-                    authorizedByAdminId = consume.AuthorizedByUserId.Value;
-                }
-                else
-                {
-                    return this.ApiForbidden(
-                        "La devolución en efectivo de un anticipo requiere autorización especial de un Administrador.",
-                        BuildRefundForbiddenExtensions(customerId, normalizedCurrency, request.Amount));
-                }
-            }
-            else
+            if (string.IsNullOrWhiteSpace(token) || _authorizationCoordinator is null)
             {
                 return this.ApiForbidden(
                     "Solo un Administrador puede autorizar el retiro / devolución en efectivo de un anticipo.",
                     BuildRefundForbiddenExtensions(customerId, normalizedCurrency, request.Amount));
             }
+
+            var context = new CustomerAdvanceRefundAuthorizationContext
+            {
+                CustomerId = customerId,
+                Currency = normalizedCurrency,
+                Amount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero)
+            };
+
+            // Lote 11 (S1): el token se consume dentro de la transacción de la devolución; el
+            // replay idempotente ya se resolvió arriba y un rollback no quema la aprobación.
+            consumeAuthorization = async ct =>
+            {
+                var consume = await _authorizationCoordinator.ConsumeCustomerAdvanceRefundAsync(
+                    token,
+                    actorUserId,
+                    context,
+                    ct);
+                return consume.ToSalesModuleResult();
+            };
+
+            authorizedByAdminId = 0;
         }
 
         try
@@ -338,16 +332,19 @@ public class CustomerCreditController : ControllerBase
                 request,
                 actorUserId,
                 authorizedByAdminId,
-                HttpContext?.RequestAborted ?? cancellationToken);
-
-            await _idempotencyResolver.RegisterSuccessAsync(
-                resolved,
+                HttpContext?.RequestAborted ?? cancellationToken,
+                resolved.PayloadHash,
                 requestPath,
-                JsonSerializer.Serialize(result),
-                cancellationToken);
+                consumeAuthorization);
 
             await NotifyChangesAsync(result.CashShiftId, cancellationToken);
             return Ok(result);
+        }
+        catch (Sales.Module.DTOs.AuthorizationConsumeFailedException)
+        {
+            return this.ApiForbidden(
+                "La devolución en efectivo de un anticipo requiere autorización especial de un Administrador.",
+                BuildRefundForbiddenExtensions(customerId, request.Currency, request.Amount));
         }
         catch (KeyNotFoundException ex)
         {

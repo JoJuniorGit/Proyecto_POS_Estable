@@ -1,4 +1,5 @@
 import { api } from './api';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 export const SALES_RETURN_ACTION = 'SalesReturn';
 
@@ -17,13 +18,6 @@ export const RETURN_REASON_OPTIONS = Object.freeze([
   { value: 5, label: 'Otro (especificar motivo)' },
 ]);
 
-export function createReturnIdempotencyKey(prefix = 'ret-exec') {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-}
-
 export async function getReturnableSale(saleId, signal) {
   return await api.get(`/api/sales-returns/sales/${saleId}/returnable`, signal);
 }
@@ -37,7 +31,7 @@ export async function previewSalesReturn(saleId, payload = {}, signal) {
 }
 
 export async function executeSalesReturn(saleId, payload = {}, options = {}) {
-  const key = options.idempotencyKey || payload.idempotencyKey || createReturnIdempotencyKey();
+  const key = options.idempotencyKey || payload.idempotencyKey || generateIdempotencyKey('ret-exec');
   const headers = { 'Idempotency-Key': key };
 
   if (options.authorizationToken) {
@@ -85,6 +79,25 @@ export async function setReturnWindowDays(days) {
     days: Math.max(0, Math.floor(Number(days) || 0)),
   });
   return Math.max(0, Number(res?.days ?? days));
+}
+
+/**
+ * 13A.5 / S15: reconciliación post-timeout. Devuelve la devolución más reciente creada dentro
+ * de la ventana del intento incierto (tolerancia de 60s por desfase de relojes), o null.
+ */
+export function findReturnConfirmedAfterAttempt(returns, attemptStartedAtMs) {
+  const rows = Array.isArray(returns) ? returns : (returns?.items || []);
+  const threshold = Number(attemptStartedAtMs) - 60000;
+  if (!Number.isFinite(threshold)) return null;
+
+  return rows
+    .map((row) => ({
+      row,
+      createdAt: new Date(row?.createdAtUtc ?? row?.createdAt).getTime(),
+    }))
+    .filter((entry) => Number.isFinite(entry.createdAt) && entry.createdAt >= threshold)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((entry) => entry.row)[0] ?? null;
 }
 
 export async function resolveReturnTicket(result) {

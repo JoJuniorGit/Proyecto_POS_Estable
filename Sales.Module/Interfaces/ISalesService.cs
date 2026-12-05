@@ -17,7 +17,7 @@ public interface ISalesService
     Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> GetSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
     Task<(string Status, int? CashierId)?> GetSaleAuthMetadataAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null);
+    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null);
 
     /// <summary>
     /// Lote 10 (S6): valida cantidad contra el producto antes de consumir un token de precio
@@ -44,7 +44,7 @@ public interface ISalesService
     /// bloqueo manual, mora, línea deshabilitada, plazo inválido y cliente inexistente/inactivo
     /// jamas se omiten.
     /// </summary>
-    Task<int> CompleteCreditSaleAsync(int saleId, CreditSaleRequest request, int? actingUserId = null, bool creditOverLimitAuthorized = false, System.Threading.CancellationToken cancellationToken = default);
+    Task<int> CompleteCreditSaleAsync(int saleId, CreditSaleRequest request, int? actingUserId = null, bool creditOverLimitAuthorized = false, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? idempotentRequestPath = null, System.Func<CreditOverLimitAuthorizationInput, System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null);
 
     /// <summary>
     /// T3a (F2b, S3/S6): registra un abono CxC contra la cartera del cliente (FIFO por

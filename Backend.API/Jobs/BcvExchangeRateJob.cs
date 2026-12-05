@@ -1,12 +1,8 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Backend.API.Hubs;
 using Backend.API.Services;
-using Core.Entities;
 using Inventory.Module.Data;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -65,7 +61,7 @@ public class BcvExchangeRateJob : BackgroundService
         }
     }
 
-    public const long BcvSyncLockId = 7483921048576102L;
+    public const long BcvSyncLockId = BcvSyncAdvisoryLock.LockId;
 
     public async Task SyncRateAsync(CancellationToken cancellationToken = default)
     {
@@ -76,90 +72,76 @@ public class BcvExchangeRateJob : BackgroundService
             var rateWriteService = scope.ServiceProvider.GetRequiredService<IExchangeRateWriteService>();
             var dbContext = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
 
-            var rawRate = await scraperService.GetOfficialUsdRateAsync(cancellationToken);
-            if (!rawRate.HasValue)
+            var quote = await scraperService.GetOfficialUsdQuoteAsync(cancellationToken);
+            if (quote == null)
             {
                 _logger.LogWarning("[BCV Scraper Audit] Scraper returned null. BCV site might be unreachable or unresponsive. Active system rate is preserved.");
                 return;
             }
 
-            // Defensive range validation
-            if (rawRate.Value <= 0 || rawRate.Value >= 1_000_000m)
+            // Lote 12 (S5): la validación de rango y el redondeo ceiling viven en el scraper y en
+            // el write service. El job ya no duplica IsValidRate/RoundExchangeRateCeiling.
+            var effectiveDate = quote.EffectiveDate ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+            bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(dbContext, cancellationToken);
+
+            try
             {
-                _logger.LogWarning("[BCV Scraper Audit] Scraped rate {RawRate} was rejected because it is outside the valid range (0, 1000000). Current system rate is preserved.", rawRate.Value);
-                return;
-            }
-
-            // Ceiling rounding to 2 decimal places (redondeo hacia arriba, guia §2.4: ej. 804.63005 -> 804.64)
-            decimal roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(rawRate.Value);
-
-            bool isNpgsql = dbContext.Database.IsNpgsql();
-            bool lockAcquired = false;
-
-            if (isNpgsql)
-            {
-                await dbContext.Database.OpenConnectionAsync(cancellationToken);
-                try
+                if (!lockAcquired)
                 {
-                    lockAcquired = await dbContext.Database
-                        .SqlQueryRaw<bool>("SELECT pg_try_advisory_lock({0}) AS \"Value\"", BcvSyncLockId)
-                        .FirstOrDefaultAsync(cancellationToken);
-
-                    if (!lockAcquired)
-                    {
-                        _logger.LogInformation("[BCV Job] Otra instancia del backend ya está ejecutando la sincronización del BCV (advisory lock activo). Omitiendo este ciclo.");
-                        return;
-                    }
-
-                    await PersistSyncedRateAsync(rateWriteService, roundedRate, cancellationToken);
+                    _logger.LogInformation("[BCV Job] Otra instancia del backend ya está ejecutando la sincronización del BCV (advisory lock activo). Omitiendo este ciclo.");
+                    return;
                 }
-                finally
-                {
-                    if (lockAcquired)
-                    {
-                        try
-                        {
-                            await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock({0})", BcvSyncLockId);
-                        }
-                        catch (Exception unlockEx)
-                        {
-                            _logger.LogWarning(unlockEx, "[BCV Job] Advertencia al liberar advisory lock del BCV.");
-                        }
-                    }
 
-                    try
-                    {
-                        await dbContext.Database.CloseConnectionAsync();
-                    }
-                    catch (Exception closeEx)
-                    {
-                        _logger.LogWarning(closeEx, "[BCV Job] Advertencia al cerrar conexión del advisory lock.");
-                    }
+                var result = await rateWriteService.UpsertRateAsync(
+                    quote.Rate,
+                    effectiveDate,
+                    isManualOverride: false,
+                    allowSpike: false,
+                    cancellationToken);
+
+                switch (result.Outcome)
+                {
+                    case ExchangeRateWriteOutcome.Updated:
+                        _logger.LogInformation(
+                            "System exchange rate updated to {Rate} for effective date {Date} (active today: {Active}).",
+                            result.Rate,
+                            result.EffectiveDate,
+                            result.EffectiveDate <= Core.Helpers.TimeZoneHelper.GetVenezuelaDate());
+                        break;
+                    case ExchangeRateWriteOutcome.Unchanged:
+                        _logger.LogInformation(
+                            "BCV rate hasn't changed for effective date {Date} ({Rate}). No database update needed.",
+                            result.EffectiveDate,
+                            result.Rate);
+                        break;
+                    case ExchangeRateWriteOutcome.ManualOverrideProtected:
+                        _logger.LogInformation(
+                            "BCV sync skipped for effective date {Date}: the date is protected by an Admin manual override ({Rate}).",
+                            result.EffectiveDate,
+                            result.Rate);
+                        break;
+                    case ExchangeRateWriteOutcome.SpikeRejected:
+                        _logger.LogError(
+                            "[BCV Rate ALERT] Automatic BCV sync rejected for effective date {Date}: relative spike greater than 25% versus the last persisted rate {PreviousRate}.",
+                            result.EffectiveDate,
+                            result.PreviousRate);
+                        break;
+                    default:
+                        _logger.LogWarning(
+                            "BCV sync ignored for effective date {Date}: invalid rate {Rate}.",
+                            result.EffectiveDate,
+                            result.Rate);
+                        break;
                 }
             }
-            else
+            finally
             {
-                await PersistSyncedRateAsync(rateWriteService, roundedRate, cancellationToken);
+                await BcvSyncAdvisoryLock.ReleaseAsync(dbContext, lockAcquired, _logger);
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[BCV Scraper Audit] Error syncing BCV exchange rate in background job. Active rate is preserved.");
-        }
-    }
-
-    private async Task PersistSyncedRateAsync(IExchangeRateWriteService rateWriteService, decimal roundedRate, CancellationToken cancellationToken)
-    {
-        // 8.7-M3: upsert + invalidación de caché + recálculo OnHold + broadcast centralizados.
-        bool changed = await rateWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
-
-        if (changed)
-        {
-            _logger.LogInformation("System exchange rate updated to {Rate} for Venezuela date {Date}", roundedRate, Core.Helpers.TimeZoneHelper.GetVenezuelaDate());
-        }
-        else
-        {
-            _logger.LogInformation("BCV rate hasn't changed from today's value ({Rate}). No database update needed.", roundedRate);
         }
     }
 }

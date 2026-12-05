@@ -30,7 +30,10 @@ public interface ISalesReturnService
         ClaimExecutionContext? claimContext = null,
         bool isPriceOverrideAuthorized = false,
         CancellationToken cancellationToken = default,
-        int? effectiveResolution = null);
+        int? effectiveResolution = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null);
 
     Task<IReadOnlyList<SalesReturnSummaryDto>> GetReturnsForSaleAsync(
         int saleId,

@@ -893,20 +893,6 @@ public partial class SalesService
 
 
     private void RegisterIdempotencyRecord(string? key, byte[]? payloadHash, string requestPath, string responseBody, int? actingUserId)
-    {
-        if (string.IsNullOrWhiteSpace(key) || payloadHash == null) return;
-
-        _context.IdempotentRequests.Add(new IdempotentRequest
-        {
-            Key = key,
-            RequestPath = requestPath,
-            PayloadHash = payloadHash,
-            StatusCode = 200,
-            ResponseBody = responseBody,
-            UserId = actingUserId,
-            CreatedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
-        });
-    }
+        => _context.AddIdempotentRequestRecord(key, payloadHash, requestPath, responseBody, actingUserId, _idempotencyTtl);
 }
 

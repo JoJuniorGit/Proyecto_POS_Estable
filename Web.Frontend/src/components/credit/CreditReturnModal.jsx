@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getSale } from '../../services/salesApi';
 import { registerCreditReturn } from '../../services/creditApi';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isClaimConflictError } from '../../utils/resourceLock';
 import { parseCreditAmount } from './creditLogic';
 import { formatNumberEs } from '../../utils/formatters';
@@ -39,6 +40,11 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
   const [loadError, setLoadError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   const loadSale = useCallback(async (saleId) => {
     setIsLoading(true);
@@ -56,7 +62,10 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return;
+    }
     setSale(null);
     setQuantities({});
     setReason('');
@@ -94,34 +103,49 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
   };
 
   const handleSubmit = async () => {
-    if (isProcessing) return;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
 
-    const validation = validate();
-    if (validation) {
-      setSubmitError(validation);
-      return;
-    }
-
-    const items = lines
-      .map((item) => ({ saleItemId: item.id, quantity: parseCreditAmount(quantities[item.id]) }))
-      .filter((entry) => entry.quantity > 0);
-
-    setIsProcessing(true);
-    setSubmitError(null);
     try {
-      const result = await registerCreditReturn(row.saleId, {
-        items,
-        reason: reason.trim() || null,
-      }, null, { claimToken });
-      onSuccess?.(result);
-    } catch (err) {
-      if (isClaimConflictError(err) && onClaimConflict) {
-        onClaimConflict(err);
+      if (isProcessing) return;
+
+      const validation = validate();
+      if (validation) {
+        setSubmitError(validation);
         return;
       }
-      setSubmitError(err?.message || 'No se pudo registrar la devolución.');
+
+      const items = lines
+        .map((item) => ({ saleItemId: item.id, quantity: parseCreditAmount(quantities[item.id]) }))
+        .filter((entry) => entry.quantity > 0);
+      const reasonValue = reason.trim() || null;
+
+      setIsProcessing(true);
+      setSubmitError(null);
+      try {
+        const idempotencyKey = attemptHolderRef.current.getKey(JSON.stringify({
+          kind: 'credit-return',
+          saleId: row?.saleId,
+          items,
+          reason: reasonValue,
+        }));
+        const result = await registerCreditReturn(row.saleId, {
+          items,
+          reason: reasonValue,
+        }, idempotencyKey, { claimToken });
+        attemptHolderRef.current.reset();
+        onSuccess?.(result);
+      } catch (err) {
+        if (isClaimConflictError(err) && onClaimConflict) {
+          onClaimConflict(err);
+          return;
+        }
+        setSubmitError(err?.message || 'No se pudo registrar la devolución.');
+      } finally {
+        setIsProcessing(false);
+      }
     } finally {
-      setIsProcessing(false);
+      submitLockRef.current = false;
     }
   };
 

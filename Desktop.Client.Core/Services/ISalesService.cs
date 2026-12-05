@@ -419,12 +419,28 @@ public class SaleItemHistoryDto
     public decimal SubtotalBsS { get; set; }
 }
 
+/// <summary>
+/// Shared user-facing message for uncertain network outcomes: the key is preserved so a retry
+/// replays instead of duplicating the financial operation.
+/// </summary>
+public static class RecoverableOperationMessage
+{
+    public const string ConnectionInterrupted =
+        "Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación.";
+}
+
+/// <summary>422 on a money mutation that may still have committed; callers reconcile before retrying.</summary>
+public sealed class SaleCheckoutUnprocessableException : InvalidOperationException
+{
+    public SaleCheckoutUnprocessableException(string message) : base(message) { }
+}
+
 public interface ISalesService
 {
     SaleDto? CurrentSale { get; }
     Task<SaleDto> GetSaleAsync(int saleId);
     Task<SaleDto> StartSaleAsync(int? cashierId = null);
-    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null);
+    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null);
     Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate);
     Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate);
     Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate);
@@ -433,8 +449,9 @@ public interface ISalesService
     Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments);
     Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request);
+    Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null);
     Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request);
+    Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(int saleId, IReadOnlyList<AddPaymentRequestDto> payments, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ClaimSaleAsync(int saleId, string action, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default);
     Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
@@ -595,6 +612,31 @@ public interface ISalesService
 
     /// <summary>Comprobante PDF de abono; null cuando el abono no existe (404).</summary>
     Task<byte[]?> GetCreditPaymentReceiptAsync(int paymentId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Capability for flows that own the idempotency key (for example the POS retry after supervisor
+/// authorization). Test doubles that only implement <see cref="ISalesService"/> keep the legacy
+/// contract; production calls forward the frozen key to the optional service parameters.
+/// </summary>
+public interface IIdempotentSalesAttempts
+{
+    Task<SaleDto> AddItemWithIdempotencyKeyAsync(
+        int saleId,
+        int productId,
+        decimal quantity,
+        decimal exchangeRate,
+        decimal? customUnitPriceUsd,
+        decimal? customUnitPriceBsS,
+        string? authorizationToken,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<SaleDto> HoldSaleWithIdempotencyKeyAsync(
+        int saleId,
+        HoldSaleRequestDto request,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>DTO for updating an item quantity in a pending/OnHold sale.</summary>

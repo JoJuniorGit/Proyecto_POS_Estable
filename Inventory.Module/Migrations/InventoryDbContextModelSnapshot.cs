@@ -112,6 +112,11 @@ namespace Inventory.Module.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
+                    b.Property<bool>("IsManualOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<decimal>("Rate")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
@@ -637,6 +642,7 @@ namespace Inventory.Module.Migrations
                         .HasDatabaseName("IX_StockMovements_Archive_MovementDate");
 
                     b.HasIndex("OriginalMovementId")
+                        .IsUnique()
                         .HasDatabaseName("IX_StockMovements_Archive_OriginalMovementId");
 
                     b.HasIndex("ProductId")

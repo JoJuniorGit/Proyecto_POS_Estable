@@ -21,6 +21,7 @@ import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle, X, Pencil, CheckCircle2 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import './PendingOrdersPage.css';
@@ -253,6 +254,9 @@ function PendingOrdersPageContent() {
   }, []);
 
   const handleCloseCheckout = async () => {
+    if (selectedSaleForCheckout?.id != null) {
+      abonoBatchKeysRef.current.delete(selectedSaleForCheckout.id);
+    }
     setSelectedSaleForCheckout(null);
     await releaseActiveLock();
     await loadPendingData();
@@ -597,22 +601,26 @@ function PendingOrdersPageContent() {
                   });
                 }
               } else {
-                let batchId = abonoBatchKeysRef.current.get(targetSaleId);
-                if (!batchId) {
-                  batchId = (typeof crypto !== 'undefined' && crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : `abono-${targetSaleId}-${Date.now()}`);
-                  abonoBatchKeysRef.current.set(targetSaleId, batchId);
+                const normalizedPayments = paymentList.map((p) => ({
+                  paymentMethodId: p.paymentMethodId,
+                  amountBsS: p.amountBsS || p.amountLocal,
+                  exchangeRate: exchangeRate,
+                  referenceNumber: p.referenceNumber || null,
+                }));
+                const abonoSignature = JSON.stringify({
+                  saleId: targetSaleId,
+                  exchangeRate,
+                  payments: normalizedPayments,
+                });
+                let batch = abonoBatchKeysRef.current.get(targetSaleId);
+                if (!batch || batch.signature !== abonoSignature) {
+                  batch = { signature: abonoSignature, key: generateIdempotencyKey('abono-batch') };
+                  abonoBatchKeysRef.current.set(targetSaleId, batch);
                 }
                 await addPaymentsBatchToHoldSale(
                   targetSaleId,
-                  paymentList.map((p) => ({
-                    paymentMethodId: p.paymentMethodId,
-                    amountBsS: p.amountBsS || p.amountLocal,
-                    exchangeRate: exchangeRate,
-                    referenceNumber: p.referenceNumber || null,
-                  })),
-                  batchId
+                  normalizedPayments,
+                  batch.key
                 );
                 setSelectedSaleForCheckout(null);
                 await releaseActiveLock();
@@ -630,6 +638,7 @@ function PendingOrdersPageContent() {
               }
             } catch (err) {
               setError(err.message || 'Error al procesar la operación.');
+              throw err;
             }
           }}
         />

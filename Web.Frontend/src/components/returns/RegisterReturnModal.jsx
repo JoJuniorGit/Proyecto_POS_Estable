@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Loader2, RotateCcw, UserPlus } from 'lucide-react';
 import Modal from '../ui/Modal';
 import CustomerModal from '../pos/CustomerModal';
@@ -6,12 +6,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
 import { normalizeRole } from '../../navigation/roleViews';
 import {
+  findReturnConfirmedAfterAttempt,
   getReturnableSale,
+  getReturnsForSale,
   previewSalesReturn,
   RETURN_REASON_OPTIONS,
   RETURN_RESOLUTION_TYPES,
 } from '../../services/salesReturnApi';
 import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { isUncertainRequestError } from '../../services/api';
 import './salesReturns.css';
 
 function parseQty(raw, allowFraction) {
@@ -32,9 +36,14 @@ export default function RegisterReturnModal({
 }) {
   const { user } = useAuth();
   const authCtx = useOptionalAuthorization();
-  const requestAuthorizationAndWait = authCtx?.requestAuthorizationAndWait;
   const role = normalizeRole(user?.role);
   const isCashier = role === 'Cashier';
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder();
+  }
+  const startWait = authCtx?.startWait;
 
   const [saleData, setSaleData] = useState(null);
   const [qtys, setQtys] = useState({});
@@ -82,6 +91,18 @@ export default function RegisterReturnModal({
 
     return () => { cancelled = true; };
   }, [isOpen, saleId]);
+
+  // S12: la clave se limpia solo al cerrar/descartar el modal o tras un 2xx confirmado.
+  useEffect(() => {
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+    }
+  }, [isOpen]);
+
+  const handleClose = () => {
+    attemptHolderRef.current.reset();
+    onClose?.();
+  };
 
   const parsedLines = useMemo(() => {
     if (!saleData?.items) return [];
@@ -200,61 +221,98 @@ export default function RegisterReturnModal({
   };
 
   const handleConfirm = async () => {
-    if (validationError || submitting || !saleData) return;
-    const effectiveRes = isCxcOnly ? RETURN_RESOLUTION_TYPES.CxCDebtReductionOnly : resolutionType;
-
-    if (effectiveRes === RETURN_RESOLUTION_TYPES.MerchandiseExchange && hasPositiveCredit) {
-      onStartExchange?.({
-        originalSaleId: saleData.saleId,
-        originalInvoiceNumber: saleData.invoiceNumber,
-        customerId: reassignedCustomer?.id ?? saleData.customerId ?? null,
-        customerName: reassignedCustomer?.name ?? saleData.customerName ?? 'CLIENTE GENERAL',
-        customerCedula: reassignedCustomer?.cedulaOrRif ?? saleData.customerCedula ?? 'V-00000000',
-        isGeneralCustomer: isEffectiveGeneral,
-        reassignCustomerId: reassignedCustomer?.id ?? null,
-        reasonCategory: Number(reasonCategory),
-        notes: notes.trim() || null,
-        returnItems: selectedItemsPayload,
-        availableCreditBsS,
-        originalExchangeRate: rate,
-        totalReturnedBsS: localTotalReturnedBsS,
-        cxcDebtReducedUsd: cxcReducedUsd,
-        claimContext,
-      });
-      onClose?.();
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     try {
-      const outcome = await executeSalesReturnWithAuthorization({
-        saleId: saleData.saleId,
-        payload: {
+      if (validationError || submitting || !saleData) return;
+      const effectiveRes = isCxcOnly ? RETURN_RESOLUTION_TYPES.CxCDebtReductionOnly : resolutionType;
+
+      if (effectiveRes === RETURN_RESOLUTION_TYPES.MerchandiseExchange && hasPositiveCredit) {
+        onStartExchange?.({
+          originalSaleId: saleData.saleId,
+          originalInvoiceNumber: saleData.invoiceNumber,
+          customerId: reassignedCustomer?.id ?? saleData.customerId ?? null,
+          customerName: reassignedCustomer?.name ?? saleData.customerName ?? 'CLIENTE GENERAL',
+          customerCedula: reassignedCustomer?.cedulaOrRif ?? saleData.customerCedula ?? 'V-00000000',
+          isGeneralCustomer: isEffectiveGeneral,
+          reassignCustomerId: reassignedCustomer?.id ?? null,
+          reasonCategory: Number(reasonCategory),
+          notes: notes.trim() || null,
+          returnItems: selectedItemsPayload,
+          availableCreditBsS,
+          originalExchangeRate: rate,
+          totalReturnedBsS: localTotalReturnedBsS,
+          cxcDebtReducedUsd: cxcReducedUsd,
+          claimContext,
+        });
+        handleClose();
+        return;
+      }
+
+      setSubmitting(true);
+      setError(null);
+      try {
+        // S12: la clave se congela ANTES del primer intento y el reintento autorizado
+        // (incluido AuthorizationWaitModal.retryExecution) reutiliza exactamente la misma.
+        const attemptSignature = JSON.stringify({
+          kind: 'sales-return',
+          saleId: saleData.saleId,
           resolutionType: effectiveRes,
           reasonCategory: Number(reasonCategory),
           notes: notes.trim() || null,
           reassignCustomerId: reassignedCustomer?.id ?? null,
           items: selectedItemsPayload,
-        },
-        requestOptions: {
-          claimToken: claimContext?.claimToken ?? null,
-          claimSession: claimContext?.sessionId ?? null,
-          requireActiveClaim: Boolean(claimContext?.requireActiveClaim),
-        },
-        customerName: reassignedCustomer?.name ?? saleData.customerName,
-        fallbackTotalBsS: localTotalReturnedBsS,
-        requestAuthorizationAndWait,
-      });
+        });
+        const idempotencyKey = attemptHolderRef.current.getKey(attemptSignature);
+        const attemptStartedAt = Date.now();
 
-      if (!outcome.ok) {
-        setError(outcome.message || 'No se pudo registrar la devolución.');
-        return;
+        const outcome = await executeSalesReturnWithAuthorization({
+          saleId: saleData.saleId,
+          payload: {
+            resolutionType: effectiveRes,
+            reasonCategory: Number(reasonCategory),
+            notes: notes.trim() || null,
+            reassignCustomerId: reassignedCustomer?.id ?? null,
+            items: selectedItemsPayload,
+          },
+          requestOptions: {
+            idempotencyKey,
+            claimToken: claimContext?.claimToken ?? null,
+            claimSession: claimContext?.sessionId ?? null,
+            requireActiveClaim: Boolean(claimContext?.requireActiveClaim),
+          },
+          customerName: reassignedCustomer?.name ?? saleData.customerName,
+          fallbackTotalBsS: localTotalReturnedBsS,
+          startWait,
+        });
+
+        if (!outcome.ok) {
+          // 13A.5 / S15: timeout o 422 con resultado incierto -> reconciliar contra los
+          // registros del servidor antes de mostrar un error que invite a duplicar.
+          if (isUncertainRequestError(outcome.error)) {
+            try {
+              const returns = await getReturnsForSale(saleData.saleId);
+              const confirmed = findReturnConfirmedAfterAttempt(returns, attemptStartedAt);
+              if (confirmed) {
+                attemptHolderRef.current.reset();
+                onCompleted?.(confirmed);
+                return;
+              }
+            } catch (reconcileErr) {
+              console.warn('[RegisterReturnModal] No se pudo reconciliar la devolución:', reconcileErr);
+            }
+          }
+          setError(outcome.message || 'No se pudo registrar la devolución.');
+          return;
+        }
+
+        attemptHolderRef.current.reset();
+        onCompleted?.(outcome.result);
+      } finally {
+        setSubmitting(false);
       }
-
-      onCompleted?.(outcome.result);
     } finally {
-      setSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -262,7 +320,7 @@ export default function RegisterReturnModal({
     <>
       <Modal
         isOpen={isOpen}
-        onClose={onClose}
+        onClose={handleClose}
         hideHeader
         maxWidth="880px"
       >
@@ -453,7 +511,7 @@ export default function RegisterReturnModal({
 
           <div className="sr-footer">
             <div className="sr-footer-actions">
-              <button type="button" className="btn btn-outline" onClick={onClose} disabled={submitting}>Cancelar</button>
+              <button type="button" className="btn btn-outline" onClick={handleClose} disabled={submitting}>Cancelar</button>
               <button
                 type="button"
                 className="btn btn-primary"

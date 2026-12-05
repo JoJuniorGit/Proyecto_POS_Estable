@@ -11,6 +11,7 @@ import {
   setReturnWindowDays,
 } from './salesReturnApi.js';
 import { executeSalesReturnWithAuthorization } from './salesReturnAuthorization.js';
+import { createIdempotentAttemptHolder } from '../utils/idempotency.js';
 import {
   AUTHORIZATION_ACTION_TYPES,
   buildAuthorizationRequestPayload,
@@ -136,30 +137,87 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
         return jsonResponse(200, { id: 909, returnNumber: 'DEV-000909', creditNoteGeneratedBsS: 450 });
       },
       async () => {
+        // Forma REAL de producción: la clave nace del holder del modal, nunca se inyecta a mano.
+        const holder = createIdempotentAttemptHolder();
+        const payload = { resolutionType: 0, reasonCategory: 0, items: [{ originalOrderItemId: 5, goodConditionQty: 1 }] };
+        const idempotencyKey = holder.getKey(JSON.stringify({ kind: 'sales-return', saleId: 77, payload }));
         let capturedAuthCtx = null;
+        let waitCalls = 0;
+
         const outcome = await executeSalesReturnWithAuthorization({
           saleId: 77,
-          payload: { resolutionType: 0, reasonCategory: 0, items: [{ originalOrderItemId: 5, goodConditionQty: 1 }] },
-          requestOptions: { idempotencyKey: 'same-ret-key', claimToken: 'c-tok', claimSession: 's-1', requireActiveClaim: true },
+          payload,
+          requestOptions: { idempotencyKey, claimToken: 'c-tok', claimSession: 's-1', requireActiveClaim: true },
           customerName: 'Ana López',
           fallbackTotalBsS: 450,
-          requestAuthorizationAndWait: async (ctx, retry) => {
-            capturedAuthCtx = ctx;
+          startWait: async ({ context, retry }) => {
+            waitCalls += 1;
+            capturedAuthCtx = context;
             await retry('ADMIN-TOKEN-99');
-            return { outcome: 'granted' };
+            return { ok: true };
           },
         });
 
         assert.strictEqual(outcome.ok, true);
         assert.strictEqual(outcome.result.returnNumber, 'DEV-000909');
+        assert.strictEqual(waitCalls, 1);
         assert.strictEqual(capturedAuthCtx.actionType, AUTHORIZATION_ACTION_TYPES.SalesReturn);
         assert.strictEqual(capturedAuthCtx.actionType, 6);
         assert.strictEqual(capturedAuthCtx.returnTotalBsS, 450);
         assert.strictEqual(requests.length, 2);
-        assert.strictEqual(requests[0].headers['Idempotency-Key'], 'same-ret-key');
-        assert.strictEqual(requests[1].headers['Idempotency-Key'], 'same-ret-key');
+        assert.strictEqual(requests[0].headers['Idempotency-Key'], idempotencyKey);
+        assert.strictEqual(requests[1].headers['Idempotency-Key'], idempotencyKey);
         assert.strictEqual(requests[1].headers['X-Claim-Token'], 'c-tok');
         assert.strictEqual(requests[1].headers['X-Authorization-Token'], 'ADMIN-TOKEN-99');
+      }
+    );
+  });
+
+  it('3c. el reintento autorizado (retryExecution) tras timeout conserva la MISMA Idempotency-Key', async () => {
+    const keys = [];
+    let tokenAttempts = 0;
+    await withMockedFetch(
+      (url, init) => {
+        keys.push(init.headers['Idempotency-Key']);
+        const token = init.headers['X-Authorization-Token'];
+        if (!token) {
+          return jsonResponse(403, {
+            authorizationRequired: true,
+            authorizationAction: SALES_RETURN_ACTION,
+            authorizationContext: { saleId: 55, returnResolutionType: 0, returnTotalBsS: 120 },
+          });
+        }
+        tokenAttempts += 1;
+        // Simula un socket semiabierto que persiste incluso el reintento automático de api.js;
+        // el reintento manual del AuthorizationWaitModal vuelve a ejecutar con el mismo token.
+        if (tokenAttempts <= 2) {
+          throw new TypeError('connection reset');
+        }
+        return jsonResponse(200, { id: 77, returnNumber: 'DEV-000077' });
+      },
+      async () => {
+        const holder = createIdempotentAttemptHolder();
+        const payload = { resolutionType: 0, items: [{ originalOrderItemId: 1, goodConditionQty: 1 }] };
+        const idempotencyKey = holder.getKey('return-attempt');
+
+        const outcome = await executeSalesReturnWithAuthorization({
+          saleId: 55,
+          payload,
+          requestOptions: { idempotencyKey },
+          startWait: async ({ retry }) => {
+            try {
+              await retry('TOKEN-FIRST');
+            } catch {
+              // AuthorizationProvider conserva el token y retryExecution vuelve a ejecutar.
+              await retry('TOKEN-FIRST');
+            }
+            return { ok: true };
+          },
+        });
+
+        assert.strictEqual(outcome.ok, true);
+        assert.strictEqual(keys.length, 4);
+        assert.ok(keys.every((key) => key === idempotencyKey), 'todas las llamadas comparten la clave');
       }
     );
   });
@@ -191,10 +249,11 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
               ],
             },
           },
-          requestAuthorizationAndWait: async (ctx, retry) => {
+          requestOptions: { idempotencyKey: createIdempotentAttemptHolder().getKey('exchange-1') },
+          startWait: async ({ context: ctx, retry }) => {
             capturedAuthCtx = ctx;
             await retry('ADMIN-TOKEN-99');
-            return { outcome: 'granted' };
+            return { ok: true };
           },
         });
 
@@ -217,7 +276,8 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
         const rejected = await executeSalesReturnWithAuthorization({
           saleId: 10,
           payload: { resolutionType: 0, items: [] },
-          requestAuthorizationAndWait: async () => ({ outcome: 'rejected', reason: 'Fuera de política' }),
+          requestOptions: { idempotencyKey: 'ret-1' },
+          startWait: async () => ({ ok: false, outcome: 'rejected', reason: 'Fuera de política' }),
         });
         assert.strictEqual(rejected.ok, false);
         assert.match(rejected.message, /Fuera de política/);
@@ -225,7 +285,8 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
         const expired = await executeSalesReturnWithAuthorization({
           saleId: 10,
           payload: { resolutionType: 0, items: [] },
-          requestAuthorizationAndWait: async () => ({ outcome: 'expired' }),
+          requestOptions: { idempotencyKey: 'ret-1' },
+          startWait: async () => ({ ok: false, outcome: 'expired' }),
         });
         assert.strictEqual(expired.ok, false);
         assert.match(expired.message, /expiró/i);

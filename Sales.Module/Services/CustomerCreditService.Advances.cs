@@ -11,6 +11,7 @@ using Core.Entities;
 using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Sales.Module.DTOs;
 using Sales.Module.Entities;
 
 namespace Sales.Module.Services;
@@ -543,7 +544,10 @@ public partial class CustomerCreditService
         RefundCustomerAdvanceRequest request,
         int actorUserId,
         int authorizedByAdminId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         decimal amount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
@@ -668,6 +672,22 @@ public partial class CustomerCreditService
                     }
                 }
 
+                // Lote 11 (S1): el replay ya se descarto bajo los locks; el token se reclama ahora
+                // dentro de la misma transaccion que debita el bolsillo y escribe la gaveta.
+                if (consumeAuthorization is not null)
+                {
+                    var consumed = await consumeAuthorization(cancellationToken);
+                    if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                    {
+                        throw new AuthorizationConsumeFailedException(consumed.Outcome, consumed.Message);
+                    }
+
+                    if (consumed.AuthorizedByUserId.HasValue)
+                    {
+                        authorizedByAdminId = consumed.AuthorizedByUserId.Value;
+                    }
+                }
+
                 var nowUtc = DateTime.UtcNow;
                 var activeLots = await LockActivePocketLotsAsync(customerId, pocketCurrency, nowUtc, cancellationToken);
                 decimal balanceBefore = Math.Round(activeLots.Sum(l => l.RemainingAmount), 2, MidpointRounding.AwayFromZero);
@@ -737,10 +757,6 @@ public partial class CustomerCreditService
                 }
 
                 await _context.SaveChangesAsync(cancellationToken);
-                if (transaction != null)
-                {
-                    await transaction.CommitAsync(cancellationToken);
-                }
 
                 var adminName = await _context.Users
                     .AsNoTracking()
@@ -748,12 +764,7 @@ public partial class CustomerCreditService
                     .Select(u => u.Name)
                     .FirstOrDefaultAsync(cancellationToken) ?? $"Admin #{authorizedByAdminId}";
 
-                if (_context.Database.IsRelational())
-                {
-                    _context.ChangeTracker.Clear();
-                }
-
-                return new RefundCustomerAdvanceResultDto
+                var result = new RefundCustomerAdvanceResultDto
                 {
                     CustomerId = customerId,
                     Currency = pocketCurrency,
@@ -768,6 +779,28 @@ public partial class CustomerCreditService
                     AffectedLotIds = debitResult.AffectedLotIds.ToList(),
                     IsReplay = false
                 };
+
+                // Lote 11 (S1): la idempotencia de la devolución se guarda en la misma transacción
+                // que el débito del bolsillo y el egreso de caja.
+                _context.AddIdempotentRequestRecord(
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    requestPath ?? $"/api/customer-credit/customers/{customerId}/refund",
+                    System.Text.Json.JsonSerializer.Serialize(result),
+                    actorUserId);
+                await _context.SaveChangesAsync(cancellationToken);
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                if (_context.Database.IsRelational())
+                {
+                    _context.ChangeTracker.Clear();
+                }
+
+                return result;
             }
             catch
             {

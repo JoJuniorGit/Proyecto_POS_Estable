@@ -781,8 +781,44 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var returnService = new Mock<ISalesReturnService>();
         returnService.Setup(s => s.PreviewReturnAsync(15, It.IsAny<PreviewSalesReturnRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SalesReturnPreviewDto { OriginalSaleId = 15, AvailableCreditBsS = 500m, TotalReturnedBsS = 500m, EffectiveCustomerId = 42 });
-        returnService.Setup(s => s.ExecuteReturnAsync(15, It.IsAny<CreateSalesReturnRequest>(), 7, 1, It.IsAny<ClaimExecutionContext?>(), true, It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .ReturnsAsync(new SalesReturnResultDto { Id = 88, ReturnNumber = "DEV-00088", OriginalOrderId = 15, TotalReturnedBsS = 500m });
+        returnService.Setup(s => s.ExecuteReturnAsync(15, It.IsAny<CreateSalesReturnRequest>(), 7, It.IsAny<int?>(), It.IsAny<ClaimExecutionContext?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<byte[]>(), It.IsAny<string?>(), It.IsAny<Func<CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
+            .Returns(async (
+                int _,
+                CreateSalesReturnRequest returnRequest,
+                int _,
+                int? _,
+                ClaimExecutionContext? _,
+                bool _,
+                CancellationToken _,
+                int? _,
+                byte[]? payloadHash,
+                string? requestPath,
+                Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consume) =>
+            {
+                if (consume is not null)
+                {
+                    var consumed = await consume(CancellationToken.None);
+                    Assert.Equal(ConsumeAuthorizationOutcome.Consumed, consumed.Outcome);
+                }
+
+                var dto = new SalesReturnResultDto { Id = 88, ReturnNumber = "DEV-00088", OriginalOrderId = 15, TotalReturnedBsS = 500m };
+                Assert.False(string.IsNullOrWhiteSpace(returnRequest.IdempotencyKey));
+                Assert.NotNull(payloadHash);
+                if (!string.IsNullOrWhiteSpace(returnRequest.IdempotencyKey) && payloadHash is not null)
+                {
+                    await idempotency.RegisterSuccessAsync(
+                        returnRequest.IdempotencyKey,
+                        requestPath ?? "/api/sales-returns/sales/15",
+                        payloadHash,
+                        200,
+                        System.Text.Json.JsonSerializer.Serialize(dto),
+                        7,
+                        CancellationToken.None);
+                    Assert.Equal(1, await db.IdempotentRequests.CountAsync());
+                }
+
+                return dto;
+            });
 
         var coordinator = new Mock<IAuthorizationCoordinator>();
         coordinator.Setup(c => c.ConsumeSalesReturnAsync("TOK-ONCE", 7, It.IsAny<SalesReturnAuthorizationContext>(), It.IsAny<CancellationToken>()))
@@ -798,6 +834,10 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var c1 = CreateReturnsController(returnService.Object, 7, UserRole.Cashier, idempotency, coordinator.Object, "KEY-RET-1", "TOK-ONCE");
         var r1 = await c1.ExecuteReturnAsync(15, BuildRequest());
         Assert.IsType<OkObjectResult>(r1.Result);
+        var registered = await db.IdempotentRequests.AsNoTracking().SingleAsync();
+        Assert.Equal("KEY-RET-1", registered.Key);
+        Assert.Equal("/api/sales-returns/sales/15", registered.RequestPath);
+        Assert.Equal(7, registered.UserId);
 
         // En el replay (misma clave y payload), aunque se envíe un token nuevo o ya usado, no debe consumirlo.
         var c2 = CreateReturnsController(returnService.Object, 7, UserRole.Cashier, idempotency, coordinator.Object, "KEY-RET-1", "TOK-FRESH-OR-CONSUMED");
@@ -806,7 +846,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         Assert.Equal("HIT", c2.Response.Headers["X-Cache-Lookup"].ToString());
 
         coordinator.Verify(c => c.ConsumeSalesReturnAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<SalesReturnAuthorizationContext>(), It.IsAny<CancellationToken>()), Times.Once);
-        returnService.Verify(s => s.ExecuteReturnAsync(It.IsAny<int>(), It.IsAny<CreateSalesReturnRequest>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<ClaimExecutionContext?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()), Times.Once);
+        returnService.Verify(s => s.ExecuteReturnAsync(It.IsAny<int>(), It.IsAny<CreateSalesReturnRequest>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<ClaimExecutionContext?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<byte[]>(), It.IsAny<string?>(), It.IsAny<Func<CancellationToken, Task<ConsumeAuthorizationResult>>?>()), Times.Once);
     }
 
     [Fact]
@@ -816,8 +856,38 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var idempotency = new IdempotencyService(db);
 
         var creditService = new Mock<ICustomerCreditService>();
-        creditService.Setup(c => c.RefundAdvanceCashAsync(42, It.IsAny<RefundCustomerAdvanceRequest>(), 7, 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RefundCustomerAdvanceResultDto { CustomerId = 42, RefundedAmount = 50m, Currency = "USD" });
+        creditService.Setup(c => c.RefundAdvanceCashAsync(42, It.IsAny<RefundCustomerAdvanceRequest>(), 7, It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<byte[]>(), It.IsAny<string?>(), It.IsAny<Func<CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
+            .Returns(async (
+                int _,
+                RefundCustomerAdvanceRequest refundRequest,
+                int _,
+                int _,
+                CancellationToken _,
+                byte[]? payloadHash,
+                string? requestPath,
+                Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consume) =>
+            {
+                if (consume is not null)
+                {
+                    var consumed = await consume(CancellationToken.None);
+                    Assert.Equal(ConsumeAuthorizationOutcome.Consumed, consumed.Outcome);
+                }
+
+                var dto = new RefundCustomerAdvanceResultDto { CustomerId = 42, RefundedAmount = 50m, Currency = "USD" };
+                if (!string.IsNullOrWhiteSpace(refundRequest.IdempotencyKey) && payloadHash is not null)
+                {
+                    await idempotency.RegisterSuccessAsync(
+                        refundRequest.IdempotencyKey,
+                        requestPath ?? "/api/customer-credit/customers/42/refund",
+                        payloadHash,
+                        200,
+                        System.Text.Json.JsonSerializer.Serialize(dto),
+                        7,
+                        CancellationToken.None);
+                }
+
+                return dto;
+            });
 
         var coordinator = new Mock<IAuthorizationCoordinator>();
         coordinator.Setup(c => c.ConsumeCustomerAdvanceRefundAsync("TOK-REF-1", 7, It.IsAny<CustomerAdvanceRefundAuthorizationContext>(), It.IsAny<CancellationToken>()))
@@ -860,7 +930,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         Assert.Equal("HIT", c2.Response.Headers["X-Cache-Lookup"].ToString());
 
         coordinator.Verify(c => c.ConsumeCustomerAdvanceRefundAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<CustomerAdvanceRefundAuthorizationContext>(), It.IsAny<CancellationToken>()), Times.Once);
-        creditService.Verify(c => c.RefundAdvanceCashAsync(It.IsAny<int>(), It.IsAny<RefundCustomerAdvanceRequest>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        creditService.Verify(c => c.RefundAdvanceCashAsync(It.IsAny<int>(), It.IsAny<RefundCustomerAdvanceRequest>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<byte[]>(), It.IsAny<string?>(), It.IsAny<Func<CancellationToken, Task<ConsumeAuthorizationResult>>?>()), Times.Once);
     }
 
     // -------------------------------------------------------------------------

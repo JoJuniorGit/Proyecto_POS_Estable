@@ -235,6 +235,7 @@ public class SalesReturnClientService : ISalesReturnClientService
     {
         HttpStatusCode.BadRequest => new ArgumentException(message),
         HttpStatusCode.NotFound => new KeyNotFoundException(message),
+        HttpStatusCode.UnprocessableEntity => new SalesReturnUnprocessableException(message),
         _ => new InvalidOperationException(message)
     };
 

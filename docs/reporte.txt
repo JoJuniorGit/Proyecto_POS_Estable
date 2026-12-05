@@ -20079,3 +20079,68 @@ B5. Web Frontend (Web.Frontend):
 
 C. COMMITS
 C1. Pendiente de commit tras revision final del mantenedor.
+
+ANEXO CVIII: LOTES 11-13 - TRANSACCIONALIDAD DE TOKENS, JOBS, IDEMPOTENCIA WEB Y WPF (2026-12-05)
+
+A. ALCANCE
+A1. Lote 11 (Backend.API + Sales.Module + SignalR):
+    - Consumo condicional de tokens y persistencia de IdempotentRequests dentro de la
+      misma transaccion de negocio en AddItem, CompleteCreditSale, PettyCash alta/cancelacion,
+      ExecuteReturn y RefundAdvanceCash; replay de Idempotency-Key antes del consumo.
+    - TryConsumeAsync inserta AuthorizationAudits en la misma transaccion; migracion PostgreSQL
+      con trigger BEFORE UPDATE que solo permite ConsumedAt NULL -> timestamp.
+    - Barrido de Approved no consumidas vencidas, GET /api/authorizations/pending (Admin,Manager),
+      replay en AuthorizationHub.OnConnectedAsync y HubConnectionTracker compartido.
+    - Broadcasts de ventas en ExchangeRateHub restringidos a grupos no-Driver; SaleCancellation
+      verificada y documentada como reservada.
+A2. Lote 12 (Backend.API + Inventory.Module + Sales.Module):
+    - Parser BCV venezolano (miles/decimal), Fecha Valor y fecha efectiva, sin pisar el dia
+      activo con tasas futuras; IsManualOverride real en ExchangeRateHistory; guardia de
+      variacion >25% con confirmacion de Admin; advisory lock compartido con sync-bcv.
+    - CreditMoraJob por cliente con pg_advisory_xact_lock(3, customerId) y barrido global con
+      clase libre (9,0); aislamiento de fallos por cliente.
+    - ServiceRestartCoordinator: reset de _isScheduled, sc.exe absoluto y secuencia
+      stop -> STOPPED -> start desacoplada.
+    - OutboxProcessorJob: throw ante hub nulo/EventType desconocido, RetryCount en Dispatching
+      vencido, consultas separadas e indices parciales Pending/Dispatching/Processed.
+    - StockMovementArchiverJob: timestamps desde FromStockMovement, primera ejecucion inmediata,
+      rollback sin token e indice unico; IdempotencyCleanupJob y SalesService con TTL
+      configurable, FOR UPDATE SKIP LOCKED y DateTime.UtcNow.
+A3. Lote 13A (Web.Frontend):
+    - utils/idempotency.js con generateIdempotencyKey/createIdempotentAttemptHolder por firma;
+      eliminacion de generadores ad-hoc en servicios y modales.
+    - Puente startWait en devoluciones/cambios, claves estables en CxC, cierre de turno/gaveta,
+      checkout, credito y pedidos guardados; shiftRecovery estricto (sin recuperar 400).
+    - submitLockRef sincronico, timeoutMs 45s/15s, un reintento ante TypeError y reconciliacion
+      post-timeout/422 via GET de venta/devolucion.
+A4. Lote 13B (Desktop.Client.Core + Desktop.Client):
+    - IdempotentAttemptKey thread-safe con firma; adopcion en checkout, devoluciones, CxC,
+      gaveta, cierre diario y POS.
+    - Abonos parciales en /payments/batch atomico; claves estables en devoluciones/CxC/gaveta;
+      cierre diario con ClosureDate congelado y recuperacion 409; CanExecute en dialogos.
+    - ResilienceHandler con timeout por intento (20s/45s), reintentos acotados para POST con
+      clave, mensaje de timeout vs cancelacion y reconciliacion GET.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion: dotnet build CommandCenter.slnx -c Release -m:1 -> 0 warnings, 0 errors.
+B2. Suite .NET completa contra PostgreSQL 18 real:
+    - 5037/5037 superadas, 0 fallidas, 0 omitidas, 7m 47s.
+    - Ejecutada con --blame-hang --blame-hang-timeout 2m; sin watchdog el runner completo
+      mostro un cuelgue intermitente de infraestructura sin test identificado.
+B3. Filtros focalizados:
+    - Lote11 9/9; Lote12 36/36; Lote13B 22/22; Authorization 430/430;
+      ClientHttpContractTests 96/96; Phase5ClientResilienceTests 7/7;
+      DailyClosure 111/111; Checkout 159/159; Credit 349/349; PG E2E 16/16.
+B4. Web.Frontend:
+    - npm test: 955/955 superadas (222 suites, 0 fallidas, 0 omitidas).
+    - npm run lint: 0 warnings, 0 errors (319 archivos).
+
+C. RESIDUALES DEL REVIEW CERRADOS
+C1. IsManualOverride como propiedad real de ExchangeRateHistory (no shadow property).
+C2. StockMovementArchive.FromStockMovement copia CreatedAt/UpdatedAt.
+C3. Test del lock de barrido actualizado a clase (9,0) con semantica skip.
+C4. Tests de Outbox con IHubContext y test de indice parcial corregido.
+
+D. COMMITS
+D1. Commit unico de cierre de lotes 11-13; push a V0.15 para validacion del CI de GitHub.
+

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Helpers;
@@ -12,6 +13,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Backend.API.Services;
+
+/// <summary>
+/// Lote 12 (S5): cotización oficial con fecha efectiva real. La fecha viaja junto a la tasa para
+/// que el job pueda persistirla bajo su día efectivo y nunca pisar la fila de "hoy" con una tasa
+/// publicada para una fecha futura (fines de semana / publicación vespertina).
+/// </summary>
+public sealed record BcvOfficialUsdQuote(decimal Rate, DateOnly? EffectiveDate, string Source);
 
 public class BcvScraperService
 {
@@ -56,31 +64,39 @@ public class BcvScraperService
     protected virtual DateOnly GetTodayVenezuelaDate() => TimeZoneHelper.GetVenezuelaDate();
 
     public virtual async Task<decimal?> GetOfficialUsdRateAsync(CancellationToken cancellationToken = default)
+        => (await GetOfficialUsdQuoteAsync(cancellationToken))?.Rate;
+
+    public virtual async Task<BcvOfficialUsdQuote?> GetOfficialUsdQuoteAsync(CancellationToken cancellationToken = default)
     {
-        var bcvRate = await TryGetBcvHtmlRateAsync(cancellationToken);
-        if (bcvRate.HasValue)
+        var bcvQuote = await TryGetBcvHtmlRateAsync(cancellationToken);
+        if (bcvQuote != null)
         {
-            return NormalizeRate(bcvRate.Value, "BCV HTML");
+            return NormalizeQuote(bcvQuote);
         }
 
-        var dolarApiRate = await TryGetDolarApiOfficialRateAsync(cancellationToken);
-        if (dolarApiRate.HasValue)
+        var dolarApiQuote = await TryGetDolarApiOfficialRateAsync(cancellationToken);
+        if (dolarApiQuote != null)
         {
-            return NormalizeRate(dolarApiRate.Value, "DolarApi official");
+            return NormalizeQuote(dolarApiQuote);
         }
 
         _logger.LogWarning("[BCV Scraper Audit] No official USD rate could be obtained from BCV HTML or DolarApi. The active system rate will be preserved.");
         return null;
     }
 
-    private decimal NormalizeRate(decimal rawRate, string source)
+    private BcvOfficialUsdQuote NormalizeQuote(BcvOfficialUsdQuote quote)
     {
-        var roundedRate = PricingCalculator.RoundExchangeRateCeiling(rawRate);
-        _logger.LogInformation("Official USD rate resolved from {Source}: Raw={RawRate}, Rounded={RoundedRate}", source, rawRate, roundedRate);
-        return roundedRate;
+        var roundedRate = PricingCalculator.RoundExchangeRateCeiling(quote.Rate);
+        _logger.LogInformation(
+            "Official USD rate resolved from {Source}: Raw={RawRate}, Rounded={RoundedRate}, EffectiveDate={EffectiveDate}",
+            quote.Source,
+            quote.Rate,
+            roundedRate,
+            quote.EffectiveDate);
+        return quote with { Rate = roundedRate };
     }
 
-    private async Task<decimal?> TryGetBcvHtmlRateAsync(CancellationToken cancellationToken)
+    private async Task<BcvOfficialUsdQuote?> TryGetBcvHtmlRateAsync(CancellationToken cancellationToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_timeout);
@@ -103,10 +119,15 @@ public class BcvScraperService
                 return null;
             }
 
-            var rateText = node.InnerText.Trim().Replace(",", ".");
-            if (decimal.TryParse(rateText, NumberStyles.Any, CultureInfo.InvariantCulture, out var rawRate) && IsValidRate(rawRate))
+            var rawRate = ParseVenezuelanRate(node.InnerText);
+            if (rawRate.HasValue && IsValidRate(rawRate.Value))
             {
-                return rawRate;
+                // Preferir la fecha del bloque USD; si el portal la publica una sola vez fuera
+                // del bloque, se usa el texto completo como fallback.
+                var dollarBlock = node.SelectSingleNode("ancestor::div[@id='dolar']");
+                var effectiveDate = ParseBcvEffectiveDate(HtmlEntity.DeEntitize(dollarBlock?.InnerText ?? string.Empty))
+                    ?? ParseBcvEffectiveDate(HtmlEntity.DeEntitize(doc.DocumentNode.InnerText));
+                return new BcvOfficialUsdQuote(rawRate.Value, effectiveDate, "BCV HTML");
             }
 
             _logger.LogWarning("Failed to parse a valid BCV rate from '{RateText}'. Falling back to DolarApi.", node.InnerText);
@@ -124,7 +145,139 @@ public class BcvScraperService
         }
     }
 
-    private async Task<decimal?> TryGetDolarApiOfficialRateAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Parser del formato venezolano: el punto agrupa miles y la coma separa decimales.
+    /// Regla explícita para el caso ambiguo de un único separador con exactamente 3 dígitos
+    /// finales ("1,050" o "1.050"): se interpreta como separador de miles porque el BCV publica
+    /// tasas menores a 10 con 4 decimales ("9,1234"), nunca con 3. Así "1,050" jamás es 1.05.
+    /// </summary>
+    internal static decimal? ParseVenezuelanRate(string? rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return null;
+        }
+
+        var text = new string(rawText.Where(c => char.IsDigit(c) || c == '.' || c == ',' || c == '-').ToArray());
+        if (!text.Any(char.IsDigit))
+        {
+            return null;
+        }
+
+        bool negative = text.StartsWith('-');
+        text = text.TrimStart('-');
+
+        int lastComma = text.LastIndexOf(',');
+        int lastDot = text.LastIndexOf('.');
+
+        if (lastComma >= 0 && lastDot >= 0)
+        {
+            char decimalSeparator = lastComma > lastDot ? ',' : '.';
+            char groupSeparator = decimalSeparator == ',' ? '.' : ',';
+            text = text.Replace(groupSeparator.ToString(), string.Empty, StringComparison.Ordinal);
+            text = text.Replace(decimalSeparator, '.');
+        }
+        else if (lastComma >= 0 || lastDot >= 0)
+        {
+            char separator = lastComma >= 0 ? ',' : '.';
+            var parts = text.Split(separator);
+
+            if (parts.Length == 2 && parts[1].Length == 3 && parts[0].Length <= 2
+                && parts[0].TrimStart('0').Length > 0)
+            {
+                // "1,050" / "1.050": grupo de miles, nunca 1.05. Un prefijo 0 ("0,050")
+                // sigue siendo decimal.
+                text = parts[0] + parts[1];
+            }
+            else if (parts.Length > 2)
+            {
+                // "1.234.567": todos los separadores son de miles.
+                text = string.Concat(parts);
+            }
+            else
+            {
+                text = parts[0] + "." + parts[1];
+            }
+        }
+
+        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value))
+        {
+            return null;
+        }
+
+        return negative ? -value : value;
+    }
+
+    /// <summary>
+    /// Lee "Fecha Valor" del portal del BCV (dd/MM/yyyy, ISO o fecha larga en español).
+    /// </summary>
+    internal static DateOnly? ParseBcvEffectiveDate(string? pageText)
+    {
+        if (string.IsNullOrWhiteSpace(pageText))
+        {
+            return null;
+        }
+
+        var normalized = Regex.Replace(pageText, @"\s+", " ");
+        var match = Regex.Match(normalized, @"Fecha\s+Valor\s*:?\s*(.{0,60})", RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var candidate = match.Groups[1].Value;
+        var numeric = Regex.Match(candidate, @"\d{1,4}[/-]\d{1,2}[/-]\d{1,4}");
+        if (numeric.Success)
+        {
+            var formats = new[] { "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy", "yyyy-MM-dd", "yyyy-M-d" };
+            if (DateOnly.TryParseExact(numeric.Value, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        var longDate = Regex.Match(candidate, @"(\d{1,2})\s+de\s+([a-záéíóúñ]+)\s+de\s+(\d{4})", RegexOptions.IgnoreCase);
+        if (longDate.Success && TryGetSpanishMonth(longDate.Groups[2].Value, out int month))
+        {
+            int day = int.Parse(longDate.Groups[1].Value, CultureInfo.InvariantCulture);
+            int year = int.Parse(longDate.Groups[3].Value, CultureInfo.InvariantCulture);
+            if (day is >= 1 and <= 31 && year is >= 1900 and <= 2200)
+            {
+                try
+                {
+                    return new DateOnly(year, month, day);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return null;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryGetSpanishMonth(string value, out int month)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "enero": month = 1; return true;
+            case "febrero": month = 2; return true;
+            case "marzo": month = 3; return true;
+            case "abril": month = 4; return true;
+            case "mayo": month = 5; return true;
+            case "junio": month = 6; return true;
+            case "julio": month = 7; return true;
+            case "agosto": month = 8; return true;
+            case "septiembre": month = 9; return true;
+            case "octubre": month = 10; return true;
+            case "noviembre": month = 11; return true;
+            case "diciembre": month = 12; return true;
+            default: month = 0; return false;
+        }
+    }
+
+    private async Task<BcvOfficialUsdQuote?> TryGetDolarApiOfficialRateAsync(CancellationToken cancellationToken)
     {
         var today = GetTodayVenezuelaDate();
         var isWeekend = today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
@@ -135,7 +288,7 @@ public class BcvScraperService
         {
             if (currentRate != null)
             {
-                return currentRate.Rate;
+                return currentRate;
             }
 
             return await TryGetDolarApiHistoricalLatestAsync(today, cancellationToken);
@@ -143,19 +296,19 @@ public class BcvScraperService
 
         // On weekends DolarApi's current official quote is usually the previous Friday rate.
         // Prefer the next official date already published in the official history (Monday or later).
-        if (currentRate?.Date is DateOnly currentDate && currentDate > today)
+        if (currentRate?.EffectiveDate is DateOnly currentDate && currentDate > today)
         {
             _logger.LogInformation(
                 "Weekend detected: DolarApi current official already has the next official rate {Rate} for {Date}.",
                 currentRate.Rate,
                 currentDate);
-            return currentRate.Rate;
+            return currentRate;
         }
 
         var nextRate = await TryGetDolarApiHistoricalNextAsync(today, cancellationToken);
         if (nextRate != null)
         {
-            return nextRate.Rate;
+            return nextRate;
         }
 
         _logger.LogWarning(
@@ -164,7 +317,7 @@ public class BcvScraperService
         return null;
     }
 
-    private async Task<DolarApiOfficialRate?> TryGetDolarApiCurrentOfficialAsync(CancellationToken cancellationToken)
+    private async Task<BcvOfficialUsdQuote?> TryGetDolarApiCurrentOfficialAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -186,7 +339,7 @@ public class BcvScraperService
 
                 var date = TryGetDate(item, "fechaActualizacion");
                 _logger.LogInformation("DolarApi current official rate: Raw={Rate}, Date={Date}.", rate, date);
-                return new DolarApiOfficialRate(rate, date);
+                return new BcvOfficialUsdQuote(rate, date, "DolarApi current official");
             }
 
             _logger.LogWarning("DolarApi current endpoint did not return a valid official USD rate.");
@@ -203,7 +356,7 @@ public class BcvScraperService
         }
     }
 
-    private async Task<decimal?> TryGetDolarApiHistoricalLatestAsync(DateOnly today, CancellationToken cancellationToken)
+    private async Task<BcvOfficialUsdQuote?> TryGetDolarApiHistoricalLatestAsync(DateOnly today, CancellationToken cancellationToken)
     {
         var history = await TryGetDolarApiOfficialHistoryAsync(cancellationToken);
         if (history == null || history.Count == 0)
@@ -212,8 +365,8 @@ public class BcvScraperService
         }
 
         var latest = history
-            .Where(entry => entry.Date <= today)
-            .OrderByDescending(entry => entry.Date)
+            .Where(entry => entry.EffectiveDate <= today)
+            .OrderByDescending(entry => entry.EffectiveDate)
             .FirstOrDefault();
 
         if (latest == null)
@@ -222,11 +375,11 @@ public class BcvScraperService
             return null;
         }
 
-        _logger.LogInformation("DolarApi historical official rate: Raw={Rate}, Date={Date}.", latest.Rate, latest.Date);
-        return latest.Rate;
+        _logger.LogInformation("DolarApi historical official rate: Raw={Rate}, Date={Date}.", latest.Rate, latest.EffectiveDate);
+        return latest;
     }
 
-    private async Task<DolarApiOfficialRate?> TryGetDolarApiHistoricalNextAsync(DateOnly today, CancellationToken cancellationToken)
+    private async Task<BcvOfficialUsdQuote?> TryGetDolarApiHistoricalNextAsync(DateOnly today, CancellationToken cancellationToken)
     {
         var history = await TryGetDolarApiOfficialHistoryAsync(cancellationToken);
         if (history == null || history.Count == 0)
@@ -235,8 +388,8 @@ public class BcvScraperService
         }
 
         var next = history
-            .Where(entry => entry.Date > today)
-            .OrderBy(entry => entry.Date)
+            .Where(entry => entry.EffectiveDate > today)
+            .OrderBy(entry => entry.EffectiveDate)
             .FirstOrDefault();
 
         if (next == null)
@@ -244,16 +397,16 @@ public class BcvScraperService
             return null;
         }
 
-        _logger.LogInformation("DolarApi historical next official rate: Raw={Rate}, Date={Date}.", next.Rate, next.Date);
+        _logger.LogInformation("DolarApi historical next official rate: Raw={Rate}, Date={Date}.", next.Rate, next.EffectiveDate);
         return next;
     }
 
-    private async Task<List<DolarApiOfficialRate>?> TryGetDolarApiOfficialHistoryAsync(CancellationToken cancellationToken)
+    private async Task<List<BcvOfficialUsdQuote>?> TryGetDolarApiOfficialHistoryAsync(CancellationToken cancellationToken)
     {
         try
         {
             using var document = await GetJsonDocumentAsync(DolarApiOfficialHistoryUrl, "DolarApi official history", cancellationToken);
-            var history = new List<DolarApiOfficialRate>();
+            var history = new List<BcvOfficialUsdQuote>();
 
             foreach (var item in document.RootElement.EnumerateArray())
             {
@@ -268,7 +421,7 @@ public class BcvScraperService
                     continue;
                 }
 
-                history.Add(new DolarApiOfficialRate(rate, date));
+                history.Add(new BcvOfficialUsdQuote(rate, date, "DolarApi official history"));
             }
 
             if (history.Count == 0)
@@ -358,6 +511,4 @@ public class BcvScraperService
     }
 
     private static bool IsValidRate(decimal rate) => rate > 0 && rate < 1_000_000m;
-
-    private sealed record DolarApiOfficialRate(decimal Rate, DateOnly? Date);
 }

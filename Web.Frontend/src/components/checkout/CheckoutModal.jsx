@@ -1,13 +1,14 @@
 import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
 
 import { bsToUsd } from '../../utils/money.js';
-import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { isUncertainRequestError } from '../../services/api';
 import Modal from '../ui/Modal';
 import ConfirmModal from '../ui/ConfirmModal';
 import PaymentForm from './PaymentForm';
 import PaymentList from './PaymentList';
 import { getActivePaymentMethods } from '../../services/paymentApi';
-import { completeSale, updateSaleCustomer, getCheckoutPreview } from '../../services/salesApi';
+import { completeSale, updateSaleCustomer, getCheckoutPreview, getSale } from '../../services/salesApi';
 import {
   completeCreditSale,
   extractCreditOverLimitContext,
@@ -31,7 +32,11 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { useExchangeReturn } from '../../context/ExchangeReturnContext';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
 import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
-import { RETURN_RESOLUTION_TYPES } from '../../services/salesReturnApi';
+import {
+  RETURN_RESOLUTION_TYPES,
+  findReturnConfirmedAfterAttempt,
+  getReturnsForSale,
+} from '../../services/salesReturnApi';
 
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
@@ -40,6 +45,17 @@ import './CheckoutModal.css';
 import '../credit/credit.css';
 import '../credit/credit-advances.css';
 import '../returns/salesReturns.css';
+
+export function buildCheckoutAttemptSignature({ kind, saleId, exchangeRate, payments, roundingAdjustment = 0, isPendingPickup = false }) {
+  return JSON.stringify({
+    kind,
+    saleId: saleId ?? null,
+    exchangeRate: Number(exchangeRate) || 0,
+    roundingAdjustment: Number(roundingAdjustment) || 0,
+    isPendingPickup: Boolean(isPendingPickup),
+    payments: payments || [],
+  });
+}
 
 export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, overrideSale }) {
   const previousPayments = overrideSale
@@ -372,9 +388,11 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const [creditUsdText, setCreditUsdText] = useState('');
   const [creditLocalText, setCreditLocalText] = useState('');
   const checkoutKeyHolderRef = useRef(null);
+  const checkoutSaleIdRef = useRef(null);
+  const submitLockRef = useRef(false);
   const customerSelectorRef = useRef(null);
   if (!checkoutKeyHolderRef.current) {
-    checkoutKeyHolderRef.current = createCheckoutKeyHolder();
+    checkoutKeyHolderRef.current = createIdempotentAttemptHolder();
   }
 
   const handleRequestClose = useCallback(() => {
@@ -401,6 +419,21 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // Determinar la venta a procesar (priorizando actualización local en la sesión de cobro)
   const activeSale = selectedSaleCustomer || overrideSale || currentSale;
+
+  // 13A.4 / S14: la clave no sobrevive al cierre del modal ni al cambio de venta.
+  useEffect(() => {
+    if (!isOpen) {
+      checkoutKeyHolderRef.current.reset();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    const saleId = activeSale?.id ?? null;
+    if (checkoutSaleIdRef.current !== saleId) {
+      checkoutSaleIdRef.current = saleId;
+      checkoutKeyHolderRef.current.reset();
+    }
+  }, [activeSale?.id]);
   const pendingExchange = !overrideSale ? (exchangeCtx?.pendingExchange ?? null) : null;
   const isExchangeMode = Boolean(pendingExchange);
   
@@ -784,19 +817,21 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setError(null);
 
     const saleId = activeSale.id;
+    const rawPayments = buildRawPayments();
+    const attemptSignature = buildCheckoutAttemptSignature({
+      kind: 'complete-credit',
+      saleId,
+      exchangeRate: rateToUse,
+      payments: rawPayments,
+    });
+    const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
     const financed = {
       financedUSD: creditView.financedUSD,
       financedBsS: creditView.financedBsS,
       dueDate: creditView.dueDate,
     };
 
-    try {
-      const invoiceNumber = await completeCreditSale(saleId, {
-        exchangeRate: rateToUse,
-        payments: buildRawPayments(),
-        cashierId: user?.id,
-      });
-
+    const completeCreditSuccess = async (invoiceNumber) => {
       checkoutKeyHolderRef.current.reset();
 
       // Limpiar carrito e iniciar nueva venta (mismo contrato del cierre de contado).
@@ -816,14 +851,40 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         paidNowBsS: paidBsS,
         ...financed,
       });
+    };
+
+    try {
+      const invoiceNumber = await completeCreditSale(saleId, {
+        exchangeRate: rateToUse,
+        payments: rawPayments,
+        cashierId: user?.id,
+        idempotencyKey,
+      });
+
+      await completeCreditSuccess(invoiceNumber);
     } catch (err) {
       console.error('[CheckoutModal] Error al registrar la venta a crédito:', err);
       if (isCreditOverLimitError(err)) {
+        // La clave fingerprinted queda pendiente en el holder: el reintento autorizado tras el
+        // 403 CreditOverLimit reutiliza exactamente el mismo intento (evita AlreadyConsumed).
         const context = extractCreditOverLimitContext(err);
         setError(creditOverLimitMessage({
           financedUSD: context?.financedUSD ?? creditView.financedUSD,
           availableCreditUSD: context?.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
         }));
+      } else if (isUncertainRequestError(err)) {
+        // 13A.5 / S15: timeout o 422 con resultado incierto: reconciliar contra el servidor antes
+        // de mostrar error. Si la venta ya se confirmó, se completa el flujo de éxito.
+        try {
+          const fresh = await getSale(saleId);
+          if (fresh && String(fresh.status).toLowerCase() === 'completed') {
+            await completeCreditSuccess(fresh.invoiceNumber);
+            return;
+          }
+        } catch (reconcileErr) {
+          console.warn('[CheckoutModal] No se pudo reconciliar la venta a crédito:', reconcileErr);
+        }
+        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
       } else {
         setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
       }
@@ -841,7 +902,6 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setIsProcessing(true);
     setError(null);
     try {
-      const idempotencyKey = checkoutKeyHolderRef.current.getOrCreateKey();
       const reassignCustomerId = (!isDefaultCust && activeSale?.customerId)
         ? activeSale.customerId
         : (pendingExchange.reassignCustomerId ?? null);
@@ -865,6 +925,19 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         })),
       };
 
+      const attemptSignature = JSON.stringify({
+        kind: 'sales-return-exchange',
+        saleId: pendingExchange.originalSaleId,
+        resolutionType: RETURN_RESOLUTION_TYPES.MerchandiseExchange,
+        reasonCategory: Number(pendingExchange.reasonCategory ?? 1),
+        notes: pendingExchange.notes ?? null,
+        reassignCustomerId,
+        items: pendingExchange.returnItems || [],
+        exchangeOrder,
+      });
+      const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
+      const attemptStartedAt = Date.now();
+
       const outcome = await executeSalesReturnWithAuthorization({
         saleId: pendingExchange.originalSaleId,
         payload: {
@@ -883,10 +956,31 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         },
         customerName: activeSale?.customerName || pendingExchange.customerName,
         fallbackTotalBsS: pendingExchange.totalReturnedBsS ?? pendingExchange.availableCreditBsS ?? 0,
-        requestAuthorizationAndWait: authCtx?.requestAuthorizationAndWait,
+        startWait: authCtx?.startWait,
       });
 
       if (!outcome.ok) {
+        // 13A.5 / S15: si el cambio quedó incierto (timeout/422), reconciliar contra las
+        // devoluciones ya registradas antes de empujar al cajero a repetirlo.
+        if (isUncertainRequestError(outcome.error)) {
+          try {
+            const returns = await getReturnsForSale(pendingExchange.originalSaleId);
+            const confirmed = findReturnConfirmedAfterAttempt(returns, attemptStartedAt);
+            if (confirmed) {
+              checkoutKeyHolderRef.current.reset();
+              const cartResetOk = await resetCart();
+              if (onSuccess) {
+                onSuccess({
+                  exchangeReturn: confirmed,
+                  invoiceNumber: confirmed.exchangeInvoiceNumber || confirmed.returnNumber,
+                }, cartResetOk);
+              }
+              return;
+            }
+          } catch (reconcileErr) {
+            console.warn('[CheckoutModal] No se pudo reconciliar el cambio por mercancía:', reconcileErr);
+          }
+        }
         setError(outcome.message || 'No se pudo completar el cambio por mercancía.');
         return;
       }
@@ -914,74 +1008,118 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const handleFinalizeSale = async () => {
-    if (isExchangeMode) {
-      await handleFinalizeExchange();
-      return;
-    }
-    if (effectiveCreditMode) {
-      await handleFinalizeCreditSale();
-      return;
-    }
-
-    // Si el preview ya confirmó el 100% del pedido, la venta se cierra por el camino de contado
-    // aunque el segmented control todavía marque Crédito en este render.
-    if (isCreditMode) {
-      setPaymentMode('cash');
-    }
-
-    if (!activeSale?.id || !canFinalize || !hasValidPayments) {
-      setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
-      return;
-    }
-
-    // Validación de Cliente para Mercancía en Custodia (Pendiente por Retirar)
-    if (isPendingPickup && isDefaultCust) {
-      setError('Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Asigne un cliente a la venta antes de continuar.');
-      return;
-    }
-
-    setIsProcessing(true);
-    setError(null);
-
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     try {
+      if (isExchangeMode) {
+        await handleFinalizeExchange();
+        return;
+      }
+      if (effectiveCreditMode) {
+        await handleFinalizeCreditSale();
+        return;
+      }
+
+      // Si el preview ya confirmó el 100% del pedido, la venta se cierra por el camino de contado
+      // aunque el segmented control todavía marque Crédito en este render.
+      if (isCreditMode) {
+        setPaymentMode('cash');
+      }
+
+      if (!activeSale?.id || !canFinalize || !hasValidPayments) {
+        setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
+        return;
+      }
+
+      // Validación de Cliente para Mercancía en Custodia (Pendiente por Retirar)
+      if (isPendingPickup && isDefaultCust) {
+        setError('Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Asigne un cliente a la venta antes de continuar.');
+        return;
+      }
+
+      setIsProcessing(true);
+      setError(null);
+
       const rawPayments = buildRawPayments();
+      const attemptSignature = buildCheckoutAttemptSignature({
+        kind: 'complete-sale',
+        saleId: activeSale.id,
+        exchangeRate: rateToUse,
+        roundingAdjustment,
+        isPendingPickup: effectiveIsPendingPickup,
+        payments: rawPayments,
+      });
+      const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
 
-      if (onCompleteSale) {
-        await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, checkoutKeyHolderRef.current.getOrCreateKey(), isFullLiquidation);
-        checkoutKeyHolderRef.current.reset();
-      } else {
-        const invoiceNumber = await completeSale(
-          activeSale.id,
-          rateToUse,
-          rawPayments,
-          roundingAdjustment,
-          user?.id,
-          effectiveIsPendingPickup,
-          checkoutKeyHolderRef.current.getOrCreateKey()
-        );
+      try {
+        if (onCompleteSale) {
+          await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, idempotencyKey, isFullLiquidation);
+          checkoutKeyHolderRef.current.reset();
+        } else {
+          const invoiceNumber = await completeSale(
+            activeSale.id,
+            rateToUse,
+            rawPayments,
+            roundingAdjustment,
+            user?.id,
+            effectiveIsPendingPickup,
+            idempotencyKey
+          );
 
-        checkoutKeyHolderRef.current.reset();
+          checkoutKeyHolderRef.current.reset();
 
-        // Limpiar carrito e iniciar nueva venta (solo en venta normal del POS)
-        let cartResetOk = true;
-        if (!overrideSale) {
-          // 8.5-WEB5: se honra el booleano de resetCart(); si la nueva venta no pudo iniciarse,
-          // se notifica al caller para que no anuncie éxito con un currentSale obsoleto.
-          cartResetOk = await resetCart();
-          if (!cartResetOk) {
-            console.warn('[CheckoutModal] Venta liquidada, pero el carrito no pudo iniciar una nueva venta.');
+          // Limpiar carrito e iniciar nueva venta (solo en venta normal del POS)
+          let cartResetOk = true;
+          if (!overrideSale) {
+            // 8.5-WEB5: se honra el booleano de resetCart(); si la nueva venta no pudo iniciarse,
+            // se notifica al caller para que no anuncie éxito con un currentSale obsoleto.
+            cartResetOk = await resetCart();
+            if (!cartResetOk) {
+              console.warn('[CheckoutModal] Venta liquidada, pero el carrito no pudo iniciar una nueva venta.');
+            }
+          }
+
+          if (onSuccess) {
+            onSuccess(invoiceNumber, cartResetOk);
           }
         }
-
-        if (onSuccess) {
-          onSuccess(invoiceNumber, cartResetOk);
+      } catch (err) {
+        console.error('[CheckoutModal] Error al completar venta:', err);
+        if (isUncertainRequestError(err)) {
+          // 13A.5 / S15: reconciliación post-timeout / 422 contra el estado real del servidor.
+          try {
+            const fresh = await getSale(activeSale.id);
+            if (fresh && String(fresh.status).toLowerCase() === 'completed') {
+              if (onCompleteSale) {
+                // El replay con la MISMA clave devuelve el mismo resultado y permite al caller
+                // mostrar su pantalla de éxito (pedido liquidado / abono registrado).
+                try {
+                  await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, idempotencyKey, isFullLiquidation);
+                  checkoutKeyHolderRef.current.reset();
+                  return;
+                } catch (replayErr) {
+                  console.warn('[CheckoutModal] La venta está confirmada; el replay del caller falló:', replayErr);
+                }
+              }
+              checkoutKeyHolderRef.current.reset();
+              if (!onCompleteSale && !overrideSale) {
+                await resetCart();
+              }
+              if (onSuccess) {
+                onSuccess(fresh.invoiceNumber, true);
+              }
+              return;
+            }
+          } catch (reconcileErr) {
+            console.warn('[CheckoutModal] No se pudo reconciliar la venta:', reconcileErr);
+          }
         }
+        setError(err.message || 'Ocurrió un error al procesar la transacción.');
+      } finally {
+        setIsProcessing(false);
       }
-    } catch (err) {
-      console.error('[CheckoutModal] Error al completar venta:', err);
-      setError(err.message || 'Ocurrió un error al procesar la transacción.');
     } finally {
-      setIsProcessing(false);
+      submitLockRef.current = false;
     }
   };
 

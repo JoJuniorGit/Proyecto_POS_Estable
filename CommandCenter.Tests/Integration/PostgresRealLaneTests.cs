@@ -107,35 +107,35 @@ public class PostgresRealLaneTests
         Assert.Equal(1, await verifyContext.ReceivablePayments.CountAsync(payment => payment.CustomerId == customerId));
     }
 
-    // ---------------------------------------------------------------- advisory lock clase 4 (mora)
+    // ---------------------------------------------------------------- advisory lock clase 9 (mora)
 
     [Fact]
-    public async Task EvaluateOverdueAndMoraAsync_Class4Lock_BlocksGlobalSweepUntilReleased()
+    public async Task EvaluateOverdueAndMoraAsync_Class9Lock_SkipsConcurrentSweepUntilReleased()
     {
         await using var database = await IsolatedPostgresDatabase.CreateAsync(seedStandardSalesData: true);
         (int customerId, int receivableId) = await SeedOverdueCreditScenarioAsync(database);
 
-        // Clase 4 con clave fija (4, 0): el barrido global se serializa contra sí mismo.
+        // Lote 12 (S6): clase 9 dedicada al barrido global (la clase 4 pertenece a devoluciones).
+        // Mientras otra sesión la retiene, el barrido no bloquea ni materializa: omite el ciclo.
         await using var gate = new NpgsqlConnection(database.ConnectionString);
         await gate.OpenAsync();
         await using var gateTransaction = await gate.BeginTransactionAsync();
-        await using (var gateCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(4, 0)", gate, gateTransaction))
+        await using (var gateCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(9, 0)", gate, gateTransaction))
         {
             await gateCommand.ExecuteScalarAsync();
         }
 
-        var sweep = Task.Run(async () =>
+        await using (var skippedContext = database.CreateSalesDbContext())
         {
-            await using var context = database.CreateSalesDbContext();
-            return await new CreditService(context).EvaluateOverdueAndMoraAsync();
-        });
-
-        bool blockedOnClass4 = await WaitForUngrantedAdvisoryLockAsync(database.ConnectionString, lockClass: 4, lockKey: 0, TimeSpan.FromSeconds(20));
-        Assert.True(blockedOnClass4, "El barrido de mora debe quedar esperando el advisory lock global (clase 4, clave 0) mientras otra sesión lo retiene.");
+            var skipped = await new CreditService(skippedContext).EvaluateOverdueAndMoraAsync();
+            Assert.Equal(0, skipped.OverdueMaterializedCount);
+            Assert.Equal(0, skipped.SuspendedCount);
+        }
 
         await gateTransaction.RollbackAsync();
 
-        var result = await sweep.WaitAsync(TimeSpan.FromSeconds(60));
+        await using var sweepContext = database.CreateSalesDbContext();
+        var result = await new CreditService(sweepContext).EvaluateOverdueAndMoraAsync();
         Assert.Equal(1, result.OverdueMaterializedCount);
         Assert.Equal(1, result.SuspendedCount);
 

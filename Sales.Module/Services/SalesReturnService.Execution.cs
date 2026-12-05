@@ -25,7 +25,10 @@ public partial class SalesReturnService
         ClaimExecutionContext? claimContext = null,
         bool isPriceOverrideAuthorized = false,
         CancellationToken cancellationToken = default,
-        int? effectiveResolution = null)
+        int? effectiveResolution = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!Enum.IsDefined(request.ReasonCategory))
@@ -166,10 +169,41 @@ public partial class SalesReturnService
                         }
                     }
 
+                    // Lote 11 (S1): el replay ya se descarto bajo el lock; recien ahora se reclama
+                    // el token dentro de la transaccion. Un fallo revierte sin quemar la aprobacion.
+                    if (consumeAuthorization is not null)
+                    {
+                        var consumed = await consumeAuthorization(cancellationToken);
+                        if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                        {
+                            throw new AuthorizationConsumeFailedException(consumed.Outcome, consumed.Message);
+                        }
+
+                        if (consumed.AuthorizedByUserId.HasValue)
+                        {
+                            authorizedByUserId = consumed.AuthorizedByUserId.Value;
+                        }
+                    }
+
                     await _context.Database.ExecuteSqlRawAsync(
                         "SELECT 1 FROM \"Sales\" WHERE \"Id\" = {0} FOR UPDATE",
                         new object[] { saleId },
                         cancellationToken);
+                }
+                else if (consumeAuthorization is not null)
+                {
+                    // Lote 11 (S1): en proveedores de test (SQLite) no hay advisory locks; el
+                    // replay ya se resolvio y el token se reclama antes de cualquier mutacion.
+                    var consumed = await consumeAuthorization(cancellationToken);
+                    if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                    {
+                        throw new AuthorizationConsumeFailedException(consumed.Outcome, consumed.Message);
+                    }
+
+                    if (consumed.AuthorizedByUserId.HasValue)
+                    {
+                        authorizedByUserId = consumed.AuthorizedByUserId.Value;
+                    }
                 }
 
                 var sale = await _context.Sales
@@ -568,19 +602,34 @@ public partial class SalesReturnService
 
                 await _context.SaveChangesAsync(cancellationToken);
 
-                if (transaction != null)
-                {
-                    await transaction.CommitAsync(cancellationToken);
-                    await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                }
-
                 await _context.Entry(salesReturn).Reference(r => r.CreatedByUser).LoadAsync(cancellationToken);
                 if (salesReturn.AuthorizedByUserId.HasValue)
                 {
                     await _context.Entry(salesReturn).Reference(r => r.AuthorizedByUser).LoadAsync(cancellationToken);
                 }
 
-                return BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false);
+                var resultDto = BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false);
+
+                // Lote 11 (S1): el registro de idempotencia entra en la misma transaccion que la
+                // devolucion/kardex; el rollback de cualquier validacion no deja un exito parcial.
+                if (!string.IsNullOrWhiteSpace(idempotencyKey))
+                {
+                    _context.AddIdempotentRequestRecord(
+                        idempotencyKey,
+                        idempotencyPayloadHash,
+                        requestPath ?? $"/api/sales-returns/sales/{saleId}",
+                        System.Text.Json.JsonSerializer.Serialize(resultDto),
+                        actorUserId);
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                }
+
+                return resultDto;
             }
             catch
             {

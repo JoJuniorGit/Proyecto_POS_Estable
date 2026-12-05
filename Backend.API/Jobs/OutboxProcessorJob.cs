@@ -159,7 +159,7 @@ return totalPurged;
             var dbContext = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             var hubContext = scope.ServiceProvider.GetService<IHubContext<ExchangeRateHub>>();
 
-            List<OutboxMessage>? messages = null;
+            List<OutboxMessage> messages = new();
 
             if (dbContext.Database.IsNpgsql())
             {
@@ -175,29 +175,56 @@ return totalPurged;
 
                     await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-                    // 8.16-H07: además de Pendientes elegibles, se reclaman mensajes Dispatching con
-                    // claim stale (> StaleDispatchThreshold) para cubrir crashes entre commit y estado final.
+                    // Lote 12 (S8): consultas separadas por estado para que cada una use su índice
+                    // parcial. Un claim Dispatching vencido consume un intento (RetryCount) y se
+                    // envía a DeadLetter al máximo para cortar poison pills.
+                    var now = DateTime.UtcNow;
+                    var staleBefore = now - StaleDispatchThreshold;
+
                     var pending = await dbContext.OutboxMessages
-                        .FromSqlRaw("SELECT * FROM \"OutboxMessages\" WHERE ((\"Status\" = 'Pending' AND \"NextRetryUtc\" <= NOW()) OR (\"Status\" = 'Dispatching' AND \"DispatchedAtUtc\" < NOW() - MAKE_INTERVAL(secs => {0}))) ORDER BY \"CreatedAtUtc\" LIMIT 20 FOR UPDATE SKIP LOCKED",
-                            new object[] { StaleDispatchThreshold.TotalSeconds })
+                        .FromSqlRaw("SELECT * FROM \"OutboxMessages\" WHERE \"Status\" = 'Pending' AND \"NextRetryUtc\" <= {0} ORDER BY \"CreatedAtUtc\" LIMIT 20 FOR UPDATE SKIP LOCKED",
+                            now)
                         .ToListAsync(cancellationToken);
 
-                    if (!pending.Any())
+                    var stale = await dbContext.OutboxMessages
+                        .FromSqlRaw("SELECT * FROM \"OutboxMessages\" WHERE \"Status\" = 'Dispatching' AND (\"DispatchedAtUtc\" IS NULL OR \"DispatchedAtUtc\" < {0}) ORDER BY \"CreatedAtUtc\" LIMIT 20 FOR UPDATE SKIP LOCKED",
+                            staleBefore)
+                        .ToListAsync(cancellationToken);
+
+                    if (pending.Count == 0 && stale.Count == 0)
                     {
                         await tx.RollbackAsync(cancellationToken);
                         return;
                     }
 
-                    // 8.16-H07: transición Pending->Dispatching DENTRO de la misma tx del SELECT FOR
-                    // UPDATE. El commit subsiguiente libera el lock, pero otro worker ya NO re-selecciona
-                    // estos Ids (no cumplen Status='Pending'), cerrando la ventana de doble dispatch.
-                    var claimedAtUtc = DateTime.UtcNow;
+                    var claimedAtUtc = now;
                     foreach (var message in pending)
                     {
                         message.Status = "Dispatching";
                         message.DispatchedAtUtc = claimedAtUtc;
                         message.ErrorMessage = null;
                     }
+
+                    foreach (var message in stale)
+                    {
+                        message.RetryCount++;
+                        message.ErrorMessage = "Reclamo Dispatching vencido (>90s); intento consumido.";
+                        if (message.RetryCount >= 5)
+                        {
+                            message.Status = "DeadLetter";
+                            message.ErrorMessage = "Falló tras 5 intentos (claim Dispatching vencido).";
+                            _logger.LogCritical(
+                                "[OutboxProcessor] CRÍTICO: Mensaje {MessageId} ({EventType}) movido a DeadLetter tras 5 intentos (claim vencido).",
+                                message.Id,
+                                message.EventType);
+                        }
+                        else
+                        {
+                            message.Status = "Dispatching";
+                            message.DispatchedAtUtc = claimedAtUtc;
+                        }
+                    }
+
                     await dbContext.SaveChangesAsync(cancellationToken);
 
                     // 8.9-M8: el despacho SignalR (llamada de red a todos los clientes) se ejecuta
@@ -206,7 +233,9 @@ return totalPurged;
                     // sobre OutboxMessages.
                     await tx.CommitAsync(cancellationToken);
 
-                    messages = pending;
+                    messages = pending
+                        .Concat(stale.Where(m => m.Status != "DeadLetter"))
+                        .ToList();
                 });
             }
             else
@@ -214,29 +243,55 @@ return totalPurged;
                 // InMemory (unit tests): no hay locking; se replica la semántica del claim con un
                 // filtro de staleness equivalente para poder probar la ventana de doble dispatch.
                 var now = DateTime.UtcNow;
-                var staleThreshold = now - StaleDispatchThreshold;
-                messages = await dbContext.OutboxMessages
-                    .Where(m =>
-                        (m.Status == OutboxMessage.PendingStatus && m.NextRetryUtc <= now)
-                        || (m.Status == "Dispatching" && m.DispatchedAtUtc.HasValue && m.DispatchedAtUtc.Value < staleThreshold))
+                var staleBefore = now - StaleDispatchThreshold;
+
+                var pending = await dbContext.OutboxMessages
+                    .Where(m => m.Status == OutboxMessage.PendingStatus && m.NextRetryUtc <= now)
                     .OrderBy(m => m.CreatedAtUtc)
                     .Take(20)
                     .ToListAsync(cancellationToken);
 
-                if (messages.Count > 0)
+                var stale = await dbContext.OutboxMessages
+                    .Where(m => m.Status == "Dispatching" && (!m.DispatchedAtUtc.HasValue || m.DispatchedAtUtc.Value < staleBefore))
+                    .OrderBy(m => m.CreatedAtUtc)
+                    .Take(20)
+                    .ToListAsync(cancellationToken);
+
+                var claimedAtUtc = now;
+                foreach (var message in pending)
                 {
-                    var claimedAtUtc = DateTime.UtcNow;
-                    foreach (var message in messages)
+                    message.Status = "Dispatching";
+                    message.DispatchedAtUtc = claimedAtUtc;
+                    message.ErrorMessage = null;
+                }
+
+                foreach (var message in stale)
+                {
+                    message.RetryCount++;
+                    message.ErrorMessage = "Reclamo Dispatching vencido (>90s); intento consumido.";
+                    if (message.RetryCount >= 5)
+                    {
+                        message.Status = "DeadLetter";
+                        message.ErrorMessage = "Falló tras 5 intentos (claim Dispatching vencido).";
+                    }
+                    else
                     {
                         message.Status = "Dispatching";
                         message.DispatchedAtUtc = claimedAtUtc;
-                        message.ErrorMessage = null;
                     }
+                }
+
+                if (pending.Count > 0 || stale.Count > 0)
+                {
                     await dbContext.SaveChangesAsync(cancellationToken);
                 }
+
+                messages = pending
+                    .Concat(stale.Where(m => m.Status != "DeadLetter"))
+                    .ToList();
             }
 
-            if (messages == null || messages.Count == 0) return;
+            if (messages.Count == 0) return;
 
             foreach (var message in messages)
             {
@@ -284,27 +339,36 @@ return totalPurged;
 
     private async Task DispatchMessageAsync(OutboxMessage message, IHubContext<ExchangeRateHub>? hubContext, CancellationToken cancellationToken)
     {
+        if (hubContext == null)
+        {
+            // Lote 12 (S8): sin hub no hay entrega posible; el mensaje debe reintentarse y
+            // terminar en DeadLetter, nunca marcarse Processed.
+            throw new InvalidOperationException("[OutboxProcessor] IHubContext<ExchangeRateHub> no disponible para despachar el mensaje.");
+        }
+
         switch (message.EventType)
         {
             case "SaleCompleted":
                 using (var doc = JsonDocument.Parse(message.Payload))
                 {
-                    if (hubContext != null)
+                    if (doc.RootElement.TryGetProperty("SaleId", out var saleIdProp))
                     {
-                        if (doc.RootElement.TryGetProperty("SaleId", out var saleIdProp))
-                        {
-                            int saleId = saleIdProp.GetInt32();
-                            await hubContext.Clients.All.SendAsync("ReceiveSaleCompleted", saleId, cancellationToken);
-                        }
-
-                        await hubContext.Clients.All.SendAsync("OnHoldSalesUpdated", cancellationToken);
+                        int saleId = saleIdProp.GetInt32();
+                        // Lote 11 (S3): Driver no opera ventas; el evento de venta completada
+                        // viaja solo al grupo no-Driver del hub de tasa.
+                        await hubContext.Clients.Group(ExchangeRateHub.NonDriverGroup)
+                            .SendAsync("ReceiveSaleCompleted", saleId, cancellationToken);
                     }
+
+                    await hubContext.Clients.Group(ExchangeRateHub.NonDriverGroup)
+                        .SendAsync("OnHoldSalesUpdated", cancellationToken);
                 }
                 break;
 
             default:
-                _logger.LogInformation("[OutboxProcessor] EventType desconocido '{EventType}' para mensaje {MessageId}. Marcando como procesado.", message.EventType, message.Id);
-                break;
+                // Lote 12 (S8): un EventType desconocido es un fallo de despacho (retry ->
+                // DeadLetter), no un éxito silencioso.
+                throw new NotSupportedException($"EventType desconocido '{message.EventType}' para el mensaje {message.Id}.");
         }
     }
 }

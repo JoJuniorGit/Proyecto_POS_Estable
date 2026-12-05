@@ -17,7 +17,11 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 {
     private readonly ISalesService _salesService;
     private readonly SaleDto _sale;
-    private string? _currentIdempotencyKey;
+    private readonly IdempotentAttemptKey _attemptKey = new();
+    private string? _attemptSignature;
+    private CreateSalesReturnRequest? _lastExchangeRequest;
+    private decimal _batchPaidBefore;
+    private decimal _batchUsd;
 
     // 8.156 (CLEAN-05): preview canónico del servidor (fuente de verdad del gate de cobro).
     private CheckoutPreviewClientDto? _preview;
@@ -244,11 +248,15 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
+        _attemptKey.Reset();
+        _attemptSignature = null;
     }
 
     [RelayCommand]
     private void CancelCheckout()
     {
+        _attemptKey.Reset();
+        _attemptSignature = null;
         _cts?.Cancel();
     }
 
@@ -594,7 +602,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
         SelectedMethod = null;
         SetAmountToRemainingBalance();
-        _currentIdempotencyKey = System.Guid.NewGuid().ToString();
         WeakReferenceMessenger.Default.Register(this);
 
         // Paridad con el web: el modal abre con la primera validación canónica ya disparada.
@@ -934,7 +941,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
             if (IsCreditMode)
             {
-                await FinalizeCreditSaleAsync(targetSale, rawPayments);
+                string creditKey = GetAttemptKey(targetSale, rawPayments);
+                await FinalizeCreditSaleAsync(targetSale, rawPayments, creditKey);
                 return;
             }
 
@@ -944,52 +952,68 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 // servidor; ya no hay umbral local sobre la deuda.
                 if (IsFullLiquidation)
                 {
+                    string fullKey = GetAttemptKey(targetSale, rawPayments);
                     targetSale.RoundingAdjustment = RoundingAdjustment;
                     int realId = await _salesService.CompleteSaleAsync(
                         targetSale.Id, CurrentExchangeRate, rawPayments,
                         RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                        _currentIdempotencyKey, _cts.Token);
+                        fullKey, _cts.Token);
 
-                    _currentIdempotencyKey = null;
-                    WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-                    _dialogService?.CloseCurrentModal(realId);
+                    CompleteCheckoutSuccess(realId);
                 }
                 else
                 {
-                    foreach (var p in rawPayments)
-                    {
-                        await _salesService.AddPaymentToHoldSaleAsync(targetSale.Id, new AddPaymentRequestDto
-                        {
-                            PaymentMethodId = p.PaymentMethodId,
-                            CustomerCreditCurrency = p.CustomerCreditCurrency,
-                            AmountBsS = p.AmountBsS,
-                            AmountUSD = p.Amount,
-                            ExchangeRate = CurrentExchangeRate,
-                            ReferenceNumber = p.ReferenceNumber
-                        });
-                    }
-
-                    WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-                    _dialogService?.CloseCurrentModal(-1);
+                    // Un solo POST atómico: el lote completo comparte la clave del intento y un
+                    // timeout no deja abonos parciales duplicados ni huérfanos.
+                    string batchKey = GetAttemptKey(targetSale, rawPayments);
+                    _batchPaidBefore = targetSale.TotalPaidUSD;
+                    _batchUsd = rawPayments.Sum(p => p.Amount);
+                    await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
                 }
             }
             else
             {
+                string cashKey = GetAttemptKey(targetSale, rawPayments);
                 _sale.RoundingAdjustment = RoundingAdjustment;
                 var paymentsList = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency));
                 int realId = await _salesService.CompleteSaleAsync(
                     _sale.Id, CurrentExchangeRate, paymentsList,
                     RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                    _currentIdempotencyKey, _cts.Token);
+                    cashKey, _cts.Token);
 
-                _currentIdempotencyKey = null;
-                WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-                _dialogService?.CloseCurrentModal(realId);
+                CompleteCheckoutSuccess(realId);
             }
         }
         catch (System.OperationCanceledException)
         {
-            ShowWarning("Cobro Cancelado", "El proceso de cobro fue cancelado.");
+            if (_cts?.IsCancellationRequested == true)
+            {
+                _attemptKey.Reset();
+                _attemptSignature = null;
+                ShowWarning("Cobro Cancelado", "El proceso de cobro fue cancelado.");
+            }
+            else
+            {
+                await HandleUncertainCheckoutAsync(targetSale);
+            }
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            await HandleUncertainCheckoutAsync(targetSale);
+        }
+        catch (SaleCheckoutUnprocessableException ex)
+        {
+            if (!await TryReconcileCheckoutAsync(targetSale))
+            {
+                ShowError("Error al Procesar Cobro", ex.Message);
+            }
+        }
+        catch (SalesReturnUnprocessableException ex)
+        {
+            if (!await TryReconcileCheckoutAsync(targetSale))
+            {
+                ShowError("Error al Procesar Cobro", ex.Message);
+            }
         }
         catch (System.Exception ex)
         {
@@ -1003,11 +1027,142 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
     }
 
+    private string GetAttemptKey(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments)
+    {
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            SaleId = targetSale.Id,
+            Rate = CurrentExchangeRate,
+            Rounding = RoundingAdjustment,
+            IsPendingPickup,
+            IsCreditMode,
+            IsOverrideMode,
+            IsFullLiquidation,
+            Payments = payments.Select(p => new
+            {
+                p.PaymentMethodId,
+                p.Amount,
+                p.AmountBsS,
+                p.ReferenceNumber,
+                p.CustomerCreditCurrency
+            })
+        });
+
+        _attemptSignature = signature;
+        return _attemptKey.GetOrCreate(signature);
+    }
+
+    private async Task AddPaymentsBatchAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> rawPayments, string idempotencyKey)
+    {
+        var payments = rawPayments.Select(p => new AddPaymentRequestDto
+        {
+            PaymentMethodId = p.PaymentMethodId,
+            CustomerCreditCurrency = p.CustomerCreditCurrency,
+            AmountBsS = p.AmountBsS,
+            AmountUSD = p.Amount,
+            ExchangeRate = CurrentExchangeRate,
+            ReferenceNumber = p.ReferenceNumber
+        }).ToList();
+
+        await _salesService.AddPaymentsBatchToHoldSaleAsync(
+            targetSale.Id,
+            payments,
+            idempotencyKey,
+            _cts?.Token ?? default);
+
+        _attemptKey.Reset();
+        _attemptSignature = null;
+        WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
+        _dialogService?.CloseCurrentModal(-1);
+    }
+
+    private void CompleteCheckoutSuccess(int invoiceNumber)
+    {
+        _attemptKey.Reset();
+        _attemptSignature = null;
+        WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
+        _dialogService?.CloseCurrentModal(invoiceNumber);
+    }
+
+    private async Task HandleUncertainCheckoutAsync(SaleDto targetSale)
+    {
+        if (await TryReconcileCheckoutAsync(targetSale))
+        {
+            return;
+        }
+
+        ShowWarning("Cobro Interrumpido", RecoverableOperationMessage.ConnectionInterrupted);
+    }
+
+    /// <summary>
+    /// Best-effort reconciliation after a timeout/422: if the server already committed the money
+    /// operation, finish the exact success flow instead of asking the cashier to retry.
+    /// </summary>
+    private async Task<bool> TryReconcileCheckoutAsync(SaleDto targetSale)
+    {
+        try
+        {
+            if (IsExchangeMode && _lastExchangeRequest != null && _salesReturnService != null && _exchangeContext != null)
+            {
+                var returns = await _salesReturnService.GetReturnsForSaleAsync(_exchangeContext.OriginalSaleId);
+                var match = returns
+                    .Where(r => r.ResolutionType == SalesReturnResolutionType.MerchandiseExchange)
+                    .OrderByDescending(r => r.Id)
+                    .FirstOrDefault(r => Math.Abs(r.TotalReturnedBsS - _exchangeContext.TotalReturnedBsS) <= 0.01m);
+
+                if (match != null)
+                {
+                    var full = await _salesReturnService.GetReturnByIdAsync(match.Id);
+                    if (full != null)
+                    {
+                        CompleteExchangeClose(full);
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            var sale = await _salesService.GetSaleAsync(targetSale.Id);
+
+            if (IsOverrideMode && !IsFullLiquidation)
+            {
+                if (_batchUsd > 0m && sale.TotalPaidUSD + 0.01m >= _batchPaidBefore + _batchUsd)
+                {
+                    _attemptKey.Reset();
+                    _attemptSignature = null;
+                    WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
+                    _dialogService?.CloseCurrentModal(-1);
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (string.Equals(sale.Status, "Completed", System.StringComparison.OrdinalIgnoreCase)
+                && sale.InvoiceNumber is int invoiceNumber)
+            {
+                _attemptKey.Reset();
+                _attemptSignature = null;
+                WeakReferenceMessenger.Default.Send(new SaleCompletedNotificationMessage(invoiceNumber));
+                WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
+                _dialogService?.CloseCurrentModal(invoiceNumber);
+                return true;
+            }
+        }
+        catch
+        {
+            // The original uncertain outcome is reported to the operator; reconciliation never hides it.
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Cierre a crédito: envía solo los pagos iniciales y el remanente queda financiado. El 403 de
     /// sobregiro se resuelve con el flujo de espera bloqueante y el token de un supervisor.
     /// </summary>
-    private async Task FinalizeCreditSaleAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments)
+    private async Task FinalizeCreditSaleAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments, string idempotencyKey)
     {
         try
         {
@@ -1017,21 +1172,22 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 payments,
                 _userSession?.CurrentUser?.Id,
                 authorizationToken: null,
-                idempotencyKey: null,
+                idempotencyKey: idempotencyKey,
                 cancellationToken: _cts?.Token ?? default);
 
             CloseAfterCreditSale(invoiceNumber);
         }
         catch (CreditOverLimitAuthorizationException ex)
         {
-            await RunCreditOverLimitAuthorizationAsync(targetSale, payments, ex);
+            await RunCreditOverLimitAuthorizationAsync(targetSale, payments, ex, idempotencyKey);
         }
     }
 
     private async Task RunCreditOverLimitAuthorizationAsync(
         SaleDto targetSale,
         IReadOnlyList<SalePaymentDto> payments,
-        CreditOverLimitAuthorizationException overLimit)
+        CreditOverLimitAuthorizationException overLimit,
+        string idempotencyKey)
     {
         var dialogService = _dialogService;
         if (dialogService == null)
@@ -1045,13 +1201,15 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             result = await dialogService.ShowAuthorizationWaitAsync(overLimit.Context, async token =>
             {
+                // Misma clave del intento original: el replay tras el 403 no vuelve a consumir la
+                // aprobación ni crea una segunda venta a crédito.
                 authorizedInvoice = await _salesService.CompleteCreditSaleAsync(
                     targetSale.Id,
                     CurrentExchangeRate,
                     payments,
                     _userSession?.CurrentUser?.Id,
                     authorizationToken: token,
-                    idempotencyKey: null,
+                    idempotencyKey: idempotencyKey,
                     cancellationToken: _cts?.Token ?? default);
             });
         }
@@ -1094,7 +1252,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     private void CloseAfterCreditSale(int invoiceNumber)
     {
-        _currentIdempotencyKey = null;
+        _attemptKey.Reset();
+        _attemptSignature = null;
         WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
         _dialogService?.CloseCurrentModal(invoiceNumber);
     }

@@ -119,7 +119,10 @@ public class PettyCashService : IPettyCashService
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
         int? authorizationRequestId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -220,6 +223,41 @@ public class PettyCashService : IPettyCashService
                 int? authorizerUserId;
                 if (requiresAuthorization)
                 {
+                    // Lote 11 (S1): el token se consume dentro de esta transaccion, con el contexto
+                    // exacto calculado por el servidor (tasa/valoracion). Si no se puede reclamar,
+                    // BuildAuthorizationRequired revierte la transaccion sin quemar la aprobacion.
+                    if (authorizedByUserId is null && consumeAuthorization is not null)
+                    {
+                        var consumed = await consumeAuthorization(
+                            new PettyCashAuthorizationInput(
+                                session.Id,
+                                request.Currency,
+                                amountBsS,
+                                amountUsd,
+                                request.Category,
+                                IsCancellation: false,
+                                ExpenseId: null,
+                                beneficiary,
+                                concept),
+                            cancellationToken);
+
+                        if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                        {
+                            throw BuildAuthorizationRequired(
+                                session.Id,
+                                request.Currency,
+                                amountBsS,
+                                amountUsd,
+                                request.Category,
+                                expenseId: null,
+                                beneficiary: request.Beneficiary,
+                                concept: request.Concept);
+                        }
+
+                        authorizedByUserId = consumed.AuthorizedByUserId;
+                        authorizationRequestId = consumed.RequestId;
+                    }
+
                     int resolvedAuthorizerUserId = await ResolveAuthorizerAsync(
                         authorizationRequestId, authorizedByUserId, actingUserId.Value,
                         session.Id, request, amountBsS, amountUsd, thresholdUsd, cancellationToken);
@@ -282,6 +320,18 @@ public class PettyCashService : IPettyCashService
                 _context.CashTransactions.Add(movement);
                 await _context.SaveChangesAsync(cancellationToken);
 
+                var result = MapExpense(expense, movement.Id, isReplay: false);
+
+                // Lote 11 (S1): el registro de idempotencia comparte la transaccion con el gasto y
+                // su movimiento de caja; un rollback no deja el exito a medias.
+                _context.AddIdempotentRequestRecord(
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    requestPath ?? "/api/cashdrawer/petty-cash",
+                    JsonSerializer.Serialize(result),
+                    actingUserId);
+                await _context.SaveChangesAsync(cancellationToken);
+
                 if (transaction is not null)
                 {
                     await transaction.CommitAsync(cancellationToken);
@@ -294,7 +344,7 @@ public class PettyCashService : IPettyCashService
                     "[PettyCashService] Gasto de caja chica #{ExpenseId} (vale {Voucher}): {Amount} {Currency} / {AmountUsd} USD a tasa {Rate}; sesión #{SessionId}, {Authorizer}.",
                     expense.Id, FormatVoucher(voucherNumber), request.Amount, drawerCurrencyCode, amountUsd, resolvedRate.SnapshotRate, session.Id, authorizerLog);
 
-                return MapExpense(expense, movement.Id, isReplay: false);
+                return result;
             }
             catch
             {
@@ -316,7 +366,11 @@ public class PettyCashService : IPettyCashService
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
         CancellationToken cancellationToken = default,
-        int? authorizationRequestId = null)
+        int? authorizationRequestId = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null,
+        Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null,
+        string? idempotencyKey = null)
     {
         string cancellationReason = NormalizeRequired(reason, 500, "El motivo de la anulación del gasto es obligatorio y no puede exceder 500 caracteres.");
 
@@ -376,6 +430,32 @@ public class PettyCashService : IPettyCashService
 
                 if (PettyCashAuthorizationPolicy.RequiresCancellationAuthorization(actingRole))
                 {
+                    // Lote 11 (S1): mismo patron que el alta: el token de anulacion se consume con
+                    // el contexto exacto del gasto dentro de esta transaccion.
+                    if (authorizedByUserId is null && consumeAuthorization is not null)
+                    {
+                        var consumed = await consumeAuthorization(
+                            new PettyCashAuthorizationInput(
+                                expense.SessionId,
+                                expense.Currency,
+                                expense.AmountBsS,
+                                expense.AmountUsd,
+                                expense.Category,
+                                IsCancellation: true,
+                                expense.Id,
+                                expense.Beneficiary,
+                                expense.Concept),
+                            cancellationToken);
+
+                        if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                        {
+                            throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
+                        }
+
+                        authorizedByUserId = consumed.AuthorizedByUserId;
+                        authorizationRequestId = consumed.RequestId;
+                    }
+
                     if (authorizedByUserId is null)
                     {
                         throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
@@ -468,6 +548,15 @@ public class PettyCashService : IPettyCashService
                 _context.CashTransactions.Add(reversal);
                 await _context.SaveChangesAsync(cancellationToken);
 
+                var result = MapExpense(expense, reversal.Id, isReplay: false);
+                _context.AddIdempotentRequestRecord(
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    requestPath ?? $"/api/cashdrawer/petty-cash/{expenseId}/cancel",
+                    JsonSerializer.Serialize(result),
+                    actingUserId);
+                await _context.SaveChangesAsync(cancellationToken);
+
                 if (transaction is not null)
                 {
                     await transaction.CommitAsync(cancellationToken);
@@ -477,7 +566,7 @@ public class PettyCashService : IPettyCashService
                     "[PettyCashService] Gasto de caja chica #{ExpenseId} ({Voucher}) anulado por usuario #{CancelledByUserId}; reversa compensatoria #{ReversalId} con snapshots congelados.",
                     expense.Id, FormatVoucher(expense.VoucherNumber), actingUserId.Value, reversal.Id);
 
-                return MapExpense(expense, reversal.Id, isReplay: false);
+                return result;
             }
             catch
             {

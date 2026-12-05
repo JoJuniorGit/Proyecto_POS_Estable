@@ -2,6 +2,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -26,6 +27,10 @@ public class AuthorizationService : IAuthorizationService
     // Lote 10 residual: las devoluciones con muchas lineas no entran en 4 KB. 16 KB cubre
     // carritos grandes sin abrir un vector de payloads ilimitados.
     private const int MaxContextJsonBytes = 16384;
+
+    // Lote 11 (S2): la auditoria de consumo reutiliza la fila append-only existente; el motivo
+    // distingue el evento de consumo de la resolucion del supervisor que habilito el token.
+    public const string ConsumptionAuditReason = "TokenConsumed";
 
     // 8.188-H1 (Paso 13, S4): negacion de autoridad al resolver el egreso de caja chica. El
     // contrato de ResolveAuthorizationOutcome solo expone desenlaces terminales y NotFound: la
@@ -611,6 +616,7 @@ public class AuthorizationService : IAuthorizationService
     public async Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default)
     {
         var now = UtcNowSeconds();
+        var tokenFloor = now.Subtract(_tokenTtl);
         var affected = 0;
 
         await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -622,9 +628,17 @@ public class AuthorizationService : IAuthorizationService
                 ? await _db.Database.BeginTransactionAsync(cancellationToken)
                 : null;
 
+            // Lote 11 (S3): ademas de las Pending vencidas, el barrido cierra las aprobaciones
+            // abandonadas cuyo token single-use ya expiro sin consumirse. En ambos casos el UPDATE
+            // condicional decide la carrera y solo la transicion efectiva agrega auditoria.
             var stale = await _db.AuthorizationRequests
                 .AsNoTracking()
-                .Where(candidate => candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt < now)
+                .Where(candidate =>
+                    (candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt <= now)
+                    || (candidate.Status == AuthorizationStatus.Approved
+                        && candidate.ConsumedAt == null
+                        && candidate.ResolvedAt != null
+                        && candidate.ResolvedAt <= tokenFloor))
                 .ToListAsync(cancellationToken);
 
             var attemptAffected = 0;
@@ -661,32 +675,91 @@ public class AuthorizationService : IAuthorizationService
         var now = UtcNowSeconds();
         var tokenFloor = now.Subtract(_tokenTtl);
 
-        // W1 (8.151, design D2): el claim lleva TODAS las condiciones de binding en el WHERE;
-        // validar en una pre-lectura y reclamar despues abria una ventana TOCTOU.
-        var claim = _db.AuthorizationRequests
-            .Where(candidate => candidate.Id == requestId
-                && candidate.Status == AuthorizationStatus.Approved
-                && candidate.ConsumedAt == null
-                && candidate.RequestedByUserId == userId
-                && candidate.ActionType == actionType
-                && candidate.ContextHash == contextHash
-                && candidate.ResolvedAt >= tokenFloor);
+        // Lote 11 (S2): en PostgreSQL el UPDATE de ConsumedAt y la fila append-only de auditoria se
+        // reclaman juntos cuando no hay una transaccion ambiente; dentro de una transaccion
+        // financiera (los 5 flujos protegidos) el mismo contexto participa y el commit/rollback lo
+        // decide el servicio. SQLite/test conserva autocommit para no interferir con los
+        // interleavers deterministas (el esquema de test no ejecuta la migracion del trigger).
+        await using var ownedTransaction = _db.Database.IsNpgsql() && _db.Database.CurrentTransaction == null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
-        // Comparacion explicita contra NULL (el operador SQL = no matchea NULL = NULL).
-        claim = saleId.HasValue
-            ? claim.Where(candidate => candidate.SaleId == saleId.Value)
-            : claim.Where(candidate => candidate.SaleId == null);
-
-        var claimed = await claim.ExecuteUpdateAsync(
-            setters => setters.SetProperty(candidate => candidate.ConsumedAt, now),
-            cancellationToken);
-
-        if (claimed == 1)
+        try
         {
-            return new ConsumeAuthorizationResult(ConsumeAuthorizationOutcome.Consumed);
-        }
+            // W1 (8.151, design D2): el claim lleva TODAS las condiciones de binding en el WHERE;
+            // validar en una pre-lectura y reclamar despues abria una ventana TOCTOU.
+            var claim = _db.AuthorizationRequests
+                .Where(candidate => candidate.Id == requestId
+                    && candidate.Status == AuthorizationStatus.Approved
+                    && candidate.ConsumedAt == null
+                    && candidate.RequestedByUserId == userId
+                    && candidate.ActionType == actionType
+                    && candidate.ContextHash == contextHash
+                    && candidate.ResolvedAt >= tokenFloor);
 
-        return await ClassifyConsumeFailureAsync(requestId, userId, actionType, saleId, contextHash, cancellationToken);
+            // Comparacion explicita contra NULL (el operador SQL = no matchea NULL = NULL).
+            claim = saleId.HasValue
+                ? claim.Where(candidate => candidate.SaleId == saleId.Value)
+                : claim.Where(candidate => candidate.SaleId == null);
+
+            var claimed = await claim.ExecuteUpdateAsync(
+                setters => setters.SetProperty(candidate => candidate.ConsumedAt, now),
+                cancellationToken);
+
+            if (claimed == 1)
+            {
+                var consumed = await LoadRequestAsync(requestId, cancellationToken);
+                if (consumed is not null)
+                {
+                    _db.AuthorizationAudits.Add(BuildAudit(
+                        consumed,
+                        AuthorizationStatus.Approved,
+                        consumed.ResolutionMode,
+                        consumed.ResolvedByUserId,
+                        consumed.ResolvedByName,
+                        ConsumptionAuditReason,
+                        now));
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+
+                if (ownedTransaction != null)
+                {
+                    await ownedTransaction.CommitAsync(cancellationToken);
+                }
+
+                return new ConsumeAuthorizationResult(
+                    ConsumeAuthorizationOutcome.Consumed,
+                    RequestId: requestId,
+                    AuthorizedByUserId: consumed?.ResolvedByUserId);
+            }
+
+            if (ownedTransaction != null)
+            {
+                // Clasificar antes de revertir conserva la foto de una mutacion concurrente que
+                // compartio esta transaccion (tests de interleave); si la foto no explica el
+                // fallo, se revierte y se re-clasifica contra el estado confirmado por el ganador.
+                var failure = await ClassifyConsumeFailureAsync(requestId, userId, actionType, saleId, contextHash, cancellationToken);
+                await ownedTransaction.RollbackAsync(cancellationToken);
+
+                if (failure.Outcome == ConsumeAuthorizationOutcome.TokenExpired)
+                {
+                    return await ClassifyConsumeFailureAsync(requestId, userId, actionType, saleId, contextHash, cancellationToken);
+                }
+
+                return failure;
+            }
+
+            return await ClassifyConsumeFailureAsync(requestId, userId, actionType, saleId, contextHash, cancellationToken);
+        }
+        catch
+        {
+            if (ownedTransaction != null)
+            {
+                await ownedTransaction.RollbackAsync(CancellationToken.None);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -753,6 +826,31 @@ public class AuthorizationService : IAuthorizationService
         }
 
         return ToDto(request, UtcNowSeconds());
+    }
+
+    /// <summary>
+    /// Lote 11 (S3): solicitudes vigentes para supervisores que se conectan tarde. Incluye las
+    /// Pending dentro de su ventana y las Approved aun no consumidas cuyo token single-use sigue
+    /// vivo; una aprobacion vencida la cierra el barrido, no este listado.
+    /// </summary>
+    public async Task<IReadOnlyList<AuthorizationRequestDto>> GetPendingAsync(CancellationToken cancellationToken = default)
+    {
+        var now = UtcNowSeconds();
+        var tokenFloor = now.Subtract(_tokenTtl);
+
+        var requests = await _db.AuthorizationRequests
+            .AsNoTracking()
+            .Where(candidate =>
+                (candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt > now)
+                || (candidate.Status == AuthorizationStatus.Approved
+                    && candidate.ConsumedAt == null
+                    && candidate.ResolvedAt != null
+                    && candidate.ResolvedAt >= tokenFloor))
+            .OrderBy(candidate => candidate.CreatedAt)
+            .ThenBy(candidate => candidate.Id)
+            .ToListAsync(cancellationToken);
+
+        return requests.Select(request => ToDto(request, now)).ToList();
     }
 
     public async Task<CancelAuthorizationResult> CancelAsync(
@@ -1160,13 +1258,20 @@ public class AuthorizationService : IAuthorizationService
                 .SetProperty(candidate => candidate.ResolvedAt, resolvedAt), cancellationToken);
 
     private Task<int> ClaimExpiryAsync(int requestId, DateTime now, CancellationToken cancellationToken)
-        => _db.AuthorizationRequests
+    {
+        var tokenFloor = now.Subtract(_tokenTtl);
+
+        return _db.AuthorizationRequests
             .Where(candidate => candidate.Id == requestId
-                && candidate.Status == AuthorizationStatus.Pending
-                && candidate.ExpiresAt <= now)
+                && ((candidate.Status == AuthorizationStatus.Pending && candidate.ExpiresAt <= now)
+                    || (candidate.Status == AuthorizationStatus.Approved
+                        && candidate.ConsumedAt == null
+                        && candidate.ResolvedAt != null
+                        && candidate.ResolvedAt <= tokenFloor)))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(candidate => candidate.Status, AuthorizationStatus.Expired)
                 .SetProperty(candidate => candidate.ResolvedAt, now), cancellationToken);
+    }
 
     /// <summary>
     /// 8.151 (W1, design D4): transicion atomica Pending -> Cancelled restringida al solicitante;
@@ -1217,58 +1322,60 @@ public class AuthorizationService : IAuthorizationService
             ToDto(request, now),
             AuthorizationMessages.AlreadyResolvedBy(request.ResolvedByName ?? "otro usuario"));
 
-    private async Task<ResolveAuthorizationResult> MapCurrentResolveAsync(int requestId, DateTime now, CancellationToken cancellationToken)
+    private enum CurrentRequestState
     {
-        var current = await LoadRequestAsync(requestId, cancellationToken);
-        if (current == null)
+        NotFound,
+        Terminal,
+        Expired,
+        Open
+    }
+
+    private static CurrentRequestState ClassifyCurrent(AuthorizationRequest? current, DateTime now)
+    {
+        if (current is null)
         {
-            return new ResolveAuthorizationResult(ResolveAuthorizationOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound);
+            return CurrentRequestState.NotFound;
         }
 
         if (current.Status is AuthorizationStatus.Approved or AuthorizationStatus.Rejected or AuthorizationStatus.Cancelled)
         {
-            return AlreadyResolvedResult(current, now);
+            return CurrentRequestState.Terminal;
         }
 
-        if (current.Status == AuthorizationStatus.Expired || now >= current.ExpiresAt)
+        return current.Status == AuthorizationStatus.Expired || now >= current.ExpiresAt
+            ? CurrentRequestState.Expired
+            : CurrentRequestState.Open;
+    }
+
+    private async Task<ResolveAuthorizationResult> MapCurrentResolveAsync(int requestId, DateTime now, CancellationToken cancellationToken)
+    {
+        var current = await LoadRequestAsync(requestId, cancellationToken);
+        return ClassifyCurrent(current, now) switch
         {
-            return new ResolveAuthorizationResult(
+            CurrentRequestState.NotFound => new ResolveAuthorizationResult(ResolveAuthorizationOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound),
+            CurrentRequestState.Expired => new ResolveAuthorizationResult(
                 ResolveAuthorizationOutcome.Expired,
-                ToDto(current, now) with { Status = AuthorizationStatus.Expired },
-                AuthorizationMessages.RequestExpired);
-        }
-
-        return AlreadyResolvedResult(current, now);
+                ToDto(current!, now) with { Status = AuthorizationStatus.Expired },
+                AuthorizationMessages.RequestExpired),
+            _ => AlreadyResolvedResult(current!, now)
+        };
     }
 
     private async Task<LocalResolveResult> MapCurrentLocalAsync(int requestId, DateTime now, CancellationToken cancellationToken)
     {
         var current = await LoadRequestAsync(requestId, cancellationToken);
-        if (current == null)
+        return ClassifyCurrent(current, now) switch
         {
-            return new LocalResolveResult(LocalResolveOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound);
-        }
-
-        if (current.Status is AuthorizationStatus.Approved or AuthorizationStatus.Rejected or AuthorizationStatus.Cancelled)
-        {
-            return new LocalResolveResult(
-                LocalResolveOutcome.AlreadyResolved,
-                ToDto(current, now),
-                Message: AuthorizationMessages.AlreadyResolvedBy(current.ResolvedByName ?? "otro usuario"));
-        }
-
-        if (current.Status == AuthorizationStatus.Expired || now >= current.ExpiresAt)
-        {
-            return new LocalResolveResult(
+            CurrentRequestState.NotFound => new LocalResolveResult(LocalResolveOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound),
+            CurrentRequestState.Expired => new LocalResolveResult(
                 LocalResolveOutcome.Expired,
-                ToDto(current, now) with { Status = AuthorizationStatus.Expired },
-                Message: AuthorizationMessages.RequestExpired);
-        }
-
-        return new LocalResolveResult(
-            LocalResolveOutcome.AlreadyResolved,
-            ToDto(current, now),
-            Message: AuthorizationMessages.AlreadyResolvedBy(current.ResolvedByName ?? "otro usuario"));
+                ToDto(current!, now) with { Status = AuthorizationStatus.Expired },
+                Message: AuthorizationMessages.RequestExpired),
+            _ => new LocalResolveResult(
+                LocalResolveOutcome.AlreadyResolved,
+                ToDto(current!, now),
+                Message: AuthorizationMessages.AlreadyResolvedBy(current!.ResolvedByName ?? "otro usuario"))
+        };
     }
 
     /// <summary>
@@ -1282,36 +1389,23 @@ public class AuthorizationService : IAuthorizationService
         CancellationToken cancellationToken)
     {
         var current = await LoadRequestAsync(requestId, cancellationToken);
-        if (current == null)
-        {
-            return new CancelAuthorizationResult(CancelAuthorizationOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound);
-        }
-
-        if (current.RequestedByUserId != requesterUserId)
+        if (current is not null && current.RequestedByUserId != requesterUserId)
         {
             return new CancelAuthorizationResult(CancelAuthorizationOutcome.Forbidden, ToDto(current, now), AuthorizationMessages.CancelRequesterOnly);
         }
 
-        if (current.Status is AuthorizationStatus.Approved or AuthorizationStatus.Rejected or AuthorizationStatus.Cancelled)
+        return ClassifyCurrent(current, now) switch
         {
-            return new CancelAuthorizationResult(
-                CancelAuthorizationOutcome.AlreadyResolved,
-                ToDto(current, now),
-                AuthorizationMessages.AlreadyResolvedBy(current.ResolvedByName ?? "otro usuario"));
-        }
-
-        if (current.Status == AuthorizationStatus.Expired || now >= current.ExpiresAt)
-        {
-            return new CancelAuthorizationResult(
+            CurrentRequestState.NotFound => new CancelAuthorizationResult(CancelAuthorizationOutcome.NotFound, Message: AuthorizationMessages.RequestNotFound),
+            CurrentRequestState.Expired => new CancelAuthorizationResult(
                 CancelAuthorizationOutcome.Expired,
-                ToDto(current, now) with { Status = AuthorizationStatus.Expired },
-                AuthorizationMessages.RequestExpired);
-        }
-
-        return new CancelAuthorizationResult(
-            CancelAuthorizationOutcome.AlreadyResolved,
-            ToDto(current, now),
-            AuthorizationMessages.AlreadyResolvedBy(current.ResolvedByName ?? "otro usuario"));
+                ToDto(current!, now) with { Status = AuthorizationStatus.Expired },
+                AuthorizationMessages.RequestExpired),
+            _ => new CancelAuthorizationResult(
+                CancelAuthorizationOutcome.AlreadyResolved,
+                ToDto(current!, now),
+                AuthorizationMessages.AlreadyResolvedBy(current!.ResolvedByName ?? "otro usuario"))
+        };
     }
 
     private static AuthorizationRequestDto ToDto(AuthorizationRequest request, DateTime now)

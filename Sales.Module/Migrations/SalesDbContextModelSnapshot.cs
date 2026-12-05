@@ -155,8 +155,9 @@ namespace Sales.Module.Migrations
                     b.HasIndex("RequestedByUserId", "SaleId", "ActionType")
                         .IsUnique()
                         .HasDatabaseName("IX_AuthorizationRequests_PendingDedupe")
-                        .HasFilter("\"Status\" = 0")
-                        .AreNullsDistinct(false);
+                        .HasFilter("\"Status\" = 0");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RequestedByUserId", "SaleId", "ActionType"), false);
 
                     b.ToTable("AuthorizationRequests");
                 });
@@ -332,6 +333,14 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("CreatedAtUtc")
                         .HasDatabaseName("IX_OutboxMessages_CreatedAtUtc");
+
+                    b.HasIndex("DispatchedAtUtc")
+                        .HasDatabaseName("IX_OutboxMessages_Status_DispatchedAtUtc")
+                        .HasFilter("\"Status\" = 'Dispatching'");
+
+                    b.HasIndex("ProcessedAtUtc")
+                        .HasDatabaseName("IX_OutboxMessages_Status_ProcessedAtUtc")
+                        .HasFilter("\"Status\" = 'Processed'");
 
                     b.HasIndex("Status", "NextRetryUtc")
                         .HasDatabaseName("IX_OutboxMessages_Status_NextRetryUtc")

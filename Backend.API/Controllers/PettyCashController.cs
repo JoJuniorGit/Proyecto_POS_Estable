@@ -105,24 +105,26 @@ public class PettyCashController : ControllerBase
 
         try
         {
+            // Lote 11 (S1): el token (si la jerarquía lo exige) se consume dentro de la misma
+            // transacción del gasto; el controlador ya no lo quema antes de tocar la caja.
             var result = await _pettyCashService.RegisterAsync(
                 request,
                 actingUserId,
                 actingRole,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                idempotencyPayloadHash: idempotency.PayloadHash,
+                requestPath: requestPath,
+                consumeAuthorization: BuildConsumeDelegate(actingUserId));
 
-            await _idempotencyResolver.RegisterSuccessAsync(
-                idempotency,
-                requestPath,
-                System.Text.Json.JsonSerializer.Serialize(result),
-                cancellationToken);
             await NotifyCashDrawerChangedAsync(result.SessionId, cancellationToken);
 
             return Ok(result);
         }
         catch (PettyCashAuthorizationRequiredException signal)
         {
-            return await RegisterWithAuthorizationAsync(request, signal, actingUserId, actingRole, idempotency, requestPath, cancellationToken);
+            return this.ApiForbidden(
+                $"{signal.Message} Se requiere autorización de un Administrador o Supervisor.",
+                BuildForbiddenExtensions(signal));
         }
         catch (KeyNotFoundException ex)
         {
@@ -174,25 +176,28 @@ public class PettyCashController : ControllerBase
 
         try
         {
+            // Lote 11 (S1): el token de anulación se consume dentro de la transacción que marca
+            // el gasto y crea la reversa; un fallo posterior revierte sin quemar la aprobación.
             var result = await _pettyCashService.CancelAsync(
                 id,
                 request?.Reason,
                 actingUserId,
                 actingRole,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                idempotencyPayloadHash: idempotency.PayloadHash,
+                requestPath: requestPath,
+                consumeAuthorization: BuildConsumeDelegate(actingUserId),
+                idempotencyKey: idempotency.Key);
 
-            await _idempotencyResolver.RegisterSuccessAsync(
-                idempotency,
-                requestPath,
-                System.Text.Json.JsonSerializer.Serialize(result),
-                cancellationToken);
             await NotifyCashDrawerChangedAsync(result.SessionId, cancellationToken);
 
             return Ok(result);
         }
         catch (PettyCashAuthorizationRequiredException signal)
         {
-            return await CancelWithAuthorizationAsync(id, request, signal, actingUserId, actingRole, idempotency, requestPath, cancellationToken);
+            return this.ApiForbidden(
+                $"{signal.Message} Se requiere autorización de un Administrador o Supervisor.",
+                BuildForbiddenExtensions(signal));
         }
         catch (KeyNotFoundException ex)
         {
@@ -279,148 +284,40 @@ public class PettyCashController : ControllerBase
     }
 
     /// <summary>
-    /// Reintento del registro tras consumir el token del contexto exacto. Un token consumido sin
-    /// efecto (contexto cambiado entre intentos) no registra nada: la caja debe generar una
-    /// solicitud nueva, igual que el gate de precio manual.
+    /// Lote 11 (S1): traduce el contexto calculado por el servicio de caja chica al contrato del
+    /// coordinador y devuelve el resultado de dominio que el servicio evalúa dentro de su
+    /// transacción. Sin token no se pasa callback: el servicio conserva su señal 403 original.
     /// </summary>
-    private async Task<ActionResult> RegisterWithAuthorizationAsync(
-        PettyCashExpenseRequest request,
-        PettyCashAuthorizationRequiredException signal,
-        int? actingUserId,
-        UserRole? actingRole,
-        IdempotencyResolution idempotency,
-        string requestPath,
-        CancellationToken cancellationToken)
+    private Func<PettyCashAuthorizationInput, CancellationToken, Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? BuildConsumeDelegate(int? actingUserId)
     {
         string? authorizationToken = ReadAuthorizationToken();
-
-        if (!string.IsNullOrWhiteSpace(authorizationToken) && _authorizationCoordinator is not null && actingUserId is not null)
+        if (string.IsNullOrWhiteSpace(authorizationToken) || _authorizationCoordinator is null || actingUserId is null)
         {
+            return null;
+        }
+
+        return async (input, ct) =>
+        {
+            var context = new PettyCashExpenseAuthorizationContext
+            {
+                SessionId = input.SessionId,
+                Currency = input.Currency,
+                AmountBsS = input.AmountBsS,
+                AmountUsd = input.AmountUsd,
+                Category = input.Category,
+                IsCancellation = input.IsCancellation,
+                ExpenseId = input.ExpenseId,
+                Beneficiary = input.Beneficiary,
+                Concept = input.Concept
+            };
+
             var consume = await _authorizationCoordinator.ConsumePettyCashExpenseAsync(
                 authorizationToken,
                 actingUserId,
-                BuildContext(signal),
-                cancellationToken);
-
-            if (consume.Status == AuthorizationConsumeStatus.Consumed)
-            {
-                try
-                {
-                    var result = await _pettyCashService.RegisterAsync(
-                        request,
-                        actingUserId,
-                        actingRole,
-                        authorizedByUserId: consume.AuthorizedByUserId,
-                        authorizationRequestId: consume.RequestId,
-                        cancellationToken: cancellationToken);
-
-                    await _idempotencyResolver.RegisterSuccessAsync(
-                        idempotency,
-                        requestPath,
-                        System.Text.Json.JsonSerializer.Serialize(result),
-                        cancellationToken);
-                    await NotifyCashDrawerChangedAsync(result.SessionId, cancellationToken);
-
-                    return Ok(result);
-                }
-                catch (PettyCashAuthorizationRequiredException)
-                {
-                    // El token ya quedo consumido y el gasto no se registro (contexto cambiado o
-                    // autorizacion presentada invalida): se responde el 403 del contrato.
-                }
-                catch (KeyNotFoundException ex)
-                {
-                    return this.ApiNotFound(ex.Message);
-                }
-                catch (ArgumentException ex)
-                {
-                    return this.ApiBadRequest(ex.Message);
-                }
-                catch (InvalidOperationException ex)
-                {
-                    return this.ApiConflict(ex.Message);
-                }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
-                {
-                    return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
-                }
-            }
-        }
-
-        return this.ApiForbidden(
-            $"{signal.Message} Se requiere autorización de un Administrador o Supervisor.",
-            BuildForbiddenExtensions(signal));
-    }
-
-    /// <summary>Reintento de la anulación tras consumir el token del contexto exacto del gasto.</summary>
-    private async Task<ActionResult> CancelWithAuthorizationAsync(
-        int expenseId,
-        PettyCashCancelRequest? request,
-        PettyCashAuthorizationRequiredException signal,
-        int? actingUserId,
-        UserRole? actingRole,
-        IdempotencyResolution idempotency,
-        string requestPath,
-        CancellationToken cancellationToken)
-    {
-        string? authorizationToken = ReadAuthorizationToken();
-
-        if (!string.IsNullOrWhiteSpace(authorizationToken) && _authorizationCoordinator is not null && actingUserId is not null)
-        {
-            var consume = await _authorizationCoordinator.ConsumePettyCashExpenseAsync(
-                authorizationToken,
-                actingUserId,
-                BuildContext(signal),
-                cancellationToken);
-
-            if (consume.Status == AuthorizationConsumeStatus.Consumed)
-            {
-                try
-                {
-                    var result = await _pettyCashService.CancelAsync(
-                        expenseId,
-                        request?.Reason,
-                        actingUserId,
-                        actingRole,
-                        consume.AuthorizedByUserId,
-                        cancellationToken,
-                        consume.RequestId);
-
-                    await _idempotencyResolver.RegisterSuccessAsync(
-                        idempotency,
-                        requestPath,
-                        System.Text.Json.JsonSerializer.Serialize(result),
-                        cancellationToken);
-                    await NotifyCashDrawerChangedAsync(result.SessionId, cancellationToken);
-
-                    return Ok(result);
-                }
-                catch (PettyCashAuthorizationRequiredException)
-                {
-                    // Token consumido sin efecto: se responde el 403 del contrato.
-                }
-                catch (KeyNotFoundException ex)
-                {
-                    return this.ApiNotFound(ex.Message);
-                }
-                catch (ArgumentException ex)
-                {
-                    return this.ApiBadRequest(ex.Message);
-                }
-                catch (InvalidOperationException ex)
-                {
-                    return this.ApiConflict(ex.Message);
-                }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
-                {
-                    return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
-                }
-            }
-        }
-
-        return this.ApiForbidden(
-            $"{signal.Message} Se requiere autorización de un Administrador o Supervisor.",
-            BuildForbiddenExtensions(signal));
+                context,
+                ct);
+            return consume.ToSalesModuleResult();
+        };
     }
 
     private async Task NotifyCashDrawerChangedAsync(int sessionId, CancellationToken cancellationToken)
@@ -441,19 +338,6 @@ public class PettyCashController : ControllerBase
                 nameof(PettyCashController));
         }
     }
-
-    private static PettyCashExpenseAuthorizationContext BuildContext(PettyCashAuthorizationRequiredException signal) => new()
-    {
-        SessionId = signal.SessionId,
-        Currency = (PettyCashCurrency)signal.Currency,
-        AmountBsS = signal.AmountBsS,
-        AmountUsd = signal.AmountUsd,
-        Category = (PettyCashCategory)signal.Category,
-        IsCancellation = signal.IsCancellation,
-        ExpenseId = signal.ExpenseId,
-        Beneficiary = signal.Beneficiary,
-        Concept = signal.Concept
-    };
 
     /// <summary>
     /// Contexto exacto del 403: el hub debe reenviarlo (sessionId, currency, amountBss, amountUsd,

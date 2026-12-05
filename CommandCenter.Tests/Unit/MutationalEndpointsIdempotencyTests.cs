@@ -131,9 +131,9 @@ public class MutationalEndpointsIdempotencyTests
     {
         salesService.Setup(s => s.AddItemAsync(
                 1, 10, 2m, 50m, null, null, true, 1, It.IsAny<CancellationToken>(),
-                It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(), It.IsAny<System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>?>()))
             .Returns((int _, int _, decimal _, decimal _, decimal? _, decimal? _, bool _, int? _,
-                CancellationToken _, string? key, byte[]? hash, string? path) =>
+                CancellationToken _, string? key, byte[]? hash, string? path, System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? _) =>
             {
                 if (!string.IsNullOrWhiteSpace(key) && hash != null)
                 {

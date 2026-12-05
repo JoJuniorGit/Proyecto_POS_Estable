@@ -4,14 +4,18 @@ using System.Threading.Tasks;
 using Core.DTOs;
 using System.Collections.Generic;
 using CommunityToolkit.Mvvm.Messaging;
+using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 
 namespace Desktop.Client.Services;
 
-public partial class SalesService : ISalesService
+public partial class SalesService : ISalesService, IIdempotentSalesAttempts
 {
     private readonly HttpClient _httpClient;
     private readonly object _saleLock = new object();
+    private readonly IdempotentAttemptKey _addItemAttempt = new();
+    private readonly IdempotentAttemptKey _holdSaleAttempt = new();
+    private readonly IdempotentAttemptKey _batchPaymentAttempt = new();
     private SaleDto? _currentSale;
 
     public SalesService(HttpClient httpClient)
@@ -69,16 +73,28 @@ public partial class SalesService : ISalesService
         return sale;
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null)
     {
         var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUSD = customUnitPriceUSD, CustomUnitPriceBsS = customUnitPriceBsS };
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            SaleId = saleId,
+            ProductId = productId,
+            Quantity = quantity,
+            ExchangeRate = exchangeRate,
+            CustomUnitPriceUsd = customUnitPriceUSD,
+            CustomUnitPriceBsS = customUnitPriceBsS
+        });
+        string effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey)
+            ? idempotencyKey
+            : _addItemAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/items")
         {
             Content = JsonContent.Create(_request)
         };
-        // 8.149 (SRE-02): el backend exige Idempotency-Key; el retry del ResilienceHandler reenvia el
-        // MISMO request, por lo que la clave se mantiene estable dentro del intento logico.
-        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        // 8.149 (SRE-02): same payload keeps the same key until a 2xx confirms the attempt;
+        // the 403 authorization retry therefore replays instead of duplicating the line.
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         // 8.150 (T9): token efimero de autorizacion remota/local para el gate ManualPriceOverride.
         if (!string.IsNullOrWhiteSpace(authorizationToken))
         {
@@ -115,9 +131,22 @@ public partial class SalesService : ISalesService
             throw new System.InvalidOperationException(msg);
         }
         var sale = await _response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to add item.");
+        _addItemAttempt.Reset();
         SetCurrentSale(sale);
         return sale;
     }
+
+    public Task<SaleDto> AddItemWithIdempotencyKeyAsync(
+        int saleId,
+        int productId,
+        decimal quantity,
+        decimal exchangeRate,
+        decimal? customUnitPriceUsd,
+        decimal? customUnitPriceBsS,
+        string? authorizationToken,
+        string idempotencyKey,
+        System.Threading.CancellationToken cancellationToken = default)
+        => AddItemAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceBsS, authorizationToken, idempotencyKey);
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate)
     {
@@ -180,7 +209,13 @@ public partial class SalesService : ISalesService
         if (!_response.IsSuccessStatusCode)
         {
             var errorContent = await _response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})"));
+            var message = ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})");
+            if (_response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+            {
+                throw new SaleCheckoutUnprocessableException(message);
+            }
+
+            throw new System.Exception(message);
         }
         var contentStr = await _response.Content.ReadAsStringAsync();
         var invoiceNumber = int.Parse(contentStr);
@@ -222,13 +257,17 @@ public partial class SalesService : ISalesService
             ?? throw new System.Exception("Failed to load sale history detail.");
     }
 
-    public async Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request)
+    public async Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null)
     {
+        string signature = IdempotentAttemptSignature.Build(new { SaleId = saleId, Request = request });
+        string effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey)
+            ? idempotencyKey
+            : _holdSaleAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/hold")
         {
             Content = JsonContent.Create(request)
         };
-        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         var response = await _httpClient.SendAsync(httpRequest);
         if (!response.IsSuccessStatusCode)
         {
@@ -236,9 +275,17 @@ public partial class SalesService : ISalesService
             throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
         }
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to hold sale.");
+        _holdSaleAttempt.Reset();
         SetCurrentSale(sale);
         return sale;
     }
+
+    public Task<SaleDto> HoldSaleWithIdempotencyKeyAsync(
+        int saleId,
+        HoldSaleRequestDto request,
+        string idempotencyKey,
+        System.Threading.CancellationToken cancellationToken = default)
+        => HoldSaleAsync(saleId, request, idempotencyKey);
 
     public async Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request)
     {
@@ -254,6 +301,44 @@ public partial class SalesService : ISalesService
             throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
         }
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to add payment.");
+        SetCurrentSale(sale);
+        return sale;
+    }
+
+    public async Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(
+        int saleId,
+        IReadOnlyList<AddPaymentRequestDto> payments,
+        string? idempotencyKey = null,
+        System.Threading.CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(payments);
+
+        string signature = IdempotentAttemptSignature.Build(new { SaleId = saleId, Payments = payments });
+        string effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey)
+            ? idempotencyKey
+            : _batchPaymentAttempt.GetOrCreate(signature);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/payments/batch")
+        {
+            Content = JsonContent.Create(payments)
+        };
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
+
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            string message = ApiErrorParser.FromBody(body, "Error del servidor");
+            if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+            {
+                throw new SaleCheckoutUnprocessableException(message);
+            }
+
+            throw new System.Exception(message);
+        }
+
+        var sale = await response.Content.ReadFromJsonAsync<SaleDto>(cancellationToken: cancellationToken)
+            ?? throw new System.Exception("Failed to add payments.");
+        _batchPaymentAttempt.Reset();
         SetCurrentSale(sale);
         return sale;
     }
@@ -909,6 +994,11 @@ public partial class SalesService : ISalesService
             && claimConflict != null)
         {
             throw claimConflict;
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        {
+            throw new SaleCheckoutUnprocessableException(message);
         }
 
         throw new System.InvalidOperationException(message);

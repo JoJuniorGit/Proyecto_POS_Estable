@@ -2,10 +2,30 @@ import { getClaimTerminalLabel } from '../utils/claimSession';
 import { AUTHORIZATION_ACTION_TYPES } from './authorizationHub';
 import { executeSalesReturn, SALES_RETURN_ACTION } from './salesReturnApi';
 
+/** Mensajes de liquidación alineados con pettyCashAuthorization.js. */
+const SETTLEMENT_MESSAGES = Object.freeze({
+  rejected: 'La autorización fue rechazada.',
+  expired: 'La solicitud de autorización expiró. Intente nuevamente.',
+  cancelled: 'La autorización fue cancelada.',
+  unavailable: 'No se pudo completar la operación autorizada.',
+});
+
+function describeSettlement(outcome = {}) {
+  if (outcome?.cancelled) return SETTLEMENT_MESSAGES.cancelled;
+  if (outcome?.outcome === 'rejected') {
+    return outcome.reason
+      ? `La autorización fue rechazada: ${outcome.reason}`
+      : SETTLEMENT_MESSAGES.rejected;
+  }
+  if (outcome?.outcome === 'expired') return SETTLEMENT_MESSAGES.expired;
+  return SETTLEMENT_MESSAGES.unavailable;
+}
+
 /**
  * Ejecuta POST /api/sales-returns/sales/{saleId}; si el backend responde 403 con
  * authorizationAction === 'SalesReturn' (Cajero sin elevación), abre el flujo de
- * espera bloqueante de Supervisor/Admin y reintenta con X-Authorization-Token.
+ * espera bloqueante de Supervisor/Admin vía `startWait({ context, retry })` y reintenta
+ * con X-Authorization-Token reutilizando la MISMA Idempotency-Key del intento.
  */
 export async function executeSalesReturnWithAuthorization({
   saleId,
@@ -13,8 +33,11 @@ export async function executeSalesReturnWithAuthorization({
   requestOptions = {},
   customerName = null,
   fallbackTotalBsS = 0,
-  requestAuthorizationAndWait,
+  startWait = null,
+  requestAuthorizationAndWait = null,
 }) {
+  const wait = startWait || requestAuthorizationAndWait;
+
   try {
     const result = await executeSalesReturn(saleId, payload, requestOptions);
     return { ok: true, result };
@@ -29,7 +52,7 @@ export async function executeSalesReturnWithAuthorization({
       return { ok: false, error: err, message: err?.message || 'No se pudo completar la devolución.' };
     }
 
-    if (typeof requestAuthorizationAndWait !== 'function') {
+    if (typeof wait !== 'function') {
       return { ok: false, error: err, message: err?.message || 'Se requiere autorización de un Administrador o Supervisor.' };
     }
 
@@ -63,27 +86,22 @@ export async function executeSalesReturnWithAuthorization({
 
     try {
       let authorizedResult = null;
-      const outcome = await requestAuthorizationAndWait(authContext, async (token) => {
-        authorizedResult = await executeSalesReturn(saleId, payload, {
-          ...requestOptions,
-          authorizationToken: token,
-        });
+      const outcome = await wait({
+        context: authContext,
+        retry: async (token) => {
+          authorizedResult = await executeSalesReturn(saleId, payload, {
+            ...requestOptions,
+            authorizationToken: token,
+          });
+          return authorizedResult;
+        },
       });
 
-      if (outcome?.outcome === 'granted' && authorizedResult) {
+      if (outcome?.ok === true && authorizedResult) {
         return { ok: true, result: authorizedResult };
       }
 
-      if (outcome?.outcome === 'rejected') {
-        return {
-          ok: false,
-          message: outcome.reason ? `La autorización fue rechazada: ${outcome.reason}` : 'La autorización fue rechazada.',
-        };
-      }
-      if (outcome?.outcome === 'expired') {
-        return { ok: false, message: 'La solicitud de autorización expiró. Intente nuevamente.' };
-      }
-      return { ok: false, message: 'No se pudo completar la operación autorizada.' };
+      return { ok: false, message: describeSettlement(outcome) };
     } catch (err2) {
       return { ok: false, error: err2, message: err2?.message || 'No se pudo iniciar la solicitud de autorización.' };
     }

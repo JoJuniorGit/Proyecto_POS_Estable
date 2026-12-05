@@ -30,7 +30,19 @@ public class SignalRAuthorizationNotifier : IAuthorizationNotifier
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var payload = new
+        await _hubContext.Clients.Group(AuthorizationHub.ElevatedGroup)
+            .SendAsync(RequestedEvent, BuildRequestedPayload(request), cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 11 (S3): mismo payload del push de creacion, reutilizado por el replay dirigido al
+    /// supervisor recien conectado (ConnectionId) sin duplicar la forma del contrato.
+    /// </summary>
+    public static object BuildRequestedPayload(AuthorizationRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new
         {
             requestId = request.Id,
             actionType = request.ActionType.ToString(),
@@ -41,9 +53,6 @@ public class SignalRAuthorizationNotifier : IAuthorizationNotifier
             createdAt = request.CreatedAt,
             expiresAt = request.ExpiresAt
         };
-
-        await _hubContext.Clients.Group(AuthorizationHub.ElevatedGroup)
-            .SendAsync(RequestedEvent, payload, cancellationToken);
     }
 
     public async Task NotifyResolvedAsync(AuthorizationRequestDto request, string? token, CancellationToken cancellationToken = default)

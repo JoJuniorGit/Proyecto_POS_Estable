@@ -137,7 +137,12 @@ public class AuthorizationEndToEndPostgresTests
         Assert.NotNull(persistedRequest.ConsumedAt);
 
         var audits = await db.AuthorizationAudits.AsNoTracking().Where(row => row.RequestId == requestId).ToListAsync();
-        var audit = Assert.Single(audits);
+        // Lote 11 (S2): la aprobacion y el consumo append-only conviven como dos filas.
+        Assert.Equal(2, audits.Count);
+        var audit = Assert.Single(audits, row => row.Reason != "TokenConsumed");
+        var consumptionAudit = Assert.Single(audits, row => row.Reason == "TokenConsumed");
+        Assert.Equal(AuthorizationStatus.Approved, consumptionAudit.Status);
+        Assert.Equal(admin.Id, consumptionAudit.ResolvedByUserId);
         Assert.Equal(AuthorizationActionType.ManualPriceOverride, audit.ActionType);
         Assert.Equal(saleId, audit.SaleId);
         Assert.Equal(cashier.Id, audit.RequestedByUserId);
@@ -293,7 +298,9 @@ public class AuthorizationEndToEndPostgresTests
 
         await using var db = app.CreateSalesDbContext();
         var audits = await db.AuthorizationAudits.AsNoTracking().Where(row => row.RequestId == requestId).ToListAsync();
-        var audit = Assert.Single(audits);
+        // Lote 11 (S2): fila de resolucion local + fila append-only de consumo.
+        Assert.Equal(2, audits.Count);
+        var audit = Assert.Single(audits, row => row.Reason == "En sitio");
         Assert.Equal(AuthorizationActionType.ManualPriceOverride, audit.ActionType);
         Assert.Equal(AuthorizationStatus.Approved, audit.Status);
         Assert.Equal(AuthorizationResolutionMode.Local, audit.ResolutionMode);
@@ -491,7 +498,10 @@ public class AuthorizationEndToEndPostgresTests
             Assert.Equal(1, await verifyDb.SaleItems.CountAsync(row => row.SaleId == approvedSaleId));
             var consumed = await verifyDb.AuthorizationRequests.AsNoTracking().SingleAsync(row => row.Id == requestId);
             Assert.NotNull(consumed.ConsumedAt);
-            Assert.Equal(1, await verifyDb.AuthorizationAudits.CountAsync(row => row.RequestId == requestId));
+            // Lote 11 (S2): resolucion + consumo append-only.
+            Assert.Equal(2, await verifyDb.AuthorizationAudits.CountAsync(row => row.RequestId == requestId));
+            Assert.Equal(1, await verifyDb.AuthorizationAudits.CountAsync(row =>
+                row.RequestId == requestId && row.Reason == "TokenConsumed"));
         }
     }
 

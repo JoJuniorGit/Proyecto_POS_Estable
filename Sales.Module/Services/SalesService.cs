@@ -47,6 +47,8 @@ public partial class SalesService : ISalesService
     // the historical BCV behavior and fails closed when a manual pair is actually requested.
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly ICustomerCreditService? _customerCreditService;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly TimeSpan _idempotencyTtl;
     // 8.149 (SEC-02): mensaje único para ambos puntos de mutación de ítems de venta
     // (AddItemAsync y UpdateSaleItemsAsync). El adelanto de efectivo solo entra por CreateCashAdvanceSaleAsync.
     private const string CashAdvanceSaleItemRejectionMessage = "Los productos de adelanto de efectivo no pueden agregarse ni modificarse en una venta; use el flujo de adelanto de efectivo.";
@@ -64,7 +66,8 @@ public partial class SalesService : ISalesService
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
         Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null,
-        ICustomerCreditService? customerCreditService = null)
+        ICustomerCreditService? customerCreditService = null,
+        Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context;
         _history = new SalesHistoryService(context);
@@ -88,6 +91,7 @@ public partial class SalesService : ISalesService
         _creditService = creditService;
         _salesClaimNotifier = salesClaimNotifier;
         _customerCreditService = customerCreditService;
+        _idempotencyTtl = idempotencyTtl?.Value ?? Sales.Module.Services.IdempotencyTtl.Default;
     }
 
     private async Task NotifyPendingPickupsChangedAsync(System.Threading.CancellationToken cancellationToken = default)
@@ -303,9 +307,9 @@ public partial class SalesService : ISalesService
         return ValidateAndAdjustQuantity(product, quantity);
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
-        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null)
+        if (consumeAuthorization is null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null))
         {
             return await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken);
         }
@@ -324,21 +328,45 @@ public partial class SalesService : ISalesService
                 ? await _context.Database.BeginTransactionAsync(cancellationToken)
                 : null;
 
-            var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken);
-            RegisterIdempotencyRecord(
-                idempotencyKey,
-                idempotencyPayloadHash,
-                requestPath ?? $"/api/sales/{saleId}/items",
-                JsonSerializer.Serialize(dto),
-                actingUserId);
-            await _context.SaveChangesAsync(cancellationToken);
-
-            if (transaction != null)
+            try
             {
-                await transaction.CommitAsync(cancellationToken);
-            }
+                // Lote 11 (S1): el token se reclama dentro de la transaccion financiera; si la
+                // validacion o el guardado fallan, el rollback deja la aprobacion sin quemar.
+                if (consumeAuthorization is not null)
+                {
+                    var consumed = await consumeAuthorization(cancellationToken);
+                    if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                    {
+                        throw new AuthorizationConsumeFailedException(consumed.Outcome, consumed.Message);
+                    }
+                }
 
-            return dto;
+                var authorized = isPriceOverrideAuthorized || consumeAuthorization is not null;
+                var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, authorized, actingUserId, cancellationToken);
+                RegisterIdempotencyRecord(
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    requestPath ?? $"/api/sales/{saleId}/items",
+                    JsonSerializer.Serialize(dto),
+                    actingUserId);
+                await _context.SaveChangesAsync(cancellationToken);
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return dto;
+            }
+            catch
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+
+                throw;
+            }
         });
     }
 

@@ -83,8 +83,7 @@ public class AuthorizationsController : ControllerBase
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetStatusAsync(int id, CancellationToken cancellationToken = default)
-    {
-        if (!TryReadIdentity(out var identity))
+    {        if (!TryReadIdentity(out var identity))
         {
             return this.ApiUnauthorized("No autorizado.");
         }
@@ -121,6 +120,18 @@ public class AuthorizationsController : ControllerBase
             remainingLifetimeSeconds = status.Request.RemainingLifetimeSeconds,
             token = status.Token
         });
+    }
+
+    /// <summary>
+    /// Lote 11 (S3): solicitudes vigentes (Pending y Approved aun no consumidas) para que un
+    /// supervisor que se conecta tarde no pierda trabajo pendiente. Solo Admin/Manager.
+    /// </summary>
+    [HttpGet("pending")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> GetPendingAsync(CancellationToken cancellationToken = default)
+    {
+        var pending = await _coordinator.GetPendingAsync(cancellationToken);
+        return Ok(pending);
     }
 
     [RequireSecurityStampValidation]

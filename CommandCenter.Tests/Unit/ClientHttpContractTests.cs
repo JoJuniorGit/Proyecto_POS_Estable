@@ -227,6 +227,26 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task Sales_AddPaymentsBatchToHoldSaleAsync_TargetsAtomicBatchRoute()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.AddPaymentsBatchToHoldSaleAsync(
+                42,
+                new List<AddPaymentRequestDto>
+                {
+                    new() { PaymentMethodId = 1, AmountBsS = 365m, ExchangeRate = 36.5m },
+                    new() { PaymentMethodId = 2, AmountBsS = 100m, ExchangeRate = 36.5m }
+                },
+                "batch-key"),
+            payload: "{\"id\":42,\"items\":[],\"payments\":[]}");
+
+        var request = Assert.Single(requests);
+        AssertRequest(request, HttpMethod.Post, "/api/sales/42/payments/batch", typeof(SalesController), nameof(SalesController.AddPaymentsBatchAsync));
+        Assert.Equal("batch-key", request.GetHeaderValue("Idempotency-Key"));
+    }
+
+    [Fact]
     public async Task Sales_ClaimSaleAsync_TargetsClaimRoute()
     {
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.ClaimSaleAsync(42, "Editing"));
@@ -821,24 +841,39 @@ public class ClientHttpContractTests
     }
 
     [Fact]
-    public async Task DailyClosure_CreateClosureAsync_GeneratesFreshIdempotencyKeyPerLogicalCall()
+    public async Task DailyClosure_CreateClosureAsync_ReusesProvidedKeyAndAcceptsRotatedKeyForChangedPayload()
     {
+        var request = new CreateClosureRequest
+        {
+            ClosureDate = new DateTime(2026, 9, 19, 0, 0, 0, DateTimeKind.Utc),
+            Details =
+            {
+                new CreateClosureDetailRequest { PaymentMethodId = 1, ExpectedAmountBsS = 100m, ActualAmountBsS = 100m }
+            }
+        };
+        var changed = new CreateClosureRequest
+        {
+            ClosureDate = new DateTime(2026, 9, 19, 0, 0, 0, DateTimeKind.Utc),
+            Details =
+            {
+                new CreateClosureDetailRequest { PaymentMethodId = 1, ExpectedAmountBsS = 100m, ActualAmountBsS = 120m }
+            }
+        };
+
         var first = Assert.Single(await CaptureAsync<DailyClosureClientService>(
             c => new DailyClosureClientService(c),
-            s => s.CreateClosureAsync(new CreateClosureRequest { ClosureDate = new DateTime(2026, 9, 19, 0, 0, 0, DateTimeKind.Utc) })));
-        var second = Assert.Single(await CaptureAsync<DailyClosureClientService>(
+            s => s.CreateClosureAsync(request, "attempt-13b")));
+        var retry = Assert.Single(await CaptureAsync<DailyClosureClientService>(
             c => new DailyClosureClientService(c),
-            s => s.CreateClosureAsync(new CreateClosureRequest { ClosureDate = new DateTime(2026, 9, 19, 0, 0, 0, DateTimeKind.Utc) })));
+            s => s.CreateClosureAsync(request, "attempt-13b")));
+        var rotated = Assert.Single(await CaptureAsync<DailyClosureClientService>(
+            c => new DailyClosureClientService(c),
+            s => s.CreateClosureAsync(changed, "attempt-13b-rotated")));
 
-        var firstKey = first.GetHeaderValue("Idempotency-Key");
-        var secondKey = second.GetHeaderValue("Idempotency-Key");
-        Assert.False(
-            string.IsNullOrWhiteSpace(firstKey),
-            "POST /api/dailyclosure debe enviar una Idempotency-Key no vacia (8.149/SRE-02).");
-        Assert.False(
-            string.IsNullOrWhiteSpace(secondKey),
-            "POST /api/dailyclosure debe enviar una Idempotency-Key no vacia (8.149/SRE-02).");
-        Assert.NotEqual(firstKey, secondKey);
+        Assert.Equal("attempt-13b", first.GetHeaderValue("Idempotency-Key"));
+        Assert.Equal("attempt-13b", retry.GetHeaderValue("Idempotency-Key"));
+        Assert.Equal("attempt-13b-rotated", rotated.GetHeaderValue("Idempotency-Key"));
+        Assert.NotEqual(retry.GetHeaderValue("Idempotency-Key"), rotated.GetHeaderValue("Idempotency-Key"));
     }
 
     // ── HealthPollingService ───────────────────────────────────────────────

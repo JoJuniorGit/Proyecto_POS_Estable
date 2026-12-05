@@ -46,11 +46,18 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd)
 /**
  * Envia el cierre ciego de turno enviando el arreglo de montos declarados
  * estrictamente en la moneda nativa de cada método de pago.
+ * 13A.3 / S13: la Idempotency-Key permite recuperar el mismo Reporte Z (X-Cache-Lookup: HIT)
+ * sin duplicar el cierre cuando la respuesta se pierde en la red.
  * @param {Array<{paymentMethodId: number, amount: number}>} declaredAmounts
  * @param {number|string|null|undefined} actualClosingBalanceUsd conteo USD opcional
+ * @param {string|null} [idempotencyKey]
  */
-export async function closeShift(declaredAmounts, actualClosingBalanceUsd) {
-  return await api.post('/api/shifts/close', buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd));
+export async function closeShift(declaredAmounts, actualClosingBalanceUsd, idempotencyKey = null) {
+  const payload = buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd);
+  const options = idempotencyKey
+    ? { headers: { 'Idempotency-Key': idempotencyKey } }
+    : {};
+  return await api.post('/api/shifts/close', payload, options);
 }
 
 /**

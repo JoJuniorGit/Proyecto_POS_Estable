@@ -54,8 +54,9 @@ public class CrossLayerContractTests
             var filter = context.Model.GetEntityTypes()
                 .Where(entity => entity.ClrType == typeof(Core.Entities.OutboxMessage))
                 .SelectMany(entity => entity.GetIndexes())
+                .Where(index => index.GetDatabaseName() == "IX_OutboxMessages_Status_NextRetryUtc")
                 .Select(index => index.GetFilter())
-                .FirstOrDefault(value => !string.IsNullOrEmpty(value));
+                .SingleOrDefault();
 
             Assert.NotNull(filter);
             Assert.Contains(Core.Entities.OutboxMessage.PendingStatus, filter!);

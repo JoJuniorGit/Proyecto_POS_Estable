@@ -71,7 +71,7 @@ public class ExchangeRateJobTests
 
         var scraperLogger = new Mock<ILogger<BcvScraperService>>();
         var scraperMock = new Mock<BcvScraperService>(new HttpClient(), scraperLogger.Object, null!);
-        scraperMock.Setup(s => s.GetOfficialUsdRateAsync(It.IsAny<CancellationToken>()))
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
                    .ThrowsAsync(new HttpRequestException("Portal BCV no disponible (502 Bad Gateway)"));
 
         var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
@@ -126,8 +126,8 @@ public class ExchangeRateJobTests
 
         var scraperLogger = new Mock<ILogger<BcvScraperService>>();
         var scraperMock = new Mock<BcvScraperService>(new HttpClient(), scraperLogger.Object, null!);
-        scraperMock.Setup(s => s.GetOfficialUsdRateAsync(It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(invalidRate);
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new BcvOfficialUsdQuote(invalidRate, null, "test"));
 
         var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
         var inventoryMock = new Mock<IInventoryService>();
@@ -168,14 +168,15 @@ public class ExchangeRateJobTests
         var scraperLogger = new Mock<ILogger<BcvScraperService>>();
         var scraperMock = new Mock<BcvScraperService>(new HttpClient(), scraperLogger.Object, null!);
         // Raw rate with extra precision: 804.63001 -> should be rounded up to 2 decimals (804.64)
-        scraperMock.Setup(s => s.GetOfficialUsdRateAsync(It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(804.63001m);
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new BcvOfficialUsdQuote(804.63001m, null, "test"));
 
         var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
         var hubClientsMock = new Mock<IHubClients>();
         var clientProxyMock = new Mock<IClientProxy>();
         hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
         hubClientsMock.Setup(c => c.All).Returns(clientProxyMock.Object);
+        hubClientsMock.Setup(c => c.Group(ExchangeRateHub.NonDriverGroup)).Returns(clientProxyMock.Object);
 
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
@@ -299,14 +300,15 @@ public class ExchangeRateJobTests
 
         var scraperLogger = new Mock<ILogger<BcvScraperService>>();
         var scraperMock = new Mock<BcvScraperService>(new HttpClient(), scraperLogger.Object, null!);
-        scraperMock.Setup(s => s.GetOfficialUsdRateAsync(It.IsAny<CancellationToken>()))
-                   .ReturnsAsync(806.50m);
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new BcvOfficialUsdQuote(806.50m, null, "test"));
 
         var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
         var hubClientsMock = new Mock<IHubClients>();
         var clientProxyMock = new Mock<IClientProxy>();
         hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
         hubClientsMock.Setup(c => c.All).Returns(clientProxyMock.Object);
+        hubClientsMock.Setup(c => c.Group(ExchangeRateHub.NonDriverGroup)).Returns(clientProxyMock.Object);
 
         var memoryCache = new MemoryCache(new MemoryCacheOptions());
         var userMock = new Mock<ICurrentUserService>();

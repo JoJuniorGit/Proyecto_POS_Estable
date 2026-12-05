@@ -44,6 +44,12 @@ public sealed class SalesReturnAuthorizationException : Exception
     public string AuthorizationAction => "SalesReturn";
 }
 
+/// <summary>422: the server rejected the return after an uncertain attempt; callers reconcile first.</summary>
+public sealed class SalesReturnUnprocessableException : InvalidOperationException
+{
+    public SalesReturnUnprocessableException(string message) : base(message) { }
+}
+
 public sealed record SalesReturnClaimClientContext(
     Guid? ClaimToken = null,
     string? SessionId = null,

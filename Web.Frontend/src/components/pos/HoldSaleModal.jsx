@@ -3,7 +3,7 @@ import Modal from '../ui/Modal';
 import useDebounce from '../../hooks/useDebounce';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import { holdSale } from '../../services/salesApi';
-import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { Search, UserPlus, Clock, Loader2, RefreshCw, X } from 'lucide-react';
@@ -34,8 +34,9 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   const [error, setError] = useState(null);
 
   const holdKeyHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
   if (!holdKeyHolderRef.current) {
-    holdKeyHolderRef.current = createCheckoutKeyHolder();
+    holdKeyHolderRef.current = createIdempotentAttemptHolder();
   }
   const wasOpenRef = useRef(false);
 
@@ -145,33 +146,42 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   };
 
   const handleConfirmHold = async () => {
-    if (!selectedCustomer) {
-      setError('Debes seleccionar o crear un cliente registrado para poner en espera.');
-      return;
-    }
-
-    if (selectedCustomer.isDefault || selectedCustomer.cedulaOrRif === 'V-00000000') {
-      setError('No se permite guardar pedidos en espera a nombre del Consumidor Final.');
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     try {
-      // Este modal no registra abonos: solo vincula el cliente y deja la venta en espera.
-      const request = {
-        customerId: selectedCustomer.id,
-        exchangeRate: exchangeRate,
-      };
+      if (!selectedCustomer) {
+        setError('Debes seleccionar o crear un cliente registrado para poner en espera.');
+        return;
+      }
 
-      await holdSale(saleId, request, 0, null, holdKeyHolderRef.current.getOrCreateKey());
-      holdKeyHolderRef.current.reset();
-      onSuccess();
-    } catch (err) {
-      setError(err.message || 'Error al guardar pedido en espera.');
+      if (selectedCustomer.isDefault || selectedCustomer.cedulaOrRif === 'V-00000000') {
+        setError('No se permite guardar pedidos en espera a nombre del Consumidor Final.');
+        return;
+      }
+
+      setSubmitting(true);
+      setError(null);
+
+      try {
+        // Este modal no registra abonos: solo vincula el cliente y deja la venta en espera.
+        const request = {
+          customerId: selectedCustomer.id,
+          exchangeRate: exchangeRate,
+        };
+        const idempotencyKey = holdKeyHolderRef.current.getKey(
+          JSON.stringify({ kind: 'hold-sale', saleId, ...request })
+        );
+
+        await holdSale(saleId, request, 0, null, idempotencyKey);
+        holdKeyHolderRef.current.reset();
+        onSuccess();
+      } catch (err) {
+        setError(err.message || 'Error al guardar pedido en espera.');
+      } finally {
+        setSubmitting(false);
+      }
     } finally {
-      setSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 

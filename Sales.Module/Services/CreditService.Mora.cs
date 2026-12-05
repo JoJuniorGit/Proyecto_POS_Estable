@@ -16,33 +16,135 @@ namespace Sales.Module.Services;
 /// <summary>
 /// H1 (T6, S3/S4): barrido diario de cartera. Materializa el estado Vencida de las obligaciones
 /// abiertas que superaron vencimiento + gracia y aplica la suspensión/reactivación automática por
-/// morosidad (rehabilitación al regularizar), sin tocar los bloqueos manuales. Corre en UNA
-/// transacción bajo advisory lock de cartera (clase 4) y es idempotente: repetir la corrida no
-/// genera cambios ni efectos monetarios.
+/// morosidad (rehabilitación al regularizar), sin tocar los bloqueos manuales.
+/// Lote 12 (S6): el barrido usa una clase de advisory lock libre (9) y evalúa cada cliente bajo
+/// <c>pg_advisory_xact_lock(3, customerId)</c>, el mismo lock de los abonos, en su propia
+/// transacción. Un conflicto de un cliente ya no aborta el barrido completo ni deja una
+/// suspensión fantasma frente a un pago concurrente.
 /// </summary>
 public partial class CreditService
 {
-    // Esquema de advisory locks del POS: 2 = venta, 3 = cartera por cliente. El barrido global usa
-    // la clase 4 con clave fija para serializarse contra sí mismo (multi-instancia) sin bloquear
-    // los abonos ni los cierres por cliente.
-    private const int PortfolioAdvisoryLockClass = 4;
-    private const int PortfolioAdvisoryLockKey = 0;
+    // Esquema de advisory locks del POS: 2 = venta, 3 = cartera por cliente. El barrido global
+    // usa la clase 9 (libre; no colisiona con (4,0) de SalesReturnService ni (5,0) de
+    // DailyClosureService) para serializarse contra otra instancia del backend.
+    private const int PortfolioSweepLockClass = 9;
+    private const int PortfolioSweepLockKey = 0;
+    private const int CustomerCreditLockClass = 3;
 
     /// <inheritdoc />
     public async Task<CreditMoraEvaluationResultDto> EvaluateOverdueAndMoraAsync(CancellationToken cancellationToken = default)
     {
-        int retryAttempt = 0;
+        var result = new CreditMoraEvaluationResultDto();
+        bool isNpgsql = _context.Database.IsNpgsql();
+        bool sweepLockAcquired = false;
+
+        if (isNpgsql)
+        {
+            await _context.Database.OpenConnectionAsync(cancellationToken);
+            sweepLockAcquired = await _context.Database
+                .SqlQueryRaw<bool>("SELECT pg_try_advisory_lock({0}, {1}) AS \"Value\"", PortfolioSweepLockClass, PortfolioSweepLockKey)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!sweepLockAcquired)
+            {
+                _logger?.LogInformation("[CREDIT_MORA] Otro barrido de cartera está en curso (advisory lock clase 9). Se omite este ciclo.");
+                await _context.Database.CloseConnectionAsync();
+                return result;
+            }
+        }
+
+        try
+        {
+            var candidateIds = await LoadCandidateCustomerIdsAsync(cancellationToken);
+
+            foreach (int customerId in candidateIds)
+            {
+                try
+                {
+                    var outcome = await EvaluateCustomerAsync(customerId, cancellationToken);
+                    result.OverdueMaterializedCount += outcome.MaterializedCount;
+                    result.SuspendedCount += outcome.Suspended;
+                    result.ReactivatedCount += outcome.Reactivated;
+                    if (outcome.Evaluated)
+                    {
+                        result.EvaluatedCustomersCount++;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    // Un cliente en conflicto no aborta el barrido: los demás siguen evaluándose.
+                    _context.ChangeTracker.Clear();
+                    _logger?.LogWarning(ex, "[CREDIT_MORA] Conflicto de concurrencia en cliente {CustomerId}; se omite en este ciclo.", customerId);
+                }
+                catch (Exception ex)
+                {
+                    _context.ChangeTracker.Clear();
+                    _logger?.LogWarning(ex, "[CREDIT_MORA] Error evaluando mora del cliente {CustomerId}; los demás clientes continúan.", customerId);
+                }
+            }
+        }
+        finally
+        {
+            if (isNpgsql)
+            {
+                if (sweepLockAcquired)
+                {
+                    try
+                    {
+                        await _context.Database.ExecuteSqlRawAsync(
+                            "SELECT pg_advisory_unlock({0}, {1})",
+                            new object[] { PortfolioSweepLockClass, PortfolioSweepLockKey });
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "[CREDIT_MORA] Advertencia al liberar el advisory lock del barrido.");
+                    }
+                }
+
+                try
+                {
+                    await _context.Database.CloseConnectionAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "[CREDIT_MORA] Advertencia al cerrar la conexión del barrido.");
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<List<int>> LoadCandidateCustomerIdsAsync(CancellationToken cancellationToken)
+    {
+        // Habilitados (para reactivar suspendidos sin deuda) + cualquier cliente con obligaciones
+        // abiertas (la materialización de Vencida también alcanza a bloqueados/deshabilitados).
+        return await _context.Customers
+            .AsNoTracking()
+            .Where(customer => customer.IsCreditEnabled
+                || _context.Receivables.Any(receivable => receivable.CustomerId == customer.Id
+                    && (receivable.Status == ReceivableStatus.Vigente
+                        || receivable.Status == ReceivableStatus.Parcial
+                        || receivable.Status == ReceivableStatus.Vencida)
+                    && receivable.BalanceUSD > BalanceToleranceUsd))
+            .OrderBy(customer => customer.Id)
+            .Select(customer => customer.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<CustomerMoraOutcome> EvaluateCustomerAsync(int customerId, CancellationToken cancellationToken)
+    {
+        var outcome = new CustomerMoraOutcome();
         var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+
+        await strategy.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            // Reintento transitorio: el tracker se limpia para re-leer el estado fresco (mismo
-            // contrato del cierre de venta a crédito y del registro de abonos).
-            if (retryAttempt++ > 0 || _context.Database.IsRelational())
-            {
-                _context.ChangeTracker.Clear();
-            }
+            _context.ChangeTracker.Clear();
 
             await using var transaction = _context.Database.IsRelational()
                 ? await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
@@ -50,84 +152,75 @@ public partial class CreditService
 
             try
             {
-                // Advisory lock de cartera: serializa el barrido contra otra instancia del backend.
-                // Provider-safe: en proveedores no-Npgsql (tests InMemory/SQLite) se omite.
                 if (_context.Database.IsNpgsql())
                 {
+                    // Mismo lock que RegisterCreditPaymentAsync: un pago concurrente y la mora se
+                    // serializan por cliente y la lectura posterior siempre ve el estado confirmado.
                     await _context.Database.ExecuteSqlRawAsync(
                         "SELECT pg_advisory_xact_lock({0}, {1})",
-                        new object[] { PortfolioAdvisoryLockClass, PortfolioAdvisoryLockKey },
+                        new object[] { CustomerCreditLockClass, customerId },
                         cancellationToken);
                 }
 
                 var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
-                var result = new CreditMoraEvaluationResultDto();
+                var customer = await _context.Customers
+                    .FirstOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken);
 
-                // (a) Materialización de Vencida: solo obligaciones abiertas (Vigente/Parcial) con
-                // saldo por encima del polvo decimal y vencidas más allá de la gracia del cliente.
-                // Las ya materializadas (Vencida), las Pagada/Anulada y el polvo quedan intactas,
-                // lo que hace idempotente a la corrida. Entidades rastreadas: xmin vigente.
+                if (customer == null)
+                {
+                    if (transaction != null)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+                    return;
+                }
+
                 var openReceivables = await _context.Receivables
-                    .Include(receivable => receivable.Customer)
-                    .Where(receivable => (receivable.Status == ReceivableStatus.Vigente
-                                       || receivable.Status == ReceivableStatus.Parcial
-                                       || receivable.Status == ReceivableStatus.Vencida)
-                                      && receivable.BalanceUSD > BalanceToleranceUsd)
+                    .Where(receivable => receivable.CustomerId == customerId
+                        && (receivable.Status == ReceivableStatus.Vigente
+                            || receivable.Status == ReceivableStatus.Parcial
+                            || receivable.Status == ReceivableStatus.Vencida)
+                        && receivable.BalanceUSD > BalanceToleranceUsd)
                     .ToListAsync(cancellationToken);
 
-                // Clientes con al menos una obligación abierta vencida-beyond-grace: la mora se
-                // resuelve con la regla compartida (vencimiento + gracia vs. día Venezuela), nunca
-                // con el estado persistido como sustituto.
-                var customersWithOverdue = new HashSet<int>();
+                bool hasOverdue = false;
+                int materialized = 0;
                 foreach (var receivable in openReceivables)
                 {
-                    int graceDays = receivable.Customer?.CreditGraceDays ?? 0;
-                    if (!IsOverdueBeyondGrace(receivable.DueDateUtc, graceDays, venezuelaToday))
+                    if (!IsOverdueBeyondGrace(receivable.DueDateUtc, customer.CreditGraceDays, venezuelaToday))
                     {
                         continue;
                     }
 
-                    customersWithOverdue.Add(receivable.CustomerId);
+                    hasOverdue = true;
                     if (receivable.Status != ReceivableStatus.Vencida)
                     {
                         receivable.Status = ReceivableStatus.Vencida;
-                        result.OverdueMaterializedCount++;
+                        materialized++;
                     }
                 }
 
-                // (b) Suspensión / reactivación: solo clientes con línea de crédito habilitada.
-                // ManuallyBlocked nunca se toca (bloqueo administrativo con historial); el estado
-                // SuspendedByMora es administrado por el sistema y se rehabilita automáticamente
-                // al desaparecer las vencidas abiertas (regularización).
-                var creditCustomers = await _context.Customers
-                    .Where(customer => customer.IsCreditEnabled)
-                    .ToListAsync(cancellationToken);
-
-                result.EvaluatedCustomersCount = creditCustomers.Count;
-
-                foreach (var customer in creditCustomers)
+                int suspended = 0;
+                int reactivated = 0;
+                if (customer.IsCreditEnabled)
                 {
-                    bool hasOverdue = customersWithOverdue.Contains(customer.Id);
+                    outcome.Evaluated = true;
 
                     if (hasOverdue && customer.CreditStatus == CreditStatus.Active)
                     {
                         customer.CreditStatus = CreditStatus.SuspendedByMora;
                         customer.UpdatedAt = DateTime.UtcNow;
-                        result.SuspendedCount++;
+                        suspended = 1;
                     }
                     else if (!hasOverdue && customer.CreditStatus == CreditStatus.SuspendedByMora)
                     {
                         customer.CreditStatus = CreditStatus.Active;
                         customer.UpdatedAt = DateTime.UtcNow;
-                        result.ReactivatedCount++;
+                        reactivated = 1;
                     }
                 }
 
-                bool changed = result.OverdueMaterializedCount > 0
-                    || result.SuspendedCount > 0
-                    || result.ReactivatedCount > 0;
-
-                if (changed)
+                if (materialized > 0 || suspended > 0 || reactivated > 0)
                 {
                     await _context.SaveChangesAsync(cancellationToken);
                 }
@@ -137,17 +230,29 @@ public partial class CreditService
                     await transaction.CommitAsync(cancellationToken);
                 }
 
-                return result;
+                // Los contadores se publican recién después del commit exitoso.
+                outcome.MaterializedCount = materialized;
+                outcome.Suspended = suspended;
+                outcome.Reactivated = reactivated;
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch
             {
-                // Conflicto de concurrencia (xmin): otra edición ganó la carrera (p. ej. un abono
-                // o un cierre simultáneo). Se descarta el barrido completo (rollback implícito en
-                // el dispose de la transacción) y el próximo ciclo reintenta, sin tumbarse. Nunca
-                // hay cambios parciales: existe un único SaveChanges al final de la corrida.
-                _logger?.LogWarning(ex, "[CREDIT_MORA] Conflicto de concurrencia durante el barrido de cartera; el próximo ciclo reintentará.");
-                return new CreditMoraEvaluationResultDto();
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+                throw;
             }
         });
+
+        return outcome;
+    }
+
+    private sealed class CustomerMoraOutcome
+    {
+        public bool Evaluated { get; set; }
+        public int MaterializedCount { get; set; }
+        public int Suspended { get; set; }
+        public int Reactivated { get; set; }
     }
 }
