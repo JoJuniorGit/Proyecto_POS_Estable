@@ -99,7 +99,10 @@ public partial class ProductImportService : IProductImportService
         });
     }
 
-    public async Task<(int added, int updated)> CommitImportAsync(IEnumerable<ProductImportDto> products, bool overwriteMerge)
+    public async Task<(int added, int updated)> CommitImportAsync(
+        IEnumerable<ProductImportDto> products,
+        bool overwriteMerge,
+        string? idempotencyKey = null)
     {
         var request = new BulkImportRequestDto
         {
@@ -107,7 +110,17 @@ public partial class ProductImportService : IProductImportService
             OverwriteMerge = overwriteMerge
         };
 
-        var response = await _httpClient.PostAsJsonAsync("api/products/bulk-import", request);
+        var effectiveKey = string.IsNullOrWhiteSpace(idempotencyKey)
+            ? Guid.NewGuid().ToString("N")
+            : idempotencyKey.Trim();
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/products/bulk-import")
+        {
+            Content = JsonContent.Create(request)
+        };
+        httpRequest.Headers.TryAddWithoutValidation("Idempotency-Key", effectiveKey);
+
+        using var response = await _httpClient.SendAsync(httpRequest);
         response.EnsureSuccessStatusCode();
 
         var result = await response.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonObject>();

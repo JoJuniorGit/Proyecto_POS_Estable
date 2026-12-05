@@ -273,6 +273,13 @@ public class MutationalEndpointsIdempotencyTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
         var controller = CreateCashDrawerController(
             salesDb, inventoryDb, new CashDrawerService(salesDb), CreateSettingsMock().Object, new IdempotencyService(salesDb));
         AttachHttpContext(controller, TransactionPath, idempotencyKey: null);
@@ -289,6 +296,13 @@ public class MutationalEndpointsIdempotencyTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
         var controller = CreateCashDrawerController(
             salesDb, inventoryDb, new CashDrawerService(salesDb), CreateSettingsMock().Object, new IdempotencyService(salesDb));
 
@@ -316,6 +330,13 @@ public class MutationalEndpointsIdempotencyTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
         var controller = CreateCashDrawerController(
             salesDb, inventoryDb, new CashDrawerService(salesDb), CreateSettingsMock().Object, new IdempotencyService(salesDb));
 

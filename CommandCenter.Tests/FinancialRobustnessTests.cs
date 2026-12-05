@@ -54,6 +54,7 @@ public class FinancialRobustnessTests
     private (SalesService service, Mock<IMediator> mediator, Mock<ICashDrawerService> cashDrawer) CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -511,6 +512,7 @@ public class FinancialRobustnessTests
     {
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -557,6 +559,7 @@ public class FinancialRobustnessTests
     {
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -598,6 +601,7 @@ public class FinancialRobustnessTests
     {
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -625,7 +629,7 @@ public class FinancialRobustnessTests
 
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 100m, 5100m, null)
+            new PaymentInfo(1, 100m, 5000m, null)
         };
 
         int invoiceNum = await service.CompleteSaleAsync(sale.Id, 51m, payments);
@@ -634,19 +638,20 @@ public class FinancialRobustnessTests
         Assert.NotNull(savedSale);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.True(invoiceNum > 0);
-        Assert.Equal(51m, savedSale.AppliedRate); // Desvío 2% <= tolerancia 10% -> se acepta
+        Assert.Equal(50m, savedSale.AppliedRate); // Lote 4: cualquier desvío < 100% se ancla estrictamente a la BCV oficial (50)
     }
 
     [Fact]
-    public async Task CompleteSaleAsync_BcvRateAnchor_FailsOpenWhenBcvRateIsZero_UsesClientRate()
+    public async Task CompleteSaleAsync_BcvRateAnchor_FailsClosedWhenBcvRateIsZero()
     {
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
-        // Sin tasa BCV del día registrada (devuelve 0): fail-open auditable, se usa la tasa recibida.
+        // Lote 4: sin tasa BCV oficial vigente en modo Dual, CompleteSaleAsync falla cerrado.
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync()).ReturnsAsync(0m);
         mockCashDrawer
             .Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
@@ -673,25 +678,20 @@ public class FinancialRobustnessTests
             new PaymentInfo(1, 100m, 4000m, null)
         };
 
-        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 40m, payments);
-
-        var savedSale = await context.Sales.FindAsync(sale.Id);
-        Assert.NotNull(savedSale);
-        Assert.Equal(SaleStatus.Completed, savedSale.Status);
-        Assert.True(invoiceNum > 0);
-        Assert.Equal(40m, savedSale.AppliedRate); // Fail-open: sin BCV, se acepta la tasa recibida
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CompleteSaleAsync(sale.Id, 40m, payments));
     }
 
     [Fact]
-    public async Task CompleteSaleAsync_BcvRateAnchor_FailsOpenWhenBcvThrows_UsesClientRate()
+    public async Task CompleteSaleAsync_BcvRateAnchor_FailsClosedWhenBcvThrows()
     {
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
-        // El servicio BCV falla (p. ej. red): fail-open auditable (8.5-A5), NO se aborta la venta.
+        // Lote 4: fallo del proveedor BCV aborta la operación fail-closed.
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync()).ThrowsAsync(new HttpRequestException("BCV no disponible"));
         mockCashDrawer
             .Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
@@ -718,13 +718,7 @@ public class FinancialRobustnessTests
             new PaymentInfo(1, 100m, 4500m, null)
         };
 
-        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 45m, payments);
-
-        var savedSale = await context.Sales.FindAsync(sale.Id);
-        Assert.NotNull(savedSale);
-        Assert.Equal(SaleStatus.Completed, savedSale.Status);
-        Assert.True(invoiceNum > 0);
-        Assert.Equal(45m, savedSale.AppliedRate); // Fail-open: fallo de BCV, se usa la tasa recibida
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CompleteSaleAsync(sale.Id, 45m, payments));
     }
 
     [Fact]

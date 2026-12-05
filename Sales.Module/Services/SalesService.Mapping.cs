@@ -101,15 +101,23 @@ public partial class SalesService
             Payments = sale.Payments.Select(p => new SalePaymentDto
             {
                 Id = p.Id,
-                PaymentMethodId = p.PaymentMethodId,
-                PaymentMethodName = p.PaymentMethod != null ? p.PaymentMethod.Name : "Desconocido",
+                PaymentMethodId = p.PaymentMethodId ?? 0,
+                PaymentMethodName = p.PaymentMethod != null
+                    ? p.PaymentMethod.Name
+                    : (p.CustomerCreditMovementId.HasValue
+                        ? (string.Equals(p.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+                            ? "Saldo a Favor (USD)"
+                            : "Saldo a Favor (Bs.S)")
+                        : "Desconocido"),
                 Amount = p.Amount,
                 AmountBsS = p.AmountBsS,
                 ExchangeRate = p.ExchangeRate,
                 ReferenceNumber = p.ReferenceNumber,
                 CreatedAt = p.CreatedAt,
                 CurrencyCode = p.CurrencyCode,
-                OriginalAmount = p.OriginalAmount
+                OriginalAmount = p.OriginalAmount,
+                CustomerCreditCurrency = p.CustomerCreditMovementId.HasValue ? p.CurrencyCode : null,
+                CustomerCreditMovementId = p.CustomerCreditMovementId
             }).ToList()
         };
     }

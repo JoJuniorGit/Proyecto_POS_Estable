@@ -31,14 +31,70 @@ public partial class ProductsController
         {
             return this.ApiBadRequest($"El lote de importación excede el máximo permitido ({maxBatch} productos).");
         }
+
+        const string requestPath = "/api/products/bulk-import";
+        string bodyJson = System.Text.Json.JsonSerializer.Serialize(request);
+        var idempotency = await _idempotencyResolver.ResolveIfPresentAsync(this, requestPath, bodyJson);
+        if (idempotency.ShouldStop)
+        {
+            return idempotency.BlockingResult!;
+        }
+
+        Core.DTOs.BulkImportIdempotency? bulkIdempotency = null;
+        if (!string.IsNullOrWhiteSpace(idempotency.Key) && idempotency.PayloadHash != null)
+        {
+            bulkIdempotency = new Core.DTOs.BulkImportIdempotency(
+                idempotency.Key,
+                requestPath,
+                idempotency.PayloadHash,
+                _idempotencyResolver.GetActorUserId(),
+                TimeSpan.FromHours(24));
+        }
+
         try
         {
-            var result = await _inventoryService.BulkImportProductsAsync(request.Products, request.OverwriteMerge, cancellationToken);
-            return Ok(new Core.DTOs.BulkImportResponseDto { Added = result.added, Updated = result.updated });
+            var result = await _inventoryService.BulkImportProductsAsync(
+                request.Products,
+                request.OverwriteMerge,
+                cancellationToken,
+                bulkIdempotency);
+
+            if (bulkIdempotency?.IsMismatch == true)
+            {
+                return this.ApiUnprocessableEntity(Backend.API.Services.IdempotencyRequestResolver.PayloadMismatchMessage);
+            }
+
+            var response = new Core.DTOs.BulkImportResponseDto { Added = result.added, Updated = result.updated };
+            if (bulkIdempotency?.WasReplay == true)
+            {
+                if (Response?.Headers != null)
+                {
+                    Response.Headers["X-Cache-Lookup"] = "HIT";
+                }
+                return Ok(response);
+            }
+
+            if (bulkIdempotency is null || !bulkIdempotency.PersistedInTransaction)
+            {
+                await _idempotencyResolver.RegisterSuccessAsync(
+                    idempotency,
+                    requestPath,
+                    System.Text.Json.JsonSerializer.Serialize(response),
+                    cancellationToken);
+            }
+            return Ok(response);
         }
         catch (System.UnauthorizedAccessException unEx)
         {
             return this.ApiForbidden(unEx.Message);
+        }
+        catch (DbUpdateException ex) when (Backend.API.Services.IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
+        }
+        catch (System.ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
         }
     }
 

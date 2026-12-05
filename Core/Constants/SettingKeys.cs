@@ -26,4 +26,16 @@ public static class SettingKeys
         public const string SecondaryCurrencyCode = "Monetary.SecondaryCurrencyCode";
         public const string SecondaryCurrencySymbol = "Monetary.SecondaryCurrencySymbol";
     }
+
+    // Fase 1 (Anticipos y Saldo a Favor): vigencia por defecto en días (0 = sin vencimiento).
+    public static class CustomerCredit
+    {
+        public const string AdvanceExpirationDays = "CustomerCredit.AdvanceExpirationDays";
+    }
+
+    // Fase 2 (Devoluciones): plazo máximo en días desde emisión de la factura (0 = sin límite).
+    public static class Returns
+    {
+        public const string ReturnWindowDays = "Returns.ReturnWindowDays";
+    }
 }

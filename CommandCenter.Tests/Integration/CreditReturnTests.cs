@@ -154,6 +154,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             });
 
@@ -271,6 +272,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = saleItemId, Quantity = 1m } }
             },
             actingUserId: 7);
@@ -332,6 +334,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7);
@@ -396,6 +399,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7));
@@ -416,6 +420,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             });
 
@@ -448,6 +453,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = saleItemId, Quantity = 1m } }
             });
 
@@ -457,6 +463,7 @@ public class CreditReturnTests
                 sale.Id,
                 new CreditReturnRequest
                 {
+                    Reason = "Devolución de prueba",
                     Items = new List<CreditReturnItemRequest> { new() { SaleItemId = saleItemId, Quantity = 2m } }
                 }));
 
@@ -480,6 +487,7 @@ public class CreditReturnTests
                 sale.Id,
                 new CreditReturnRequest
                 {
+                    Reason = "Devolución de prueba",
                     Items = new List<CreditReturnItemRequest> { new() { SaleItemId = foreignSale.Items.Single().Id, Quantity = 1m } }
                 }));
         Assert.Contains("no pertenece", foreignEx.Message);
@@ -495,6 +503,7 @@ public class CreditReturnTests
                 sale.Id,
                 new CreditReturnRequest
                 {
+                    Reason = "Devolución de prueba",
                     Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
                 }));
         Assert.Contains("cerrada", closedEx.Message);
@@ -556,12 +565,14 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = saleItemId, Quantity = 1m } }
             });
         var second = await service.RegisterCreditReturnAsync(
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = saleItemId, Quantity = 1m } }
             });
 
@@ -599,6 +610,7 @@ public class CreditReturnTests
 
         var request = new CreditReturnRequest
         {
+            Reason = "Devolución de prueba",
             Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } },
             IdempotencyKey = "cxc-devol-1"
         };
@@ -627,6 +639,7 @@ public class CreditReturnTests
                 otherSale.Id,
                 new CreditReturnRequest
                 {
+                    Reason = "Devolución de prueba",
                     Items = new List<CreditReturnItemRequest> { new() { SaleItemId = otherSale.Items.Single().Id, Quantity = 1m } },
                     IdempotencyKey = "cxc-devol-1"
                 }));
@@ -669,6 +682,7 @@ public class CreditReturnTests
                 cashSale.Id,
                 new CreditReturnRequest
                 {
+                    Reason = "Devolución de prueba",
                     Items = new List<CreditReturnItemRequest> { new() { SaleItemId = cashSale.Items.Single().Id, Quantity = 1m } }
                 }));
         Assert.Contains("cuenta por cobrar", ex.Message);
@@ -691,12 +705,14 @@ public class CreditReturnTests
             exactSale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = exactSale.Items.Single().Id, Quantity = 1m } }
             });
         var step = await service.RegisterCreditReturnAsync(
             stepSale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = stepSale.Items.Single().Id, Quantity = 1m } }
             });
 
@@ -732,6 +748,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7);
@@ -787,12 +804,13 @@ public class CreditReturnTests
             .Callback<int, CreditReturnRequest, int?, CancellationToken>((_, request, _, _) => captured = request)
             .ReturnsAsync(new CreditReturnResultDto { ReturnId = 3, SaleId = 5, ReturnedUSD = 25m });
 
-        var controller = CreateController(salesService.Object, "12", "Cashier");
+        var controller = CreateController(salesService.Object, "12", "Manager");
 
         var result = await controller.RegisterCreditReturnAsync(
             5,
             new CreditReturnRequest
             {
+                Reason = "Devolución autorizada",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = 1, Quantity = 1m } }
             },
             CancellationToken.None);
@@ -823,6 +841,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7);
@@ -855,6 +874,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7);
@@ -886,6 +906,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7));
@@ -914,6 +935,7 @@ public class CreditReturnTests
             sale.Id,
             new CreditReturnRequest
             {
+                Reason = "Devolución de prueba",
                 Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale.Items.Single().Id, Quantity = 1m } }
             },
             actingUserId: 7));

@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -191,15 +192,16 @@ public class PettyCashService : IPettyCashService
 
                 var session = await _cashDrawerService.GetOrCreateActiveSessionAsync(resolvedRate.SnapshotRate, cancellationToken);
 
-                // Advisory lock de gaveta: serializa registros y anulaciones concurrentes del
-                // mismo turno para que liquidez, autorización y correlativo se resuelvan sobre
-                // estado estable. Provider-safe: se omite en proveedores no-Npgsql (tests).
-                if (_context.Database.IsNpgsql())
+                await _cashDrawerService.LockOpenSessionForWriteAsync(session.Id, cancellationToken);
+
+                var existingAfterLock = await FindExistingExpenseAsync(idempotencyKey, cancellationToken);
+                if (existingAfterLock is not null)
                 {
-                    await _context.Database.ExecuteSqlRawAsync(
-                        "SELECT pg_advisory_xact_lock({0})",
-                        new object[] { session.Id },
-                        cancellationToken);
+                    if (transaction is not null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                    }
+                    return existingAfterLock;
                 }
 
                 int cashMethodId = await ResolveCashPaymentMethodIdAsync(request.Currency, drawerContext, cancellationToken);
@@ -220,7 +222,7 @@ public class PettyCashService : IPettyCashService
                 {
                     int resolvedAuthorizerUserId = await ResolveAuthorizerAsync(
                         authorizationRequestId, authorizedByUserId, actingUserId.Value,
-                        session.Id, request, amountBsS, amountUsd, cancellationToken);
+                        session.Id, request, amountBsS, amountUsd, thresholdUsd, cancellationToken);
 
                     // Quick win 8.188: se vincula SOLO un supervisor distinto del ejecutor (misma
                     // regla H3 de la anulacion); una auto-autorizacion jamas se registra como aprobador.
@@ -313,7 +315,8 @@ public class PettyCashService : IPettyCashService
         int? actingUserId = null,
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? authorizationRequestId = null)
     {
         string cancellationReason = NormalizeRequired(reason, 500, "El motivo de la anulación del gasto es obligatorio y no puede exceder 500 caracteres.");
 
@@ -371,9 +374,57 @@ public class PettyCashService : IPettyCashService
                     throw new InvalidOperationException($"No se puede anular el gasto de caja chica #{expenseId}: la sesión de caja #{expense.SessionId} ya está cerrada.");
                 }
 
-                if (PettyCashAuthorizationPolicy.RequiresCancellationAuthorization(actingRole) && authorizedByUserId is null)
+                if (PettyCashAuthorizationPolicy.RequiresCancellationAuthorization(actingRole))
                 {
-                    throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category);
+                    if (authorizedByUserId is null)
+                    {
+                        throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
+                    }
+
+                    UserRole? resolverRole = await _context.Users
+                        .AsNoTracking()
+                        .Where(user => user.Id == authorizedByUserId.Value && user.IsActive)
+                        .Select(user => (UserRole?)user.Role)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (resolverRole != UserRole.Admin)
+                    {
+                        throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
+                    }
+
+                    if (authorizationRequestId.HasValue)
+                    {
+                        var grant = await _context.AuthorizationRequests
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(candidate => candidate.Id == authorizationRequestId.Value, cancellationToken);
+
+                        if (grant is null
+                            || grant.ActionType != AuthorizationActionType.PettyCashExpense
+                            || grant.RequestedByUserId != actingUserId.Value
+                            || grant.Status != AuthorizationStatus.Approved
+                            || grant.ConsumedAt is null
+                            || grant.ResolvedByUserId != authorizedByUserId.Value
+                            || TryGetIsCancellationFlag(grant.ContextJson) != true)
+                        {
+                            throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
+                        }
+
+                        // Lote 10 (S7): el gasto anulado debe ser exactamente el autorizado.
+                        string expectedCancellationHash = Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
+                            expense.SessionId,
+                            (int)expense.Currency,
+                            expense.AmountBsS,
+                            expense.AmountUsd,
+                            (int)expense.Category,
+                            isCancellation: true,
+                            expense.Id,
+                            expense.Beneficiary,
+                            expense.Concept);
+                        if (!string.Equals(grant.ContextHash, expectedCancellationHash, StringComparison.Ordinal))
+                        {
+                            throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
+                        }
+                    }
                 }
 
                 // La reversa copia EXACTAMENTE los snapshots del gasto (S5): jamás se relee la
@@ -695,10 +746,19 @@ public class PettyCashService : IPettyCashService
         PettyCashExpenseRequest request,
         decimal amountBsS,
         decimal amountUsd,
+        decimal thresholdUsd,
         CancellationToken cancellationToken)
     {
         PettyCashAuthorizationRequiredException BuildSignal() =>
-            BuildAuthorizationRequired(sessionId, request.Currency, amountBsS, amountUsd, request.Category);
+            BuildAuthorizationRequired(
+                sessionId,
+                request.Currency,
+                amountBsS,
+                amountUsd,
+                request.Category,
+                expenseId: null,
+                beneficiary: request.Beneficiary,
+                concept: request.Concept);
 
         if (authorizationRequestId is null || authorizedByUserId is null)
         {
@@ -714,12 +774,80 @@ public class PettyCashService : IPettyCashService
             || grant.RequestedByUserId != actingUserId
             || grant.Status != AuthorizationStatus.Approved
             || grant.ConsumedAt is null
-            || grant.ResolvedByUserId is null)
+            || grant.ResolvedByUserId is null
+            || TryGetIsCancellationFlag(grant.ContextJson) == true)
+        {
+            throw BuildSignal();
+        }
+
+        // Lote 10 (S7): el hash aprobado debe coincidir con los montos finales recalculados y los
+        // textos normalizados; si la tasa cambio entre el 403 y el reintento, falla cerrado.
+        string expectedContextHash = Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
+            sessionId,
+            (int)request.Currency,
+            amountBsS,
+            amountUsd,
+            (int)request.Category,
+            isCancellation: false,
+            expenseId: null,
+            request.Beneficiary,
+            request.Concept);
+        if (!string.Equals(grant.ContextHash, expectedContextHash, StringComparison.Ordinal))
+        {
+            throw BuildSignal();
+        }
+
+        UserRole? resolverRole = await _context.Users
+            .AsNoTracking()
+            .Where(user => user.Id == grant.ResolvedByUserId.Value && user.IsActive)
+            .Select(user => (UserRole?)user.Role)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        bool resolverAllowed = amountUsd > thresholdUsd
+            ? resolverRole == UserRole.Admin
+            : resolverRole is UserRole.Admin or UserRole.Manager;
+        if (!resolverAllowed)
         {
             throw BuildSignal();
         }
 
         return grant.ResolvedByUserId.Value;
+    }
+
+    private static bool? TryGetIsCancellationFlag(string? contextJson)
+    {
+        if (string.IsNullOrWhiteSpace(contextJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(contextJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "isCancellation", StringComparison.OrdinalIgnoreCase))
+                {
+                    return property.Value.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => null
+                    };
+                }
+            }
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -854,14 +982,33 @@ public class PettyCashService : IPettyCashService
         PettyCashCurrency currency,
         decimal amountBsS,
         decimal amountUsd,
-        PettyCashCategory category)
-        => new(
+        PettyCashCategory category,
+        bool isCancellation = false,
+        int? expenseId = null,
+        string? beneficiary = null,
+        string? concept = null)
+    {
+        string normalizedBeneficiary = Core.Security.PettyCashExpenseCanonicalizer.NormalizeText(
+            beneficiary,
+            Core.Security.PettyCashExpenseCanonicalizer.MaxBeneficiaryLength);
+        string normalizedConcept = Core.Security.PettyCashExpenseCanonicalizer.NormalizeText(
+            concept,
+            Core.Security.PettyCashExpenseCanonicalizer.MaxConceptLength);
+
+        return new(
             sessionId,
             (int)currency,
             amountBsS,
             amountUsd,
             (int)category,
-            "El gasto de caja chica requiere autorización de un supervisor antes de asentarse.");
+            isCancellation
+                ? "La anulación del gasto de caja chica requiere autorización de un Administrador."
+                : "El gasto de caja chica requiere autorización de un supervisor antes de asentarse.",
+            isCancellation,
+            expenseId,
+            normalizedBeneficiary,
+            normalizedConcept);
+    }
 
     private static string NormalizeRequired(string? value, int maxLength, string message)
     {

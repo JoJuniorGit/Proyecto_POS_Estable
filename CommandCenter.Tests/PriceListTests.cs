@@ -33,6 +33,7 @@ public partial class PriceListTests
     private Mock<IInventoryService> CreateMockInventory(params Product[] products)
     {
         var mock = new Mock<IInventoryService>();
+        mock.Setup(x => x.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var dtos = products.Select(ToSaleProductInfo).ToList();
         mock.Setup(x => x.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>()))
             .ReturnsAsync((IEnumerable<int> ids, CancellationToken _) => dtos.Where(d => ids.Contains(d.Id)).ToList());

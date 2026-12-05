@@ -211,9 +211,19 @@ internal sealed class AuthorizationEndToEndApplication : IAsyncDisposable
         await using var db = CreateInventoryDbContext();
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
         var record = await db.ExchangeRateHistory.AsNoTracking().FirstOrDefaultAsync(row => row.Date == today);
-        return record is { Rate: > 0m }
-            ? Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate)
-            : DefaultExchangeRate;
+        if (record is { Rate: > 0m })
+        {
+            return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate);
+        }
+
+        db.ExchangeRateHistory.Add(new Core.Entities.ExchangeRateHistory
+        {
+            Date = today,
+            Rate = DefaultExchangeRate,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(DefaultExchangeRate);
     }
 
     public async ValueTask DisposeAsync()

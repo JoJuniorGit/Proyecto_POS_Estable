@@ -1057,6 +1057,152 @@ public partial class WpfDialogService
     /// Los modales anidados (reporte de inventario -> Paso 9) deben quedar owned por la ventana
     /// activa; MainWindow esta deshabilitada mientras el primer modal esta abierto.
     /// </summary>
+    public System.Threading.Tasks.Task<RegisterCustomerAdvanceResultDto?> ShowRegisterCustomerAdvanceDialogAsync(
+        ViewModels.RegisterCustomerAdvanceViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.FromResult<RegisterCustomerAdvanceResultDto?>(null);
+        }
+
+        using var _ = TrackModal();
+        RegisterCustomerAdvanceResultDto? result = null;
+        Action openDialog = () =>
+        {
+            var dialog = new RegisterCustomerAdvanceDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            dialog.ShowDialog();
+            result = viewModel.Result;
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
+    }
+
+    public System.Threading.Tasks.Task<RefundCustomerAdvanceResultDto?> ShowCashRefundAdvanceDialogAsync(
+        ViewModels.CashRefundAdvanceViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.FromResult<RefundCustomerAdvanceResultDto?>(null);
+        }
+
+        using var _ = TrackModal();
+        RefundCustomerAdvanceResultDto? result = null;
+        Action openDialog = () =>
+        {
+            var dialog = new CashRefundAdvanceDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            dialog.ShowDialog();
+            result = viewModel.Result;
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
+    }
+
+    public System.Threading.Tasks.Task ShowCustomerAdvanceTicketDialogAsync(
+        ViewModels.CustomerAdvanceTicketViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+
+        using var _ = TrackModal();
+        Action openDialog = () =>
+        {
+            var dialog = new CustomerAdvanceTicketDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            dialog.ShowDialog();
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    public System.Threading.Tasks.Task<ViewModels.RegisterReturnDialogResult?> ShowRegisterReturnDialogAsync(
+        ViewModels.RegisterReturnViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.FromResult<ViewModels.RegisterReturnDialogResult?>(null);
+        }
+
+        using var _ = TrackModal();
+        ViewModels.RegisterReturnDialogResult? result = null;
+        Action openDialog = () =>
+        {
+            var dialog = new RegisterReturnDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            dialog.ShowDialog();
+            result = viewModel.DialogResult;
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
+    }
+
+    public System.Threading.Tasks.Task ShowReturnReceiptDialogAsync(
+        ViewModels.ReturnReceiptViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+
+        using var _ = TrackModal();
+        Action openDialog = () =>
+        {
+            var dialog = new ReturnReceiptDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            dialog.ShowDialog();
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
+
     private static Window? ResolveActiveOwnerWindow()
     {
         if (Application.Current == null)

@@ -219,7 +219,9 @@ public class CreditMoraTests
     private static DateTime VenezuelaToday(int offsetDays)
     {
         var today = TimeZoneHelper.GetVenezuelaDate();
-        return today.AddDays(offsetDays).ToDateTime(TimeOnly.MinValue);
+        return TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(today.AddDays(offsetDays).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            TimeZoneHelper.GetVenezuelaTimeZone());
     }
 
     private static async Task<Receivable> AddReceivableAsync(

@@ -36,6 +36,7 @@ public class HoldOrderClaimTests
         Mock<ISystemSettingsService> settings,
         Mock<IHoldOrderNotifier> notifier)
     {
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         return new SalesService(context, inventory.Object, mediator.Object, cashDrawer.Object, settings.Object, notifier.Object);
     }
 

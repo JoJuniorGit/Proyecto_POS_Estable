@@ -164,6 +164,12 @@ public sealed record InventoryRotationLastSaleDto
 }
 
 /// <summary>
+/// Micro-Lote 9.5: variante con stock compartido vinculada al padre para enrollar sus ventas al
+/// universo de rotación sin duplicar el capital del catálogo.
+/// </summary>
+public sealed record InventoryRotationSharedVariantDto(int VariantProductId, decimal ConversionFactor);
+
+/// <summary>
 /// Paso 15 (S1-S3): snapshot de catalogo que Inventory.Module entrega a Sales.Module sin exponer
 /// entidades EF ni acoplar los contextos.
 /// </summary>
@@ -178,4 +184,6 @@ public sealed record InventoryRotationProductSnapshotDto
     public decimal StockQuantity { get; init; }
     public decimal CostPriceUsd { get; init; }
     public DateTime CreatedAtUtc { get; init; }
+    public IReadOnlyList<InventoryRotationSharedVariantDto> SharedStockVariants { get; init; } =
+        Array.Empty<InventoryRotationSharedVariantDto>();
 }

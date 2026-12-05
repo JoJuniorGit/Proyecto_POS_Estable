@@ -1,0 +1,67 @@
+<Window x:Class="Desktop.Client.Views.ReturnReceiptDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ReturnReceiptViewModel}"
+        Background="{DynamicResource MaterialDesignPaper}"
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        Title="Comprobante de Devolución"
+        Height="680" Width="480"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
+    </Window.InputBindings>
+
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="COMPROBANTE DE DEVOLUCIÓN / NOTA DE CRÉDITO" FontSize="10.5" FontWeight="Bold" Foreground="#5B21B6"/>
+                <TextBlock Text="{Binding ReturnNumberDisplay}" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                <TextBlock Text="{Binding InvoiceReferenceDisplay}" FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
+                <TextBlock Text="{Binding TotalReturnedDisplay}" FontSize="18" FontWeight="Bold" Foreground="#6D28D9" Margin="0,6,0,0"/>
+                <TextBlock Text="{Binding ExchangeInvoiceDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#047857" Margin="0,4,0,0"
+                           Visibility="{Binding HasExchangeInvoice, Converter={StaticResource BoolToVis}}"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12">
+                <TextBox Text="{Binding ThermalPreviewText, Mode=OneWay}"
+                         IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                         FontFamily="Consolas" FontSize="12" Foreground="#1E293B"
+                         TextWrapping="Wrap"/>
+            </Border>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Content="Descargar / Abrir PDF" Command="{Binding OpenPdfCommand}"
+                    Style="{StaticResource SettingsPrimaryButtonStyle}" Height="38" Padding="16,0" Margin="0,0,10,0"/>
+            <Button Grid.Column="2" Content="Cerrar" Command="{Binding CloseCommand}"
+                    Style="{StaticResource SettingsSecondaryButtonStyle}" Height="38" Padding="16,0"/>
+        </Grid>
+    </Grid>
+</Window>

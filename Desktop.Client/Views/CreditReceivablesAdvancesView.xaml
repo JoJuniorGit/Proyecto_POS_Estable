@@ -1,0 +1,264 @@
+<UserControl x:Class="Desktop.Client.Views.CreditReceivablesAdvancesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+             xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             d:DesignHeight="760" d:DesignWidth="1280"
+             d:DataContext="{d:DesignInstance Type=vm:CreditReceivablesViewModel}"
+             FontFamily="{DynamicResource MaterialDesignFont}"
+             TextElement.FontSize="13"
+             TextOptions.TextFormattingMode="Ideal"
+             TextOptions.TextRenderingMode="Auto">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <helpers:BindingProxy x:Key="Proxy" Data="{Binding}"/>
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+            <Style x:Key="AdvCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
+            <Style x:Key="AdvColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
+            <Style x:Key="AdvRightColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
+            <Style x:Key="AdvCenterColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderCenterStyle}">
+                <Setter Property="Height" Value="38"/>
+            </Style>
+            <Style x:Key="AdvRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource EnterpriseTableRowStyle}"/>
+            <Style x:Key="AdvCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Border Style="{StaticResource AdvCardStyle}" ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Search + Filters + Register Button -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="14,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource EnterpriseSearchFrameStyle}" Width="230" Height="34" Margin="0,3,8,3">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <materialDesign:PackIcon Kind="Magnify" Width="16" Height="16" Foreground="#64748B"
+                                                         VerticalAlignment="Center" Margin="10,0,6,0"/>
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding AdvancesSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="Advances_SearchBox"
+                                         materialDesign:HintAssist.Hint="Cliente, cédula o teléfono..."
+                                         BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Return" Command="{Binding ApplyAdvancesFiltersCommand}"/>
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                            </Grid>
+                        </Border>
+
+                        <ComboBox ItemsSource="{Binding AdvancesStatusOptions}"
+                                  SelectedValue="{Binding AdvancesStatusFilter, Mode=TwoWay}"
+                                  SelectedValuePath="Code"
+                                  DisplayMemberPath="Label"
+                                  Width="165" Height="34" Margin="0,3,8,3"
+                                  Style="{StaticResource MaterialDesignOutlinedComboBox}" Padding="10,4"/>
+
+                        <ComboBox ItemsSource="{Binding AdvancesCurrencyOptions}"
+                                  SelectedValue="{Binding AdvancesCurrencyFilter, Mode=TwoWay}"
+                                  SelectedValuePath="Code"
+                                  DisplayMemberPath="Label"
+                                  Visibility="{Binding IsAdvancesDualMode, Converter={StaticResource BoolToVis}}"
+                                  Width="150" Height="34" Margin="0,3,8,3"
+                                  Style="{StaticResource MaterialDesignOutlinedComboBox}" Padding="10,4"/>
+
+                        <Button Content="Filtrar" Command="{Binding ApplyAdvancesFiltersCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="34" Padding="14,0" Margin="0,3,6,3"/>
+                        <Button Content="Limpiar" Command="{Binding ClearAdvancesFiltersCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="34" Padding="12,0" Margin="0,3,8,3"/>
+                    </WrapPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,3,0,3">
+                        <Button Command="{Binding OpenRegisterAdvanceCommand}"
+                                AutomationProperties.AutomationId="Advances_NewAdvanceButton"
+                                Style="{StaticResource EnterprisePrimaryButtonStyle}" Height="36" Padding="16,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="Plus" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Registrar Anticipo" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- DataGrid -->
+            <DataGrid Grid.Row="1"
+                      ItemsSource="{Binding CustomerAdvances}"
+                      SelectedItem="{Binding SelectedCustomerAdvance, Mode=TwoWay}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      SelectionMode="Single"
+                      RowStyle="{StaticResource AdvRowStyle}"
+                      CellStyle="{StaticResource AdvCellStyle}"
+                      ColumnHeaderStyle="{StaticResource AdvColumnHeaderStyle}"
+                      GridLinesVisibility="Horizontal"
+                      HorizontalGridLinesBrush="#F1F5F9"
+                      Background="#FFFFFF"
+                      BorderThickness="0"
+                      AutomationProperties.AutomationId="Advances_Grid">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="CLIENTE" Width="2*" MinWidth="220">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CustomerName}" FontWeight="SemiBold" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock FontSize="11" Foreground="#64748B">
+                                        <Run Text="{Binding CedulaOrRif, Mode=OneWay}"/>
+                                        <Run Text=" · "/>
+                                        <Run Text="{Binding Phone, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTextColumn Header="SALDO Bs.S" Width="1.2*"
+                                        HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}"
+                                        Visibility="{Binding Data.IsAdvancesDualMode, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"
+                                        Binding="{Binding BalanceLocal, StringFormat='Bs.S {0:N2}'}">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                                <Setter Property="Foreground" Value="#065F46"/>
+                                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <DataGridTextColumn Header="SALDO USD" Width="1.1*"
+                                        HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}"
+                                        Binding="{Binding BalanceUsd, StringFormat='$ {0:N2}'}">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Right"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                                <Setter Property="Foreground" Value="#5B21B6"/>
+                                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <DataGridTextColumn Header="LOTES ACTIVOS" Width="0.8*"
+                                        HeaderStyle="{StaticResource AdvCenterColumnHeaderStyle}"
+                                        Binding="{Binding ActiveLotCount}">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <DataGridTextColumn Header="PRÓX. VENCIMIENTO" Width="1.1*"
+                                        Binding="{Binding NextExpirationAtUtc, StringFormat=dd/MM/yyyy, TargetNullValue='Sin vencimiento'}">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Foreground" Value="#475569"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <DataGridTextColumn Header="ESTADO" Width="0.9*"
+                                        Binding="{Binding StatusLabel}">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="#334155"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <DataGridTemplateColumn Header="ACCIONES" Width="210" HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Content="+ Anticipo"
+                                            Command="{Binding Data.OpenRegisterAdvanceCommand, Source={StaticResource Proxy}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                            Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,0"/>
+                                    <Button Content="Ver Billetera"
+                                            Command="{Binding Data.OpenAdvanceDrawerCommand, Source={StaticResource Proxy}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                            Height="28" Padding="10,0" FontSize="11.5"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <!-- Empty state -->
+            <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Visibility="{Binding ShowAdvancesEmptyState, Converter={StaticResource BoolToVis}}">
+                <materialDesign:PackIcon Kind="WalletOutline" Width="46" Height="46" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                <TextBlock Text="Sin clientes con saldo o movimientos bajo este filtro"
+                           FontSize="14" FontWeight="SemiBold" Foreground="#64748B" Margin="0,8,0,0"/>
+            </StackPanel>
+
+            <!-- Pager Footer -->
+            <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding AdvancesPageSummary}" VerticalAlignment="Center" FontSize="12" Foreground="#475569"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="«" Command="{Binding AdvancesFirstPageCommand}" IsEnabled="{Binding CanAdvancesFirst}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"/>
+                        <Button Content="‹" Command="{Binding AdvancesPreviousPageCommand}" IsEnabled="{Binding CanAdvancesPreviousPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"/>
+                        <TextBox Text="{Binding AdvancesTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource EnterpriseGoToPageTextBoxStyle}" Margin="4,0,4,0">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding GoToAdvancesPageCommand}"/>
+                            </TextBox.InputBindings>
+                        </TextBox>
+                        <Button Content="›" Command="{Binding AdvancesNextPageCommand}" IsEnabled="{Binding CanAdvancesNextPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="4,0,4,0"/>
+                        <Button Content="»" Command="{Binding AdvancesLastPageCommand}" IsEnabled="{Binding CanAdvancesLast}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

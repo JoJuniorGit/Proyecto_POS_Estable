@@ -6,6 +6,7 @@ import ExchangeRatePage, {
   ExchangeRateHistory,
   EXCHANGE_RATE_HISTORY_ENDPOINT,
   HISTORY_LIMIT,
+  HISTORY_PAGE_SIZE,
   buildHistoryRows,
   formatCaracasUpdatedAt,
 } from './ExchangeRatePage.jsx';
@@ -287,6 +288,22 @@ describe('ExchangeRateHistory — S6 mapping, statuses and variation', () => {
     }));
 
     assert.strictEqual(buildHistoryRows(oversized).length, 90);
+  });
+
+  test('13. paginates the history at the standard 25 rows per page', () => {
+    const history = Array.from({ length: 30 }, (_, index) => ({
+      date: `2026-01-${String(index + 1).padStart(2, '0')}`,
+      rate: 900 + index,
+      updatedAtLocal: '2026-01-01T00:00:00',
+    }));
+    const rows = buildHistoryRows(history);
+    const html = visibleText(renderToString(<ExchangeRateHistory rows={rows} page={2} />));
+
+    assert.strictEqual(HISTORY_PAGE_SIZE, 25);
+    assert.match(html, /Mostrando 26-30 de 30 registros/);
+    assert.match(html, /Página 2 de 2/);
+    assert.match(html, /05\/01\/2026/);
+    assert.doesNotMatch(html, /30\/01\/2026/);
   });
 
   test('12. formats Actualizada in America/Caracas with Spanish AM/PM', () => {

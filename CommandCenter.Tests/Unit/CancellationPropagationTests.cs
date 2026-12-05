@@ -10,6 +10,7 @@ using Backend.API.Controllers;
 using CommandCenter.Tests.Builders;
 using CommandCenter.Tests.TestHelpers;
 using Core.DTOs;
+using Core.Entities;
 using Core.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -128,6 +129,13 @@ public class CancellationPropagationTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
 
         var drawerService = new Mock<ICashDrawerService>();
         drawerService.Setup(s => s.GetActiveSessionWithTransactionsAsync(It.IsAny<CancellationToken>()))
@@ -153,6 +161,13 @@ public class CancellationPropagationTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
 
         var drawerService = new Mock<ICashDrawerService>();
         drawerService.Setup(s => s.AddTransactionAsync(
@@ -196,6 +211,13 @@ public class CancellationPropagationTests
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryDb.SaveChangesAsync();
 
         var drawerService = new Mock<ICashDrawerService>();
         drawerService.Setup(s => s.GetCurrentBalanceLocalAsync(3, It.IsAny<CancellationToken>())).ReturnsAsync(1000m);

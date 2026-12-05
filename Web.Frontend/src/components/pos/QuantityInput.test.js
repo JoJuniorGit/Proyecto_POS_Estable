@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
+import { shouldSyncQuantityFromProps } from './QuantityInput.jsx';
 
 describe('QuantityInput Fractional vs Non-Fractional Validation Tests', () => {
   test('1. Non-fractional product strictly rejects decimal point (.) and comma (,)', () => {
@@ -89,7 +90,15 @@ describe('QuantityInput Fractional vs Non-Fractional Validation Tests', () => {
     assert.strictEqual(resolveIsFractional({ unitOfMeasure: 'Und' }), false);
   });
 
-  test('7. EditSaleModal reactive recalculation: Modifying pre-existing item quantity updates Bs.S and USD in real-time', () => {
+  test('7. no reescribe la cantidad mientras el usuario está editando el campo', () => {
+    assert.strictEqual(shouldSyncQuantityFromProps(true, 12), false);
+    assert.strictEqual(shouldSyncQuantityFromProps(false, 12), true);
+    assert.strictEqual(shouldSyncQuantityFromProps(false, 0), true);
+    assert.strictEqual(shouldSyncQuantityFromProps(false, ''), false);
+    assert.strictEqual(shouldSyncQuantityFromProps(false, null), false);
+  });
+
+  test('8. EditSaleModal reactive recalculation: Modifying pre-existing item quantity updates Bs.S and USD in real-time', () => {
     const exchangeRate = 60; // 60 Bs.S / USD
     const preExistingItem = {
       productId: 10,

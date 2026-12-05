@@ -133,6 +133,7 @@
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Tag" Value="False"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -144,9 +145,13 @@
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
+                                <MultiTrigger>
+                                    <MultiTrigger.Conditions>
+                                        <Condition Property="IsMouseOver" Value="True"/>
+                                        <Condition Property="Tag" Value="False"/>
+                                    </MultiTrigger.Conditions>
                                     <Setter TargetName="SegmentBorder" Property="Background" Value="#FFFFFF"/>
-                                </Trigger>
+                                </MultiTrigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter TargetName="SegmentBorder" Property="Opacity" Value="0.55"/>
                                     <Setter Property="Cursor" Value="Arrow"/>
@@ -427,6 +432,7 @@
                                             <Style TargetType="Button" BasedOn="{StaticResource CxcDialogSegmentButtonStyle}">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsFifoAllocation}" Value="True">
+                                                        <Setter Property="Tag" Value="True"/>
                                                         <Setter Property="Background" Value="#6D28D9"/>
                                                         <Setter Property="Foreground" Value="#FFFFFF"/>
                                                     </DataTrigger>
@@ -441,6 +447,7 @@
                                             <Style TargetType="Button" BasedOn="{StaticResource CxcDialogSegmentButtonStyle}">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsExplicitAllocation}" Value="True">
+                                                        <Setter Property="Tag" Value="True"/>
                                                         <Setter Property="Background" Value="#6D28D9"/>
                                                         <Setter Property="Foreground" Value="#FFFFFF"/>
                                                     </DataTrigger>
@@ -452,6 +459,92 @@
                             </Border>
                         </Grid>
                     </Grid>
+
+                    <!-- BANDA 3B: SALDO A FAVOR DEL CLIENTE Y PAGOS MIXTOS (FASE 1) -->
+                    <Border Visibility="{Binding ShowCustomerCreditPanel, Converter={StaticResource BoolToVis}}"
+                            Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+                            CornerRadius="12" Padding="14,10" Margin="0,0,0,12"
+                            AutomationProperties.AutomationId="CreditPayment_CustomerCreditPanel">
+                        <StackPanel>
+                            <TextBlock Text="Saldo a Favor del Cliente (Bolsillos)" FontSize="12" FontWeight="Bold" Foreground="#065F46"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#D1FAE5" BorderThickness="1" CornerRadius="8" Padding="10,7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="BOLSILLO USD" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
+                                            <TextBlock Text="{Binding AvailableCreditUsdLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
+                                        </StackPanel>
+                                        <TextBox Grid.Column="1" Text="{Binding CreditUsdInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
+                                                 BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="2" Content="+ Saldo $" Command="{Binding AddCreditUsdLineCommand}"
+                                                IsEnabled="{Binding CanApplyCreditUsd}"
+                                                AutomationProperties.AutomationId="CreditPayment_AddCreditUsdButton"
+                                                Height="28" Padding="9,0" FontSize="11.5" Background="#059669" Foreground="#FFFFFF" BorderThickness="0"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#D1FAE5" BorderThickness="1" CornerRadius="8" Padding="10,7"
+                                        Visibility="{Binding IsDualCreditMode, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="70"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="BOLSILLO Bs.S" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
+                                            <TextBlock Text="{Binding AvailableCreditLocalLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
+                                        </StackPanel>
+                                        <TextBox Grid.Column="1" Text="{Binding CreditLocalInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
+                                                 BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="2" Content="+ Saldo Bs.S" Command="{Binding AddCreditLocalLineCommand}"
+                                                IsEnabled="{Binding CanApplyCreditLocal}"
+                                                AutomationProperties.AutomationId="CreditPayment_AddCreditLocalButton"
+                                                Height="28" Padding="9,0" FontSize="11.5" Background="#059669" Foreground="#FFFFFF" BorderThickness="0"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Líneas mixtas agregadas -->
+                            <ItemsControl ItemsSource="{Binding MixedPaymentLines}" Margin="0,8,0,0"
+                                          Visibility="{Binding HasMixedPaymentLines, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding MethodName}" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding DisplayAmount}" FontWeight="Bold" Foreground="#047857" Margin="12,0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding AmountUsdDisplay}" FontSize="11.5" Foreground="#64748B" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="3" Content="Quitar"
+                                                        Command="{Binding DataContext.RemoveMixedLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{StaticResource CxcDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
 
                     <!-- BANDA 4: DATOS DEL ABONO -->
                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
@@ -547,6 +640,14 @@
                                                Visibility="{Binding ShowReferencePlaceholder, Converter={StaticResource BoolToVis}}"/>
                                 </Grid>
                             </Border>
+
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                <Button Content="+ Agregar método a pago mixto"
+                                        Command="{Binding AddMethodMixedLineCommand}"
+                                        IsEnabled="{Binding CanAddCurrentMethodLine}"
+                                        AutomationProperties.AutomationId="CreditPayment_AddMethodMixButton"
+                                        Style="{StaticResource CxcDialogSecondaryButtonStyle}" Height="30" Padding="12,0" FontSize="11.5"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

@@ -252,7 +252,8 @@ public class ImportProductsViewModelTests
 
         public Task<(int added, int updated)> CommitImportAsync(
             IEnumerable<ProductImportDto> products,
-            bool overwriteMerge) => Task.FromResult((0, 0));
+            bool overwriteMerge,
+            string? idempotencyKey = null) => Task.FromResult((0, 0));
 
         public Task<string> ExportProductsToFileAsync(
             string destinationPath,

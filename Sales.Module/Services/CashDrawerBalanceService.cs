@@ -95,11 +95,13 @@ internal sealed class CashDrawerBalanceService
 
         bool isUsd = currency == PettyCashCurrency.Usd;
         var localCurrency = await ResolveLocalDrawerCurrencyAsync(cancellationToken);
+        bool isSeparateUsdBucket = isUsd && !IsSameCurrency(localCurrency, PaymentMethodCurrencyResolver.Usd);
         string expectedCurrency = isUsd ? PaymentMethodCurrencyResolver.Usd : localCurrency;
+        decimal openingBalance = isSeparateUsdBucket ? session.OpeningBalanceUsd : session.OpeningBalanceLocal;
 
         if (groups.Count == 0)
         {
-            return isUsd ? session.OpeningBalanceUsd : session.OpeningBalanceLocal;
+            return openingBalance;
         }
 
         var currencyByMethodId = await LoadMethodCurrencyMapAsync(cancellationToken);
@@ -117,11 +119,11 @@ internal sealed class CashDrawerBalanceService
                 continue;
             }
 
-            decimal amount = isUsd ? group.AmountUsd : group.AmountLocal;
+            decimal amount = isSeparateUsdBucket ? group.AmountUsd : group.AmountLocal;
             net += group.Type == CashTransactionType.Expense ? -amount : amount;
         }
 
-        return (isUsd ? session.OpeningBalanceUsd : session.OpeningBalanceLocal) + net;
+        return openingBalance + net;
     }
 
     /// <summary>
@@ -264,7 +266,8 @@ internal sealed class CashDrawerBalanceService
             .AsNoTracking()
             .Where(transaction => transaction.SessionId == sessionId
                 && transaction.IsPhysicalCash
-                && transaction.Source != CashTransactionSource.Opening)
+                && transaction.Source != CashTransactionSource.Opening
+                && transaction.Source != CashTransactionSource.Closing)
             .GroupBy(transaction => new { transaction.PaymentMethodId, transaction.Type, transaction.CurrencyCode })
             .Select(group => new PhysicalMovementGroup
             {

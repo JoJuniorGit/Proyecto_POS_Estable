@@ -545,6 +545,109 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- CAMBIO POR MERCANCIA (FASE 2 DEVOLUCIONES) -->
+                    <Border Visibility="{Binding IsExchangeMode, Converter={StaticResource BoolToVis}}"
+                            Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
+                            CornerRadius="10" Padding="14,10" Margin="0,0,0,12"
+                            AutomationProperties.AutomationId="Checkout_ExchangeModeBanner">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="SwapHorizontalBold" Width="18" Height="18" Foreground="#6D28D9" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Text="{Binding ExchangeBannerTitle}" FontSize="12.5" FontWeight="Bold" Foreground="#5B21B6" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                    <TextBlock Text="{Binding ExchangeCreditTotalDisplay}" FontSize="12" FontWeight="Bold" Foreground="#6D28D9"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="{Binding ExchangeOutcomeSummary}" FontSize="11.5" Foreground="#4C1D95" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <Button Content="Seleccionar / Cambiar Cliente Registrado"
+                                    Command="{Binding SelectCreditCustomerCommand}"
+                                    Visibility="{Binding ExchangeSurplusBlockedByGeneralCustomer, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                    Height="30" Padding="12,0" FontSize="11.5" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                    AutomationProperties.AutomationId="Checkout_ExchangePickCustomerButton"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- SALDO A FAVOR DEL CLIENTE (FASE 1 ANTICIPOS) -->
+                    <Border Visibility="{Binding ShowCustomerCreditBanner, Converter={StaticResource BoolToVis}}"
+                            Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+                            CornerRadius="10" Padding="14,10" Margin="0,0,0,12"
+                            AutomationProperties.AutomationId="Checkout_CustomerCreditBanner">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="WalletOutline" Width="18" Height="18" Foreground="#059669" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Saldo a Favor Disponible" FontSize="12.5" FontWeight="Bold" Foreground="#065F46" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding NextCreditExpirationHint}" FontSize="11" Foreground="#047857" VerticalAlignment="Center"
+                                           Visibility="{Binding NextCreditExpirationHint, Converter={StaticResource StringToVisibilityConverter}}"/>
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Bolsillo USD -->
+                                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#D1FAE5" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="68"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="BOLSILLO USD" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
+                                            <TextBlock Text="{Binding AvailableCreditUsdLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
+                                        </StackPanel>
+                                        <TextBox Grid.Column="1" Text="{Binding CreditUsdInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
+                                                 BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="2" Content="Aplicar $" Command="{Binding ApplyCreditUsdCommand}"
+                                                IsEnabled="{Binding CanApplyCreditUsd}"
+                                                AutomationProperties.AutomationId="Checkout_ApplyCreditUsdButton"
+                                                Height="28" Padding="10,0" FontSize="11.5" Background="#059669" Foreground="#FFFFFF" BorderThickness="0"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Bolsillo Bs.S (Dual only) -->
+                                <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#D1FAE5" BorderThickness="1" CornerRadius="8" Padding="10,8"
+                                        Visibility="{Binding IsDualCreditMode, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="74"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="BOLSILLO Bs.S" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
+                                            <TextBlock Text="{Binding AvailableCreditLocalLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
+                                        </StackPanel>
+                                        <TextBox Grid.Column="1" Text="{Binding CreditLocalInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
+                                                 BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="2" Content="Aplicar Bs.S" Command="{Binding ApplyCreditLocalCommand}"
+                                                IsEnabled="{Binding CanApplyCreditLocal}"
+                                                AutomationProperties.AutomationId="Checkout_ApplyCreditLocalButton"
+                                                Height="28" Padding="10,0" FontSize="11.5" Background="#059669" Foreground="#FFFFFF" BorderThickness="0"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <!-- REGISTRAR PAGO -->
                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
                             CornerRadius="10" Padding="14,12" Margin="0,0,0,14">

@@ -219,19 +219,20 @@ public class ProfitabilityPostgresTests
 
     private static void AssertRealized(ProfitabilityRealizedDto realized)
     {
-        // A 100 + B 50 + E's CxC allocation 40 = 190 collected; A's 10 refund reduces the cash.
-        Assert.Equal(180m, realized.CollectedRevenue);
-        Assert.Equal(130m, realized.KnownCostCollectedRevenue);
+        // A 100 + B 50 + E's CxC allocation 40 = 190 collected; A's 10 refund and D's 50
+        // cancellation reversal inside the window bring net realized cash to 130 (COGS 64).
+        Assert.Equal(130m, realized.CollectedRevenue);
+        Assert.Equal(80m, realized.KnownCostCollectedRevenue);
         Assert.Equal(50m, realized.UnknownCostCollectedRevenue);
-        Assert.Equal(84m, realized.RealizedCogs);
-        Assert.Equal(46m, realized.RealizedGrossProfit);
-        Assert.Equal(46m / 130m * 100m, realized.RealizedGrossMarginPercent);
+        Assert.Equal(64m, realized.RealizedCogs);
+        Assert.Equal(16m, realized.RealizedGrossProfit);
+        Assert.Equal(16m / 80m * 100m, realized.RealizedGrossMarginPercent);
         Assert.Equal(10m, realized.ServiceCommissions);
         Assert.Equal(8m, realized.FxDifference);
         Assert.Equal(5m, realized.PettyCashExpenses);
         Assert.Equal(4.5m, realized.PaymentMethodFees);
-        Assert.Equal(54.5m, realized.NetProfit);
-        Assert.Equal(54.5m / 130m * 100m, realized.NetMarginPercent);
+        Assert.Equal(24.5m, realized.NetProfit);
+        Assert.Equal(24.5m / 80m * 100m, realized.NetMarginPercent);
     }
 
     private static void AssertBreakdown(ProfitabilityBreakdownDto breakdown)
@@ -327,8 +328,8 @@ public class ProfitabilityPostgresTests
         Assert.Equal(new DateTime(2026, 11, 2, 4, 0, 0, DateTimeKind.Utc), point.PeriodStartUtc);
         Assert.Equal(190m, point.AccruedNetSales);
         Assert.Equal(46.5m, point.AccruedNetProfit);
-        Assert.Equal(180m, point.RealizedCollectedRevenue);
-        Assert.Equal(54.5m, point.RealizedNetProfit);
+        Assert.Equal(130m, point.RealizedCollectedRevenue);
+        Assert.Equal(24.5m, point.RealizedNetProfit);
     }
 
     private static async Task AssertFeeSnapshotsAsync(SalesDbContext context)

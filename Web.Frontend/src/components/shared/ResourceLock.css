@@ -1,0 +1,98 @@
+:root .rsc-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid var(--ent-border-soft, #e2e8f0);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root .rsc-lock-badge--mine {
+  background: #ede9fe;
+  border-color: #ddd6fe;
+  color: #6d28d9;
+}
+
+:root[data-theme="dark"] .rsc-lock-badge--mine {
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+}
+
+:root .rsc-lock-badge--other {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+:root[data-theme="dark"] .rsc-lock-badge--other {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+:root .rsc-lock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+
+:root[data-theme="dark"] .rsc-lock-banner {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+:root .rsc-lock-banner-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .rsc-lock-banner-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .rsc-lock-banner-icon {
+  color: #fbbf24;
+}
+
+:root .rsc-lock-banner-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+:root .rsc-lock-banner-text {
+  margin: 2px 0 0;
+  font-size: 12px;
+  opacity: 0.92;
+}
+
+:root .rsc-lock-force-btn {
+  flex: 0 0 auto;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+:root[data-theme="dark"] .rsc-lock-force-btn {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}

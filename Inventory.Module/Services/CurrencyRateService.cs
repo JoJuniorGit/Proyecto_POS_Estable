@@ -57,8 +57,8 @@ public class CurrencyRateService : ICurrencyRateService
         DateOnly? rateDate = null,
         CancellationToken cancellationToken = default)
     {
-        var from = NormalizeAndValidate(fromCurrencyCode, MalformedFromMessage);
-        var to = NormalizeAndValidate(toCurrencyCode, MalformedToMessage);
+        var from = Iso4217.NormalizeAndValidate(fromCurrencyCode, MalformedFromMessage);
+        var to = Iso4217.NormalizeAndValidate(toCurrencyCode, MalformedToMessage);
         var date = rateDate ?? TimeZoneHelper.GetVenezuelaDate();
 
         if (from == to)
@@ -78,8 +78,8 @@ public class CurrencyRateService : ICurrencyRateService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var from = NormalizeAndValidate(request.FromCurrencyCode, MalformedFromMessage);
-        var to = NormalizeAndValidate(request.ToCurrencyCode, MalformedToMessage);
+        var from = Iso4217.NormalizeAndValidate(request.FromCurrencyCode, MalformedFromMessage);
+        var to = Iso4217.NormalizeAndValidate(request.ToCurrencyCode, MalformedToMessage);
         var date = request.RateDate ?? TimeZoneHelper.GetVenezuelaDate();
 
         if (from == to)
@@ -266,46 +266,6 @@ public class CurrencyRateService : ICurrencyRateService
 
     private static bool IsBcvPair(string from, string to)
         => (from == UsdCode && to == VesCode) || (from == VesCode && to == UsdCode);
-
-    private static string NormalizeAndValidate(string? code, string malformedMessage)
-    {
-        var normalized = Iso4217.Normalize(code);
-        if (normalized is null)
-        {
-            throw new ArgumentException(malformedMessage);
-        }
-
-        var isoCode = CurrencyCodeNormalizer.NormalizeToIso(normalized);
-        if (isoCode is not null)
-        {
-            return isoCode;
-        }
-
-        if (!IsWellFormed(normalized))
-        {
-            throw new ArgumentException(malformedMessage);
-        }
-
-        throw new ArgumentException($"El código '{normalized}' no es un código ISO 4217 reconocido.");
-    }
-
-    private static bool IsWellFormed(string normalizedCode)
-    {
-        if (normalizedCode.Length != 3)
-        {
-            return false;
-        }
-
-        foreach (var character in normalizedCode)
-        {
-            if (character is < 'A' or > 'Z')
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     private static string BuildCacheKey(DateOnly date, string from, string to)
         => $"currency_pair_rate_{date:yyyy-MM-dd}_{from}_{to}";

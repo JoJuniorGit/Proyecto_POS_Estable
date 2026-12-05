@@ -1254,6 +1254,30 @@ public class ClientHttpContractShapeTests
     }
 
     [Fact]
+    public async Task ProductImport_CommitImportAsync_SendsIdempotencyKeyHeader()
+    {
+        const string payload = "{\"added\":1,\"updated\":0}";
+
+        var autoHandler = new CapturingHandler(payload);
+        using var autoClient = CreateClient(autoHandler);
+        var autoService = new ProductImportService(autoClient);
+        await autoService.CommitImportAsync(Array.Empty<ProductImportDto>(), overwriteMerge: true);
+        var autoReq = Assert.Single(autoHandler.Requests);
+        Assert.Equal("POST", autoReq.Method.Method);
+        Assert.Equal("/api/products/bulk-import", autoReq.Uri.AbsolutePath);
+        Assert.True(autoReq.Headers.TryGetValue("Idempotency-Key", out var autoKeys));
+        Assert.False(string.IsNullOrWhiteSpace(Assert.Single(autoKeys)));
+
+        var explicitHandler = new CapturingHandler(payload);
+        using var explicitClient = CreateClient(explicitHandler);
+        var explicitService = new ProductImportService(explicitClient);
+        await explicitService.CommitImportAsync(Array.Empty<ProductImportDto>(), overwriteMerge: false, idempotencyKey: "fixed-import-key-95");
+        var explicitReq = Assert.Single(explicitHandler.Requests);
+        Assert.True(explicitReq.Headers.TryGetValue("Idempotency-Key", out var explicitKeys));
+        Assert.Equal("fixed-import-key-95", Assert.Single(explicitKeys));
+    }
+
+    [Fact]
     public async Task VersionCheck_CheckVersionAsync_DeserializesCompatibilityFields()
     {
         const string payload = "{\"isClientCompatible\":false,\"minimumClientVersion\":\"2.5.0\",\"serverVersion\":\"2.6.1\",\"updateServerUrl\":\"https://updates.example.com/client\"}";

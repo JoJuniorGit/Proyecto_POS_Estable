@@ -1,6 +1,7 @@
 using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -43,11 +44,32 @@ public partial class StockKardexService
         }
 
         filter ??= new StockKardexFilterDto();
+        ValidateDateWindow(filter);
 
         var query = ApplySqlFilters(BuildUnionQuery(), filter);
-        var rows = RequiresPostClassification(filter)
-            ? await LoadClassifiedRowsAsync(query, filter, cancellationToken)
-            : await LoadAllFinalizedAsync(query, cancellationToken);
+        List<StockKardexRowDto> rows;
+        if (RequiresPostClassification(filter))
+        {
+            rows = await LoadClassifiedRowsAsync(query, filter, cancellationToken);
+            if (rows.Count > MaxExportRows)
+            {
+                throw new ArgumentException(
+                    $"La exportación excede el máximo permitido ({MaxExportRows:N0} filas). Acote el rango de fechas.",
+                    nameof(filter));
+            }
+        }
+        else
+        {
+            var rowCount = await query.CountAsync(cancellationToken);
+            if (rowCount > MaxExportRows)
+            {
+                throw new ArgumentException(
+                    $"La exportación excede el máximo permitido ({MaxExportRows:N0} filas). Acote el rango de fechas.",
+                    nameof(filter));
+            }
+
+            rows = await LoadAllFinalizedAsync(query, cancellationToken);
+        }
 
         var companyName = await ResolveCompanyLegalNameAsync();
         var generatedUtc = DateTime.UtcNow;
@@ -189,9 +211,9 @@ public partial class StockKardexService
                 row.ProductId.ToString(CultureInfo.InvariantCulture),
                 EscapeCsvField(row.SKU),
                 EscapeCsvField(row.ProductName),
-                row.StockBefore.ToString("0.###", CultureInfo.InvariantCulture),
-                row.QuantityChange.ToString("0.###", CultureInfo.InvariantCulture),
-                row.NewStockLevel.ToString("0.###", CultureInfo.InvariantCulture),
+                row.StockBefore.ToString("0.####", CultureInfo.InvariantCulture),
+                row.QuantityChange.ToString("0.####", CultureInfo.InvariantCulture),
+                row.NewStockLevel.ToString("0.####", CultureInfo.InvariantCulture),
                 row.OriginType?.ToString() ?? "Sin clasificar",
                 row.ReasonCode?.ToString() ?? "Sin clasificar",
                 EscapeCsvField(row.Reason),
@@ -330,9 +352,9 @@ public partial class StockKardexService
                 DescribeSource(row.Source),
                 row.SKU,
                 row.ProductName,
-                row.StockBefore.ToString("0.###", CultureInfo.InvariantCulture),
-                row.QuantityChange.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture),
-                row.NewStockLevel.ToString("0.###", CultureInfo.InvariantCulture),
+                row.StockBefore.ToString("0.####", CultureInfo.InvariantCulture),
+                row.QuantityChange.ToString("+0.####;-0.####;0", CultureInfo.InvariantCulture),
+                row.NewStockLevel.ToString("0.####", CultureInfo.InvariantCulture),
                 DescribeClassification(row),
                 row.UnitCostUSD?.ToString("0.0000", CultureInfo.InvariantCulture) ?? "-",
                 row.TotalValueUSD?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-",
@@ -344,34 +366,7 @@ public partial class StockKardexService
             companyName, generatedUtc, generatedLocal, exportedBy, filterSummary, pdfRows);
     }
 
-    private static string EscapeCsvField(string? field)
-    {
-        if (string.IsNullOrEmpty(field))
-        {
-            return "";
-        }
-
-        // 8I-M8 (precedente): neutralizar NUL, espacios iniciales y fórmulas (CWE-1236) — Excel
-        // interpreta '=', '+', '-', '@' y prefijos con espacio como inicio de fórmula.
-        field = field.Replace("\0", "");
-        var trimmedStart = field.TrimStart();
-        bool hadLeadingSpace = trimmedStart.Length != field.Length;
-
-        if (hadLeadingSpace
-            || field.StartsWith('=') || field.StartsWith('+')
-            || field.StartsWith('-') || field.StartsWith('@')
-            || field.StartsWith('\t') || field.StartsWith('\r'))
-        {
-            field = "'" + trimmedStart;
-        }
-
-        if (field.Contains(';') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
-        {
-            return "\"" + field.Replace("\"", "\"\"") + "\"";
-        }
-
-        return field;
-    }
+    private static string EscapeCsvField(string? field) => CsvSanitizer.EscapeField(field);
 }
 
 /// <summary>

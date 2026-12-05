@@ -15,6 +15,19 @@ public static class ApiProblemResults
     public static ConflictObjectResult ApiConflict(this ControllerBase controller, string? message = null, string? detail = null)
         => new(ProblemDetails(controller, StatusCodes.Status409Conflict, "Conflict", message ?? "Conflicto de estado.", detail));
 
+    public static ConflictObjectResult ApiConflict(this ControllerBase controller, string? message, System.Collections.Generic.IReadOnlyDictionary<string, object?> extensions, string? detail = null)
+    {
+        System.ArgumentNullException.ThrowIfNull(extensions);
+
+        var pd = ProblemDetails(controller, StatusCodes.Status409Conflict, "Conflict", message ?? "Conflicto de estado.", detail);
+        foreach (var extension in extensions)
+        {
+            pd.Extensions[extension.Key] = extension.Value;
+        }
+
+        return new ConflictObjectResult(pd);
+    }
+
     public static ObjectResult ApiForbidden(this ControllerBase controller, string? message = null, string? detail = null)
         => new(ProblemDetails(controller, StatusCodes.Status403Forbidden, "Forbidden", message ?? "Acceso denegado.", detail))
         {

@@ -548,6 +548,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
         using (salesContext)
         {
             var mockInventory = new Mock<IInventoryService>();
+            mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(45m);
             var mockMediator = new Mock<IMediator>();
             var session = new CashDrawerSession { Id = 1, Status = CashDrawerStatus.Open };
             salesContext.CashDrawerSessions.Add(session);

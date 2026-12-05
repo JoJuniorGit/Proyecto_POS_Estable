@@ -416,3 +416,56 @@ describe('AuthorizationNotifications components (structural, SSR)', () => {
     assert.ok(!html.includes('00:01'), 'fractional seconds must floor, never ceil');
   });
 });
+
+describe('AuthorizationNotifications — Lote 10 contextual rendering', () => {
+  it('11. labels CreditOverLimit in Spanish and renders financed and available credit', () => {
+    assert.strictEqual(
+      AUTHORIZATION_ACTION_LABELS.CreditOverLimit,
+      'exceder el crédito disponible del cliente'
+    );
+    const detail = buildAuthorizationDetail({
+      customerName: 'Ana Pérez',
+      financedUSD: 120,
+      availableCreditUSD: 20,
+    });
+    assert.strictEqual(
+      detail,
+      'Cliente: Ana Pérez. Financiado: $ 120.00. Disponible: $ 20.00'
+    );
+  });
+
+  it('12. renders petty cash beneficiary, concept and cancellation flag', () => {
+    const detail = buildAuthorizationDetail({
+      sessionId: 42,
+      category: 2,
+      beneficiary: 'Proveedor X',
+      concept: 'Compra de insumos',
+      isCancellation: true,
+      amountBsS: 1825,
+      amountUsd: 50,
+    });
+    assert.strictEqual(
+      detail,
+      'Sesión #42. Mantenimiento y Reparaciones. Beneficiario: Proveedor X.'
+        + ' Concepto: Compra de insumos. Anulación de gasto. Bs.S 1825.00 / $ 50.00'
+    );
+  });
+
+  it('13. renders the SalesReturn resolution, line breakdown and price list', () => {
+    const detail = buildAuthorizationDetail({
+      customerName: 'Pedro Díaz',
+      totalReturnedBsS: 320.5,
+      resolutionType: 1,
+      exchangePriceListType: 'Wholesale',
+      returnLines: [
+        { originalOrderItemId: 7, goodConditionQty: 1, damagedMermaQty: 2, custodyReleasedQty: 0 },
+      ],
+      exchangeCustomPrices: [{ productId: 9, quantity: 1, customUnitPriceUsd: 10 }],
+    });
+    assert.strictEqual(
+      detail,
+      'Cliente: Pedro Díaz. Devolución (Cambio por Mercancía): Bs.S 320.50. Lista: Mayorista.'
+        + ' Línea #7: 1 buena(s), 2 merma. Precios manuales del cambio: 1'
+    );
+  });
+});

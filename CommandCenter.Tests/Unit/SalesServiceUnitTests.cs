@@ -30,6 +30,7 @@ public class SalesServiceUnitTests
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mediatorMock = new Mock<IMediator>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<ISystemSettingsService>();
@@ -368,7 +369,7 @@ public class SalesServiceUnitTests
     }
 
     [Fact]
-    public async Task AddItemAsync_WithCustomPrice_PreservesUnitPriceAfterRecalculate()
+    public async Task AddItemAsync_WithCustomPrice_PreservesUnitPriceAndExplicitLocalAfterRecalculate()
     {
         var (service, context, inventoryMock, _, _) = CreateService();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
@@ -379,6 +380,7 @@ public class SalesServiceUnitTests
             .WithCostAndMargin(20.00m, 25.00m)
             .BuildSaleProductInfo();
         inventoryMock.Setup(i => i.GetSaleProductByIdAsync(60)).ReturnsAsync(product);
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
 
         var sale = await service.StartSaleAsync();
         var itemAdded = await service.AddItemAsync(sale.Id, 60, 2, 50.00m, customUnitPriceUsd: 15.00m, customUnitPriceLocal: 750.00m, isPriceOverrideAuthorized: true);
@@ -388,13 +390,16 @@ public class SalesServiceUnitTests
         Assert.Equal(15.00m, addedItem.UnitPrice);
         Assert.True(addedItem.IsCustomPrice);
 
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(62.00m);
         var recalculated = await service.UpdateExchangeRateAsync(sale.Id, 62.00m);
 
         var recalculatedItem = recalculated.Items.Single(i => i.ProductId == 60);
         Assert.Equal(15.00m, recalculatedItem.UnitPrice);
         Assert.True(recalculatedItem.IsCustomPrice);
         Assert.Equal(Math.Round(2 * 15.00m, 2, MidpointRounding.AwayFromZero), recalculated.TotalUSD);
-        Assert.Equal(Math.Round(recalculated.TotalUSD * 62.00m, 2, MidpointRounding.AwayFromZero), recalculated.TotalBsS);
+        // Lote 10 (S6): el monto local explicito aprobado (750 c/u) se conserva ante el cambio de tasa.
+        Assert.Equal(750.00m, recalculatedItem.UnitPriceBsS);
+        Assert.Equal(1500.00m, recalculated.TotalBsS);
     }
 
     [Fact]
@@ -413,6 +418,7 @@ public class SalesServiceUnitTests
         var sale = await service.StartSaleAsync();
         await service.AddItemAsync(sale.Id, 61, 1, 50.00m);
 
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(62.00m);
         var recalculated = await service.UpdateExchangeRateAsync(sale.Id, 62.00m);
 
         var item = recalculated.Items.Single(i => i.ProductId == 61);
@@ -677,5 +683,47 @@ public class SalesServiceUnitTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             service.UpdateItemQuantityAsync(sale.Id, customItem.Id, 10m, 50.00m));
     }
-}
+
+    [Fact]
+    public async Task AddItemAsync_NonFractionalProduct_RejectsFractionalQuantityWithoutRounding()
+    {
+        var (service, context, inventoryMock, _, _) = CreateService();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        var product = new ProductBuilder().WithId(20).WithCostAndMargin(2.00m, 25.00m).BuildSaleProductInfo();
+        inventoryMock.Setup(i => i.GetSaleProductByIdAsync(20)).ReturnsAsync(product);
+        var sale = await service.StartSaleAsync();
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.AddItemAsync(sale.Id, 20, 0.5m, 50.00m));
+
+        Assert.Contains("número entero", exception.Message);
+        Assert.Empty(await context.Sales.AsNoTracking().Include(s => s.Items).Where(s => s.Id == sale.Id).SelectMany(s => s.Items).ToListAsync());
+    }
+
+    [Fact]
+    public async Task UpdateExchangeRateAsync_PreservesExplicitLocalPriceOfManualLine()
+    {
+        var (service, context, inventoryMock, _, _) = CreateService();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        var product = new ProductBuilder().WithId(21).WithCostAndMargin(2.00m, 25.00m).BuildSaleProductInfo();
+        inventoryMock.Setup(i => i.GetSaleProductByIdAsync(21)).ReturnsAsync(product);
+        var sale = await service.StartSaleAsync();
+
+        var added = await service.AddItemAsync(
+            sale.Id, 21, 2m, 50m,
+            customUnitPriceUsd: 10m,
+            customUnitPriceLocal: 600m,
+            isPriceOverrideAuthorized: true);
+
+        var manualItem = added.Items.Single();
+        Assert.Equal(600m, manualItem.UnitPriceBsS);
+
+        // Lote 10 (S6): cambiar la tasa no puede mover el monto local que el supervisor aprobo.
+        var updated = await service.UpdateExchangeRateAsync(sale.Id, 60m);
+
+        Assert.Equal(600m, updated.Items.Single().UnitPriceBsS);
+        Assert.Equal(10m, updated.Items.Single().UnitPrice);
+    }}
 

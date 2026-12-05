@@ -29,6 +29,7 @@ public class SaleItemCostSnapshotTests
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(842.21m);
         var mediatorMock = new Mock<MediatR.IMediator>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<Core.Interfaces.ISystemSettingsService>();
@@ -67,6 +68,7 @@ public class SaleItemCostSnapshotTests
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(842.21m);
         var mediatorMock = new Mock<MediatR.IMediator>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<Core.Interfaces.ISystemSettingsService>();
@@ -215,6 +217,7 @@ public class SaleItemCostSnapshotTests
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
 
         var inventory = CreateInventoryWithCurrentCost(productId: 901, retailPriceUsd: 5m, currentCostUsd: 99m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var service = CreateCheckoutService(context, inventory.Object);
         var sale = await SeedPendingSaleWithCostSnapshotAsync(context, unitPriceUsd: 5m, unitCostUsd: 2.50m);
 
@@ -282,6 +285,7 @@ public class SaleItemCostSnapshotTests
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
 
         var inventory = CreateInventoryWithCurrentCost(productId: 901, retailPriceUsd: 5m, currentCostUsd: 99m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var service = CreateCheckoutService(context, inventory.Object);
         var sale = await SeedPendingSaleWithCostSnapshotAsync(context, unitPriceUsd: 5m, unitCostUsd: null);
 

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -18,6 +19,9 @@ public sealed class PendingPickupsActionsTests
         Assert.Contains("AutomationProperties.AutomationId=\"PendingPickups_ViewButton\"", source, StringComparison.Ordinal);
         Assert.Contains("Kind=\"EyeOutline\"", source, StringComparison.Ordinal);
         Assert.Contains("ToolTip=\"Ver detalle\"", source, StringComparison.Ordinal);
+        Assert.Matches(
+            new Regex("AutomationProperties\\.AutomationId=\"PendingPickups_ViewButton\"[\\s\\S]{0,400}Margin=\"0,0,8,0\""),
+            source);
 
         Assert.DoesNotContain("PendingPickups_RowDeliverButton", source, StringComparison.Ordinal);
         Assert.DoesNotContain("PendingPickups_MoreActions", source, StringComparison.Ordinal);

@@ -8,7 +8,7 @@ using Desktop.Client.Messages;
 
 namespace Desktop.Client.Services;
 
-public class SalesService : ISalesService
+public partial class SalesService : ISalesService
 {
     private readonly HttpClient _httpClient;
     private readonly object _saleLock = new object();
@@ -902,6 +902,13 @@ public class SalesService : ISalesService
             }
 
             throw new AuthorizationRequiredException(message, authorizationAction);
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict
+            && ClaimConflictException.TryParseFromBody(body, out var claimConflict)
+            && claimConflict != null)
+        {
+            throw claimConflict;
         }
 
         throw new System.InvalidOperationException(message);

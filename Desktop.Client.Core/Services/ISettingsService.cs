@@ -28,6 +28,15 @@ public interface ISettingsService
 
     Task SetCashAdvanceCommissionAsync(CashAdvanceCommissionSettingsDto settings);
 
+    Task<int> GetAdvanceExpirationDaysAsync() => Task.FromResult(0);
+
+    Task<int> SetAdvanceExpirationDaysAsync(int days) => Task.FromResult(days);
+
+    /// <summary>Fase 2 (Devoluciones): plazo máximo configurable en días (0 = ilimitado).</summary>
+    Task<int> GetReturnWindowDaysAsync() => Task.FromResult(0);
+
+    Task<int> SetReturnWindowDaysAsync(int days) => Task.FromResult(days);
+
     /// <summary>
     /// 8.184-T4 (S2): persiste las políticas globales de precios y redondeo. Los TRES campos viajan
     /// juntos (el endpoint reemplaza el bloque completo); un fallo propaga la excepción para que la

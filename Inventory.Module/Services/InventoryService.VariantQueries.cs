@@ -256,6 +256,11 @@ public partial class InventoryService
                     {
                         throw new ArgumentException("Un producto no puede ser variante de sí mismo.");
                     }
+                    if (parent.IsStockShared && (prod.StockQuantity != 0m || prod.ReservedQuantity > 0m))
+                    {
+                        throw new InvalidOperationException(
+                            $"No se puede vincular el producto '{prod.Name}' (SKU {prod.SKU}) al grupo con stock compartido '{parent.Name}' porque tiene stock propio ({prod.StockQuantity:G29}) o reservas activas ({prod.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                    }
                 }
 
                 foreach (var child in candidates)
@@ -266,7 +271,9 @@ public partial class InventoryService
                 if (!parent.HasIndependentPricing)
                 {
                     child.CostPriceUSD = parent.CostPriceUSD;
+                    child.Cost = parent.CostPriceUSD;
                     child.ProfitMarginRetail = parent.ProfitMarginRetail;
+                    child.ProfitPercentage = parent.ProfitMarginRetail;
                     child.PriceRetailUSD = parent.PriceRetailUSD;
                     child.ProfitMarginWholesale = parent.ProfitMarginWholesale;
                     child.PriceWholesaleUSD = parent.PriceWholesaleUSD;

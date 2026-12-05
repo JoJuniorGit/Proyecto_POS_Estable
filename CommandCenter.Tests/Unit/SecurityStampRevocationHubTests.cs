@@ -162,4 +162,24 @@ public class SecurityStampRevocationHubTests
                 Times.Once);
         }
     }
-}
+
+    [Fact]
+    public async Task ValidateStampAsync_LockoutFromFailedPin_DoesNotRevokeAuthenticatedSession()
+    {
+        using var db = await CreateDbWithUserAsync();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var validator = new SecurityStampValidator(db, cache);
+
+        var valid = await validator.ValidateStampAsync(UserId, InitialStamp, forceImmediateCheck: true);
+        Assert.True(valid);
+
+        // Lote 10 (S5): 5 PIN fallidos bloquean el login local, pero la sesion JWT/SignalR ya
+        // autenticada del supervisor debe seguir vigente (mismo SecurityStamp).
+        var user = await db.Users.SingleAsync(candidate => candidate.Id == UserId);
+        user.AccessFailedCount = 5;
+        user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(15);
+        await db.SaveChangesAsync();
+        validator.InvalidateUserStamp(UserId);
+
+        Assert.True(await validator.ValidateStampAsync(UserId, InitialStamp, forceImmediateCheck: true));
+    }}

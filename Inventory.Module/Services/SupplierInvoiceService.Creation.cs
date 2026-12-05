@@ -89,7 +89,9 @@ public partial class SupplierInvoiceService
                         PriceBsS = 0m,
                         StockQuantity = 0m,
                         HasWholesale = false,
-                        IsActive = true
+                        // Lote 9: los placeholders de identidad nacen inactivos hasta que el confirm
+                        // establezca su costo y precio de venta al detal (> 0).
+                        IsActive = false
                     },
                     cancellationToken);
 
@@ -100,6 +102,7 @@ public partial class SupplierInvoiceService
                     cancellationToken);
 
                 line.ResolvedProductId = created.Id;
+                line.MatchMethod = MatchMethod.None;
                 line.Name = name;
                 if (string.IsNullOrWhiteSpace(line.Barcode))
                 {

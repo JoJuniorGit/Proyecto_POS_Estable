@@ -6,6 +6,8 @@ import { MonetaryProfileProvider } from './context/MonetaryProfileContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { AuthorizationProvider, useAuthorization } from './components/authorization/AuthorizationProvider';
 import AuthorizationNotifications from './components/authorization/AuthorizationNotifications';
+import { ExchangeReturnProvider, useExchangeReturn } from './context/ExchangeReturnContext';
+import ReturnTicketModal from './components/returns/ReturnTicketModal';
 import Layout from './components/layout/Layout';
 import LoginPage from './pages/LoginPage';
 import CheckoutModal from './components/checkout/CheckoutModal';
@@ -53,11 +55,14 @@ function MainApp() {
   const [isHoldModalOpen, setIsHoldModalOpen] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState(null);
   const [completedHoldSuccess, setCompletedHoldSuccess] = useState(null);
+  const [exchangeReturnTicket, setExchangeReturnTicket] = useState(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const checkoutRef = useRef(null);
+  const pendingExchangeCustomerRef = useRef(null);
 
   const { exchangeRate, isRateOutdated } = useExchangeRate();
-  const { currentSale, totalUSD, totalBsS, resetCart, items, pendingRecovery, recoveryError, recoveryProcessing, recoverPendingSale, discardPendingRecovery, flushSaleState } = useCart();
+  const { pendingExchange, exchangeSeq, clearExchange } = useExchangeReturn() || {};
+  const { currentSale, totalUSD, totalBsS, resetCart, updateCustomer, items, pendingRecovery, recoveryError, recoveryProcessing, recoverPendingSale, discardPendingRecovery, flushSaleState } = useCart();
 
   const viewAccess = resolveAccessibleView(user?.role, currentView);
   const activeView = viewAccess.allowed ? currentView : viewAccess.view;
@@ -92,7 +97,49 @@ function MainApp() {
     window.location.hash = view;
   }, []);
 
-  const handleCheckoutSuccess = async (invoiceNumber, cartResetOk = true) => {
+  useEffect(() => {
+    if (!exchangeSeq || !pendingExchange) return;
+    let cancelled = false;
+    const prepareExchangeCart = async () => {
+      handleNavigate('pos');
+      setIsCheckoutOpen(false);
+      const targetCustomerId = (!pendingExchange.isGeneralCustomer && pendingExchange.customerId)
+        ? pendingExchange.customerId
+        : null;
+      pendingExchangeCustomerRef.current = targetCustomerId;
+      const needsNewSale = !currentSale || currentSale.status !== 'Pending' || (currentSale.items?.length || 0) > 0;
+      if (needsNewSale) {
+        await resetCart();
+        return;
+      }
+      if (!cancelled && targetCustomerId && currentSale.customerId !== targetCustomerId) {
+        pendingExchangeCustomerRef.current = null;
+        await updateCustomer(targetCustomerId);
+      } else {
+        pendingExchangeCustomerRef.current = null;
+      }
+    };
+    prepareExchangeCart().catch((err) => {
+      console.warn('[App] Error preparando carrito para cambio:', err);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exchangeSeq]);
+
+  useEffect(() => {
+    const targetCustomerId = pendingExchangeCustomerRef.current;
+    if (!targetCustomerId || !currentSale?.id || currentSale.status !== 'Pending') return;
+    if (currentSale.customerId === targetCustomerId) {
+      pendingExchangeCustomerRef.current = null;
+      return;
+    }
+    pendingExchangeCustomerRef.current = null;
+    updateCustomer(targetCustomerId).catch((err) => {
+      console.warn('[App] No se pudo asignar el cliente del cambio al carrito:', err);
+    });
+  }, [currentSale?.id, currentSale?.status, currentSale?.customerId, updateCustomer]);
+
+  const handleCheckoutSuccess = async (outcomeOrInvoice, cartResetOk = true) => {
     setIsCheckoutOpen(false);
     // 8.5-WEB5: si el CheckoutModal no logró iniciar una nueva venta, se re-intenta aquí antes de
     // anunciar el éxito (evita dejar el carrito con la venta ya liquidada).
@@ -102,7 +149,12 @@ function MainApp() {
         console.warn('[App] No se pudo iniciar la nueva venta tras la liquidación.');
       }
     }
-    setCompletedInvoice(invoiceNumber);
+    if (outcomeOrInvoice && typeof outcomeOrInvoice === 'object' && outcomeOrInvoice.exchangeReturn) {
+      clearExchange?.();
+      setExchangeReturnTicket(outcomeOrInvoice.exchangeReturn);
+      return;
+    }
+    setCompletedInvoice(outcomeOrInvoice);
   };
 
   const handleHoldSuccess = async () => {
@@ -134,7 +186,7 @@ function MainApp() {
     setCompletedInvoice(null);
   }, []);
 
-  const isExternalModalOpen = isCheckoutOpen || isHoldModalOpen || Boolean(completedInvoice) || Boolean(completedHoldSuccess) || isWaitOpen || isNotificationsOpen;
+  const isExternalModalOpen = isCheckoutOpen || isHoldModalOpen || Boolean(completedInvoice) || Boolean(completedHoldSuccess) || Boolean(exchangeReturnTicket) || isWaitOpen || isNotificationsOpen;
 
   const handleCloseExternalModal = () => {
     // 8.150 (T7): la espera de autorizacion bloquea la terminal; ESC la cancela como el boton.
@@ -160,6 +212,10 @@ function MainApp() {
     }
     if (completedHoldSuccess) {
       setCompletedHoldSuccess(null);
+      return true;
+    }
+    if (exchangeReturnTicket) {
+      setExchangeReturnTicket(null);
       return true;
     }
     return false;
@@ -214,10 +270,11 @@ function MainApp() {
     isHoldModalOpen ||
     Boolean(completedInvoice) ||
     Boolean(completedHoldSuccess) ||
+    Boolean(exchangeReturnTicket) ||
     Boolean(pendingRecovery) ||
     Boolean(checkoutRef.current?.hasPayments) ||
     hasOpenModals()
-  ), [items.length, isCheckoutOpen, isHoldModalOpen, completedInvoice, completedHoldSuccess, pendingRecovery]);
+  ), [items.length, isCheckoutOpen, isHoldModalOpen, completedInvoice, completedHoldSuccess, exchangeReturnTicket, pendingRecovery]);
 
   useShutdownGuard({ getHasVolatileState, flushState: flushSaleState });
 
@@ -264,6 +321,12 @@ function MainApp() {
         />
       )}
 
+      <ReturnTicketModal
+        isOpen={Boolean(exchangeReturnTicket)}
+        onClose={() => setExchangeReturnTicket(null)}
+        ticket={exchangeReturnTicket}
+      />
+
       {/* Overlay de Éxito / Confirmación de Guardado en Espera */}
       {completedHoldSuccess && (
         <SuccessScreen
@@ -299,11 +362,13 @@ export default function App() {
       <ExchangeRateProvider>
         <CurrencyFormatProvider>
           <MonetaryProfileProvider>
-            <CartProvider>
-              <AuthorizationProvider>
-                <MainApp />
-              </AuthorizationProvider>
-            </CartProvider>
+            <ExchangeReturnProvider>
+              <CartProvider>
+                <AuthorizationProvider>
+                  <MainApp />
+                </AuthorizationProvider>
+              </CartProvider>
+            </ExchangeReturnProvider>
           </MonetaryProfileProvider>
         </CurrencyFormatProvider>
       </ExchangeRateProvider>

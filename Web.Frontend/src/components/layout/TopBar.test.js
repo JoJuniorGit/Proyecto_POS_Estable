@@ -82,7 +82,7 @@ describe('TopBar monetary profile labels [8.211-T4b2b1]', () => {
     setProfile(dualUsdCop);
     const html = renderTopBar();
 
-    assert.match(html, /COP 3\.600,00/);
+    assert.match(html, />3\.600,00 COP</);
     assert.doesNotMatch(html, /Bs\.S/);
   });
 
@@ -90,7 +90,7 @@ describe('TopBar monetary profile labels [8.211-T4b2b1]', () => {
     setProfile(dualUsdVes);
     const html = renderTopBar();
 
-    assert.match(html, /Bs\.S 3\.600,00/);
+    assert.match(html, />3\.600,00 Bs\.S</);
     assert.doesNotMatch(html, /COP/);
   });
 

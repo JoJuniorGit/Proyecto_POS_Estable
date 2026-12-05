@@ -11,6 +11,9 @@ using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
@@ -46,6 +49,8 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
     private readonly IFilePickerDialog _filePicker;
     private readonly ObservableCollection<ProductImportDto> _filteredProducts = new();
     private ObservableCollection<ProductImportDto>? _observedProducts;
+    private string? _pendingCommitIdempotencyKey;
+    private string? _pendingCommitFingerprint;
 
     public UserSession UserSession { get; }
 
@@ -572,6 +577,8 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
         SelectedProduct = null;
         SelectedFilter = ImportFilterMode.All;
         SearchQuery = string.Empty;
+        _pendingCommitIdempotencyKey = null;
+        _pendingCommitFingerprint = null;
         ActiveFileName = Path.GetFileName(filePath);
         ActiveFilePath = filePath;
         _currentFilePath = filePath;
@@ -707,7 +714,10 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
 
         try
         {
-            var (added, updated) = await _importService.CommitImportAsync(validProducts, OverwriteMerge);
+            var idempotencyKey = ResolveCommitIdempotencyKey(validProducts, OverwriteMerge);
+            var (added, updated) = await _importService.CommitImportAsync(validProducts, OverwriteMerge, idempotencyKey);
+            _pendingCommitIdempotencyKey = null;
+            _pendingCommitFingerprint = null;
             
             // Broadcast catalog update message to update InventoryView reactively
             WeakReferenceMessenger.Default.Send(new CatalogUpdatedMessage());
@@ -752,6 +762,8 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
         ImportedProducts.Clear();
         ColumnMappings.Clear();
         OnPropertyChanged(nameof(HasMappings));
+        _pendingCommitIdempotencyKey = null;
+        _pendingCommitFingerprint = null;
         _currentFilePath = string.Empty;
         ActiveFileName = string.Empty;
         ActiveFilePath = string.Empty;
@@ -761,6 +773,25 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
         IsImportCompleted = false;
         StatusMessage = "Seleccione un archivo Excel/CSV para comenzar o exporte el catálogo.";
         RefreshValidationCache();
+    }
+
+    private string ResolveCommitIdempotencyKey(IReadOnlyList<ProductImportDto> validProducts, bool overwriteMerge)
+    {
+        var payloadJson = JsonSerializer.Serialize(new BulkImportRequestDto
+        {
+            Products = validProducts as List<ProductImportDto> ?? validProducts.ToList(),
+            OverwriteMerge = overwriteMerge
+        });
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payloadJson)));
+
+        if (_pendingCommitIdempotencyKey is null
+            || !string.Equals(_pendingCommitFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            _pendingCommitIdempotencyKey = Guid.NewGuid().ToString("N");
+            _pendingCommitFingerprint = fingerprint;
+        }
+
+        return _pendingCommitIdempotencyKey;
     }
 
     private void ShowError(string title, string message)

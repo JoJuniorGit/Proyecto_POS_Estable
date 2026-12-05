@@ -173,7 +173,7 @@ public class CashDrawerRateAnchorTests
     }
 
     [Fact]
-    public async Task AddTransaction_WhenDeviationIsWithinDefaultTolerance_AcceptsClientRate()
+    public async Task AddTransaction_WhenDeviationIsWithinDefaultTolerance_AnchorsToOfficialRate()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
@@ -186,7 +186,7 @@ public class CashDrawerRateAnchorTests
         var result = await controller.AddTransactionAsync(CreateRequest(63.50m), CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(63.50m, capture.AppliedRate);
+        Assert.Equal(OfficialRate, capture.AppliedRate);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class CashDrawerRateAnchorTests
     }
 
     [Fact]
-    public async Task AddTransaction_WhenNoBcvRateForToday_FailsOpenWithRoundedClientRate()
+    public async Task AddTransaction_WhenNoBcvRateForToday_FailsClosed()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
@@ -216,14 +216,12 @@ public class CashDrawerRateAnchorTests
         var cashDrawer = CreateCashDrawerMock(capture);
         var controller = CreateController(cashDrawer.Object, CreateSettingsMock().Object, salesDb, new InventoryService(inventoryDb));
 
-        var result = await controller.AddTransactionAsync(CreateRequest(804.6301m), CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(804.64m, capture.AppliedRate);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => controller.AddTransactionAsync(CreateRequest(804.6301m), CancellationToken.None));
+        Assert.Null(capture.AppliedRate);
     }
 
     [Fact]
-    public async Task AddTransaction_WhenBcvLookupThrows_FailsOpenWithRoundedClientRate()
+    public async Task AddTransaction_WhenBcvLookupThrows_FailsClosed()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
 
@@ -234,14 +232,12 @@ public class CashDrawerRateAnchorTests
             .ThrowsAsync(new InvalidOperationException("BCV lookup failure"));
         var controller = CreateController(cashDrawer.Object, CreateSettingsMock().Object, salesDb, inventory.Object);
 
-        var result = await controller.AddTransactionAsync(CreateRequest(36.502175m), CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(36.51m, capture.AppliedRate);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => controller.AddTransactionAsync(CreateRequest(36.502175m), CancellationToken.None));
+        Assert.Null(capture.AppliedRate);
     }
 
     [Fact]
-    public async Task AddTransaction_WhenConfiguredToleranceIsWider_AcceptsDeviationAboveDefault()
+    public async Task AddTransaction_WhenConfiguredToleranceIsWider_StillAnchorsToOfficialRate()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
@@ -254,7 +250,7 @@ public class CashDrawerRateAnchorTests
         var result = await controller.AddTransactionAsync(CreateRequest(67.00m), CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(67.00m, capture.AppliedRate);
+        Assert.Equal(OfficialRate, capture.AppliedRate);
     }
 
     [Fact]
@@ -295,7 +291,7 @@ public class CashDrawerRateAnchorTests
     }
 
     [Fact]
-    public async Task CashAdvance_WhenDeviationIsWithinDefaultTolerance_UsesClientRate()
+    public async Task CashAdvance_WhenDeviationIsWithinDefaultTolerance_AnchorsToOfficialRate()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
@@ -311,7 +307,7 @@ public class CashDrawerRateAnchorTests
         var result = await controller.ProcessCashAdvanceAsync(CreateAdvanceRequest(63.50m), CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(63.50m, capture.AppliedRate);
+        Assert.Equal(OfficialRate, capture.AppliedRate);
     }
 
     [Fact]
@@ -336,7 +332,7 @@ public class CashDrawerRateAnchorTests
     }
 
     [Fact]
-    public async Task CashAdvance_WhenNoBcvRateForToday_FailsOpenWithRoundedClientRate()
+    public async Task CashAdvance_WhenNoBcvRateForToday_FailsClosedWithoutEffects()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
@@ -348,9 +344,8 @@ public class CashDrawerRateAnchorTests
             cashDrawer.Object, CreateAdvanceSettingsMock().Object, salesDb, new InventoryService(inventoryDb),
             currentUser, userService, CreateAdvanceSalesMock().Object);
 
-        var result = await controller.ProcessCashAdvanceAsync(CreateAdvanceRequest(80.463m), CancellationToken.None);
-
-        Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(80.47m, capture.AppliedRate);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.ProcessCashAdvanceAsync(CreateAdvanceRequest(80.463m), CancellationToken.None));
+        Assert.Null(capture.AppliedRate);
     }
 }

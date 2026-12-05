@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,10 +13,11 @@ namespace Backend.API.Jobs;
 
 /// <summary>
 /// A background hosted service that periodically deletes or archives old StockMovement records to prevent database bloating.
-/// It runs natively within the ASP.NET Core DI container.
 /// </summary>
 public class StockMovementArchiverJob : BackgroundService
 {
+    private const int BatchSize = 1000;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<StockMovementArchiverJob> _logger;
 
@@ -67,74 +69,20 @@ public class StockMovementArchiverJob : BackgroundService
 
     private async Task ArchiveOldRecordsAsync(CancellationToken stoppingToken)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-
         var cutoffDate = DateTime.UtcNow.Subtract(_retentionPeriod);
-
         _logger.LogInformation("Starting StockMovement maintenance. Archiving records older than {CutoffDate}", cutoffDate);
 
         int totalArchived = 0;
-        const int batchSize = 1000;
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            // 8.177-T1: se cargan las entidades completas (lote acotado a 1000) para mapearlas con
-            // StockMovementArchive.FromStockMovement, que preserva TODOS los campos de auditoría
-            // (L2: la consulta del Centro une activa + archivo).
-            var batch = await context.StockMovements
-                .AsNoTracking()
-                .Where(m => m.MovementDate < cutoffDate)
-                .OrderBy(m => m.MovementDate)
-                .Take(batchSize)
-                .ToListAsync(stoppingToken);
-
-            if (batch.Count == 0)
+            int archived = await ArchiveBatchAsync(cutoffDate, stoppingToken);
+            if (archived == 0)
             {
                 break;
             }
 
-            var archiveEntries = batch
-                .Select(Core.Entities.StockMovementArchive.FromStockMovement)
-                .ToList();
-
-            // 8.7-L4: INSERT de archivo y DELETE de original en la MISMA transacción atómica.
-            // Un fallo a mitad de lote revierte ambos, evitando pérdida de datos.
-            // 8.16-H02: la transacción manual debe vivir DENTRO de CreateExecutionStrategy().ExecuteAsync()
-            // para no lanzar InvalidOperationException bajo NpgsqlRetryingExecutionStrategy en producción.
-            await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-            {
-                await using var transaction = context.Database.IsRelational()
-                    ? await context.Database.BeginTransactionAsync(stoppingToken)
-                    : null;
-
-                context.StockMovements_Archive.AddRange(archiveEntries);
-                await context.SaveChangesAsync(stoppingToken);
-
-                var batchIds = batch.Select(m => m.Id).ToList();
-                if (context.Database.IsRelational())
-                {
-                    await context.StockMovements
-                        .Where(m => batchIds.Contains(m.Id))
-                        .ExecuteDeleteAsync(stoppingToken);
-                }
-                else
-                {
-                    var entitiesToDelete = await context.StockMovements
-                        .Where(m => batchIds.Contains(m.Id))
-                        .ToListAsync(stoppingToken);
-                    context.StockMovements.RemoveRange(entitiesToDelete);
-                    await context.SaveChangesAsync(stoppingToken);
-                }
-
-                if (transaction != null)
-                {
-                    await transaction.CommitAsync(stoppingToken);
-                }
-            });
-
-            context.ChangeTracker.Clear();
-            totalArchived += batch.Count;
+            totalArchived += archived;
             await Task.Delay(100, stoppingToken);
         }
 
@@ -143,5 +91,109 @@ public class StockMovementArchiverJob : BackgroundService
             _logger.LogInformation("StockMovement maintenance completed. Archived and removed {TotalArchived} old records.", totalArchived);
             Core.Logging.AppLogger.LogSecurityAudit($"[STOCK_MOVEMENT_ARCHIVE] Se archivaron y purgaron {totalArchived} movimientos de stock anteriores a {cutoffDate:O}.");
         }
+    }
+
+    /// <summary>
+    /// Claims and archives one batch. On PostgreSQL the rows are locked with
+    /// <c>FOR UPDATE SKIP LOCKED</c> inside the transaction, so two backend instances can run
+    /// this job concurrently without inserting duplicate archive rows.
+    /// </summary>
+    internal async Task<int> ArchiveBatchAsync(DateTime cutoffDate, CancellationToken cancellationToken = default)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        int archived = 0;
+
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            context.ChangeTracker.Clear();
+
+            await using var transaction = context.Database.IsRelational()
+                ? await context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            try
+            {
+                List<Core.Entities.StockMovement> batch;
+                if (context.Database.IsNpgsql())
+                {
+                    // 8.16-H02: the manual transaction lives inside the execution strategy. The
+                    // row claim makes two concurrent archivers partition the same batch instead
+                    // of both copying it to StockMovements_Archive.
+                    batch = await context.StockMovements
+                        .FromSqlRaw(
+                            "SELECT * FROM \"StockMovements\" WHERE \"MovementDate\" < {0} ORDER BY \"MovementDate\" LIMIT {1} FOR UPDATE SKIP LOCKED",
+                            cutoffDate,
+                            BatchSize)
+                        .AsNoTracking()
+                        .ToListAsync(cancellationToken);
+                }
+                else
+                {
+                    batch = await context.StockMovements
+                        .AsNoTracking()
+                        .Where(m => m.MovementDate < cutoffDate)
+                        .OrderBy(m => m.MovementDate)
+                        .Take(BatchSize)
+                        .ToListAsync(cancellationToken);
+                }
+
+                if (batch.Count == 0)
+                {
+                    if (transaction != null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                    }
+                    return;
+                }
+
+                var archiveEntries = batch
+                    .Select(Core.Entities.StockMovementArchive.FromStockMovement)
+                    .ToList();
+
+                context.StockMovements_Archive.AddRange(archiveEntries);
+                await context.SaveChangesAsync(cancellationToken);
+
+                var batchIds = batch.Select(m => m.Id).ToList();
+                if (context.Database.IsRelational())
+                {
+                    await context.StockMovements
+                        .Where(m => batchIds.Contains(m.Id))
+                        .ExecuteDeleteAsync(cancellationToken);
+                }
+                else
+                {
+                    var entitiesToDelete = await context.StockMovements
+                        .Where(m => batchIds.Contains(m.Id))
+                        .ToListAsync(cancellationToken);
+                    context.StockMovements.RemoveRange(entitiesToDelete);
+                    await context.SaveChangesAsync(cancellationToken);
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                archived = batch.Count;
+            }
+            catch
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                }
+                throw;
+            }
+            finally
+            {
+                if (transaction != null)
+                {
+                    await transaction.DisposeAsync();
+                }
+            }
+        });
+
+        return archived;
     }
 }

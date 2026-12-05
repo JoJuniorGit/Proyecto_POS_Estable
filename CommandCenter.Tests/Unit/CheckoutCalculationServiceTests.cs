@@ -617,6 +617,35 @@ public class CheckoutCalculationServiceTests
         Assert.True(preview.IsFullyPaid);
     }
 
+    [Fact]
+    public async Task CalculatePreviewAsync_CustomPriceLine_PreservesApprovedLocalAmountAfterRateChange()
+    {
+        // Lote 10 (S6): la línea manual conserva el local aprobado (700) aunque el cliente
+        // proponga una tasa nueva (100); espeja RecalculateTotalAsync.
+        var mock = CreateSalesServiceMockWithItems(
+            65,
+            totalUsd: 10m,
+            rate: 50m,
+            new SaleItemDto
+            {
+                ProductId = 1,
+                ProductName = "Manual",
+                Quantity = 1m,
+                UnitPrice = 10m,
+                UnitPriceBsS = 700m,
+                IsCustomPrice = true
+            });
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var preview = await service.CalculatePreviewAsync(65, new CheckoutPreviewRequest
+        {
+            ExchangeRate = 100m,
+            Payments = new List<SalePaymentDto>()
+        });
+
+        Assert.Equal(700m, preview.TotalBsS);
+    }
+
     // Vuelto dual: el exceso se mide contra el total EFECTIVO, no contra el canónico.
     [Fact]
     public async Task CalculatePreviewAsync_OverpayAgainstEffective_ReturnsExcessAgainstEffective()

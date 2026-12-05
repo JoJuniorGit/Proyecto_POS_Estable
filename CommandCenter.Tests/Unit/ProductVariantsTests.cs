@@ -305,6 +305,8 @@ public partial class ProductVariantsTests
     public async Task SalesService_AddItem_ThrowsWhenAddingGroupHeaderDirectly()
     {
         var invDb = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory { Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(), Rate = 40.00m, UpdatedAt = DateTime.UtcNow });
+        await invDb.SaveChangesAsync();
         var salesDb = CreateInMemorySalesDb(Guid.NewGuid().ToString());
         var userMock = CreateAdminUserServiceMock();
         var invService = new InventoryService(invDb, userMock.Object);
@@ -332,6 +334,8 @@ public partial class ProductVariantsTests
     public async Task SalesService_AddItem_SucceedsWhenAddingVariant()
     {
         var invDb = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory { Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(), Rate = 40.00m, UpdatedAt = DateTime.UtcNow });
+        await invDb.SaveChangesAsync();
         var salesDb = CreateInMemorySalesDb(Guid.NewGuid().ToString());
         var userMock = CreateAdminUserServiceMock();
         var invService = new InventoryService(invDb, userMock.Object);

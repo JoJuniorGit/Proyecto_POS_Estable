@@ -1,11 +1,14 @@
 using Core.Entities;
+using Core.Interfaces;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using Sales.Module.Interfaces;
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Sales.Module.Services;
@@ -20,7 +23,9 @@ namespace Sales.Module.Services;
 /// </summary>
 public class AuthorizationService : IAuthorizationService
 {
-    private const int MaxContextJsonBytes = 4096;
+    // Lote 10 residual: las devoluciones con muchas lineas no entran en 4 KB. 16 KB cubre
+    // carritos grandes sin abrir un vector de payloads ilimitados.
+    private const int MaxContextJsonBytes = 16384;
 
     // 8.188-H1 (Paso 13, S4): negacion de autoridad al resolver el egreso de caja chica. El
     // contrato de ResolveAuthorizationOutcome solo expone desenlaces terminales y NotFound: la
@@ -40,8 +45,13 @@ public class AuthorizationService : IAuthorizationService
     private readonly SalesDbContext _db;
     private readonly TimeSpan _requestTimeout;
     private readonly TimeSpan _tokenTtl;
+    private readonly ISystemSettingsService? _settingsService;
 
-    public AuthorizationService(SalesDbContext db, TimeSpan? requestTimeout = null, TimeSpan? tokenTtl = null)
+    public AuthorizationService(
+        SalesDbContext db,
+        TimeSpan? requestTimeout = null,
+        TimeSpan? tokenTtl = null,
+        ISystemSettingsService? settingsService = null)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -59,6 +69,7 @@ public class AuthorizationService : IAuthorizationService
         }
 
         _db = db;
+        _settingsService = settingsService;
     }
 
     public static bool IsElevatedRole(UserRole role) => role is UserRole.Admin or UserRole.Manager;
@@ -71,7 +82,7 @@ public class AuthorizationService : IAuthorizationService
     /// (ManualPriceOverride/CreditOverLimit) mantienen la semantica intacta para todo rol elevado.
     /// </summary>
     private static bool AllowsElevatedRequester(UserRole role, AuthorizationActionType actionType)
-        => role == UserRole.Manager && actionType == AuthorizationActionType.PettyCashExpense;
+        => role == UserRole.Manager && actionType is AuthorizationActionType.PettyCashExpense or AuthorizationActionType.CustomerAdvanceRefund;
 
     public async Task<CreateAuthorizationResult> CreateAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken = default)
     {
@@ -121,16 +132,41 @@ public class AuthorizationService : IAuthorizationService
                         ? await _db.Database.BeginTransactionAsync(cancellationToken)
                         : null;
 
-                    var existing = await FindPendingRequestAsync(request, cancellationToken);
+                    var existing = await FindAnyPendingRequestAsync(request, cancellationToken);
                     if (existing != null && existing.ExpiresAt > now)
                     {
-                        result = new CreateAuthorizationResult(CreateAuthorizationOutcome.Deduplicated, ToDto(existing, now));
-                        if (transaction != null)
+                        if (string.Equals(existing.ContextHash, request.ContextHash, StringComparison.Ordinal))
                         {
-                            await transaction.CommitAsync(cancellationToken);
+                            result = new CreateAuthorizationResult(CreateAuthorizationOutcome.Deduplicated, ToDto(existing, now));
+                            if (transaction != null)
+                            {
+                                await transaction.CommitAsync(cancellationToken);
+                            }
+
+                            return;
                         }
 
-                        return;
+                        // Lote 10 (S11): misma (usuario, venta, accion) pero contexto distinto: la
+                        // Pending anterior queda superseded con auditoria antes de insertar la nueva
+                        // (el indice unico parcial solo admite una Pending).
+                        int superseded = await _db.AuthorizationRequests
+                            .Where(candidate => candidate.Id == existing.Id && candidate.Status == AuthorizationStatus.Pending)
+                            .ExecuteUpdateAsync(setters => setters
+                                .SetProperty(candidate => candidate.Status, AuthorizationStatus.Cancelled)
+                                .SetProperty(candidate => candidate.ResolvedAt, now),
+                                cancellationToken);
+
+                        if (superseded == 1)
+                        {
+                            _db.AuthorizationAudits.Add(BuildAudit(
+                                existing,
+                                AuthorizationStatus.Cancelled,
+                                null,
+                                null,
+                                null,
+                                "SupersededByContextChange",
+                                now));
+                        }
                     }
 
                     if (existing != null)
@@ -180,10 +216,17 @@ public class AuthorizationService : IAuthorizationService
                 pendingDedupeConflict = ex;
                 _db.ChangeTracker.Clear();
 
-                var winner = await FindPendingRequestAsync(request, cancellationToken);
+                var winner = await FindAnyPendingRequestAsync(request, cancellationToken);
                 if (winner is not null)
                 {
-                    return new CreateAuthorizationResult(CreateAuthorizationOutcome.Deduplicated, ToDto(winner, UtcNowSeconds()));
+                    if (string.Equals(winner.ContextHash, request.ContextHash, StringComparison.Ordinal))
+                    {
+                        return new CreateAuthorizationResult(CreateAuthorizationOutcome.Deduplicated, ToDto(winner, UtcNowSeconds()));
+                    }
+
+                    // Contexto distinto: el siguiente intento supersede la Pending ganadora y
+                    // vuelve a insertar; si vuelve a perder, se propaga el conflicto original.
+                    continue;
                 }
             }
         }
@@ -259,14 +302,48 @@ public class AuthorizationService : IAuthorizationService
                 return;
             }
 
-            // 8.188-H1: jerarquia del egreso de caja chica (regla action-specific).
-            if (request.ActionType == AuthorizationActionType.PettyCashExpense
-                && !await CanResolvePettyCashRequestAsync(request, await FindUserRoleAsync(resolverUserId, cancellationToken), cancellationToken))
+            // Lote 10 (S11): guarda explicita de auto-aprobacion y re-validacion del resolutor en
+            // BD (rol elevado + IsActive), sin confiar solo en el claim del JWT.
+            if (request.RequestedByUserId == resolverUserId)
             {
                 result = new ResolveAuthorizationResult(
                     ResolveAuthorizationOutcome.AlreadyResolved,
                     ToDto(request, now),
-                    PettyCashAdminApproverRequiredMessage);
+                    "Nadie puede autorizar su propia solicitud.");
+                return;
+            }
+
+            var resolverState = await FindUserStateAsync(resolverUserId, cancellationToken);
+            if (resolverState is null || !resolverState.Value.IsActive || !IsElevatedRole(resolverState.Value.Role))
+            {
+                result = new ResolveAuthorizationResult(
+                    ResolveAuthorizationOutcome.AlreadyResolved,
+                    ToDto(request, now),
+                    "El usuario resolutor ya no está activo o no tiene rol de Administrador/Supervisor.");
+                return;
+            }
+
+            // 8.188-H1: jerarquia del egreso de caja chica (regla action-specific).
+            if (request.ActionType == AuthorizationActionType.PettyCashExpense)
+            {
+                string? pettyCashDenial = await ValidatePettyCashResolverAsync(request, resolverState.Value.Role, cancellationToken);
+                if (pettyCashDenial is not null)
+                {
+                    result = new ResolveAuthorizationResult(
+                        ResolveAuthorizationOutcome.AlreadyResolved,
+                        ToDto(request, now),
+                        pettyCashDenial);
+                    return;
+                }
+            }
+
+            if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
+                && resolverState.Value.Role != UserRole.Admin)
+            {
+                result = new ResolveAuthorizationResult(
+                    ResolveAuthorizationOutcome.AlreadyResolved,
+                    ToDto(request, now),
+                    "Solo un Administrador puede autorizar la devolución en efectivo de un anticipo.");
                 return;
             }
 
@@ -417,8 +494,24 @@ public class AuthorizationService : IAuthorizationService
             // PERF-01: Verificacion intensiva de password (PBKDF2) antes de abrir transaccion SQL
             if (string.IsNullOrWhiteSpace(password) || !PasswordHasher.VerifyPassword(password, user.PasswordHash))
             {
-                LoginLockoutPolicy.RegisterFailedAttempt(user, utcNow);
-                await _db.SaveChangesAsync(cancellationToken);
+                // Lote 10 (S5): incremento y bloqueo en UN unico UPDATE atomico. Con el patron
+                // anterior (leer + mutar + SaveChanges) dos intentos paralelos perdian incrementos
+                // y podian evitar el lockout.
+                await _db.Users
+                    .Where(candidate => candidate.Id == user.Id
+                        && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                        .SetProperty(
+                            candidate => candidate.LockoutEndUtc,
+                            candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                                ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                                : candidate.LockoutEndUtc),
+                        cancellationToken);
+
+                // Se descarta cualquier mutacion en memoria (ClearExpiredLockout) para que un
+                // SaveChanges posterior no pise el contador atomico.
+                _db.ChangeTracker.Clear();
 
                 result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: AuthorizationMessages.InvalidCredentials);
                 return;
@@ -430,12 +523,36 @@ public class AuthorizationService : IAuthorizationService
                 return;
             }
 
+            // Lote 10 (S11): el supervisor no puede aprobar su propia solicitud con sus propias
+            // credenciales (la identidad ya se valido contra la BD y esta activa).
+            if (request.RequestedByUserId == user.Id)
+            {
+                result = new LocalResolveResult(
+                    LocalResolveOutcome.InvalidCredentials,
+                    ToDto(request, now),
+                    Message: "Nadie puede autorizar su propia solicitud.");
+                return;
+            }
+
             // 8.188-H1: misma jerarquia action-specific que la resolucion remota. Las credenciales
             // eran validas, por lo que no se registra intento fallido ni se reclama la solicitud.
-            if (request.ActionType == AuthorizationActionType.PettyCashExpense
-                && !await CanResolvePettyCashRequestAsync(request, user.Role, cancellationToken))
+            if (request.ActionType == AuthorizationActionType.PettyCashExpense)
             {
-                result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: PettyCashAdminApproverRequiredMessage);
+                string? pettyCashDenial = await ValidatePettyCashResolverAsync(request, user.Role, cancellationToken);
+                if (pettyCashDenial is not null)
+                {
+                    result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: pettyCashDenial);
+                    return;
+                }
+            }
+
+            if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
+                && user.Role != UserRole.Admin)
+            {
+                result = new LocalResolveResult(
+                    LocalResolveOutcome.InvalidCredentials,
+                    ToDto(request, now),
+                    Message: "Solo un Administrador puede autorizar la devolución en efectivo de un anticipo.");
                 return;
             }
 
@@ -449,7 +566,16 @@ public class AuthorizationService : IAuthorizationService
 
             if (claimed == 1)
             {
-                LoginLockoutPolicy.ResetOnSuccess(user);
+                // Lote 10 (S5): reset atomico del contador; se desacopla del SaveChanges de auditoria
+                // para no pisar un incremento concurrente con el estado leido antes del claim.
+                await _db.Users
+                    .Where(candidate => candidate.Id == user.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(candidate => candidate.AccessFailedCount, 0)
+                        .SetProperty(candidate => candidate.LockoutEndUtc, (DateTime?)null),
+                        cancellationToken);
+                _db.Entry(user).State = EntityState.Detached;
+
                 _db.AuthorizationAudits.Add(BuildAudit(request, AuthorizationStatus.Approved, AuthorizationResolutionMode.Local, user.Id, user.Name, reason, resolutionNow));
                 await _db.SaveChangesAsync(cancellationToken);
                 if (transaction != null)
@@ -748,6 +874,11 @@ public class AuthorizationService : IAuthorizationService
             return true;
         }
 
+        if (request.ActionType == AuthorizationActionType.SalesReturn)
+        {
+            return sale.Status == SaleStatus.Completed;
+        }
+
         return sale.CashierId == request.RequestedByUserId;
     }
 
@@ -757,10 +888,30 @@ public class AuthorizationService : IAuthorizationService
             .AsNoTracking()
             .Where(candidate => candidate.RequestedByUserId == request.RequestedByUserId
                 && candidate.ActionType == request.ActionType
+                && candidate.ContextHash == request.ContextHash
                 && candidate.Status == AuthorizationStatus.Pending);
 
         // Comparacion explicita contra NULL: el indice unico parcial no dedupe (user, NULL, action)
         // porque NULL nunca es igual a NULL; el servicio es dueno de ese caso (residual T1).
+        query = request.SaleId.HasValue
+            ? query.Where(candidate => candidate.SaleId == request.SaleId.Value)
+            : query.Where(candidate => candidate.SaleId == null);
+
+        return await query.FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 10 (S11): lectura de la Pending ganadora sin filtrar por hash, usada al resolver la
+    /// carrera del indice unico para decidir entre dedupe (mismo contexto) o supersede (distinto).
+    /// </summary>
+    private async Task<AuthorizationRequest?> FindAnyPendingRequestAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken)
+    {
+        var query = _db.AuthorizationRequests
+            .AsNoTracking()
+            .Where(candidate => candidate.RequestedByUserId == request.RequestedByUserId
+                && candidate.ActionType == request.ActionType
+                && candidate.Status == AuthorizationStatus.Pending);
+
         query = request.SaleId.HasValue
             ? query.Where(candidate => candidate.SaleId == request.SaleId.Value)
             : query.Where(candidate => candidate.SaleId == null);
@@ -796,29 +947,169 @@ public class AuthorizationService : IAuthorizationService
     /// creada por un Manager exige Admin); cualquier otro rol, o un solicitante desconocido, falla
     /// cerrado.
     /// </summary>
-    private async Task<bool> CanResolvePettyCashRequestAsync(
+    private async Task<string?> ValidatePettyCashResolverAsync(
         AuthorizationRequest request,
         UserRole? resolverRole,
         CancellationToken cancellationToken)
     {
         if (resolverRole == UserRole.Admin)
         {
-            return true;
+            return null;
         }
 
         if (resolverRole != UserRole.Manager)
         {
-            return false;
+            return "Solo un Administrador o Supervisor puede autorizar el gasto de caja chica.";
         }
 
         var requesterRole = await FindUserRoleAsync(request.RequestedByUserId, cancellationToken);
-        return requesterRole == UserRole.Cashier;
+        if (requesterRole != UserRole.Cashier)
+        {
+            // Una solicitud creada por un Manager/Admin exige Admin; el mensaje refleja esa regla.
+            return PettyCashAdminApproverRequiredMessage;
+        }
+
+        // Fail-closed sobre ContextJson: un Manager jamás puede aprobar una anulación de caja chica
+        // ni un monto USD que supere el umbral operativo vigente.
+        if (!TryParsePettyCashContextValues(request.ContextJson, out decimal amountUsd, out bool isCancellation))
+        {
+            return "La solicitud de caja chica no tiene un contexto válido para ser autorizada.";
+        }
+
+        if (isCancellation)
+        {
+            return "Solo un Administrador puede autorizar la anulación de un gasto de caja chica.";
+        }
+
+        decimal thresholdUsd = await ResolvePettyCashThresholdAsync(cancellationToken);
+        if (amountUsd > thresholdUsd)
+        {
+            return "Solo un Administrador puede autorizar un gasto de caja chica que supera el umbral operativo.";
+        }
+
+        return null;
+    }
+
+    private async Task<decimal> ResolvePettyCashThresholdAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_settingsService is null)
+        {
+            return PettyCashAuthorizationPolicy.DefaultThresholdUsd;
+        }
+
+        try
+        {
+            string? raw = await _settingsService.GetSettingAsync(PettyCashAuthorizationPolicy.ThresholdSettingKey);
+            return PettyCashAuthorizationPolicy.ResolveThresholdUsd(raw);
+        }
+        catch
+        {
+            return PettyCashAuthorizationPolicy.DefaultThresholdUsd;
+        }
+    }
+
+    private static bool TryParsePettyCashContextValues(string? contextJson, out decimal amountUsd, out bool isCancellation)
+    {
+        amountUsd = 0m;
+        isCancellation = false;
+
+        if (string.IsNullOrWhiteSpace(contextJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(contextJson);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (TryGetJsonPropertyIgnoreCase(root, "isCancellation", out var cancelElement))
+            {
+                if (cancelElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return false;
+                }
+
+                isCancellation = cancelElement.GetBoolean();
+            }
+
+            if (!TryGetJsonPropertyIgnoreCase(root, "amountUsd", out var usdElement)
+                || !TryReadDecimal(usdElement, out amountUsd)
+                || amountUsd < 0m)
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetJsonPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.TryGetProperty(name, out value))
+        {
+            return true;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static bool TryReadDecimal(JsonElement element, out decimal value)
+    {
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out value))
+        {
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.String
+            && decimal.TryParse(element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        value = 0m;
+        return false;
     }
 
     /// <summary>
     /// Rol persistido del usuario (fuente de verdad para la jerarquia de caja chica): la fila
     /// ausente devuelve null y la regla falla cerrado.
     /// </summary>
+    /// <summary>
+    /// Rol y estado activo persistidos del usuario (fuente de verdad para resolver): la fila
+    /// ausente devuelve null y la regla falla cerrado.
+    /// </summary>
+    private async Task<(UserRole Role, bool IsActive)?> FindUserStateAsync(int userId, CancellationToken cancellationToken)
+    {
+        var user = await _db.Users
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == userId)
+            .Select(candidate => new { candidate.Role, candidate.IsActive })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return user is null ? null : (user.Role, user.IsActive);
+    }
+
     private async Task<UserRole?> FindUserRoleAsync(int userId, CancellationToken cancellationToken)
     {
         var user = await _db.Users
@@ -836,21 +1127,14 @@ public class AuthorizationService : IAuthorizationService
         var withV = searchInput.StartsWith("V-", StringComparison.OrdinalIgnoreCase) ? searchLower : "v-" + searchLower;
         var digitsOnly = Regex.Replace(searchInput, @"[^\d]", "");
 
-        if (_db.Database.IsNpgsql())
-        {
-            return await _db.Users.FirstOrDefaultAsync(user =>
-                EF.Functions.ILike(user.Username, searchInput) ||
-                EF.Functions.ILike(user.Cedula, searchInput) ||
-                EF.Functions.ILike(user.Cedula, withV) ||
-                (digitsOnly.Length > 0 &&
-                    (EF.Functions.ILike(user.Cedula, "v-" + digitsOnly) || user.Cedula == digitsOnly)),
-                cancellationToken);
-        }
-
-        return await _db.Users.FirstOrDefaultAsync(user => user.Username.ToLower() == searchLower ||
-                                                           user.Cedula.ToLower() == searchLower ||
-                                                           user.Cedula.ToLower() == withV ||
-                                                           (digitsOnly.Length > 0 && (user.Cedula.ToLower() == "v-" + digitsOnly || user.Cedula == digitsOnly)), cancellationToken);
+        // Lote 10 (S4): igualdad exacta case-insensitive (aprovecha ix_users_username_lower).
+        // ILIKE interpretaba % y _ como wildcards y permitia resolver un usuario arbitrario.
+        return await _db.Users.FirstOrDefaultAsync(user =>
+            user.Username.ToLower() == searchLower ||
+            user.Cedula.ToLower() == searchLower ||
+            user.Cedula.ToLower() == withV ||
+            (digitsOnly.Length > 0 && (user.Cedula.ToLower() == "v-" + digitsOnly || user.Cedula == digitsOnly)),
+            cancellationToken);
     }
 
     private Task<AuthorizationRequest?> LoadRequestAsync(int requestId, CancellationToken cancellationToken)

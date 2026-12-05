@@ -521,13 +521,19 @@
                             <!-- ESTADO -->
                             <DataGridTemplateColumn Header="ESTADO"
                                                     HeaderStyle="{StaticResource SalesCenterHeaderStyle}"
-                                                    Width="140">
+                                                    Width="148">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <ContentControl Content="{Binding}"
-                                                        ContentTemplate="{StaticResource SaleStatusPillTemplate}"
-                                                        HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center"/>
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <ContentControl Content="{Binding}"
+                                                            ContentTemplate="{StaticResource SaleStatusPillTemplate}"
+                                                            HorizontalAlignment="Center"/>
+                                            <Border Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1"
+                                                    CornerRadius="999" Padding="7,1" Margin="0,3,0,0" HorizontalAlignment="Center"
+                                                    Visibility="{Binding HasReturns, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="{Binding ReturnStatusBadgeText}" FontSize="10" FontWeight="Bold" Foreground="#6D28D9"/>
+                                            </Border>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -699,13 +705,29 @@
             PreviousCommand="{Binding PreviousInvoiceCommand}"
             NextCommand="{Binding NextInvoiceCommand}"
             CanGoPrevious="{Binding CanGoPreviousInvoice}"
-            CanGoNext="{Binding CanGoNextInvoice}">
+            CanGoNext="{Binding CanGoNextInvoice}"
+            OpenReturnReceiptCommand="{Binding OpenReturnReceiptCommand}">
             <shared:OrderDetailSlideOverControl.FooterActions>
-                <Button Content="Cerrar (Esc)"
-                        Command="{Binding CloseDetailCommand}"
-                        Style="{StaticResource SecondaryActionButtonStyle}"
-                        Height="32" Padding="14,0"
-                        HorizontalAlignment="Right"/>
+                <Grid HorizontalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            Content="Devolver"
+                            Command="{Binding ReturnSelectedSaleCommand}"
+                            Visibility="{Binding CanReturnSelectedSale, Converter={StaticResource BoolToVisibility}}"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            Height="34" Padding="14,0"
+                            Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                            AutomationProperties.AutomationId="SalesHistory_ReturnButton"/>
+                    <Button Grid.Column="2" Content="Cerrar (Esc)"
+                            Command="{Binding CloseDetailCommand}"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            Height="32" Padding="14,0"
+                            HorizontalAlignment="Right"/>
+                </Grid>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>
     </Grid>

@@ -83,6 +83,7 @@ public partial class ProductVariantsTests
             Name = "Queso Duro Pool (Gramos)",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 5000m // 5000 gramos base
         });
 
@@ -115,6 +116,7 @@ public partial class ProductVariantsTests
             Name = "Caja de Huevos 360",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 360m
         });
 
@@ -160,6 +162,7 @@ public partial class ProductVariantsTests
             Name = "Grupo Test",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             ConversionFactor = 50.0m
         });
         Assert.Equal(1.0000m, group.ConversionFactor);
@@ -169,7 +172,8 @@ public partial class ProductVariantsTests
         {
             Name = "Padre No Compartido",
             IsGroupHeader = true,
-            IsStockShared = false
+            IsStockShared = false,
+            PriceRetailUSD = 10m
         });
 
         var variantIndep = await service.CreateProductFromDtoAsync(new CreateProductDto
@@ -194,6 +198,7 @@ public partial class ProductVariantsTests
             Name = "Padre Pool",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 100m
         });
 

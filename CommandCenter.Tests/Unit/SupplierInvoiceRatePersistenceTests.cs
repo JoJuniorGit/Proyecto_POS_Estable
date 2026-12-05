@@ -36,15 +36,15 @@ public sealed class SupplierInvoiceRatePersistenceTests
 
         Assert.Equal("78.45", viewModel.AppliedRateText);
         viewModel.AppliedRateText = CorrectedRateText;
-        Assert.Equal(21.49m, viewModel.Lines[0].UnitCostUSD); // 784,50 / 36,50
+        Assert.Equal(21.4932m, viewModel.Lines[0].UnitCostUSD); // 784,50 / 36,50
 
         await viewModel.UpdateLinkedProductCommand.ExecuteAsync(viewModel.Lines[0]);
 
         Assert.NotNull(fixture.CapturedDialog);
-        Assert.Equal(21.49m, fixture.CapturedDialog!.LineUnitCostUSD); // criterio 3: modal con tasa viva
+        Assert.Equal(21.4932m, fixture.CapturedDialog!.LineUnitCostUSD); // criterio 3: modal con tasa viva
         Assert.Equal(CorrectedRateText, viewModel.AppliedRateText);
         Assert.Equal(CurrencyCodes.BsS, viewModel.SelectedCurrency);
-        Assert.Equal(21.49m, viewModel.Lines[0].UnitCostUSD);
+        Assert.Equal(21.4932m, viewModel.Lines[0].UnitCostUSD);
         Assert.Equal(36.5m, viewModel.StagedInvoice!.AppliedRate); // no el 78.45 del escaneo
     }
 
@@ -60,7 +60,7 @@ public sealed class SupplierInvoiceRatePersistenceTests
         viewModel.SelectedCurrency = CurrencyCodes.BsS;
 
         Assert.Equal(CorrectedRateText, viewModel.AppliedRateText);
-        Assert.Equal(21.49m, viewModel.Lines[0].UnitCostUSD);
+        Assert.Equal(21.4932m, viewModel.Lines[0].UnitCostUSD);
     }
 
     [Fact]

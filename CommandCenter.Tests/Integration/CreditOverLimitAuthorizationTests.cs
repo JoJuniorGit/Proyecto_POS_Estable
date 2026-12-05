@@ -777,6 +777,9 @@ public class CreditOverLimitAuthorizationTests
     private static SalesService CreateSalesHarness(SalesDbContext context)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory
+            .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
@@ -796,7 +799,7 @@ public class CreditOverLimitAuthorizationTests
         var inventory = new Mock<IInventoryService>();
         inventory
             .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0m);
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
@@ -851,9 +854,43 @@ public class CreditOverLimitAuthorizationTests
         public CoordinatorStack()
         {
             (Db, _connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S6/S11): nombre real desde BD y resolutor Admin re-validado.
+            Db.Customers.Add(new Customer
+            {
+                Id = CustomerId,
+                CedulaOrRif = "V-00000055",
+                Name = "Maria Sobregiro",
+                IsActive = true,
+                IsCreditEnabled = true,
+                CreditLimitUSD = 1000m,
+                PaymentTermDays = 30,
+                CreditGraceDays = 3,
+                CreditStatus = CreditStatus.Active
+            });
+            Db.Users.Add(new User
+            {
+                Id = AdminId,
+                Cedula = "V-00000002",
+                Name = "Admin Dos",
+                Username = "admin2",
+                FullName = "Admin Dos",
+                Role = UserRole.Admin,
+                IsActive = true
+            });
+            Db.SaveChanges();
             Service = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
             TokenService = CreateTokenService();
-            Coordinator = new AuthorizationCoordinator(Service, TokenService, Notifier, Db);
+            var authorizationInventory = new Mock<IInventoryService>();
+        authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+            {
+                Id = id,
+                Name = id == 10 ? "Cafe molido" : $"Producto {id}",
+                IsActive = true,
+                IsFractional = true
+            });
+        Coordinator = new AuthorizationCoordinator(
+            Service, TokenService, Notifier, Db, inventoryService: authorizationInventory.Object);
         }
 
         public async Task<Sale> SeedPendingSaleAsync(int cashierId, decimal unitPriceUsd = 100m, int? customerId = null)
@@ -935,8 +972,22 @@ public class CreditOverLimitAuthorizationTests
         bool isCreditEnabled = true,
         CreditStatus creditStatus = CreditStatus.Active)
     {
+        var existing = await context.Customers.FirstOrDefaultAsync(candidate => candidate.Id == CustomerId);
+        if (existing is not null)
+        {
+            existing.CreditLimitUSD = creditLimitUsd;
+            existing.PaymentTermDays = paymentTermDays;
+            existing.CreditGraceDays = creditGraceDays;
+            existing.IsCreditEnabled = isCreditEnabled;
+            existing.CreditStatus = creditStatus;
+            existing.IsActive = true;
+            await context.SaveChangesAsync();
+            return existing;
+        }
+
         var customer = new Customer
         {
+            Id = CustomerId,
             CedulaOrRif = "V-" + Guid.NewGuid().ToString("N")[..8],
             Name = "Cliente Credito POS",
             IsCreditEnabled = isCreditEnabled,

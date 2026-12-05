@@ -49,6 +49,16 @@ export const AUTHORIZATION_ACTION_LABELS = Object.freeze({
   ManualPriceOverride: 'modificar el precio manual',
   // Quick win 8.188 (Paso 13): paridad con el label WPF de la caja chica.
   PettyCashExpense: 'un gasto de caja chica',
+  CustomerAdvanceRefund: 'devolución en efectivo de anticipo',
+  SalesReturn: 'procesar una devolución de venta',
+  CreditOverLimit: 'exceder el crédito disponible del cliente',
+});
+
+// Lote 10 (S8): etiquetas del enum SalesReturnResolutionType emitido por el backend.
+const RETURN_RESOLUTION_LABELS = Object.freeze({
+  0: 'Saldo a Favor',
+  1: 'Cambio por Mercancía',
+  2: 'Reducción de deuda CxC',
 });
 
 function formatCountdown(totalSeconds) {
@@ -89,7 +99,9 @@ export function buildAuthorizationDetail(context, profile) {
   if (!context || typeof context !== 'object') return '';
 
   const labels = resolveAuthorizationCurrencyLabels(profile);
-  const parts = [];  if (context.productName) {
+  const parts = [];
+
+  if (context.productName) {
     parts.push(context.quantity != null
       ? `Producto: ${context.productName} × ${context.quantity}`
       : `Producto: ${context.productName}`);
@@ -102,13 +114,16 @@ export function buildAuthorizationDetail(context, profile) {
     parts.push(`Precio ${labels.localLabel}: ${labels.localSymbol} ${Number(context.customUnitPriceLocal).toFixed(2)}`);
   }
 
-  // Residual 3 (8.188): el contexto de caja chica del push lleva sesión, categoría y montos
-  // bimonetarios. Solo ese contexto (sin venta ni producto) entra por esta rama.
+  // Lote 10 (S8): caja chica con las claves exactas del backend (sesión, categoría, montos,
+  // beneficiario/concepto normalizados y bandera de anulación).
   if (context.sessionId != null && (context.amountBsS != null || context.amountUsd != null)) {
     parts.push(`Sesión #${context.sessionId}`);
     if (context.category != null) {
       parts.push(getPettyCashCategoryLabel(context.category));
     }
+    if (context.beneficiary) parts.push(`Beneficiario: ${context.beneficiary}`);
+    if (context.concept) parts.push(`Concepto: ${context.concept}`);
+    if (context.isCancellation === true) parts.push('Anulación de gasto');
     const amounts = [];
     if (labels.isDual) {
       if (context.amountBsS != null) amounts.push(`${labels.localSymbol} ${Number(context.amountBsS).toFixed(2)}`);
@@ -124,6 +139,54 @@ export function buildAuthorizationDetail(context, profile) {
       }
     }
     if (amounts.length > 0) parts.push(amounts.join(' / '));
+  }
+
+  // Lote 10 (S8): devolución de anticipo usa `currency` + `amount` (contrato real del backend).
+  const refundCurrency = context.currency ?? context.customerCreditCurrency;
+  const refundAmount = context.amount ?? context.customerCreditAmount;
+  if (refundCurrency && refundAmount != null && context.sessionId == null) {
+    if (context.customerName) parts.push(`Cliente: ${context.customerName}`);
+    const symbol = refundCurrency === 'USD' ? labels.primarySymbol : labels.localSymbol;
+    parts.push(`Retiro: ${symbol} ${Number(refundAmount).toFixed(2)}`);
+  }
+
+  // Lote 10 (S8): sobregiro de crédito con monto financiado y cupo disponible.
+  if (context.financedUSD != null || context.availableCreditUSD != null) {
+    if (context.customerName) parts.push(`Cliente: ${context.customerName}`);
+    if (context.financedUSD != null) {
+      parts.push(`Financiado: ${labels.primarySymbol} ${Number(context.financedUSD).toFixed(2)}`);
+    }
+    if (context.availableCreditUSD != null) {
+      parts.push(`Disponible: ${labels.primarySymbol} ${Number(context.availableCreditUSD).toFixed(2)}`);
+    }
+  }
+
+  // Lote 10 (S8): devolución de venta con resolución, líneas (buena/merma/custodia) y precios
+  // manuales del cambio; el total ya no es el único dato visible. El backend canónico emite
+  // `totalReturnedBsS`; `returnTotalBsS` queda como fallback del contrato de solicitud.
+  const returnTotalBsS = context.totalReturnedBsS ?? context.returnTotalBsS;
+  if (returnTotalBsS != null) {
+    if (context.customerName) parts.push(`Cliente: ${context.customerName}`);
+    const resolution = RETURN_RESOLUTION_LABELS[Number(context.resolutionType)];
+    parts.push(`Devolución${resolution ? ` (${resolution})` : ''}: ${labels.localSymbol} ${Number(returnTotalBsS).toFixed(2)}`);
+    if (context.exchangePriceListType) {
+      parts.push(`Lista: ${context.exchangePriceListType === 'Wholesale' ? 'Mayorista' : 'Detal'}`);
+    }
+    if (Array.isArray(context.returnLines)) {
+      const lineParts = context.returnLines
+        .filter((line) => Number(line.goodConditionQty) !== 0 || Number(line.damagedMermaQty) !== 0 || Number(line.custodyReleasedQty) !== 0)
+        .map((line) => {
+          const detail = [];
+          if (Number(line.goodConditionQty) !== 0) detail.push(`${line.goodConditionQty} buena(s)`);
+          if (Number(line.damagedMermaQty) !== 0) detail.push(`${line.damagedMermaQty} merma`);
+          if (Number(line.custodyReleasedQty) !== 0) detail.push(`${line.custodyReleasedQty} custodia`);
+          return `Línea #${line.originalOrderItemId}: ${detail.join(', ')}`;
+        });
+      if (lineParts.length > 0) parts.push(lineParts.join('; '));
+    }
+    if (Array.isArray(context.exchangeCustomPrices) && context.exchangeCustomPrices.length > 0) {
+      parts.push(`Precios manuales del cambio: ${context.exchangeCustomPrices.length}`);
+    }
   }
 
   return parts.join('. ');

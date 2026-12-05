@@ -111,6 +111,19 @@ public class CreditReceivableClientItemDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+    public ResourceClaimClientDto? ActiveClaim { get; set; }
+
+    [JsonIgnore]
+    public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
+
+    [JsonIgnore]
+    public bool IsLockedByMe => ActiveClaim?.HasOwnLock == true;
+
+    [JsonIgnore]
+    public string LockBadgeText => ActiveClaim?.LockBadgeText ?? string.Empty;
+
+    [JsonIgnore]
+    public string LockTooltipText => ActiveClaim?.LockTooltipText ?? string.Empty;
 
     [JsonIgnore]
     public bool IsOpen => BalanceUSD > 0.005m
@@ -125,6 +138,20 @@ public class CreditReceivableClientItemDto
     /// <summary>Una obligación abierta o pagada conserva la venta para una devolución posterior.</summary>
     [JsonIgnore]
     public bool CanReturn => IsOpen || string.Equals(Status, "Pagada", StringComparison.OrdinalIgnoreCase);
+
+    public int SalesReturnsCount { get; set; }
+    public decimal TotalReturnedBsS { get; set; }
+    public bool IsFullyReturned { get; set; }
+
+    [JsonIgnore]
+    public bool HasReturns => SalesReturnsCount > 0;
+
+    [JsonIgnore]
+    public string ReturnBadgeText => IsFullyReturned
+        ? "Devuelta"
+        : HasReturns
+            ? $"Devoluciones ({SalesReturnsCount})"
+            : string.Empty;
 
     [JsonIgnore]
     public string StatusDisplay => IsOverdue || string.Equals(Status, "Vencida", StringComparison.OrdinalIgnoreCase)
@@ -211,6 +238,19 @@ public class CreditStatementReceivableClientDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+    public ResourceClaimClientDto? ActiveClaim { get; set; }
+
+    [JsonIgnore]
+    public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
+
+    [JsonIgnore]
+    public bool IsLockedByMe => ActiveClaim?.HasOwnLock == true;
+
+    [JsonIgnore]
+    public string LockBadgeText => ActiveClaim?.LockBadgeText ?? string.Empty;
+
+    [JsonIgnore]
+    public string LockTooltipText => ActiveClaim?.LockTooltipText ?? string.Empty;
 
     [JsonIgnore]
     public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
@@ -238,13 +278,24 @@ public class CreditStatementPaymentClientDto
         .ToString("dd/MM/yyyy HH:mm");
 }
 
+public class CreditPaymentMethodLineClientDto
+{
+    public int? PaymentMethodId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
+    public decimal AmountUSD { get; set; }
+    public decimal AmountLocal { get; set; }
+    public string? ReferenceNumber { get; set; }
+}
+
 /// <summary>Abono CxC: monto en USD; la tasa y el contravalor Bs.S los resuelve el servidor.</summary>
 public class CreditPaymentRequestClientDto
 {
     public int CustomerId { get; set; }
     public decimal AmountUSD { get; set; }
     public int PaymentMethodId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
     public string? ReferenceNumber { get; set; }
+    public List<CreditPaymentMethodLineClientDto>? Payments { get; set; }
     public List<int>? ReceivableIds { get; set; }
     public string? IdempotencyKey { get; set; }
 }
@@ -261,6 +312,18 @@ public class CreditPaymentAllocationClientDto
     public ReceivableStatus Status { get; set; }
 }
 
+public class CreditPaymentTenderClientDto
+{
+    public int PaymentId { get; set; }
+    public int? PaymentMethodId { get; set; }
+    public string MethodName { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal AmountUSD { get; set; }
+    public decimal AmountBsS { get; set; }
+    public string? ReferenceNumber { get; set; }
+    public int? CustomerCreditMovementId { get; set; }
+}
+
 public class CreditPaymentResultClientDto
 {
     public int PaymentId { get; set; }
@@ -274,8 +337,11 @@ public class CreditPaymentResultClientDto
     public int? CashTransactionId { get; set; }
     public int? PaymentMethodId { get; set; }
     public string? ReferenceNumber { get; set; }
+    public int? CustomerCreditMovementId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
     public bool IsReplay { get; set; }
     public List<CreditPaymentAllocationClientDto> Allocations { get; set; } = new();
+    public List<CreditPaymentTenderClientDto>? Tenders { get; set; }
 }
 
 /// <summary>Anulación de una venta a crédito SIN abonos (restituye stock y cupo, sin caja).</summary>

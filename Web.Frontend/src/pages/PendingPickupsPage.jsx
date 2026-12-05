@@ -1,12 +1,16 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  claimPendingPickup,
   deliverPartialPickup,
   getDeliveryNoteBlob,
   getPendingPickupsPage,
+  heartbeatPendingPickup,
+  releasePendingPickup,
 } from '../services/pendingPickupApi';
 import { resolvePaginationState } from '../services/api';
 import { formatNumberEs, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { useAuth } from '../context/AuthContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import {
@@ -21,15 +25,28 @@ import {
   ChevronDown,
   Eye,
   Printer,
+  RotateCcw,
+  Unlock,
   X,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import { normalizeRole } from '../navigation/roleViews';
+import { useExchangeReturn } from '../context/ExchangeReturnContext';
+import { getReturnsForSale, getReturnTicket, resolveReturnTicket } from '../services/salesReturnApi';
+import { getClaimSessionId } from '../utils/claimSession';
+import RegisterReturnModal from '../components/returns/RegisterReturnModal';
+import ReturnTicketModal from '../components/returns/ReturnTicketModal';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
+import ConfirmModal from '../components/ui/ConfirmModal';
+import ResourceLockBadge from '../components/shared/ResourceLockBadge';
+import ResourceLockBanner from '../components/shared/ResourceLockBanner';
 import { useTopbarConfig } from '../context/TopbarContext';
 import PartialDeliveryModal from '../components/pending/PartialDeliveryModal';
 import { computeProgress } from '../utils/deliveryProgress';
 import useDebounce from '../hooks/useDebounce';
+import { useClaimLease } from '../hooks/useClaimLease';
+import { canForceReleaseRole, formatLockTooltip, isClaimConflictError, isLockedByOther } from '../utils/resourceLock';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import './PendingPickupsPage.css';
 
@@ -214,6 +231,13 @@ export default function PendingPickupsPage() {
 }
 
 function PendingPickupsPageContent() {
+  const { user } = useAuth();
+  const isDriver = normalizeRole(user?.role) === 'Driver';
+  const canForceRelease = canForceReleaseRole(user?.role);
+  const exchangeCtx = useExchangeReturn();
+  const [returnPickupSaleId, setReturnPickupSaleId] = useState(null);
+  const [returnTicket, setReturnTicket] = useState(null);
+  const [pickupReturnsMap, setPickupReturnsMap] = useState({});
   const { profile: monetaryProfile, formatPrimary, formatSecondary } = useMonetaryProfile();
   const { isDual, primaryLabel, localLabel } = resolvePendingPickupsCurrencyLabels(monetaryProfile);
   const [pickups, setPickups] = useState([]);
@@ -227,6 +251,9 @@ function PendingPickupsPageContent() {
   const [deliveryReceipt, setDeliveryReceipt] = useState(null);
   const [printError, setPrintError] = useState(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [detailConflictMessage, setDetailConflictMessage] = useState(null);
+  const [forceReleaseTarget, setForceReleaseTarget] = useState(null);
+  const [isForcingRelease, setIsForcingRelease] = useState(false);
   const isMobile = useMediaQuery('(max-width: 768px)');
 
   // S2: server-side pagination at 25/page; the badge reflects the whole filtered total.
@@ -327,11 +354,88 @@ function PendingPickupsPageContent() {
   useEffect(() => {
     const handlePickupsUpdate = () => loadPickups();
     window.addEventListener('pendingPickupsUpdated', handlePickupsUpdate);
-    return () => window.removeEventListener('pendingPickupsUpdated', handlePickupsUpdate);
+    window.addEventListener('onPendingPickupsUpdated', handlePickupsUpdate);
+    return () => {
+      window.removeEventListener('pendingPickupsUpdated', handlePickupsUpdate);
+      window.removeEventListener('onPendingPickupsUpdated', handlePickupsUpdate);
+    };
   }, [loadPickups]);
 
+  const pickupLease = useClaimLease({
+    claimFn: claimPendingPickup,
+    heartbeatFn: heartbeatPendingPickup,
+    releaseFn: releasePendingPickup,
+    onConflict: (_saleId, err) => {
+      setDetailConflictMessage(err?.message || 'Este retiro está siendo gestionado por otra caja.');
+      setError(err?.message || 'Este retiro está siendo gestionado por otra caja.');
+      loadPickups();
+    },
+    onLeaseLost: (_saleId, err) => {
+      setSelectedPickup(null);
+      setDetailConflictMessage(err?.message || 'Perdiste el control de gestión sobre este retiro.');
+      setError(err?.message || 'Perdiste el control de gestión sobre este retiro.');
+      loadPickups();
+    },
+  });
+
+  const openDetailWithClaim = async (pickupOrId) => {
+    const targetPickup = typeof pickupOrId === 'object'
+      ? pickupOrId
+      : pickups.find((p) => p.saleId === pickupOrId);
+    if (!targetPickup) {
+      setExpandedSaleId(null);
+      return;
+    }
+
+    setExpandedSaleId(targetPickup.saleId);
+    setDetailConflictMessage(null);
+    setError(null);
+
+    if (isLockedByOther(targetPickup)) {
+      await pickupLease.releaseActive();
+      setDetailConflictMessage(formatLockTooltip(targetPickup.activeClaim));
+      return;
+    }
+
+    try {
+      const claim = await pickupLease.acquire(targetPickup.saleId);
+      if (claim) {
+        setPickups((prev) => prev.map((row) => (row.saleId === targetPickup.saleId
+          ? { ...row, activeClaim: claim }
+          : row)));
+      }
+    } catch {
+      // handled by onConflict
+    }
+  };
+
+  useEffect(() => {
+    if (!expandedSaleId) return undefined;
+    let cancelled = false;
+    getReturnsForSale(expandedSaleId)
+      .then((rows) => {
+        if (!cancelled) {
+          setPickupReturnsMap((prev) => ({ ...prev, [expandedSaleId]: Array.isArray(rows) ? rows : [] }));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [expandedSaleId]);
+
+  const closeDetailWithRelease = async () => {
+    setExpandedSaleId(null);
+    setDetailConflictMessage(null);
+    if (!selectedPickup && !returnPickupSaleId) {
+      await pickupLease.releaseActive();
+    }
+  };
+
   const toggleExpand = (id) => {
-    setExpandedSaleId((prev) => (prev === id ? null : id));
+    if (expandedSaleId === id) {
+      closeDetailWithRelease();
+    } else {
+      openDetailWithClaim(id);
+    }
   };
 
   const clearSearch = () => {
@@ -357,13 +461,75 @@ function PendingPickupsPageContent() {
 
   // Every custody operation now starts from the detail view; close it before opening the
   // dispatch modal so only one modal owns the focus and Escape handling at a time.
-  const handleDetailDelivery = (pickup, shouldPrefillPending = false) => {
+  const handleDetailDelivery = async (pickup, shouldPrefillPending = false) => {
+    if (!pickup) return;
+    if (isLockedByOther(pickup) || detailConflictMessage) {
+      setError(detailConflictMessage || formatLockTooltip(pickup.activeClaim));
+      return;
+    }
+
+    if (pickupLease.activeResourceId !== pickup.saleId) {
+      try {
+        await pickupLease.acquire(pickup.saleId);
+      } catch {
+        return;
+      }
+    }
+
     setExpandedSaleId(null);
     handleConfirmPickupClick(pickup, shouldPrefillPending);
   };
 
+  const handleClosePartialDeliveryModal = async () => {
+    setSelectedPickup(null);
+    await pickupLease.releaseActive();
+  };
+
+  const handleDetailReturn = async (pickup) => {
+    if (!pickup || isDriver) return;
+    if (isLockedByOther(pickup) || detailConflictMessage) {
+      setError(detailConflictMessage || formatLockTooltip(pickup.activeClaim));
+      return;
+    }
+    if (pickupLease.activeResourceId !== pickup.saleId) {
+      try {
+        await pickupLease.acquire(pickup.saleId);
+      } catch {
+        return;
+      }
+    }
+    setExpandedSaleId(null);
+    setReturnPickupSaleId(pickup.saleId);
+  };
+
+  const handleCloseReturnModal = async () => {
+    setReturnPickupSaleId(null);
+    await pickupLease.releaseActive();
+  };
+
+  const handleReturnCompleted = async (result) => {
+    const targetSaleId = returnPickupSaleId;
+    pickupLease.clearAfterCompletion(targetSaleId);
+    setReturnPickupSaleId(null);
+    await loadPickups();
+    setSuccessMessage(`Devolución ${result.returnNumber} registrada correctamente.`);
+    const ticket = await resolveReturnTicket(result);
+    if (ticket) setReturnTicket(ticket);
+  };
+
+  const handleOpenReturnTicket = async (returnId) => {
+    try {
+      const ticket = await getReturnTicket(returnId);
+      if (ticket) setReturnTicket(ticket);
+    } catch (err) {
+      setError(err?.message || 'No se pudo cargar el comprobante de devolución.');
+    }
+  };
+
   const handlePartialDelivery = async ({ saleId, items, notes, idempotencyKey }) => {
-    const receipt = await deliverPartialPickup(saleId, items, notes, idempotencyKey);
+    const claimToken = pickupLease.getTokenFor(saleId);
+    const receipt = await deliverPartialPickup(saleId, items, notes, idempotencyKey, { claimToken });
+    pickupLease.clearAfterCompletion(saleId);
     const invoiceNumber = receipt.invoiceNumber || saleId;
     setSuccessMessage(`Retiro registrado con éxito para la Factura N° ${invoiceNumber}.`);
     setDeliveryReceipt(receipt);
@@ -374,9 +540,42 @@ function PendingPickupsPageContent() {
   };
 
   const handleRejectedPartialDelivery = async (rejectedError, saleId) => {
+    if (isClaimConflictError(rejectedError)) {
+      pickupLease.clearAfterCompletion(saleId);
+      setSelectedPickup(null);
+      setError(rejectedError.message || 'Perdiste el control de gestión sobre este retiro.');
+      await loadPickups();
+      return;
+    }
+
     const refreshedPickups = await loadPickups();
     if (refreshedPickups && !refreshedPickups.some((pickup) => pickup.saleId === saleId)) {
       setError(rejectedError.message || 'El pedido ya no tiene cantidades pendientes por retirar.');
+    }
+  };
+
+  const handleConfirmForceRelease = async () => {
+    if (!forceReleaseTarget || isForcingRelease) return;
+    const target = forceReleaseTarget;
+    setIsForcingRelease(true);
+    setError(null);
+    try {
+      await pickupLease.forceRelease(target.saleId);
+      setForceReleaseTarget(null);
+      setSuccessMessage(`Bloqueo liberado para ${getInvoiceTitle(target)}.`);
+      const refreshed = await loadPickups();
+      if (expandedSaleId === target.saleId) {
+        const refreshedItem = refreshed?.find((row) => row.saleId === target.saleId);
+        if (refreshedItem) {
+          await openDetailWithClaim(refreshedItem);
+        } else {
+          setExpandedSaleId(null);
+        }
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudo forzar la liberación del retiro.');
+    } finally {
+      setIsForcingRelease(false);
     }
   };
 
@@ -462,9 +661,12 @@ function PendingPickupsPageContent() {
 
   const detailPickupIndex = expandedSaleId == null ? -1 : pickups.findIndex((p) => p.saleId === expandedSaleId);
   const detailPickup = detailPickupIndex >= 0 ? pickups[detailPickupIndex] : null;
+  const detailPickupReturns = detailPickup ? (pickupReturnsMap[detailPickup.saleId] || []) : [];
   const detailPickupModel = detailPickup
     ? {
         title: getInvoiceLabel(detailPickup),
+        returnBadgeLabel: detailPickupReturns.length > 0 ? `Dev. parcial (${detailPickupReturns.length})` : null,
+        returns: detailPickupReturns,
         subtitle: `Pagado: ${formatPickupDate(detailPickup.date)} · ${formatPickupTime(detailPickup.date)}`,
         statusLabel: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'Parcial' : 'Sin retirar',
         statusTone: detailPickup.deliveryStatus === 'PartiallyDelivered' ? 'warning' : 'info',
@@ -667,6 +869,7 @@ function PendingPickupsPageContent() {
                             <span className="ent-cell-meta ppk-customer-meta">
                               {getCustomerMeta(pickup)}
                             </span>
+                            <ResourceLockBadge activeClaim={pickup.activeClaim} />
                           </div>
                         </div>
                       </td>
@@ -701,13 +904,24 @@ function PendingPickupsPageContent() {
 
                       <td className="ent-cell-actions" onClick={(event) => event.stopPropagation()}>
                         <div className="ppk-row-actions">
+                          {canForceRelease && isLockedByOther(pickup) && (
+                            <button
+                              type="button"
+                              className="ent-btn-icon"
+                              title="Forzar liberación de reclamo"
+                              aria-label={`Forzar liberación del retiro #${pickup.saleId}`}
+                              onClick={() => setForceReleaseTarget(pickup)}
+                            >
+                              <Unlock size={15} aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className={`ent-btn-icon ppk-eye-btn${isExpanded ? ' is-open' : ''}`}
                             title="Ver detalle"
                             aria-label={`Ver detalle del retiro #${pickup.saleId}`}
                             aria-expanded={isExpanded}
-                            onClick={() => setExpandedSaleId(pickup.saleId)}
+                            onClick={() => openDetailWithClaim(pickup)}
                           >
                             <Eye size={16} aria-hidden="true" />
                           </button>
@@ -904,6 +1118,7 @@ function PendingPickupsPageContent() {
                         <div className="text-xs text-muted mt-1 ml-4 d-flex flex-column ppk-customer-meta-col">
                           <span>RIF/Cédula: <strong>{pickup.customerCedula || 'N/A'}</strong></span>
                           {pickup.customerPhone && <span>Tel: <strong>{pickup.customerPhone}</strong></span>}
+                          <ResourceLockBadge activeClaim={pickup.activeClaim} />
                         </div>
                       </div>
 
@@ -928,10 +1143,19 @@ function PendingPickupsPageContent() {
                         <button
                           type="button"
                           className="ent-btn ent-btn-secondary flex-1"
-                          onClick={() => setExpandedSaleId(pickup.saleId)}
+                          onClick={() => openDetailWithClaim(pickup)}
                         >
                           <Eye size={17} aria-hidden="true" /> Ver detalle
                         </button>
+                        {canForceRelease && isLockedByOther(pickup) && (
+                          <button
+                            type="button"
+                            className="ent-btn ent-btn-secondary"
+                            onClick={() => setForceReleaseTarget(pickup)}
+                          >
+                            <Unlock size={15} aria-hidden="true" /> Liberar
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -955,7 +1179,7 @@ function PendingPickupsPageContent() {
         <PartialDeliveryModal
           pickup={selectedPickup}
           prefillPending={prefillPending}
-          onClose={() => setSelectedPickup(null)}
+          onClose={handleClosePartialDeliveryModal}
           onConfirm={handlePartialDelivery}
           onRejected={handleRejectedPartialDelivery}
         />
@@ -963,25 +1187,46 @@ function PendingPickupsPageContent() {
 
       <OrderDetailModal
         isOpen={Boolean(detailPickupModel)}
-        onClose={() => setExpandedSaleId(null)}
+        onClose={closeDetailWithRelease}
         detail={detailPickupModel}
+        lockBanner={detailPickup && (isLockedByOther(detailPickup) || detailConflictMessage) ? (
+          <ResourceLockBanner
+            activeClaim={detailPickup.activeClaim}
+            message={detailConflictMessage}
+            canForceRelease={canForceRelease}
+            onForceRelease={() => setForceReleaseTarget(detailPickup)}
+            busy={isForcingRelease}
+          />
+        ) : null}
         canGoPrevious={detailPickupIndex > 0}
         canGoNext={detailPickupIndex >= 0 && detailPickupIndex < pickups.length - 1}
         onPrevious={() => {
           if (detailPickupIndex > 0) {
-            setExpandedSaleId(pickups[detailPickupIndex - 1].saleId);
+            openDetailWithClaim(pickups[detailPickupIndex - 1]);
           }
         }}
         onNext={() => {
           if (detailPickupIndex >= 0 && detailPickupIndex < pickups.length - 1) {
-            setExpandedSaleId(pickups[detailPickupIndex + 1].saleId);
+            openDetailWithClaim(pickups[detailPickupIndex + 1]);
           }
         }}
+        onOpenReturnTicket={handleOpenReturnTicket}
         footerActions={detailPickup ? (
           <>
+            {!isDriver && (
+              <button
+                type="button"
+                className="ent-btn ent-btn-secondary"
+                disabled={Boolean(isLockedByOther(detailPickup) || detailConflictMessage)}
+                onClick={() => handleDetailReturn(detailPickup)}
+              >
+                <RotateCcw size={15} aria-hidden="true" /> Devolver
+              </button>
+            )}
             <button
               type="button"
               className="ent-btn ent-btn-secondary"
+              disabled={Boolean(isLockedByOther(detailPickup) || detailConflictMessage)}
               onClick={() => handleDetailDelivery(detailPickup)}
             >
               <PackageCheck size={15} aria-hidden="true" /> Entrega Parcial
@@ -989,12 +1234,48 @@ function PendingPickupsPageContent() {
             <button
               type="button"
               className="ent-btn ent-btn-primary"
+              disabled={Boolean(isLockedByOther(detailPickup) || detailConflictMessage)}
               onClick={() => handleDetailDelivery(detailPickup, true)}
             >
               <CheckCircle size={15} aria-hidden="true" /> Retiro Completo (100%)
             </button>
           </>
         ) : null}
+      />
+
+      <RegisterReturnModal
+        isOpen={Boolean(returnPickupSaleId)}
+        onClose={handleCloseReturnModal}
+        saleId={returnPickupSaleId}
+        claimContext={returnPickupSaleId ? {
+          claimToken: pickupLease.getTokenFor(returnPickupSaleId),
+          sessionId: getClaimSessionId(),
+          requireActiveClaim: true,
+        } : null}
+        onCompleted={handleReturnCompleted}
+        onStartExchange={(ctx) => {
+          setReturnPickupSaleId(null);
+          exchangeCtx?.startExchange?.({ ...ctx, claimContext: null });
+        }}
+      />
+
+      <ReturnTicketModal
+        isOpen={Boolean(returnTicket)}
+        onClose={() => setReturnTicket(null)}
+        ticket={returnTicket}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(forceReleaseTarget)}
+        onClose={() => { if (!isForcingRelease) setForceReleaseTarget(null); }}
+        onConfirm={handleConfirmForceRelease}
+        title="Forzar liberación de reclamo"
+        message={forceReleaseTarget
+          ? `¿Desea liberar el control activo sobre ${getInvoiceTitle(forceReleaseTarget)}? El cajero actual perderá el bloqueo de gestión.`
+          : ''}
+        confirmText={isForcingRelease ? 'Liberando...' : 'Sí, liberar'}
+        cancelText="Cancelar"
+        variant="warning"
       />
     </div>
   );

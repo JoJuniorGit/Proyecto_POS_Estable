@@ -155,7 +155,8 @@ namespace Sales.Module.Migrations
                     b.HasIndex("RequestedByUserId", "SaleId", "ActionType")
                         .IsUnique()
                         .HasDatabaseName("IX_AuthorizationRequests_PendingDedupe")
-                        .HasFilter("\"Status\" = 0");
+                        .HasFilter("\"Status\" = 0")
+                        .AreNullsDistinct(false);
 
                     b.ToTable("AuthorizationRequests");
                 });
@@ -397,6 +398,12 @@ namespace Sales.Module.Migrations
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -763,6 +770,246 @@ namespace Sales.Module.Migrations
                     b.ToTable("CreditReturnItems");
                 });
 
+            modelBuilder.Entity("Sales.Module.Entities.CustomerCreditLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CashShiftId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CashTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ExchangeRateAtCreation")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("OriginReferenceId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OriginType")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("OriginalAmount")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("PaymentMethodId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ReceiptNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<decimal>("RemainingAmount")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("VoidAuthorizedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("VoidCashShiftId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("VoidCashTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("VoidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("VoidedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CashShiftId")
+                        .HasDatabaseName("IX_CustomerCreditLots_CashShiftId");
+
+                    b.HasIndex("CashTransactionId");
+
+                    b.HasIndex("CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerCreditLots_CreatedAtUtc");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("IX_CustomerCreditLots_ExpiresAtUtc");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CustomerCreditLots_IdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("PaymentMethodId");
+
+                    b.HasIndex("ReceiptNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CustomerCreditLots_ReceiptNumber");
+
+                    b.HasIndex("VoidAuthorizedByUserId");
+
+                    b.HasIndex("VoidCashShiftId");
+
+                    b.HasIndex("VoidCashTransactionId");
+
+                    b.HasIndex("VoidedByUserId");
+
+                    b.HasIndex("CustomerId", "Currency", "Status", "ExpiresAtUtc", "CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerCreditLots_Customer_Pocket_Fefo");
+
+                    b.ToTable("CustomerCreditLots", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerCreditLots_OriginalPositive", "\"OriginalAmount\" > 0");
+
+                            t.HasCheckConstraint("CK_CustomerCreditLots_RemainingNonNegative", "\"RemainingAmount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.CustomerCreditMovement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountSigned")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("AuthorizedByAdminId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("BalanceBefore")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("CashShiftId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CashTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ExchangeRateApplied")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("LotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MovementType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("RelatedReceivablePaymentId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RelatedSaleId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ReversedMovementId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorizedByAdminId");
+
+                    b.HasIndex("CashShiftId");
+
+                    b.HasIndex("CashTransactionId");
+
+                    b.HasIndex("CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerCreditMovements_CreatedAtUtc");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CustomerCreditMovements_IdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("LotId")
+                        .HasDatabaseName("IX_CustomerCreditMovements_LotId");
+
+                    b.HasIndex("RelatedReceivablePaymentId")
+                        .HasDatabaseName("IX_CustomerCreditMovements_RelatedReceivablePaymentId");
+
+                    b.HasIndex("RelatedSaleId")
+                        .HasDatabaseName("IX_CustomerCreditMovements_RelatedSaleId");
+
+                    b.HasIndex("ReversedMovementId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CustomerId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerCreditMovements_CustomerId_CreatedAtUtc");
+
+                    b.ToTable("CustomerCreditMovements");
+                });
+
             modelBuilder.Entity("Sales.Module.Entities.DailyClosure", b =>
                 {
                     b.Property<int>("Id")
@@ -815,6 +1062,137 @@ namespace Sales.Module.Migrations
                         .HasDatabaseName("IX_DailyClosures_SessionId");
 
                     b.ToTable("DailyClosures");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.ManagementClaim", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClaimAction")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("ClaimToken")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ClaimedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClaimedByTerminal")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("ClaimedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ClaimedByUserName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastHeartbeatAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ResourceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("IX_ManagementClaims_ExpiresAtUtc");
+
+                    b.HasIndex("ClaimedByUserId", "SessionId")
+                        .HasDatabaseName("IX_ManagementClaims_UserId_SessionId");
+
+                    b.HasIndex("ResourceType", "ResourceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ManagementClaims_ResourceType_ResourceId");
+
+                    b.ToTable("ManagementClaims");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.ManagementClaimAudit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ActorTerminal")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("ActorUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ActorUserName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PreviousTerminal")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int?>("PreviousUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PreviousUserName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("ResourceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResourceType", "ResourceId", "OccurredAtUtc")
+                        .HasDatabaseName("IX_ManagementClaimAudits_Resource_OccurredAt");
+
+                    b.ToTable("ManagementClaimAudits");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.OperatingExpense", b =>
@@ -1185,7 +1563,13 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("AmountUSD")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("CashTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CustomerCreditMovementId")
                         .HasColumnType("integer");
 
                     b.Property<int>("CustomerId")
@@ -1257,8 +1641,14 @@ namespace Sales.Module.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BatchId")
+                        .HasDatabaseName("IX_ReceivablePayments_BatchId");
+
                     b.HasIndex("CashTransactionId")
                         .HasDatabaseName("IX_ReceivablePayments_CashTransactionId");
+
+                    b.HasIndex("CustomerCreditMovementId")
+                        .HasDatabaseName("IX_ReceivablePayments_CustomerCreditMovementId");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
@@ -1530,6 +1920,10 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("Quantity")
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<decimal>("ReturnedFromCustodyQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
                     b.Property<string>("RoundingRuleCashBs")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -1596,6 +1990,9 @@ namespace Sales.Module.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
 
+                    b.Property<int?>("CustomerCreditMovementId")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("ExchangeRate")
                         .HasColumnType("decimal(18,4)");
 
@@ -1633,7 +2030,7 @@ namespace Sales.Module.Migrations
                     b.Property<int?>("PaymentMethodFeeRuleId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("PaymentMethodId")
+                    b.Property<int?>("PaymentMethodId")
                         .HasColumnType("integer");
 
                     b.Property<string>("ReferenceNumber")
@@ -1643,10 +2040,16 @@ namespace Sales.Module.Migrations
                     b.Property<int>("SaleId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SalesReturnId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("IX_SalePayments_CreatedAt");
+
+                    b.HasIndex("CustomerCreditMovementId")
+                        .HasDatabaseName("IX_SalePayments_CustomerCreditMovementId");
 
                     b.HasIndex("PaymentMethodFeeRuleId")
                         .HasDatabaseName("IX_SalePayments_PaymentMethodFeeRuleId");
@@ -1656,7 +2059,219 @@ namespace Sales.Module.Migrations
                     b.HasIndex("SaleId")
                         .HasDatabaseName("IX_SalePayments_SaleId");
 
+                    b.HasIndex("SalesReturnId")
+                        .HasDatabaseName("IX_SalePayments_SalesReturnId");
+
                     b.ToTable("SalePayments");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.SalesReturn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AuthorizedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CashShiftId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CreditLotId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("CreditNoteGeneratedBsS")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CustomerCedula")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<decimal>("CxcDebtReducedUsd")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("ExchangeAppliedBsS")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("ExchangeOrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("MonetaryMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("OriginalExchangeRate")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("OriginalOrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PrimaryCurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<int>("ReasonCategory")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ReceivableId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ResolutionType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReturnNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("SecondaryCurrencyCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<decimal>("TotalReturnedBsS")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TotalReturnedUsd")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorizedByUserId");
+
+                    b.HasIndex("CashShiftId");
+
+                    b.HasIndex("CreatedAtUtc")
+                        .HasDatabaseName("IX_SalesReturns_CreatedAtUtc");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CreditLotId")
+                        .HasDatabaseName("IX_SalesReturns_CreditLotId");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("IX_SalesReturns_CustomerId");
+
+                    b.HasIndex("ExchangeOrderId")
+                        .HasDatabaseName("IX_SalesReturns_ExchangeOrderId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SalesReturns_IdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("OriginalOrderId")
+                        .HasDatabaseName("IX_SalesReturns_OriginalOrderId");
+
+                    b.HasIndex("ReceivableId")
+                        .HasDatabaseName("IX_SalesReturns_ReceivableId");
+
+                    b.HasIndex("ReturnNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SalesReturns_ReturnNumber");
+
+                    b.ToTable("SalesReturns", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalesReturns_CreditNoteNonNegative", "\"CreditNoteGeneratedBsS\" >= 0");
+
+                            t.HasCheckConstraint("CK_SalesReturns_TotalReturnedNonNegative", "\"TotalReturnedBsS\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.SalesReturnItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("CustodyReleasedQty")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("DamagedMermaQty")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("GoodConditionQty")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("KardexMermaMovementId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("KardexReturnMovementId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("LineTotalBsS")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("LineTotalUsd")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("OriginalOrderItemId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("OriginalUnitPriceBsS")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("OriginalUnitPriceUsd")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<int>("SalesReturnId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("UnitCostAtSale")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("UnitCostLocalAtSale")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OriginalOrderItemId")
+                        .HasDatabaseName("IX_SalesReturnItems_OriginalOrderItemId");
+
+                    b.HasIndex("SalesReturnId")
+                        .HasDatabaseName("IX_SalesReturnItems_SalesReturnId");
+
+                    b.ToTable("SalesReturnItems");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.CashDrawerSessionMethodBalance", b =>
@@ -1809,6 +2424,143 @@ namespace Sales.Module.Migrations
                     b.Navigation("SaleItem");
                 });
 
+            modelBuilder.Entity("Sales.Module.Entities.CustomerCreditLot", b =>
+                {
+                    b.HasOne("Sales.Module.Entities.CashDrawerSession", "CashShift")
+                        .WithMany()
+                        .HasForeignKey("CashShiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashTransaction", "CashTransaction")
+                        .WithMany()
+                        .HasForeignKey("CashTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Core.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sales.Module.Entities.PaymentMethod", "PaymentMethod")
+                        .WithMany()
+                        .HasForeignKey("PaymentMethodId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.User", "VoidAuthorizedByUser")
+                        .WithMany()
+                        .HasForeignKey("VoidAuthorizedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashDrawerSession", "VoidCashShift")
+                        .WithMany()
+                        .HasForeignKey("VoidCashShiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashTransaction", "VoidCashTransaction")
+                        .WithMany()
+                        .HasForeignKey("VoidCashTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.User", "VoidedByUser")
+                        .WithMany()
+                        .HasForeignKey("VoidedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CashShift");
+
+                    b.Navigation("CashTransaction");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("PaymentMethod");
+
+                    b.Navigation("VoidAuthorizedByUser");
+
+                    b.Navigation("VoidCashShift");
+
+                    b.Navigation("VoidCashTransaction");
+
+                    b.Navigation("VoidedByUser");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.CustomerCreditMovement", b =>
+                {
+                    b.HasOne("Core.Entities.User", "AuthorizedByAdmin")
+                        .WithMany()
+                        .HasForeignKey("AuthorizedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashDrawerSession", "CashShift")
+                        .WithMany()
+                        .HasForeignKey("CashShiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashTransaction", "CashTransaction")
+                        .WithMany()
+                        .HasForeignKey("CashTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sales.Module.Entities.CustomerCreditLot", "Lot")
+                        .WithMany("Movements")
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sales.Module.Entities.ReceivablePayment", "RelatedReceivablePayment")
+                        .WithMany()
+                        .HasForeignKey("RelatedReceivablePaymentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.Sale", "RelatedSale")
+                        .WithMany()
+                        .HasForeignKey("RelatedSaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CustomerCreditMovement", "ReversedMovement")
+                        .WithMany()
+                        .HasForeignKey("ReversedMovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AuthorizedByAdmin");
+
+                    b.Navigation("CashShift");
+
+                    b.Navigation("CashTransaction");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Lot");
+
+                    b.Navigation("RelatedReceivablePayment");
+
+                    b.Navigation("RelatedSale");
+
+                    b.Navigation("ReversedMovement");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Sales.Module.Entities.DailyClosure", b =>
                 {
                     b.HasOne("Sales.Module.Entities.CashDrawerSession", "Session")
@@ -1905,6 +2657,12 @@ namespace Sales.Module.Migrations
                         .HasForeignKey("CashTransactionId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Sales.Module.Entities.CustomerCreditMovement", "CustomerCreditMovement")
+                        .WithMany()
+                        .HasForeignKey("CustomerCreditMovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ReceivablePayments_CustomerCreditMovements");
+
                     b.HasOne("Core.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -1930,6 +2688,8 @@ namespace Sales.Module.Migrations
                     b.Navigation("CashTransaction");
 
                     b.Navigation("Customer");
+
+                    b.Navigation("CustomerCreditMovement");
 
                     b.Navigation("PaymentMethod");
 
@@ -1997,6 +2757,12 @@ namespace Sales.Module.Migrations
 
             modelBuilder.Entity("Sales.Module.Entities.SalePayment", b =>
                 {
+                    b.HasOne("Sales.Module.Entities.CustomerCreditMovement", "CustomerCreditMovement")
+                        .WithMany()
+                        .HasForeignKey("CustomerCreditMovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_SalePayments_CustomerCreditMovements");
+
                     b.HasOne("Sales.Module.Entities.PaymentMethodFeeRule", "PaymentMethodFeeRule")
                         .WithMany()
                         .HasForeignKey("PaymentMethodFeeRuleId")
@@ -2006,8 +2772,7 @@ namespace Sales.Module.Migrations
                     b.HasOne("Sales.Module.Entities.PaymentMethod", "PaymentMethod")
                         .WithMany()
                         .HasForeignKey("PaymentMethodId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Sales.Module.Entities.Sale", "Sale")
                         .WithMany("Payments")
@@ -2015,11 +2780,100 @@ namespace Sales.Module.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Sales.Module.Entities.SalesReturn", "SalesReturn")
+                        .WithMany()
+                        .HasForeignKey("SalesReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_SalePayments_SalesReturns");
+
+                    b.Navigation("CustomerCreditMovement");
+
                     b.Navigation("PaymentMethod");
 
                     b.Navigation("PaymentMethodFeeRule");
 
                     b.Navigation("Sale");
+
+                    b.Navigation("SalesReturn");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.SalesReturn", b =>
+                {
+                    b.HasOne("Core.Entities.User", "AuthorizedByUser")
+                        .WithMany()
+                        .HasForeignKey("AuthorizedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CashDrawerSession", "CashShift")
+                        .WithMany()
+                        .HasForeignKey("CashShiftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.CustomerCreditLot", "CreditLot")
+                        .WithMany()
+                        .HasForeignKey("CreditLotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Core.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.Sale", "ExchangeOrder")
+                        .WithMany()
+                        .HasForeignKey("ExchangeOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.Sale", "OriginalOrder")
+                        .WithMany()
+                        .HasForeignKey("OriginalOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sales.Module.Entities.Receivable", "Receivable")
+                        .WithMany()
+                        .HasForeignKey("ReceivableId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AuthorizedByUser");
+
+                    b.Navigation("CashShift");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("CreditLot");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("ExchangeOrder");
+
+                    b.Navigation("OriginalOrder");
+
+                    b.Navigation("Receivable");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.SalesReturnItem", b =>
+                {
+                    b.HasOne("Sales.Module.Entities.SaleItem", "OriginalOrderItem")
+                        .WithMany()
+                        .HasForeignKey("OriginalOrderItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Sales.Module.Entities.SalesReturn", "SalesReturn")
+                        .WithMany("Items")
+                        .HasForeignKey("SalesReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OriginalOrderItem");
+
+                    b.Navigation("SalesReturn");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.CashDrawerSession", b =>
@@ -2032,6 +2886,11 @@ namespace Sales.Module.Migrations
             modelBuilder.Entity("Sales.Module.Entities.CreditReturn", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.CustomerCreditLot", b =>
+                {
+                    b.Navigation("Movements");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.DailyClosure", b =>
@@ -2062,6 +2921,11 @@ namespace Sales.Module.Migrations
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.SaleDelivery", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.SalesReturn", b =>
                 {
                     b.Navigation("Items");
                 });

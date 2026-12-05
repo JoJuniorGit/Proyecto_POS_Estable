@@ -264,31 +264,7 @@ public partial class InventoryService
         return (unit, isFractional);
     }
 
-    private static string EscapeCsvField(string? field)
-    {
-        if (string.IsNullOrEmpty(field)) return "";
-
-        // 8I-M8: neutralizar también NUL y espacios iniciales (Excel los interpreta como
-        // fórmula precedida de espacio; \0 es un separador de celda legacy).
-        field = field.Replace("\0", "");
-        var trimmedStart = field.TrimStart();
-        bool hadLeadingSpace = trimmedStart.Length != field.Length;
-
-        // Neutralize CSV/Excel Formula Injection (CWE-1236)
-        if (hadLeadingSpace
-            || field.StartsWith('=') || field.StartsWith('+')
-            || field.StartsWith('-') || field.StartsWith('@')
-            || field.StartsWith('\t') || field.StartsWith('\r'))
-        {
-            field = "'" + trimmedStart;
-        }
-
-        if (field.Contains(";") || field.Contains("\"") || field.Contains("\n") || field.Contains("\r"))
-        {
-            return "\"" + field.Replace("\"", "\"\"") + "\"";
-        }
-        return field;
-    }
+    private static string EscapeCsvField(string? field) => Core.Helpers.CsvSanitizer.EscapeField(field);
 
     private static string ResolveProductType(Core.Entities.Product p)
     {

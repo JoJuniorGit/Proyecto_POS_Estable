@@ -128,19 +128,41 @@ function createIdempotencyKey(prefix) {
  * explícita en el orden informado. La clave de idempotencia viaja en el cuerpo y en el header
  * (mismo contrato del cliente WPF): un reintento replica el abono sin nuevos movimientos.
  */
-export async function registerCreditPayment(payment, idempotencyKey = null) {
+export async function registerCreditPayment(payment, idempotencyKey = null, { claimToken = null } = {}) {
   const key = idempotencyKey || createIdempotencyKey('credit-pay');
   const receivableIds = Array.isArray(payment?.receivableIds) && payment.receivableIds.length > 0
     ? payment.receivableIds
     : null;
 
-  return await api.post('/api/sales/credit-payments', {
+  const headers = { 'Idempotency-Key': key };
+  if (claimToken) {
+    headers['X-Claim-Token'] = claimToken;
+  }
+
+  const body = {
     customerId: payment?.customerId,
     amountUSD: payment?.amountUSD,
-    paymentMethodId: payment?.paymentMethodId,
+    paymentMethodId: payment?.paymentMethodId ?? 0,
     referenceNumber: payment?.referenceNumber ?? null,
     receivableIds,
     idempotencyKey: key,
+  };
+  if (payment?.customerCreditCurrency) {
+    body.customerCreditCurrency = payment.customerCreditCurrency;
+  }
+  if (Array.isArray(payment?.payments) && payment.payments.length > 0) {
+    body.payments = payment.payments;
+  }
+
+  return await api.post('/api/sales/credit-payments', body, {
+    headers,
+  });
+}
+
+export async function voidCreditPayment(paymentId, reason, idempotencyKey = null) {
+  const key = idempotencyKey || createIdempotencyKey('credit-void');
+  return await api.post(`/api/sales/credit-payments/${paymentId}/void`, {
+    reason: (reason || '').trim(),
   }, {
     headers: { 'Idempotency-Key': key },
   });
@@ -150,11 +172,12 @@ export async function registerCreditPayment(payment, idempotencyKey = null) {
  * Anula una venta a crédito SIN abonos: restituye stock y cupo, sin movimientos de caja. Con
  * abonos previos el servidor responde 409 y el camino correcto es la devolución.
  */
-export async function cancelCreditSale(saleId, reason = null) {
+export async function cancelCreditSale(saleId, reason = null, { claimToken = null } = {}) {
   const trimmed = typeof reason === 'string' ? reason.trim() : '';
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
   return await api.post(`/api/sales/${saleId}/credit-cancel`, {
     reason: trimmed.length > 0 ? trimmed : null,
-  });
+  }, headers ? { headers } : {});
 }
 
 /**
@@ -163,10 +186,16 @@ export async function cancelCreditSale(saleId, reason = null) {
  * @param {number} saleId
  * @param {{items: Array<{saleItemId: number, quantity: number}>, reason?: string|null}} payload
  * @param {string|null} [idempotencyKey]
+ * @param {{ claimToken?: string|null }} [options]
  */
-export async function registerCreditReturn(saleId, payload = {}, idempotencyKey = null) {
+export async function registerCreditReturn(saleId, payload = {}, idempotencyKey = null, { claimToken = null } = {}) {
   const key = idempotencyKey || createIdempotencyKey('credit-ret');
   const trimmed = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+  const headers = { 'Idempotency-Key': key };
+  if (claimToken) {
+    headers['X-Claim-Token'] = claimToken;
+  }
+
   return await api.post(`/api/sales/${saleId}/credit-return`, {
     items: (payload.items || []).map((item) => ({
       saleItemId: item.saleItemId,
@@ -175,8 +204,33 @@ export async function registerCreditReturn(saleId, payload = {}, idempotencyKey 
     reason: trimmed.length > 0 ? trimmed : null,
     idempotencyKey: key,
   }, {
-    headers: { 'Idempotency-Key': key },
+    headers,
   });
+}
+
+export async function claimCustomerCredit(customerId, { action = 'Management', takeover = false, reason = null } = {}) {
+  return await api.post(
+    `/api/sales/customers/${customerId}/credit-claim?force=${takeover ? 'true' : 'false'}`,
+    { action, takeover, reason }
+  );
+}
+
+export async function heartbeatCustomerCredit(customerId, claimToken = null) {
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
+  return await api.post(
+    `/api/sales/customers/${customerId}/credit-heartbeat`,
+    claimToken ? { claimToken } : {},
+    headers ? { headers } : {}
+  );
+}
+
+export async function releaseCustomerCredit(customerId, { claimToken = null, force = false, reason = null } = {}) {
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
+  return await api.post(
+    `/api/sales/customers/${customerId}/credit-release?force=${force ? 'true' : 'false'}`,
+    { claimToken: claimToken || null, reason },
+    headers ? { headers } : {}
+  );
 }
 
 /**

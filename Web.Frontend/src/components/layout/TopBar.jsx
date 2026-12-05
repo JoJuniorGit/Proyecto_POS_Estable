@@ -78,7 +78,7 @@ export default function TopBar({
             className={`topbar-rate ${isRateOutdated ? 'rate-outdated' : ''}`}
             title={rateTitle || undefined}
           >
-            Tasa: {secondaryCurrencySymbol} {formatNumberEs(exchangeRate)}
+            {formatNumberEs(exchangeRate)} {secondaryCurrencySymbol}
             {isRateOutdated && (
               <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">
                 <AlertTriangle size={13} />

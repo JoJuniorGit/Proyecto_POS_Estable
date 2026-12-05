@@ -540,6 +540,101 @@ public class SettingsController : ControllerBase
         await _settingsService.SetSettingAsync("CompanyLegalName", value);
         return Ok(new CompanyNameSettingResponseDto { Name = value });
     }
+
+    [HttpGet("advance-expiration-days")]
+    public async Task<ActionResult<AdvanceExpirationSettingDto>> GetAdvanceExpirationDaysAsync(
+        [FromServices] Sales.Module.Interfaces.ICustomerCreditService? customerCreditService = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (customerCreditService != null)
+        {
+            int days = await customerCreditService.GetAdvanceExpirationDaysAsync(cancellationToken);
+            return Ok(new AdvanceExpirationSettingDto { Days = days });
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.CustomerCredit.AdvanceExpirationDays);
+        int fallbackDays = int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 0
+            ? parsed
+            : 0;
+        return Ok(new AdvanceExpirationSettingDto { Days = fallbackDays });
+    }
+
+    [HttpPost("advance-expiration-days")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<AdvanceExpirationSettingDto>> SetAdvanceExpirationDaysAsync(
+        [FromBody] AdvanceExpirationSettingDto request,
+        [FromServices] Sales.Module.Interfaces.ICustomerCreditService? customerCreditService = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar la vigencia de anticipos.");
+        }
+
+        if (request == null || request.Days < 0 || request.Days > 3650)
+        {
+            return this.ApiBadRequest("La vigencia de anticipos debe ser un entero entre 0 y 3650 días.");
+        }
+
+        if (customerCreditService != null)
+        {
+            int saved = await customerCreditService.SetAdvanceExpirationDaysAsync(request.Days, cancellationToken);
+            return Ok(new AdvanceExpirationSettingDto { Days = saved });
+        }
+
+        await _settingsService.SetSettingAsync(
+            Core.Constants.SettingKeys.CustomerCredit.AdvanceExpirationDays,
+            request.Days.ToString(CultureInfo.InvariantCulture));
+        return Ok(new AdvanceExpirationSettingDto { Days = request.Days });
+    }
+
+    [HttpGet("return-window-days")]
+    public async Task<ActionResult<ReturnWindowSettingDto>> GetReturnWindowDaysAsync(
+        [FromServices] Sales.Module.Interfaces.ISalesReturnService? salesReturnService = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (salesReturnService != null)
+        {
+            int days = await salesReturnService.GetReturnWindowDaysAsync(cancellationToken);
+            return Ok(new ReturnWindowSettingDto { Days = days });
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Returns.ReturnWindowDays);
+        int fallbackDays = int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 0
+            ? parsed
+            : 0;
+        return Ok(new ReturnWindowSettingDto { Days = fallbackDays });
+    }
+
+    [HttpPost("return-window-days")]
+    [HttpPut("return-window-days")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<ReturnWindowSettingDto>> SetReturnWindowDaysAsync(
+        [FromBody] ReturnWindowSettingDto request,
+        [FromServices] Sales.Module.Interfaces.ISalesReturnService? salesReturnService = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar el plazo máximo de devoluciones.");
+        }
+
+        if (request == null || request.Days < 0 || request.Days > 3650)
+        {
+            return this.ApiBadRequest("El plazo máximo de devoluciones debe ser un entero entre 0 y 3650 días.");
+        }
+
+        if (salesReturnService != null)
+        {
+            int saved = await salesReturnService.SetReturnWindowDaysAsync(request.Days, cancellationToken);
+            return Ok(new ReturnWindowSettingDto { Days = saved });
+        }
+
+        await _settingsService.SetSettingAsync(
+            Core.Constants.SettingKeys.Returns.ReturnWindowDays,
+            request.Days.ToString(CultureInfo.InvariantCulture));
+        return Ok(new ReturnWindowSettingDto { Days = request.Days });
+    }
 }
 
 public class SetExchangeRateRequest

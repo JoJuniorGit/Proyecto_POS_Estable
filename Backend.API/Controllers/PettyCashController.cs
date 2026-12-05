@@ -93,6 +93,11 @@ public class PettyCashController : ControllerBase
             return idempotency.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(idempotency.Key))
+        {
+            request.IdempotencyKey = idempotency.Key;
+        }
+
         // El usuario autenticado prevalece como ejecutor del gasto (la firma no es delegable por
         // el cuerpo de la petición; mismo contrato del cierre de venta y del abono CxC).
         int? actingUserId = GetActorUserId();
@@ -378,7 +383,8 @@ public class PettyCashController : ControllerBase
                         actingUserId,
                         actingRole,
                         consume.AuthorizedByUserId,
-                        cancellationToken);
+                        cancellationToken,
+                        consume.RequestId);
 
                     await _idempotencyResolver.RegisterSuccessAsync(
                         idempotency,
@@ -442,13 +448,17 @@ public class PettyCashController : ControllerBase
         Currency = (PettyCashCurrency)signal.Currency,
         AmountBsS = signal.AmountBsS,
         AmountUsd = signal.AmountUsd,
-        Category = (PettyCashCategory)signal.Category
+        Category = (PettyCashCategory)signal.Category,
+        IsCancellation = signal.IsCancellation,
+        ExpenseId = signal.ExpenseId,
+        Beneficiary = signal.Beneficiary,
+        Concept = signal.Concept
     };
 
     /// <summary>
     /// Contexto exacto del 403: el hub debe reenviarlo (sessionId, currency, amountBss, amountUsd,
-    /// category) para que la solicitud quede ligada al mismo hash del token. Los enums viajan como
-    /// enteros (convención del repo: sin JsonStringEnumConverter).
+    /// category, expenseId para anulaciones, beneficiary/concept) para que la solicitud quede
+    /// ligada al mismo hash del token. Los enums viajan como enteros.
     /// </summary>
     private static IReadOnlyDictionary<string, object?> BuildForbiddenExtensions(PettyCashAuthorizationRequiredException signal) =>
         new Dictionary<string, object?>
@@ -461,7 +471,11 @@ public class PettyCashController : ControllerBase
                 ["currency"] = signal.Currency,
                 ["amountBss"] = signal.AmountBsS,
                 ["amountUsd"] = signal.AmountUsd,
-                ["category"] = signal.Category
+                ["category"] = signal.Category,
+                ["isCancellation"] = signal.IsCancellation,
+                ["expenseId"] = signal.ExpenseId,
+                ["beneficiary"] = signal.Beneficiary,
+                ["concept"] = signal.Concept
             }
         };
 

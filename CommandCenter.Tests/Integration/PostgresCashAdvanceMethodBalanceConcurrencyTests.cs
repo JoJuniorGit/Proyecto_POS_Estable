@@ -57,6 +57,7 @@ public class PostgresCashAdvanceMethodBalanceConcurrencyTests
         ISystemSettingsService settings)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Rate);
         inventory.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 

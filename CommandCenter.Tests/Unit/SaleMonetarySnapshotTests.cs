@@ -42,6 +42,7 @@ public class SaleMonetarySnapshotTests
         ILogger<SalesService>? logger = null)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         inventory
             .Setup(i => i.GetCashAdvanceProductAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });

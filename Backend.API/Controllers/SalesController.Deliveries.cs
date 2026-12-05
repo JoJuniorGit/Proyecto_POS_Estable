@@ -82,15 +82,29 @@ public partial class SalesController
 
         try
         {
-            var receipt = await _salesService.DeliverPartialAsync(
-                id,
-                request.Items.Select(item => (item.SaleItemId, item.Quantity)).ToList(),
-                request.Notes,
-                GetActorUserId(),
-                cancellationToken,
-                idempotencyKey: resolved.Key,
-                idempotencyPayloadHash: resolved.PayloadHash,
-                requestPath: requestPath);
+            var actingUserId = GetActorUserId();
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var items = request.Items.Select(item => (item.SaleItemId, item.Quantity)).ToList();
+            var receipt = claimContext != null
+                ? await _salesService.DeliverPartialAsync(
+                    id,
+                    items,
+                    request.Notes,
+                    actingUserId,
+                    claimContext,
+                    cancellationToken,
+                    idempotencyKey: resolved.Key,
+                    idempotencyPayloadHash: resolved.PayloadHash,
+                    requestPath: requestPath)
+                : await _salesService.DeliverPartialAsync(
+                    id,
+                    items,
+                    request.Notes,
+                    actingUserId,
+                    cancellationToken,
+                    idempotencyKey: resolved.Key,
+                    idempotencyPayloadHash: resolved.PayloadHash,
+                    requestPath: requestPath);
 
             if (Response?.Headers != null)
             {
@@ -98,6 +112,10 @@ public partial class SalesController
             }
 
             return Ok(receipt);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (DbUpdateConcurrencyException)
         {

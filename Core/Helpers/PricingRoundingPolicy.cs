@@ -156,6 +156,20 @@ public static class PricingRoundingPolicy
         return new RoundingResult(mathematical, rounded, rounded - mathematical, null);
     }
 
+    /// <summary>
+    /// 8.186-T1 (S1/S3) + Lote 9: proyección del precio efectivo Bs.S para superficies server-side.
+    /// </summary>
+    public static decimal ProjectEffectiveBsS(decimal priceUsd, decimal rate, RoundingRuleType? cashRule, bool neverRoundDown)
+    {
+        if (cashRule is null or RoundingRuleType.ExactMath || rate <= 0m)
+        {
+            return PricingCalculator.ToBsSCeiling(priceUsd, rate);
+        }
+
+        return ProjectCashFriendlyBsS(priceUsd, rate, cashRule.Value, neverRoundDown)?.RoundedValue
+            ?? PricingCalculator.ToBsSCeiling(priceUsd, rate);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Escaleras.
     // ---------------------------------------------------------------------------------------------

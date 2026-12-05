@@ -12,6 +12,7 @@ import PendingOrderDesktopRow from '../components/pending/PendingOrderDesktopRow
 import PendingOrderMobileCard from '../components/pending/PendingOrderMobileCard';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
 import { effectiveTotalUsd } from '../utils/formatters';
+import { resolveUnitOfMeasureLabel } from '../utils/unitOfMeasure';
 import { useTopbarConfig } from '../context/TopbarContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -55,18 +56,19 @@ export function buildPendingDetailModel(sale, exchangeRate) {
     customerPhone: sale.customer?.phone || sale.customerPhone || null,
     operatorLabel: 'Atendido por',
     operatorName: sale.cashierName || 'Usuario Desconocido',
-    items: (sale.items || []).map((item, idx) => ({
-      id: item.id ?? idx,
-      productName: item.productName,
-      quantity: item.quantity,
-      unitPriceLocal: item.unitPriceBsS,
-      unitPricePrimary: item.unitPrice,
-      subtotalLocal: item.subtotalBsS,
-      subtotalPrimary: item.subtotal,
-      unitLabel: item.unitOfMeasure && item.unitOfMeasure !== 'Und' && item.unitOfMeasure !== 0
-        ? item.unitOfMeasure
-        : null,
-    })),
+    items: (sale.items || []).map((item, idx) => {
+      const unitLabel = resolveUnitOfMeasureLabel(item.unitOfMeasure);
+      return {
+        id: item.id ?? idx,
+        productName: item.productName,
+        quantity: item.quantity,
+        unitPriceLocal: item.unitPriceBsS,
+        unitPricePrimary: item.unitPrice,
+        subtotalLocal: item.subtotalBsS,
+        subtotalPrimary: item.subtotal,
+        unitLabel: unitLabel === 'Und' ? null : unitLabel,
+      };
+    }),
     payments: (sale.payments || []).map((payment, idx) => ({
       id: payment.id ?? idx,
       methodName: payment.paymentMethodName || 'Método de pago',
@@ -79,7 +81,7 @@ export function buildPendingDetailModel(sale, exchangeRate) {
     rateValue: sale.appliedRate || exchangeRate,
     primaryTotal: effectiveTotalUsd(sale),
     localTotal: sale.totalBsS || 0,
-    primaryTotalLabel: 'Total estimado',
+    primaryTotalLabel: 'Total',
   };
 }
 

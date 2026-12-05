@@ -43,11 +43,11 @@ public class SupplierInvoiceApplyBatchingTests
         _output.WriteLine(
             $"Comandos de escritura por líneas -> 2: {twoLines.Writes}; 4: {fourLines.Writes}; 6: {sixLines.Writes}.");
 
-        // 8.184-T4 (S7): +1 SELECT CONSTANTE por el rechazo VES per-línea pre-transacción
-        // (validación de la regla efectiva línea ?? factura antes de abrir la transacción); el
-        // conteo sigue plano frente a N (2/4/6 líneas => mismo total), por eso el tope pasa de 5 a 6.
+        // 8.184-T4 (S7) + Lote 7: +1 SELECT CONSTANTE por ValidateApprovedLine pre-transacción
+        // y +1 SELECT CONSTANTE en GetCurrentBsSRateAsync cuando _rateProvider es nulo; el
+        // conteo sigue plano frente a N (2/4/6 líneas => mismo total), por eso el tope pasa a 7.
         Assert.True(
-            fourLines.Selects <= 6,
+            fourLines.Selects <= 7,
             $"Se esperaban lecturas acotadas para 4 líneas, se observaron {fourLines.Selects}.");
         Assert.True(
             sixLines.Selects <= twoLines.Selects + 1,
@@ -192,7 +192,7 @@ public class SupplierInvoiceApplyBatchingTests
             })));
 
         // ValidateApprovedLine adjunta nameof(line) al ArgumentException (comportamiento intacto).
-        Assert.Equal("Approved supplier invoice unit cost cannot be negative. (Parameter 'line')", exception.Message);
+        Assert.Equal("Approved supplier invoice unit cost must be greater than zero. (Parameter 'line')", exception.Message);
 
         context.ChangeTracker.Clear();
         var savedFirst = await context.Products.SingleAsync(product => product.Id == firstProduct.Id);

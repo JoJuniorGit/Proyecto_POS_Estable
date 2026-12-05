@@ -23,4 +23,19 @@ public sealed record DailyClosureResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     decimal? ActualClosingBalanceUsd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    decimal? DifferenceUsd = null);
+    decimal? DifferenceUsd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    CustomerCreditClosureSummaryDto? CustomerCreditSummary = null);
+
+public sealed record CustomerCreditClosureSummaryDto(
+    decimal AdvancesLocal,
+    decimal AdvancesUsd,
+    decimal PosConsumedLocal,
+    decimal PosConsumedUsd,
+    decimal CxcConsumedLocal,
+    decimal CxcConsumedUsd,
+    decimal VoidsAndRefundsLocal,
+    decimal VoidsAndRefundsUsd,
+    decimal ReturnCreditNotesLocal = 0m,
+    decimal ReturnMerchandiseAppliedLocal = 0m,
+    decimal ReturnCxcReducedUsd = 0m);

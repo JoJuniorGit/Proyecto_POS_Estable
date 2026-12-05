@@ -246,7 +246,13 @@ public partial class SalesService
                     throw new KeyNotFoundException($"Producto #{item.ProductId} no encontrado en la base de datos.");
                 }
 
-                item.UnitPriceBsS = ApplyCashRoundingPolicy(item, effectiveRate, neverRoundDown, useVesCashRules);
+                // Lote 10 (S6): una linea con precio manual conserva su monto local aprobado; un
+                // cambio posterior de tasa no puede alterar silenciosamente lo que el supervisor
+                // autorizo (solo se recalcula si la linea aun no tiene snapshot local).
+                if (!item.IsCustomPrice || item.UnitPriceBsS <= 0m)
+                {
+                    item.UnitPriceBsS = ApplyCashRoundingPolicy(item, effectiveRate, neverRoundDown, useVesCashRules);
+                }
                 item.Subtotal = Math.Round(item.Quantity * item.UnitPrice, 4, MidpointRounding.AwayFromZero);
                 item.SubtotalBsS = PricingCalculator.RoundToDigital(item.Quantity * item.UnitPriceBsS);
             }

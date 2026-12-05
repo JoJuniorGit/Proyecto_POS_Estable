@@ -1,4 +1,6 @@
+using Core.Entities;
 using Core.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Sales.Module.DTOs;
 using Sales.Module.Receipts;
 
@@ -90,19 +92,43 @@ public partial class DailyClosureService
             {
                 sb.AppendLine($"Notas: {closure.Observation}");
             }
+            if (!isBlind && closure.CustomerCreditSummary is { } ccs)
+            {
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("SALDO A FAVOR Y ANTICIPOS DE CLIENTES (INFORMATIVO):");
+                sb.AppendLine($"  Anticipos recibidos:      {currencyLabel} {MoneyFormat.Number(ccs.AdvancesLocal, format)} / USD {MoneyFormat.Number(ccs.AdvancesUsd, format)}");
+                sb.AppendLine($"  Cobros POS Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.PosConsumedLocal, format)} / USD {MoneyFormat.Number(ccs.PosConsumedUsd, format)}");
+                sb.AppendLine($"  Abonos CxC Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.CxcConsumedLocal, format)} / USD {MoneyFormat.Number(ccs.CxcConsumedUsd, format)}");
+                sb.AppendLine($"  Anulaciones/Retiros:      {currencyLabel} {MoneyFormat.Number(ccs.VoidsAndRefundsLocal, format)} / USD {MoneyFormat.Number(ccs.VoidsAndRefundsUsd, format)}");
+                if (ccs.ReturnCreditNotesLocal > 0m)
+                {
+                    sb.AppendLine($"  Notas de Crédito Emitidas por Devolución: {currencyLabel} {MoneyFormat.Number(ccs.ReturnCreditNotesLocal, format)}");
+                }
+                if (ccs.ReturnMerchandiseAppliedLocal > 0m)
+                {
+                    sb.AppendLine($"  Cobros por Cambio Mercancía: {currencyLabel} {MoneyFormat.Number(ccs.ReturnMerchandiseAppliedLocal, format)}");
+                }
+                if (ccs.ReturnCxcReducedUsd > 0m)
+                {
+                    sb.AppendLine($"  Reducción CxC por Devolución: USD {MoneyFormat.Number(ccs.ReturnCxcReducedUsd, format)}");
+                }
+            }
             sb.AppendLine("==========================================================================================");
         }
 
         return sb.ToString();
     }
 
-    public async Task WriteClosedClosureReceiptsAsync(DailyClosureResponseDto closure, CancellationToken cancellationToken = default)
+    public async Task WriteClosedClosureReceiptsAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(closure);
 
         try
         {
-            bool isBlind = closure.UserId?.Contains("Cajero", StringComparison.OrdinalIgnoreCase) == true;
+            bool isBlind = await ResolveIsBlindReceiptAsync(closure, closingUserRole, cancellationToken);
 
             // 8.143: los comprobantes de cierre honran el ajuste CurrencyFormat; best-effort con default Venezuelan.
             var format = MoneyDisplayFormat.Venezuelan;
@@ -189,6 +215,33 @@ public partial class DailyClosureService
             Core.Logging.AppLogger.LogWarn($"[DailyClosureReceipts] No se pudo leer el perfil monetario ({ex.Message}); se usa Bs.S en los rótulos del cierre.");
             return ReceiptCurrencyFormatter.LegacyLocalCode;
         }
+    }
+
+    private async Task<bool> ResolveIsBlindReceiptAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole,
+        CancellationToken cancellationToken)
+    {
+        if (closingUserRole.HasValue)
+        {
+            return closingUserRole.Value is not (UserRole.Admin or UserRole.Manager);
+        }
+
+        if (int.TryParse(closure.UserId, out int numericUserId))
+        {
+            UserRole? dbRole = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Id == numericUserId)
+                .Select(u => (UserRole?)u.Role)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (dbRole.HasValue)
+            {
+                return dbRole.Value is not (UserRole.Admin or UserRole.Manager);
+            }
+        }
+
+        return closure.UserId?.Contains("Cajero", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static async Task TryWriteFileWithRetryAsync(string path, byte[] bytes, CancellationToken cancellationToken)

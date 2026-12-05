@@ -72,6 +72,11 @@ public partial class SalesController
             return resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         try
         {
             return await CompleteCreditSaleCoreAsync(id, request, creditOverLimitAuthorized: false, resolved, requestPath, cancellationToken);
@@ -263,12 +268,18 @@ public partial class SalesController
             return (ActionResult<CreditPaymentResultDto>)resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         try
         {
-            var result = await _salesService.RegisterCreditPaymentAsync(
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? default);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? default;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditPaymentAsync(request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditPaymentAsync(request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -283,10 +294,58 @@ public partial class SalesController
 
             return Ok(result);
         }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
+        }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
             var collisionResult = await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, resolved.Key, resolved.PayloadHash, parseNumericBodyAsInvoice: false);
             return (ActionResult<CreditPaymentResultDto>)collisionResult;
+        }
+        catch (System.Collections.Generic.KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Fase 1: Anula un abono CxC vigente (y su lote si fue mixto), restaurando saldos de
+    /// facturas, caja en efectivo y débitos de Saldo a Favor de forma atómica.
+    /// </summary>
+    [RequireSecurityStampValidation]
+    [Authorize(Roles = "Admin,Manager")]
+    [HttpPost("credit-payments/{paymentId:int}/void")]
+    [ProducesResponseType(typeof(CreditPaymentResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreditPaymentResultDto>> VoidCreditPaymentAsync(
+        int paymentId,
+        [FromBody] CreditCancelRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length < 5)
+        {
+            return this.ApiBadRequest("El motivo de anulación es obligatorio (mínimo 5 caracteres).");
+        }
+
+        try
+        {
+            int? actingUserId = GetActorUserId();
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var result = await _salesService.VoidCreditPaymentAsync(
+                paymentId,
+                request.Reason.Trim(),
+                actingUserId,
+                claimContext,
+                HttpContext?.RequestAborted ?? cancellationToken);
+            return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (System.Collections.Generic.KeyNotFoundException ex)
         {
@@ -359,11 +418,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.CancelCreditSaleAsync(
-                id,
-                request?.Reason,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, claimContext, abortToken)
+                : await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -377,6 +436,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -397,7 +460,7 @@ public partial class SalesController
     /// movimientos.
     /// </summary>
     [RequireSecurityStampValidation]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager")]
     [HttpPost("{id}/credit-return")]
     [ProducesResponseType(typeof(CreditReturnResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -409,6 +472,14 @@ public partial class SalesController
         [FromBody] CreditReturnRequest request,
         CancellationToken cancellationToken = default)
     {
+        bool isElevated = User?.IsInRole("Admin") == true
+            || User?.IsInRole("Manager") == true
+            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+        if (!isElevated)
+        {
+            return this.ApiForbidden("Acceso denegado: solo un Administrador o Supervisor puede registrar devoluciones sobre ventas a crédito.");
+        }
+
         if (request == null)
         {
             return this.ApiBadRequest("La solicitud de la devolución es requerida.");
@@ -439,11 +510,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.RegisterCreditReturnAsync(
-                id,
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -457,6 +528,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -525,6 +600,29 @@ public partial class SalesController
             var receivables = await creditService.GetCreditReceivablesAsync(
                 filter ?? new CreditReceivablesFilterDto(),
                 cancellationToken);
+
+            if (_claimService != null && receivables.Items.Count > 0)
+            {
+                var customerIds = System.Linq.Enumerable.ToArray(
+                    System.Linq.Enumerable.Distinct(
+                        System.Linq.Enumerable.Select(receivables.Items, item => item.CustomerId)));
+
+                var claimsMap = await _claimService.GetActiveClaimsMapAsync(
+                    ClaimResourceTypes.CreditCustomer,
+                    customerIds,
+                    GetActorUserId(),
+                    ResolveClaimSessionId(),
+                    cancellationToken);
+
+                foreach (var item in receivables.Items)
+                {
+                    if (claimsMap.TryGetValue(item.CustomerId, out var claim))
+                    {
+                        item.ActiveClaim = claim;
+                    }
+                }
+            }
+
             return Ok(receivables);
         }
         catch (System.ArgumentException ex)

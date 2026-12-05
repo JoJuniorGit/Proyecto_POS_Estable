@@ -50,7 +50,7 @@ public partial class CreditReceivablesViewModel
     [ObservableProperty] private string? _timelineError;
     [ObservableProperty] private ReceivablePaymentTimelineClientDto? _timeline;
 
-    public bool IsPendingSelected => !IsPaidSelected;
+    public bool IsPendingSelected => !IsPaidSelected && !IsAdvancesSelected;
 
     public bool IsPaidInvoiceMode => !IsPaidPaymentMode;
 
@@ -168,6 +168,7 @@ public partial class CreditReceivablesViewModel
     private async Task SelectPendingAsync()
     {
         IsPaidSelected = false;
+        IsAdvancesSelected = false;
         await EnsureLoadedAsync();
     }
 
@@ -175,6 +176,7 @@ public partial class CreditReceivablesViewModel
     private async Task SelectPaidAsync()
     {
         IsPaidSelected = true;
+        IsAdvancesSelected = false;
         await EnsurePaidLoadedAsync();
     }
 

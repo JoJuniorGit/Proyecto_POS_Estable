@@ -1,0 +1,568 @@
+Ejecuta el **Lote 1 (Crítico: Integridad Financiera y Concurrencia)** sobre el backend `.NET` sin revertir cambios existentes del worktree y sin hacer commit automático.
+
+### 1. Bloquear precios manuales sin autorización en Cambios de Mercancía (`SalesReturnService.Exchange.cs`, `SalesReturnsController.cs`)
+- En `CreateAndSettleExchangeOrderAsync`, rechaza cualquier ítem con `CustomUnitPriceUsd` o precio local personalizado salvo que el usuario sea `Admin`/`Manager` o presente un token válido de autorización de precio manual.
+- Incluye los precios personalizados de los ítems de cambio dentro del contexto/payload validado por la autorización y registra la auditoría correspondiente.
+
+### 2. Lectura de venta después del lock en Checkout (`SalesService.Checkout.cs`)
+- Corrige la carrera entre la carga de `sale` (línea ~414) y `pg_advisory_xact_lock(2, saleId)` (línea ~532).
+- **Cuidado con `ChangeTracker.Clear()`:** verifica qué entidades ya están rastreadas en el `DbContext` antes del lock para no provocar errores de entidades *detached*. Recarga `sale` (incluyendo sus `Payments` e `Items`) inmediatamente después de adquirir `pg_advisory_xact_lock(2, saleId)` (o mueve su carga dentro del lock) y re-ejecuta la verificación de idempotencia/estado completado antes de consumir `factura_number_seq`.
+
+### 3. Validación de consistencia USD/Bs.S en Pagos de Crédito (`SalesService.CreditPayments.cs`)
+- En `ResolveTendersAsync`, cuando lleguen ambos `AmountUSD` y `AmountLocal`, valídalos con `ResolveConsistentPaymentAmounts` (igual que en Checkout) para impedir liquidar deudas en USD con montos en Bs.S incoherentes.
+- Aplica la misma validación de enteros para efectivo en moneda local cuando `!AllowsFractionalLocalCash`.
+
+### 4. Anclar tasa BCV en Avances de Efectivo (`CashAdvanceCoordinator.MethodAware.cs`)
+- Al inicio de `ResolveAdvanceSidesAsync`, ancla `exchangeRate` mediante `_salesService.ResolveCheckoutRateAsync(0, exchangeRate, cancellationToken)` antes de calcular montos, comisiones y totales.
+
+### 5. Corregir vuelto multimoneda, sobrepago con Saldo a Favor y locks en Pedidos Guardados (`SalesService.HoldOrders.cs`)
+- Al liquidar un pedido guardado al 100%, filtra el método de vuelto y la liquidez en efectivo estrictamente a la **moneda local** (nunca debitar caja USD para vuelto en bolívares).
+- Aplica la misma guardia que `SalesService.Checkout.cs` bloqueando sobrepago con Saldo a Favor (imposible convertir crédito de tienda en efectivo).
+- Adquiere los locks de venta y de caja abierta (`LockOpenSessionForWriteAsync`) antes de escribir movimientos de efectivo.
+
+### 6. Header `Idempotency-Key` en Pagos de Crédito y orden de tokens de un solo uso (`SalesController.Credit.cs` y flujo de autorización)
+- Tras `ResolveAsync` en `SalesController.Credit.cs`, asigna `if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) request.IdempotencyKey = resolved.Key;` para que el chequeo dentro del lock detecte reintentos concurrentes con clave solo en header.
+- Verifica los endpoints que combinan token de autorización de un solo uso + `Idempotency-Key`: asegura que un **replay idempotente** se detecte/devuelva antes de consumir el token de un solo uso.
+
+### 7. Lock de caja para cobros en efectivo en moneda local (`SalesService.Checkout.cs`)
+- En la línea ~619, cambia la condición a `(payment.Amount > 0m || payment.AmountLocal > 0m) && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)` para que ventas en efectivo local jamás salten `LockOpenSessionForWriteAsync`.
+
+### 8. Validación de liquidez en moneda correcta (`CashDrawerService.cs`, `CustomerCreditService.Advances.cs`)
+- En `CashDrawerService.AddTransactionAsync`, resuelve `currencyCode` antes de la validación de saldo (~línea 566) y valida egresos USD contra `GetPhysicalBalanceAsync(sessionId, PettyCashCurrency.Usd)` (y locales contra saldo físico local).
+- En `CustomerCreditService.Advances.cs` (`VoidAdvanceAsync`), cuando `isCash` sea `true`, valida liquidez física en la moneda del anticipo con `GetPhysicalBalanceAsync` antes de registrar el egreso, devolviendo un error de negocio claro si no hay efectivo suficiente (evitando saldo negativo que rompa `CloseSessionAsync`).
+
+### Verificación obligatoria del Lote 1
+- Agrega pruebas de integración/unitarias (con PostgreSQL real para concurrencia y locks) cubriendo cada uno de los 8 puntos anteriores.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release` (`0 warnings / 0 errors`) y la suite completa `.NET` en verde.
+Ejecuta el **Lote 2 (Contabilidad, Arqueo Ciego, P&L y Mora)** sobre el backend `.NET` (y verifica impacto en clientes WPF/Web si aplica en Arqueo Ciego), sin commit automático.
+
+### 1. Cerrar fuga del Arqueo Ciego (`CashDrawerController.cs`, `DailyClosureService.Receipts.cs`)
+- En `GET /api/cashdrawer/active-session` (`CashDrawerController.cs:L84-88`): antes de anular `CurrencySummaries` completo para cajeros, **verifica cómo consumen ese DTO `Desktop.Client` y `Web.Frontend`**. Si el UI no necesita `CurrencySummaries` en arqueo ciego, anula `ClosingBalanceUsd` y `CurrencySummaries`; si el UI itera `CurrencySummaries` para mostrar las monedas a contar, pon en `null`/oculta todos los campos esperados/sistema dentro de cada resumen (`ExpectedCashBalance`, diferencias, totales) además de `ClosingBalanceUsd`.
+- En `DailyClosureService.Receipts.cs:L126`: reemplaza la comprobación frágil `closure.UserId.Contains("Cajero")` pasando el rol real del usuario que cierra (`UserRole.Cashier`) a `WriteClosedClosureReceiptsAsync`, garantizando que cierres de cajero nunca escriban el PDF/TXT de supervisor en disco.
+
+### 2. Excluir pagos de crédito anulados en Cierres y Rentabilidad (`DailyClosureService.cs`, `ProfitabilityService.*`)
+- Agrega `.Where(p => !p.IsVoided)` en todas las consultas de `ReceivablePayments` en `ProfitabilityService.*`.
+- En `DailyClosureService.cs:L120`, filtra `(!payment.IsVoided || payment.CashTransactionId != null)` verificando primero que pagos electrónicos anulados tengan `CashTransactionId == null` y cuidando que una anulación en un turno posterior no distorsione un cierre anterior ya cerrado.
+- Aprovecha en `DailyClosureService.cs` para revisar el límite de rango de fecha en re-lecturas de turnos previos del mismo día (usar el timestamp real de cierre del turno en lugar del fin de día).
+
+### 3. Concurrencia e idempotencia en Caja Chica (`PettyCashService.cs`)
+- Reemplaza el advisory lock crudo (~líneas 197–203) por `_cashDrawerService.LockOpenSessionForWriteAsync(session.Id, cancellationToken)`.
+- Re-ejecuta `FindExistingExpenseAsync` inmediatamente después de adquirir el lock para que reintentos concurrentes devuelvan replay limpio en vez de HTTP 500 por unique constraint.
+
+### 4. Exactitud en Rentabilidad Realizada y Desglose por Producto (`ProfitabilityService.Realized.cs`, `Breakdown.PaymentMethods.cs`, `Breakdown.Products.cs`)
+- En `ProfitabilityService.Realized.cs` y `Breakdown.PaymentMethods.cs`: filtra `payment.SalesReturnId == null` (evitar doble conteo de créditos de cambio) y descuenta los pagos de ventas anuladas en la ventana del reporte.
+- En `Breakdown.Products.cs:L284` (`AddProductReturnItem`): cambia `item.Quantity` por `item.RecoveredCostQuantity` para que productos devueltos dañados (merma) no resten erróneamente su costo del COGS del producto.
+
+### 5. Zona horaria de Venezuela (UTC-4) en cálculo de mora (`CreditService.cs`) y etiqueta `ImputationMode` (`CreditService.Paid.cs`)
+- En `CreditService.cs`: usa `TimeZoneHelper.GetVenezuelaDate(dueDateUtc)` en `IsOverdueBeyondGrace` (~línea 729) y convierte la medianoche de `venezuelaToday` a UTC (`04:00 UTC`) en la consulta SQL (~línea 364), eliminando el desfase de 24h para ventas entre 20:00 y 23:59 VET.
+- En `CreditService.Paid.cs`: corrige el mapeo para no etiquetar siempre `ImputationMode` como `"Factura específica"` cuando el abono fue FIFO.
+
+### 6. Precios manuales en moneda local (`SalesService.cs`, `SalesService.Pricing.cs`) y Conteo Físico (`StockCountService.cs`)
+- En `SalesService` / `SalesService.Pricing.cs`: cuando `customUnitPriceLocal.HasValue && !customUnitPriceUsd.HasValue`, calcula `customUnitPriceUsd = PricingCalculator.ToUSD(customUnitPriceLocal.Value, sale.AppliedRate, 4)` antes de crear o fusionar la línea del ítem para que `RecalculateTotalAsync` no lo sobrescriba al precio de catálogo.
+- En `StockCountService.cs`: evita leer `StockQuantity` con `AsNoTracking()` antes de calcular deltas de ajuste dentro de la transacción de aprobación/aplicación del conteo.
+
+### Verificación obligatoria del Lote 2
+- Agrega pruebas unitarias y de integración (PostgreSQL real) para cada punto (especialmente: cajero con `UserId = "5"` en Arqueo Ciego, pago electrónico anulado en Cierre y P&L, venta a las 22:00 VET entrando en mora el día correcto, devolución dañada cuadrando Product Breakdown vs Summary P&L, y precio manual en Bs.S).
+- Ejecuta `dotnet build CommandCenter.slnx -c Release` (`0 warnings / 0 errors`), suite completa `.NET` y tests del cliente Web (`npm test`) si se tocó el DTO de `active-session`.
+
+Ejecuta el **Lote 3 (Seguridad de Pairing, UpdaterService y Limpieza)** sin commit automático.
+
+### 1. Blindar `PairingController` detrás de Reverse Proxy (`PairingController.cs`)
+- En `PairingController.cs:L50-58`, establece `isLocal = false` siempre que `X-Forwarded-For` o `X-Forwarded-Host` esté presente en la solicitud, independientemente de que `LocalIpAddress` sea loopback (`127.0.0.1`).
+- Agrega test unitario verificando que una petición con `RemoteIp = 127.0.0.1`, `LocalIp = 127.0.0.1` y header `X-Forwarded-For` es tratada como remota (requiere autenticación).
+
+### 2. Blindar `UpdaterService` contra sobrescritura de config y códigos de salida (`UpdatePackageExtractor.cs`, `Program.cs`)
+- En `UpdatePackageExtractor.cs`: calcula y normaliza `relativePath` (~línea 109) **antes** de verificar archivos protegidos (~línea 97), comparando `relativePath` (no `entry.FullName`) para impedir que `./appsettings.Production.json` sobrescriba la configuración de producción.
+- En `UpdaterService/Program.cs`: cambia `Main` de `void` a `int` (o `Task<int>`) devolviendo `1` en toda ruta de error (hash inválido, fallo al detener servicio, fallo de extracción) y `0` únicamente en éxito.
+- Agrega pruebas unitarias cubriendo extracción de ZIP con entrada `./appsettings.Production.json` preservada y código de salida distinto de `0` ante fallo.
+
+### 3. Limpieza y corrección de `IdempotencyStats`
+- Elimina `--updateUrl` de `UpdaterService/Program.cs`, borra `UpdaterService/UpdateUrlPolicy.cs` y su test duplicado `UpdaterUpdateUrlPolicyTests.cs`.
+- Elimina la referencia NuGet sin uso `MediatR` de `Desktop.Client.Core.csproj`.
+- Revisa `GET /api/sales/idempotency/stats`: si `IIdempotencyService` es `Scoped` y mantiene contadores en memoria por instancia, mueve los contadores a un singleton ligero (o `Interlocked` estático/compartido) para que el endpoint devuelva métricas reales en lugar de ceros.
+
+### Verificación obligatoria del Lote 3
+- Ejecuta `dotnet build CommandCenter.slnx -c Release` (`0 warnings / 0 errors`) y la suite completa `.NET` en verde.
+
+Ejecuta el **Lote 4 (Cierre de Exploits de Caja, Arqueo Ciego, RBAC y Tasa BCV)** sobre `Backend.API`, `Sales.Module` y `Core` (verificando lectores en `Desktop.Client` y `Web.Frontend` solo donde se ajuste el DTO de Arqueo Ciego). No reviertas trabajo previo del worktree ni hagas commit automático.
+
+### 1. Impedir conversión de Saldo a Favor o Tarjeta en efectivo por sobrepago (`SalesReturnService.Exchange.cs`, `SalesService.Checkout.cs`)
+- Separa explícitamente en ambos servicios: `cashPaidBsS`, `nonCashCommercialPaidBsS` (tarjeta, Pago Móvil, transferencia, Zelle, etc.) y `walletPaidBsS` (Saldo a Favor).
+- **Regla estricta:**
+  * Rechaza cualquier solicitud donde `walletPaidBsS + nonCashCommercialPaidBsS` exceda el monto objetivo (`targetAmountBsS`) por encima de la tolerancia mínima de redondeo existente.
+  * El vuelto físico (`RecordSaleChangeAsync`) solo puede originarse en efectivo sobre-entregado y debe quedar estrictamente acotado a `changeBsS <= cashPaidBsS` (en `Exchange.cs`, nunca sumar `walletPay.AmountBsS` dentro de `commercialPaidBsS` y aplicar el mismo tope de seguridad operativo de vuelto que `Checkout.cs`).
+
+### 2. Blindar `credit-return` legacy contra doble devolución y uso por Cajeros (`SalesService.CreditReturns.cs`, `SalesController.Credit.cs`)
+- En `SalesService.CreditReturns.cs:L340`, suma a `cumulativeReturned` las cantidades ya devueltas en `_context.SalesReturnItems` (`GoodConditionQty + DamagedMermaQty + CustodyReleasedQty`), manteniendo simetría exacta con `SalesReturnService.cs:L287-323`.
+- Restringe `POST /api/sales/{id}/credit-return` en `SalesController.Credit.cs:L463` a `[Authorize(Roles = "Admin,Manager")]` (o exige token válido de supervisor igual que `SalesReturnsController`), eliminando el reembolso unilateral de efectivo por cajeros.
+
+### 3. Cerrar las 3 fugas del Arqueo Ciego (`CashDrawerController.cs`, `DailyClosureService.Rules.cs`)
+- **Inspecciona primero** cómo consumen `PhysicalMethodBalances` y `GET /api/cashdrawer/physical-method-balances` tanto `Desktop.Client` como `Web.Frontend` para no romper ninguna pantalla de caja o cierre.
+- En `CashDrawerController.cs:L82-91` (`GET /api/cashdrawer/active-session`): para rol `Cashier` estricto, oculta/anula los saldos esperados en `PhysicalMethodBalances` (no pongas `0m` si el cliente interpreta `0` como "sin cambio"; usa `null` o quita la lista si la UI no la usa).
+- En `CashDrawerController.cs:L244-257` (`GET /api/cashdrawer/physical-method-balances`): restringe a `Admin,Manager` o enmascara `CurrentBalance` para cajeros según lo que requiera la UI.
+- En `DailyClosureService.Rules.cs:L134`: elimina `(esperado {exp.ExpectedAmountBsS:0.00} ...)` del mensaje de `ArgumentException` para que un HTTP 400 nunca revele totales esperados de métodos electrónicos.
+
+### 4. Cerrar bypass de Manager en Caja Chica (`AuthorizationService.cs`, `PettyCashService.cs`)
+- En `AuthorizationService.CanResolvePettyCashRequestAsync:L834-840` y defensivamente en `PettyCashService.ResolveAuthorizerAsync` + `CancelAsync`:
+  * Exige `resolverRole == UserRole.Admin` cuando `amountUsd > thresholdUsd` (parseado de `ContextJson`) o cuando la operación sea una cancelación.
+  * Separa cancelación de registro (mediante un `AuthorizationActionType` distinto o un flag obligatorio validado en `ContextJson`) para que un token de registro jamás pueda autorizar una cancelación.
+
+### 5. Validar consistencia, enteros VES y perfil monetario en pagos de Cambio (`SalesReturnService.Exchange.cs`)
+- Extrae `ResolveConsistentPaymentAmounts` a un helper interno compartido y aplícalo a todos los pagos de diferencia en `SalesReturnService.Exchange.cs` (`L295-296` y `L336-337`) cuando vengan ambos `Amount` y `AmountLocal`.
+- Aplica la validación de enteros para efectivo local cuando `!AllowsFractionalLocalCash` y verifica que `pm.Currency` esté permitido por el perfil monetario activo (`Single` / `Dual`).
+
+### 6. Endurecer `ExchangeRateAnchorService.cs`
+- En modo `Dual`, cuando `GetTodayExchangeRateAsync` falle o retorne `<= 0`, **falla cerrado** (`InvalidOperationException`), igual que `PettyCashService` y `DailyClosureService`.
+- Cuando exista `officialRate > 0`, ancla los cálculos a `officialRate` (en lugar de aceptar silenciosamente cualquier tasa cliente hasta ±10% debajo de BCV); si necesitas preservar tolerancia para evitar rechazos por redondeo visual de display, acótala estrictamente o rechaza tasas obsoletas pidiendo refrescar, verificando qué tests existentes dependen de `DefaultMaxDeviationPercent` antes de cambiarlo.
+
+### Pruebas obligatorias del Lote 4
+Agrega tests (unitarios + integración PostgreSQL real) cubriendo explícitamente los 6 invariantes:
+1. Sobrepago con Saldo a Favor o Tarjeta en Checkout y Exchange no puede dispensar efectivo.
+2. Combinar `SalesReturn` (Fase 2) + `credit-return` legacy nunca excede cantidad vendida ni devuelve efectivo no cobrado; Cajero sin aprobación recibe `403`.
+3. Cajero no puede leer `PhysicalMethodBalances.CurrentBalance` en `/active-session` ni `/physical-method-balances`, ni extraer `ExpectedAmountBsS` vía error 400 en `/api/dailyclosure`.
+4. Manager no puede aprobar `PettyCashExpense` de un Cajero por encima de `thresholdUsd` ni una cancelación de caja chica.
+5. Pagos de diferencia en Exchange rechazan `Amount`/`AmountLocal` inconsistentes, efectivo VES fraccionado y monedas fuera de perfil.
+6. `ExchangeRateAnchorService` falla cerrado sin tasa oficial y no otorga descuentos silenciosos del 9.99%.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release` (`0 warnings / 0 errors`) y suite completa `.NET` en verde.
+
+Ejecuta el **Lote 5 (Concurrencia Multi-Caja, Liquidez de Caja, CxC, Secuencia Fiscal y Pagos Pequeños en Bs.S)** sobre el backend `.NET`, sin commit automático.
+
+### 1. Blindar anulaciones de pagos CxC y su interacción con Devoluciones (`SalesService.CreditPayments.cs`, `SalesService.CreditReturns.cs`, `SalesReturnService.Execution.cs`)
+- En `VoidCreditPaymentAsync`:
+  * Bloquea la anulación si alguna cuenta por cobrar imputada está en estado `Anulada` o tiene un `CreditReturn` / `SalesReturn` posterior que dependió del monto pagado.
+  * Si la anulación es en efectivo, valida liquidez física en el bolsillo de moneda exacto mediante `_cashDrawerService.GetPhysicalBalanceAsync` (fallando cerrado si no hay efectivo suficiente).
+- En `SalesService.CreditReturns.cs` (`L139`, `L372`, `L405`): filtra `&& !a.ReceivablePayment.IsVoided` / `&& !payment.IsVoided` para que pagos anulados no bloqueen cancelaciones ni enruten reembolsos.
+- *(Nice to have #17 en el mismo archivo)* En `SalesReturnService.Execution.cs:L365-369`: al reducir deuda CxC, preserva `ReceivableStatus.Vencida` si el saldo restante `> 0` y `CreditService.IsOverdueBeyondGrace(...)` es verdadero; si el saldo llega a `0` sin pagos no anulados, marca `ReceivableStatus.Anulada` en lugar de `Pagada`.
+
+### 2. No perder pagos pequeños en Bs.S a tasas BCV altas (`SalesService.Checkout.cs`, `SalesService.Payments.cs`, `SalesService.HoldOrders.cs`)
+- Cambia todas las guardas de `CashTransaction` (`Checkout.cs:L793`, `Payments.cs:L169,L353,L434`, `HoldOrders.cs:L159`) de `amountUsd > 0 && paymentMethod.IsCash` a `(amountUsd > 0m || amountLocal > 0m) && paymentMethod.IsCash`.
+- En `Checkout.cs:L917` (saneamiento) y `L906` (chequeo defensivo): cambia `p.Amount == 0` por `p.Amount == 0m && p.AmountBsS == 0m` para que pagos de `1–4 Bs.S` a tasa BCV `>= 800` nunca desaparezcan de `SalePayments` ni de caja.
+
+### 3. Mover lecturas y locks dentro de transacción en `HoldSaleAsync` (`SalesService.HoldOrders.cs`)
+- Inicia la transacción y adquiere `pg_advisory_xact_lock(2, saleId)` (y `LockOpenSessionForWriteAsync` si involucra efectivo) **antes** de leer `sale` (`Items` y `Payments`), calcular totales pagados y elegir la rama `100% completada` vs `OnHold`.
+- Replica la verificación de completitud en doble dominio (USD y Bs.S) de `Checkout.cs:L628` para que pagos exactos redondeados en Bs.S completen automáticamente.
+
+### 4. Locks en Cierre Diario/Rollover y filtro `Closing` en balances (`DailyClosureService.cs`, `CashDrawerService.cs`, `CashDrawerBalanceService.cs`)
+- **Verifica orden global de locks antes de editar** para evitar deadlocks circulares entre `(5, 0)` y `sessionId`.
+- En `DailyClosureService.ExecuteClosureCommandAsync`: llama a `LockOpenSessionForWriteAsync(pettyCashSessionId.Value)` inmediatamente después de `ResolveClosureWindowAsync` (cuando exista sesión).
+- En `CashDrawerService.RolloverSessionAfterClosureAsync`: asegúrate de operar dentro de una transacción, adquirir `LockOpenSessionForWriteAsync(activeSession.Id)` primero y leer `carryOverMethodBalances`, `carryOverBalance` y `carryOverBalanceUsd` después del lock.
+- En `CashDrawerBalanceService.cs:L265-267` (`LoadPhysicalMovementGroupsAsync`): agrega `&& transaction.Source != CashTransactionSource.Closing` para que consultas sobre sesiones cerradas no devuelvan `0`.
+
+### 5. Corregir liquidez física en modo `Single-USD` (`CashDrawerBalanceService.cs`)
+- En `CashDrawerBalanceService.GetPhysicalBalanceAsync:L96-125`: evalúa `bool isSeparateUsdBucket = isUsd && !IsSameCurrency(localCurrency, PaymentMethodCurrencyResolver.Usd);` y usa `OpeningBalanceLocal + AmountLocal` cuando `!isSeparateUsdBucket` (alineado con `CashDrawerService.cs:L573-574`), corrigiendo `PettyCashService` y `RefundAdvanceCashAsync` en modo `Single-USD`.
+
+### 6. Re-chequeo de idempotencia después del lock (`SalesReturnService.Execution.cs`, `CustomerCreditService.Advances.cs`)
+- En `ExecuteReturnAsync`, `RegisterAdvanceAsync`, `VoidAdvanceAsync` y `RefundAdvanceCashAsync`: re-ejecuta la búsqueda por `IdempotencyKey` **inmediatamente después** de adquirir el advisory lock dentro de la transacción (igual que `PettyCashService.cs:L194-204`), devolviendo el DTO replay limpio en lugar de 500/409 en reintentos concurrentes.
+
+### 7. No quemar `factura_number_seq` en rollbacks esperados (`SalesService.Checkout.cs`, `SalesService.HoldOrders.cs`, `SalesService.CashAdvance.cs`, `SalesReturnService.Exchange.cs`)
+- Mueve `InvoiceNumberGenerator.GenerateNextAsync` al último paso antes de `SaveChangesAsync` (después de haber validado stock, débito de saldo a favor, límite de crédito, pagos y liquidez de vuelto), estampando `InvoiceNumber` en las descripciones/outbox ya preparados justo antes de guardar.
+
+### Pruebas obligatorias del Lote 5
+Agrega pruebas (incluyendo concurrencia real en PostgreSQL) para:
+1. Anulación de pago CxC en efectivo con saldo insuficiente, bloqueo sobre `Anulada`/devuelta, y `CreditReturn` ignorando pagos anulados.
+2. Pagos pequeños en Bs.S (`<= 4 Bs.S` a tasa `850`) persistidos en `SalePayments` y `CashTransactions`.
+3. Depósitos concurrentes en `HoldSaleAsync` y cierre/rollover concurrente con ventas en efectivo en PostgreSQL real.
+4. `GetPhysicalBalanceAsync` sobre sesión cerrada (no devuelve 0) y en modo `Single-USD` para Caja Chica y Retiro de Anticipo.
+5. Reintentos concurrentes con igual `IdempotencyKey` en `SalesReturn` y `CustomerCredit`.
+6. Prompt de sobre-límite de crédito (403) en Checkout no consume/quema un número de `factura_number_seq`.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release` (`0 warnings / 0 errors`) y suite completa `.NET` en verde.
+
+Ejecuta el **Lote 5 (Concurrencia Multi-Caja, Liquidez de Caja, CxC, Secuencia Fiscal y Pagos Pequeños en Bs.S)** sobre el backend `.NET` (y verificación rápida en clientes), sin commit automático.
+
+### 0. Verificación rápida de regresión UI tras Lote 4
+- Haz `grep` de `physical-method-balances` en `Desktop.Client` y `Web.Frontend`: si alguna vista accesible por `Cashier` lo invoca automáticamente, asegúrate de omitir esa llamada para el rol `Cashier` para evitar errores `403` en pantalla.
+
+### 1. Blindar anulaciones de pagos CxC y estado de obligaciones devueltas (`SalesService.CreditPayments.cs`, `SalesService.CreditReturns.cs`, `SalesReturnService.Execution.cs`)
+- En `VoidCreditPaymentAsync`:
+  * Bloquea la anulación si alguna cuenta por cobrar imputada está en estado `Anulada` o tiene un `CreditReturn` / `SalesReturn` posterior que dependió del monto pagado.
+  * Si la anulación es en efectivo, valida liquidez física en el bolsillo exacto con `_cashDrawerService.GetPhysicalBalanceAsync` (fallando cerrado si no hay efectivo suficiente).
+- Verifica que en `SalesService.CreditReturns.cs` **los tres puntos** (`CancelCreditSaleAsync:L139`, `hasPayments:L372` y `latestAllocation:L405`) filtren `!IsVoided`.
+- En `SalesReturnService.Execution.cs:L365-369`: al reducir deuda CxC, preserva `ReceivableStatus.Vencida` si el saldo restante `> 0` y `CreditService.IsOverdueBeyondGrace(...)` es verdadero; si el saldo llega a `0` sin pagos no anulados, marca `ReceivableStatus.Anulada` en lugar de `Pagada`.
+
+### 2. No perder pagos pequeños en Bs.S a tasas BCV altas (`SalesService.Checkout.cs`, `SalesService.Payments.cs`, `SalesService.HoldOrders.cs`)
+- Cambia todas las guardas de `CashTransaction` (`Checkout.cs`, `Payments.cs`, `HoldOrders.cs`) de `amountUsd > 0 && paymentMethod.IsCash` a `(amountUsd > 0m || amountLocal > 0m) && paymentMethod.IsCash`.
+- En `Checkout.cs` (saneamiento y chequeo defensivo de `SalePayments`): cambia `p.Amount == 0` por `p.Amount == 0m && p.AmountBsS == 0m` para que pagos de `1–4 Bs.S` a tasa BCV `>= 800` no desaparezcan de `SalePayments` ni de caja.
+
+### 3. Mover lecturas/locks dentro de transacción y paridad de vuelto en `HoldSaleAsync` (`SalesService.HoldOrders.cs`)
+- Inicia la transacción y adquiere `pg_advisory_xact_lock(2, saleId)` (y `LockOpenSessionForWriteAsync` si involucra efectivo) **antes** de cargar `sale` (`Items` y `Payments`), calcular totales pagados y decidir la rama `100% completada` vs `OnHold`.
+- Reutiliza `PaymentValidationHelper` (segregación `cashPaidBsS` / `nonCashCommercialPaidBsS` / `walletPaidBsS` y tope `changeBsS <= cashPaidBsS`) y replica la verificación de completitud en doble dominio (USD y Bs.S) de `Checkout.cs`.
+
+### 4. Locks en Cierre Diario/Rollover y filtro `Closing` en balances (`DailyClosureService.cs`, `CashDrawerService.cs`, `CashDrawerBalanceService.cs`)
+- **Verifica primero el orden global de locks** para garantizar que no exista riesgo de deadlock circular entre el lock global `(5, 0)` y `LockOpenSessionForWriteAsync(sessionId)`.
+- En `DailyClosureService.ExecuteClosureCommandAsync`: llama a `LockOpenSessionForWriteAsync(pettyCashSessionId.Value)` inmediatamente después de `ResolveClosureWindowAsync` (cuando exista sesión).
+- En `CashDrawerService.RolloverSessionAfterClosureAsync`: opera dentro de una transacción, adquiere `LockOpenSessionForWriteAsync(activeSession.Id)` primero y lee `carryOverMethodBalances`, `carryOverBalance` y `carryOverBalanceUsd` después del lock.
+- En `CashDrawerBalanceService.cs:L265-267` (`LoadPhysicalMovementGroupsAsync`): agrega `&& transaction.Source != CashTransactionSource.Closing`.
+
+### 5. Corregir liquidez física en modo `Single-USD` (`CashDrawerBalanceService.cs`)
+- En `CashDrawerBalanceService.GetPhysicalBalanceAsync:L96-125`: evalúa `bool isSeparateUsdBucket = isUsd && !IsSameCurrency(localCurrency, PaymentMethodCurrencyResolver.Usd);` y usa `OpeningBalanceLocal + AmountLocal` cuando `!isSeparateUsdBucket` (alineado con `CashDrawerService.cs:L573-574`).
+
+### 6. Re-chequeo de idempotencia después del lock (`SalesReturnService.Execution.cs`, `CustomerCreditService.Advances.cs`)
+- En `ExecuteReturnAsync`, `RegisterAdvanceAsync`, `VoidAdvanceAsync` y `RefundAdvanceCashAsync`: re-ejecuta la búsqueda por `IdempotencyKey` **inmediatamente después** de adquirir el advisory lock dentro de la transacción (igual que `PettyCashService.cs`), devolviendo el replay limpio en lugar de `500`/`409`.
+
+### 7. No quemar `factura_number_seq` en rollbacks esperados (`SalesService.Checkout.cs`, `SalesService.HoldOrders.cs`, `SalesService.CashAdvance.cs`, `SalesReturnService.Exchange.cs`)
+- Mueve `InvoiceNumberGenerator.GenerateNextAsync` al último paso antes de `SaveChangesAsync` (después de validar stock, débito de saldo a favor, límite de crédito, pagos y liquidez de vuelto), estampando `InvoiceNumber` en las descripciones/outbox ya preparados justo antes de guardar.
+
+### Verificación obligatoria del Lote 5
+- Agrega pruebas unitarias y contra PostgreSQL 18 real cubriendo los 7 puntos (incluyendo: anulación CxC sin liquidez o sobre `Anulada`, pagos de `<= 4 Bs.S` a tasa `850`, depósitos concurrentes en `HoldSaleAsync`, cierre/rollover concurrente con venta en efectivo, `Single-USD` en Caja Chica y Retiro de Anticipo, reintentos concurrentes con `IdempotencyKey` en Devoluciones/Anticipos, y sobre-límite 403 sin quemar `factura_number_seq`).
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`), suite completa `.NET` (Docker + no-Docker) y `npm test` / `lint` en `Web.Frontend` si se tocó algún cliente.
+Ejecuta el **Lote 6 (Reconciliación Contable de Rentabilidad Realizada/Devengada y Cierre Diario USD)** sobre `Sales.Module` y `Profitability` (más un chequeo de 1 línea en `RegisterPage.jsx`), sin revertir trabajo previo ni hacer commit automático.
+
+### 0. Verificación rápida de `RegisterPage.jsx` (post-Lote 5)
+- Revisa cómo se calcula `showCloseCashDrawer` en `Web.Frontend/src/.../RegisterPage.jsx`. Si esa bandera puede ser `true` para el rol `Cashier` (cierre ciego de turno), restringe la llamada de respaldo a `getPhysicalMethodBalances` únicamente a roles autorizados (`Admin` / `Manager`, en paridad con `CanViewTheoreticalBalance` de WPF) para evitar `403` en pantalla de cajero.
+
+### 1. Reconciliar Rentabilidad Realizada y Desgloses (`ProfitabilityService.Realized.cs`, `Breakdown.PaymentMethods.cs`, `Breakdown.Products.cs`)
+- **Neteo de vuelto en efectivo:** Evita que el efectivo bruto recibido (`SalePayment.Amount` cuando el cliente paga con un billete mayor) infle ingresos cobrados, COGS realizado y el desglose por método de pago. Descuenta los egresos de vuelto (`CashTransaction` con `Source = SalePayment` y `Type = Expense`) por `SaleId` (o acota el cobro realizado al neto efectivamente cobrado de la venta).
+- **Consistencia en Devoluciones y Cambios Fase 2 (`SalesReturns`):**
+  * Establece una sola regla contable coherente entre `Realized.cs`, `Breakdown.PaymentMethods.cs` y los rangos de fecha:
+    - Cuando una venta tiene una devolución Fase 2 (a Saldo a Favor o Cambio), revierte el ingreso devuelto en `refundRows` (evitando que Sale 1 quede con `$100` ingresos / `$0` COGS / `$100` ganancia).
+    - Cuando ese Saldo a Favor o Crédito de Cambio se consume en Sale 2, permite que Sale 2 reconozca el ingreso y el COGS de los artículos de reemplazo entregados, logrando que para `$100` cobrados en efectivo (Sale 1 costo `$60` -> devolución/cambio -> Sale 2 costo `$60`), el acumulado neto sea exactamente `Revenue = $100`, `COGS = $60`, `GrossProfit = $40`.
+    - Si la devolución incluye unidades dañadas/merma, asegura que el costo no recuperado quede absorbido como pérdida sin distorsionar el margen del producto ni el resumen global.
+- **Cobertura de comisiones en `ProfitabilityService.Accrued.cs` (`L471`, `L501`):** En `LoadFeeRowsAsync`, marca `FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null` (o excluye pagos internos de Saldo a Favor / Crédito de Cambio del conteo de reglas faltantes) para no inflar `UnknownFeePaymentsCount` ni diluir `FeeCoveragePercent`.
+
+### 2. Comparar métodos USD nativamente en Cierre Diario (`DailyClosureService.cs`, `DailyClosureService.Rules.cs`)
+- En `GetExpectedTotalsForWindowAsync`: para métodos de pago denominados en `USD` (Efectivo USD, Zelle, etc.), agrega `ExpectedAmountUsd` nativamente desde `SalePayment.Amount`, `ReceivablePayment.AmountUSD` y `CashTransaction.AmountUsd` (sin sumar históricos en `Bs.S` para luego dividirlos por la tasa de cierre).
+- En `DailyClosureService.Rules.cs` (`L17-20`, `L83-85`): calcula la diferencia de métodos USD directamente en USD (`declaredUsd - expectedUsd`) y expresa `ExpectedAmountBsS` en el detalle de cierre como `expectedUsd * closingRate`, eliminando sobrantes/faltantes fantasma cuando la tasa BCV cambia a mitad del turno.
+
+### Verificación obligatoria del Lote 6
+- Agrega pruebas unitarias y contra PostgreSQL 18 real cubriendo exactamente:
+  1. Venta de `$20` (costo `$10`) pagada con billete de `$100` (vuelto `$80`) -> `Realized P&L` y `PaymentMethodBreakdown` reportan `$20` ingresos, `$10` COGS y `$10` ganancia.
+  2. Venta `$100` (costo `$60`) -> Devolución Fase 2 a Saldo a Favor (caso buen estado y caso dañado/merma) -> Nueva venta `$100` pagada con ese Saldo a Favor -> cuadre exacto sin doble ingreso ni COGS en cero.
+  3. Cambio de mercancía Fase 2 (`$100` -> `$100`) -> `Realized P&L` reconoce el COGS real del reemplazo.
+  4. Venta pagada con Saldo a Favor o Cambio no suma a `UnknownFeePaymentsCount` en `Accrued P&L`.
+  5. Cobro Zelle de `$100` a tasa `50` con cierre de turno a tasa `55` declarando `$100` exactos -> `Difference = $0.00` (cero sobrante fantasma).
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`), suite completa `.NET` (`Category=RequiresDocker` y `Category!=RequiresDocker`), y `npm test` + `npm run lint` en `Web.Frontend`.
+
+Ejecuta el **Lote 7 (Blindaje de Costos CMV, P&L y Facturas de Proveedor)** sobre `Inventory.Module`, `Sales.Module` y `Core`, sin revertir trabajo previo ni hacer commit automático. (Nota: la creación de un flujo nuevo de anulación/reversa de facturas de proveedor queda fuera de este lote).
+
+### 1. Impedir que productos sin costo (`CostPriceUSD = 0`) reporten 100% de margen en P&L (`InventoryService.cs`, `ProfitabilityService.*.cs`)
+- En `InventoryService.ProjectSaleProduct` (`InventoryService.cs:67`): proyecta `CostPriceUSD = p.CostPriceUSD > 0m ? p.CostPriceUSD : (decimal?)null;`.
+- En `ProfitabilityService.HasKnownCost` (`ProfitabilityService.Accrued.cs:567,645-648` y cualquier otra consulta en `Realized` / `Breakdown` que evalúe `UnitCostUSD.HasValue`): exige `isSingle ? unitCostLocal is > 0m : unitCostUsd is > 0m` para proteger también ventas históricas guardadas con `0m`.
+- Haz `grep` de los llamadores de `ProjectSaleProduct` para asegurar que nadie asuma `CostPriceUSD.Value` sin chequeo de nulo, y ajusta solo los fixtures sintéticos de tests que dejaban costo `0` por descuido cuando el test esperaba costo conocido.
+
+### 2. Corregir conversión de costos en factura a 4 decimales y perfiles Dual no-USD (`PricingCalculator.cs`)
+- En `CalculateInvoiceUnitCostUsd` (`PricingCalculator.cs:131-149`):
+  * Elimina el cortocircuito por `string.Equals(currency, CurrencyCodes.Usd, ...)` (la moneda primaria ya opera con `appliedRate == 1m`, evitando que un perfil `EUR / USD` guarde dólares sin dividir).
+  * Cambia el redondeo final (línea ~148) a **`ToUSD(unitDocumentCost, appliedRate, decimals: 4)`** para que artículos unitarios baratos en Bs.S (ej. `$0.0044`) no se trunquen a `$0.00`.
+
+### 3. Costo Promedio Ponderado (WAC) y bloqueo de costo `$0` en Confirmación de Facturas (`SupplierInvoiceService.Apply.cs`)
+- Rechaza cualquier línea aprobada con `line.UnitCostUSD <= 0m` en `ValidateApprovedLine` / `ConfirmAsync` para impedir que una línea promocional/errónea borre `CostPriceUSD`, `PriceRetailUSD` y `PriceUSD` a `$0.00`.
+- Reemplaza la sobrescritura ciega de `CostPriceUSD` en `ApplyApprovedLine` por **Costo Promedio Ponderado (WAC)** cuando `oldStock > 0m && appliedQuantity > 0m`:
+  * `newCost = Math.Round((oldStock * oldCost + appliedQuantity * effectiveUnitCost) / (oldStock + appliedQuantity), 4, MidpointRounding.AwayFromZero)` (usa `4` decimales —alineado con #2 y verificando la precisión de `Product.CostPriceUSD` en `InventoryDbContext.cs`—; si `oldStock <= 0m` o `oldCost <= 0m`, usa `effectiveUnitCost`).
+- Recalcula `PriceBsS` coherentemente cuando `PriceRetailUSD` cambie en `ApplyApprovedLine`.
+
+### 4. Respetar `ConversionFactor` y bloquear cabeceras no inventariables en Facturas de Proveedor (`SupplierInvoiceService.Apply.cs`, `SupplierInvoiceService.Staging.cs`)
+- En `ConfirmAsync`: rechaza líneas vinculadas a productos con `IsCashAdvance`, `IsGroupHeader && !IsStockShared` o `IsGroupHeader && HasIndependentPricing`.
+- Cuando `product.ParentProduct is { IsDeleted: false, IsStockShared: true } parent`:
+  * Calcula `appliedQuantity = InventoryService.ApplyConversion(line.Quantity * line.ConversionFactor, product.ConversionFactor, false)`.
+  * Divide el costo unitario del movimiento y del WAC del padre por `product.ConversionFactor` (`movementUnitCost = line.UnitCostUSD / product.ConversionFactor`), actualizando el costo del padre (y propagando precios a variantes cuando el padre tenga precios compartidos).
+- En `SupplierInvoiceService.Staging.cs:112-133`: usa `effectiveFactor = hasRememberedFactor ? rememberedFactor : (line.ConversionFactor is > 1m ? line.ConversionFactor.Value : 1m)` al llamar a `CalculateInvoiceUnitCostUsd` para que el borrador muestre el costo real unitario y no `12×` inflado.
+
+### 5. Corregir doble división de `ConversionFactor` en devoluciones de variantes (`InventoryService.Returns.cs`)
+- En `ApplyReturnStockMovementsAsync` (`InventoryService.Returns.cs:155-159`): divide `unitCostUsd` entre `entry.Factor` **únicamente** cuando `req.HistoricalUnitCostUsd.HasValue && entry.ParentHasIndependentPricing` (donde el costo de la variante es por paquete); en caso contrario (herencia de costo base del padre o fallback a `TargetInfo.CostPriceUSD`), usa el costo unitario base directamente sin dividir de nuevo.
+
+### Pruebas obligatorias del Lote 7
+Agrega pruebas unitarias y contra PostgreSQL 18 real cubriendo:
+1. Venta con `CostPriceUSD = 0m` reporta `UnknownCostLinesCount > 0` y no infla `CostCoveragePercent` ni margen a 100%.
+2. Costo de dulce en Bs.S (`2.20 Bs.S @ 500 = $0.0044`) conserva `0.0044` y perfil Dual `EUR/USD` divide correctamente por `appliedRate`.
+3. `ConfirmAsync` rechaza `UnitCostDocument == 0`, calcula WAC exacto (`100 @ $10 + 10 @ $20 = $10.9091`), y recibe `5` packs (`ConversionFactor = 6`) de variante `IsStockShared` sumando `+30` al padre con costo unitario correcto.
+4. `StageAsync` con `rememberedFactor = 12` muestra costo unitario dividido por `12`.
+5. Devolución de variante `IsStockShared` sin `HasIndependentPricing` registra en Kardex el costo base del padre sin dividirlo dos veces.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`) y la suite completa `.NET` (`Category=RequiresDocker` y `Category!=RequiresDocker`) en verde.
+
+Ejecuta el **Lote 8 (Integridad de `StockQuantity`, Concurrencia, Idempotencia de Imports y Constraints de BD)** sobre `Inventory.Module` y `Backend.API`, sin commit automático.
+
+### 1. Corregir carrera de ventas durante Conteo Físico (`StockCountService.cs`)
+- En `ApplyAsync` (`StockCountService.cs:463-485`):
+  * Protege la aplicación del conteo con un lock transaccional (`pg_advisory_xact_lock` sobre el `StockCountId` y recarga del estado `Closed` dentro de la transacción) para impedir dos `ApplyAsync` simultáneos.
+  * Calcula el ajuste real contra la foto congelada: `var difference = item.CountedQuantity - (item.TheoreticalStock ?? currentStock);` de modo que las ventas realizadas entre `CloseAsync` y `ApplyAsync` permanezcan descontadas (`newStock = currentStock + difference`).
+  * Si `!allowNegativeStock && currentStock + difference < 0m`, falla cerrado con un mensaje claro listando los SKUs afectados (sin clamplear silenciosamente).
+
+### 2. Blindar `BulkImportProductsAsync` (`InventoryService.Import.cs`, `ProductsController.ImportExport.cs`)
+- Conecta `IdempotencyRequestResolver` en `ProductsController.BulkImportAsync` para que reintentos de red con la misma `Idempotency-Key` no dupliquen stock.
+- En `InventoryService.Import.cs:86`: filtra `!p.IsDeleted` al buscar `existingProducts` (evitando cargar stock sobre productos eliminados o descartar re-creación de SKUs archivados).
+- En merge (`overwriteMerge = true`): preserva `existingProduct.CostPriceUSD` cuando `dto.CostPriceUSD <= 0m` y calcula/actualiza `PriceBsS` con `GetTodayExchangeRateAsync`.
+- Aprovecha este mismo archivo para corregir los 2 problemas de escala/crash del hallazgo #16: precarga `ProductCategories` en una sola consulta antes del `foreach` (eliminando el N+1) y reemplaza `ToDictionaryAsync(p => p.GroupKey ?? p.Name)` (línea ~91) por agrupación segura que no lance `ArgumentException` ante `GroupKey` duplicados.
+
+### 3. Impedir destrucción silenciosa de stock/reservas al vincular variantes o cambiar flags (`InventoryService.VariantQueries.cs`, `InventoryService.ProductUpdates.cs`)
+- Antes de vincular un producto a un padre `IsStockShared` (`LinkVariantsBatchAsync`) o convertir un producto en cabecera de grupo sin stock propio (`UpdateProductAsync`), lanza `InvalidOperationException` si `product.StockQuantity != 0m || product.ReservedQuantity > 0m` (exigiendo ajuste de inventario y cancelación de reservas previo para mantener `Opening + In - Out == StockQuantity`).
+
+### 4. Blindar concurrencia y reintentos en `InventorySaleMadeEventHandler.cs`
+- Envuelve la lectura de `existingMovements` y `UpdateStockBatchAsync` dentro de una transacción con `pg_advisory_xact_lock(2, notification.SaleId)` (igual que `SalesService.Checkout.cs`) y **re-consulta `existingMovements` en cada intento del bucle de retry** para que entregas duplicadas o cortes TCP post-commit jamás descuenten dos veces.
+
+### 5. Alinear escala de stock (`numeric(18,4)`), enteros en `!IsFractional` y Reservas (`InventoryDbContext.cs`, `InventoryService.StockDeduction.cs`, `StockCountService.cs`, `InventoryService.Import.cs`)
+- **Constraints de BD + escala (una sola migración EF Core segura para PostgreSQL):**
+  * Primero sanea cualquier dato legacy negativo imposible (`CostPriceUSD`, `Cost`, `PriceUSD`, `PriceRetailUSD`, `PriceWholesaleUSD`, `ReservedQuantity`, `LowStockThreshold` `< 0` → `0`) para no romper bases existentes.
+  * Agrega `CHECK` constraints `>= 0` sobre esas columnas en `"Products"`.
+  * Alinea la escala de `StockQuantity`, `ReservedQuantity`, `QuantityChange` y `NewStockLevel` a `numeric(18,4)` (coherente con `ApplyConversion` y `CK_Products_ConversionFactor >= 0.0001`), y lanza excepción en `ApplyConversion` si una cantidad no nula redondea a `0`.
+- **Bloqueo de decimales en productos enteros (`!product.IsFractional`):** Rechaza `qty % 1m != 0m` en `AdjustStockAsync`, `StockCountService.ScanAsync`/`SetCountedQuantityAsync`, `ReserveStockAsync` y `BulkImportProductsAsync`.
+- **Reservas (`ConfirmReservationAsync` y `ReserveStockAsync`):**
+  * En `ConfirmReservationAsync` (línea ~493), exige `&& r.ExpiryDate > DateTime.UtcNow` al reclamar la reserva y rellena `UnitCostUSD = product.CostPriceUSD > 0m ? product.CostPriceUSD : null`, `OriginType = System`, `ReasonCode = Sale` y `UserId = _currentUserService?.UserId` en el `StockMovement`.
+  * En `ReserveStockAsync`, valida `quantity > 0m`, `!IsDeleted` y flags inventariables dentro del servicio.
+
+### Pruebas obligatorias del Lote 8
+Agrega pruebas unitarias y contra PostgreSQL 18 real cubriendo:
+1. Venta entre `CloseAsync` y `ApplyAsync` de conteo físico (`10 → contado 8 → venta 3 → final 5` y Kardex `-2`, nunca `8`), más dos `ApplyAsync` concurrentes.
+2. Reintento de `BulkImport` con `Idempotency-Key` no duplica stock; merge con `CostPriceUSD = 0` conserva costo anterior; `GroupKey` duplicado no crashea; SKU soft-deleted no recibe stock fantasma.
+3. Vincular variante o convertir a header con `StockQuantity > 0` o `ReservedQuantity > 0` lanza excepción.
+4. Dos ejecuciones concurrentes de `InventorySaleMadeEventHandler` para el mismo `SaleId` solo descuentan una vez.
+5. Variante `ConversionFactor = 0.0004` descuenta `0.0004` sin truncarse a `0`; producto `!IsFractional` rechaza `1.5`; reserva expirada rechazada y reserva confirmada registra `UnitCostUSD` y `ReasonCode = Sale`.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`) y suite completa `.NET` en verde.
+
+Ejecuta el **Lote 9 (Sincronización `PriceBsS`, Escala de Kardex/Rotación, `NewStockLevel` y Limpieza Lean)** sobre `Inventory.Module` y `Backend.API`, sin commit automático.
+
+### 1. Sincronización de `PriceBsS` y guardas de precio `$0` (`InventoryService.cs`, `ProductCrud.cs`, `ProductUpdates.cs`, `BulkPrices.cs`, `SupplierInvoiceService.Apply.cs`)
+- Calcula `PriceBsS` **después** de `ValidateAndCalculateProductPrices` en creación/actualización de productos, y actualízalo también dentro de `PropagateGroupPricingToVariantsAsync` y `ApplyApprovedLine`.
+- En productos activos vendibles (`!IsDeleted && !IsGroupHeader && !IsCashAdvance`), rechaza `PriceRetailUSD <= 0m` en CRUD y en `BulkUpdatePricesAsync` (`SetFixed = 0`, `DecreasePercent = 100`), así como `CostPriceUSD <= 0m` en `BulkUpdatePricesAsync` cuando el objetivo sea modificar costos.
+- En `StockCountsController.ReviewAsync`: añade la misma validación defensiva `CanMutateCatalog` que usan sus acciones hermanas.
+
+### 2. Escala en Kardex y precisión en Rotación (`StockKardexService.cs`, `InventoryService.CatalogQueries.cs`)
+- En `StockKardexService.GetSummaryAsync`: agrega en SQL cuando `!RequiresPostClassification` (evitando cargar 500k–1M filas a memoria en `List<StockKardexRowDto>`), y exige/acota ventana de fechas razonable en `ExportAsync` y escaneos que requieran post-clasificación.
+- En `InventoryService.CatalogQueries.cs:405-442` (`GetInventoryRotationProductsAsync`): incluye padres `IsGroupHeader && IsStockShared` (o resuelve correctamente el stock compartido del padre sin doble contar variantes con `StockQuantity = 0`) para que el capital de inventario compartido no desaparezca ni marque falsos agotados.
+
+### 3. `NewStockLevel` secuencial en lotes con múltiples variantes del mismo padre (`InventoryService.StockDeduction.cs`)
+- En `UpdateStockBatchAsync` (`L148-221`): cuando varias líneas del mismo lote afecten al mismo `TargetProductId`, calcula el `NewStockLevel` progresivo caminando hacia atrás desde el `stockAfter` final por producto para que el Kardex muestre `100 → 94 → 82` en lugar de repetir `82` en ambas filas.
+
+### 4. Limpieza *Lean* (~190 líneas) y paridad de columnas legacy (`ReservationService.cs`, `PricingRoundingPolicyService.cs`, `VariantQueries.cs`)
+- Consolida `ReservationService.cs` con `InventoryService` (eliminando duplicación sin romper `IReservationService` en DI).
+- Mueve `ProjectEffectiveBsS` a `Core.Helpers.PricingRoundingPolicy` y elimina el wrapper `PricingRoundingPolicyService.cs`.
+- Unifica las 3 utilidades copiadas (`ResolveCategorySubtreeIdsAsync`, `EscapeCsvField`, y validación de códigos ISO entre `CurrencyRateService`/`MonetaryConversionService`).
+- En `LinkVariantsBatchAsync` (`VariantQueries.cs:268-276`): espeja también las columnas legacy `Cost` y `ProfitPercentage` junto a `CostPriceUSD` y `ProfitMarginRetail`.
+- Verifica con `grep` antes de borrar cualquier método (ej. `UpdateStockAsync`).
+
+### Pruebas obligatorias del Lote 9
+- Agrega pruebas verificando: creación de producto solo con `Cost + ProfitMarginRetail` persiste `PriceBsS > 0`; `BulkUpdatePricesAsync` bloquea llevar `PriceRetailUSD` o `CostPriceUSD` a `0`; `UpdateStockBatchAsync` con 2 variantes del mismo padre registra `NewStockLevel` secuencial; `GetInventoryRotationProductsAsync` incluye stock compartido; `GetSummaryAsync` concuerda exactamente con la suma SQL.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`), suite completa `.NET` (`Category=RequiresDocker` y `Category!=RequiresDocker`) y reporta líneas netas eliminadas.
+Ejecuta el **Lote 10 (Seguridad del Motor de Autorización, Hashes Canónicos, Anti-Phishing, Lockout y UI de Supervisores)** sobre `Backend.API`, `Sales.Module`, `Core`, `Desktop.Client.Core` y `Web.Frontend`, sin revertir cambios del worktree ni hacer commit automático.
+
+### 1. [CRÍTICO] Cerrar smuggling y TOCTOU en `SalesReturn` y precios de Cambio (`AuthorizationContextCanonicalizer.cs`, `SalesReturnsController.cs`, `SalesReturnService.Execution.cs`, `SalesReturnService.Exchange.cs`)
+- En `ComputeSalesReturnHash` y el `ContextJson`: incluye ordenados determinísticamente `(OriginalOrderItemId, GoodConditionQty, DamagedMermaQty, CustodyReleasedQty)` de cada línea devuelta y `ExchangeOrder.PriceListType`.
+- En `SalesReturnsController.cs`: asigna `isPriceOverrideAuthorized = exchangeCustomPrices.Count > 0;` (nunca `true` incondicional) y pasa `effectiveResolution` a `ExecuteReturnAsync` para que, **dentro del lock**, lance excepción si `resolvedResolution != effectiveResolution` (cerrando el TOCTOU por pago CxC concurrente).
+- En `SalesReturnService.Exchange.cs:153-178`: rechaza ítems de cambio que envíen ambos `CustomUnitPriceUsd` y `CustomUnitPriceLocal` incoherentes (o exige que coincidan dentro de la tolerancia con `effectiveRate` derivando la segunda moneda en servidor).
+
+### 2. [CRÍTICO] Cerrar `ILIKE` wildcard, carrera de `AccessFailedCount` y bloqueo de sesión activa del supervisor (`AuthorizationService.cs`, `AuthService.cs`, `SalesDbContext.cs`, `SecurityStampValidator.cs`)
+- En `AuthorizationService.FindUserAsync` (y verifica `AuthService.cs` / login): reemplaza `EF.Functions.ILike` por igualdad exacta case-insensitive (`ToLower() == searchLower`, aprovechando `ix_users_username_lower`) para bloquear wildcards `%` y `_`.
+- En `ResolveLocalAsync`: incrementa `AccessFailedCount` y fija `LockoutEndUtc` con un único `ExecuteUpdateAsync` atómico en SQL (`AccessFailedCount = AccessFailedCount + 1`), y configura `xmin` en `User` (`SalesDbContext.cs`).
+- En `SecurityStampValidator.cs:87-92`: desacopla el lockout de PIN/login de la revocación de sesiones ya autenticadas (o separa el contador de intentos de PIN local) para que 5 contraseñas fallidas enviadas por un cajero en `local-resolve` **no expulsen** al supervisor de su sesión JWT/SignalR vigente.
+
+### 3. [CRÍTICO] Anti-Phishing de nombres + cantidad/tasa en `ManualPriceOverride` + Contrato Hub (`AuthorizationCoordinator.cs`, `AuthorizationContextCanonicalizer.cs`, `SalesService.cs`, `SalesService.Pricing.cs`, `AuthorizationHub.cs`)
+- **Nombres resueltos en servidor:** Ignora `request.ProductName` y `request.CustomerName` enviados por el cliente al construir `ContextJson` y las notificaciones; resuelve siempre los nombres reales desde BD usando `ProductId` y `CustomerId`.
+- **Cantidad exacta sin inflado post-consumo:** En `AddItemAsync` y en `CreateManualPriceOverrideAsync` (incluyendo validación de contrato en `AuthorizationHub.cs` y cota de longitud de `Terminal`): rechaza cantidades no enteras (`qty % 1m != 0m`) para productos `!IsFractional` y `Quantity <= 0m` **antes** de emitir o consumir el token, eliminando el salto silencioso `0.5`/`0.001 → 1`.
+- **Tasa y precio local consistentes:** Vincula `AppliedRate` en `ManualPriceOverrideContext` (o protege `PUT /api/sales/{id}/exchange-rate` / preserva `CustomUnitPriceLocal` explícito en líneas con precio manual) para que un cambio de tasa posterior no altere silenciosamente el monto local aprobado.
+
+### 4. [ALTA] Blindar contexto de Caja Chica (`AuthorizationContextCanonicalizer.cs`, `PettyCashController.cs`, `PettyCashService.cs`)
+- Añade `ExpenseId` (obligatorio en cancelaciones) y `Beneficiary` / `Concept` normalizados a `PettyCashExpenseAuthorizationContext`, su hash SHA-256 y su `ContextJson` visible.
+- En `PettyCashService.ResolveAuthorizerAsync`: verifica explícitamente `grant.ContextHash` contra los montos finales recalculados (evitando drift si la tasa cambia entre el 403 inicial y el reintento).
+
+### 5. [ALTA] Corregir aprobaciones ciegas en WPF y Web (`AuthorizationNotifications.jsx`, `AuthorizationNotificationViewModel.cs`, `AuthorizationHubService.cs`)
+- En `Web.Frontend` (`AuthorizationNotifications.jsx`): alinea `buildAuthorizationDetail` con las claves exactas emitidas por el backend (`currency`, `amount`, `totalReturnedBsS`, `resolutionType`, `exchangeCustomPrices`, `isCancellation`, `beneficiary`/`concept`, `financedUSD`, `availableCreditUSD`) y agrega etiqueta en español para `CreditOverLimit`.
+- En `Desktop.Client.Core`:
+  * En `AuthorizationNotificationViewModel.cs`: agrega las ramas faltantes de `PettyCashExpense` (sesión, categoría, beneficiario, ambos montos, flag de anulación), `CreditOverLimit` (`financedUSD`, `availableCreditUSD`), y desglose de líneas/merma en `SalesReturn`; acota el tamaño máximo de la cola de notificaciones en memoria.
+  * En `AuthorizationHubService.cs:195-207`: incluye `exchangeCustomPrices` en `BuildRequestPayload` para `SalesReturn`.
+
+### 6. [MEDIA] Recuperación de token para Managers, Dedupe por `ContextHash`, Rate-Limit REST y guardas defensivas (`AuthorizationCoordinator.cs`, `AuthorizationService.cs`, `AuthorizationsController.cs`, `AuthorizationTokenService.cs`, `SalesDbContext.cs`)
+- En `AuthorizationCoordinator.TryRecoverToken:667`: elimina `viewerIsElevated ||` y valida únicamente `request.RequestedByUserId != viewerUserId` para que un `Manager` pueda recuperar por polling su propio token aprobado por un `Admin`.
+- En `AuthorizationService.CreateAsync` y `SalesDbContext.cs`: deduplica solicitudes pendientes únicamente cuando `existing.ContextHash == request.ContextHash`; si existe una pendiente con distinto `ContextHash`, cancélala/supersedela (con auditoría) antes de insertar la nueva. Agrega migración segura con `NULLS NOT DISTINCT` en `IX_AuthorizationRequests_PendingDedupe` (para acciones con `SaleId = null`).
+- Aplica `IAuthorizationHubRateLimiter` también en `AuthorizationsController.CreateAsync` y `ResolveAsync`.
+- En `ResolveAsync`/`ResolveLocalAsync`: añade guarda explícita contra auto-aprobación (`resolverUserId == request.RequestedByUserId`), re-valida `IsActive` y rol elevado en BD, y corrige el mensaje engañoso cuando un Manager intenta aprobar caja chica sobre umbral/cancelación creada por un Cajero.
+- Redondea `Amount` a 2 decimales (`AwayFromZero`) en `CreateCustomerAdvanceRefundAsync` (paridad con `CustomerCreditController`) y usa `IHostEnvironment` en `AuthorizationTokenService.cs:32` en lugar de leer `ASPNETCORE_ENVIRONMENT` directamente.
+
+### Pruebas y verificación obligatoria del Lote 10
+- Agrega pruebas unitarias, Web (`vitest`) y PostgreSQL 18 cubriendo: smuggling de líneas/merma y TOCTOU CxC en `SalesReturn`; wildcard `%` en `FindUserAsync` y carrera paralela de `AccessFailedCount`; sesión del supervisor intacta tras 5 PIN fallidos; nombres resueltos desde BD; rechazo de `0.5` en producto `!IsFractional`; `ExpenseId` y `Beneficiary` en Caja Chica; `TryRecoverToken` para `Manager`; dedupe con cambio de `ContextHash`; y renderizado real de montos en WPF/Web.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`), suite `.NET` y `npm --prefix Web.Frontend test -- --run` + `lint`.
+
+Ejecuta el **Lote 11 (Transaccionalidad Atómica de Tokens, Auditoría Inmutable de Consumo, Replay de Pendientes y Limpieza Lean)** sobre `Backend.API`, `Sales.Module` y clientes SignalR, sin commit automático.
+
+### 1. [CRÍTICO] Consumir tokens y registrar idempotencia dentro de la misma transacción de negocio (`SalesController*.cs`, `PettyCashController.cs`, `SalesReturnsController.cs`, `CustomerCreditController.cs` y sus servicios en `Sales.Module`)
+- En los 5 flujos protegidos (`AddItemAsync`, `CompleteCreditSaleAsync`, `PettyCash` alta/cancelación, `ExecuteReturnAsync` y `RefundAdvanceCashAsync`):
+  * Verifica el replay de `IdempotencyKey` **antes** de intentar consumir el token de autorización (evitando `403 AlreadyConsumed` en reintentos de red tras commit).
+  * Mueve el consumo condicional (`TryConsumeAsync`) y la persistencia de `IdempotentRequests` **dentro de la misma transacción de `SalesDbContext`** que la mutación financiera, de modo que un rollback por concurrencia/validación jamás queme la aprobación del supervisor y un commit financiero jamás deje el token sin consumir ni la idempotencia sin guardar.
+
+### 2. [ALTA] Auditoría append-only de consumo e inmutabilidad de `ConsumedAt` (`AuthorizationService.cs`, migración PostgreSQL)
+- En `TryConsumeAsync`: inserta una fila en la tabla append-only `AuthorizationAudits` registrando el consumo del token dentro de la misma transacción que actualiza `ConsumedAt`.
+- Agrega una migración PostgreSQL con trigger `BEFORE UPDATE` sobre `"AuthorizationRequests"` que solo permita transicionar `"ConsumedAt"` de `NULL` a un timestamp (bloqueando cualquier intento de limpiarlo o modificarlo una vez consumido).
+
+### 3. [MEDIA] Barrido de aprobaciones abandonadas, replay a supervisores recién conectados y limpieza *Lean* (~180–220 líneas)
+- En `AuthorizationService.ExpireStaleAsync` / `AuthorizationExpiryJob`: cierra con estado terminal y auditoría las solicitudes `Approved` cuyo `ConsumedAt IS NULL` y `ResolvedAt + tokenTtl` ya venció.
+- Expón un endpoint `GET /api/authorizations/pending` (restringido a `Admin,Manager`) y/o replay al reconectar en `AuthorizationHub.OnConnectedAsync` para que supervisores que se conectan tarde no pierdan solicitudes vigentes.
+- **Limpieza *Lean* y SignalR:**
+  * Consolida los métodos repetidos `Create*Async` / `Consume*Async` en `AuthorizationCoordinator.cs` y `MapCurrent*Async` en `AuthorizationService.cs`.
+  * Comparte un helper de tracking de conexiones entre `AuthorizationHub.cs` y `ExchangeRateHub.cs`, podando diccionarios vacíos en `OnDisconnectedAsync`, y envía los broadcasts de ventas en `ExchangeRateHub` únicamente a grupos no-`Driver`.
+  * Verifica con `grep` si la ruta `SaleCancellation` está sin uso real antes de eliminarla o documentarla.
+
+### Pruebas y verificación obligatoria del Lote 11
+- Agrega pruebas reales contra PostgreSQL 18 (y unitarias):
+  1. Doble consumo paralelo real del mismo token en PostgreSQL (exactamente 1 gana).
+  2. Rollback de negocio (ej. error de saldo/concurrencia) deja el token sin quemar; reintento con mismo `Idempotency-Key` tras commit exitoso devuelve replay limpio (nunca `403`).
+  3. Trigger de PostgreSQL rechaza `UPDATE "AuthorizationRequests" SET "ConsumedAt" = NULL` tras consumo y verifica fila de consumo en `AuthorizationAudits`.
+  4. Barrido cierra aprobaciones no consumidas vencidas y `GET /api/authorizations/pending` entrega solicitudes vigentes a supervisores.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`), suite `.NET`, `npm test` y reporta líneas netas eliminadas.
+
+Ejecuta el **Lote 12 (Confiabilidad de Jobs en Segundo Plano y `ServiceRestartCoordinator`)** sobre `Backend.API`, `Inventory.Module` y `Sales.Module`, sin commit automático.
+
+### 1. [CRÍTICO] Blindar `BcvScraperService`, `BcvExchangeRateJob` y `ExchangeRateWriteService`
+- **Parser venezolano `>= 1.000,00`:** Corrige `BcvScraperService.cs:106` para eliminar separadores de miles `.` antes de convertir la coma decimal `,` a `.` (verificando `"911,6243" -> 911.6243`, `"1.050,45" -> 1050.45`, `"1,050"` manejado inequívocamente según el formato de la fuente, sin jamás producir `1.05`).
+- **`Fecha Valor` sin pisar el turno activo:** Parsea la `Fecha Valor` del BCV (y respeta la fecha efectiva en DolarApi). Almacena la tasa bajo su fecha efectiva real y **nunca** sobrescribas la fila de `venezuelaToday` con una tasa de fecha futura (fines de semana o publicación vespertina 4–5 PM). Confirma que las consultas de tasa activa del día filtren `Date <= venezuelaToday`.
+- **Protección de tasa manual + guardia de picos + lock compartido:**
+  * Agrega `IsManualOverride` (o `Source`) en `ExchangeRateHistory` (migración con default `false`); el job automático debe omitir fechas marcadas como manuales por un Admin.
+  * Agrega guardia de variación relativa (ej. rechazar automáticamente saltos `> 25%` respecto a la última tasa persistida, registrando alerta clara, salvo confirmación manual de Admin).
+  * Aplica el mismo advisory lock de `BcvExchangeRateJob` en `POST /api/exchange-rate/sync-bcv` y elimina las utilidades duplicadas `IsValidRate`/`RoundExchangeRateCeiling` del job.
+
+### 2. [CRÍTICO] Desacoplar locks y concurrencia en `CreditMoraJob` (`CreditService.Mora.cs`)
+- **IMPORTANTE — Evitar colisión de locks:** Haz `grep` de todos los `pg_advisory_xact_lock` y `pg_try_advisory_lock` en toda la solución antes de elegir número. **NO uses `(4, 0)` (lo usa `SalesReturnService`) ni `(5, 0)` (lo usa `DailyClosureService`).** Asigna una clase libre dedicada (ej. `(9, 0)` o la siguiente libre).
+- Evalúa y confirma la mora **por cliente** bajo `pg_advisory_xact_lock(3, customerId)` (mismo lock que `RegisterCreditPaymentAsync`), evitando que: (a) un pago concurrente termine con un cliente al día suspendido por `xmin` sin cambiar en `Customer`, y (b) un único conflicto de concurrencia aborte el barrido completo de cartera por 6 horas.
+
+### 3. [CRÍTICO] Corregir auto-DoS y atasco `409` en `ServiceRestartCoordinator.cs`
+- Resetea `Volatile.Write(ref _isScheduled, 0)` en cualquier ruta de error/catch para no dejar `POST /api/administration/restart` bloqueado en `409 Conflict` permanentemente.
+- Resuelve `sc.exe` mediante `Path.Combine(Environment.SystemDirectory, "sc.exe")` (sin depender de `PATH`).
+- Si no existe `nssm.exe`, reemplaza las llamadas consecutivas `sc.exe stop` + `sc.exe start` por un proceso desacoplado que espere a que el servicio pase a estado `STOPPED` antes de ejecutar `start` (o falla limpiamente con error explícito si `nssm.exe` es requerido).
+
+### 4. [ALTA] Endurecer `OutboxProcessorJob.cs` y sus índices (`SalesDbContext.cs`)
+- Lanza excepción (enrutando a reintento y `DeadLetter` tras 5 intentos) cuando `hubContext == null` o `EventType` sea desconocido en lugar de marcar la fila como `Processed`.
+- Al reclamar filas `Dispatching` vencidas (`> 90s`), incrementa `RetryCount` (enviando a `DeadLetter` al alcanzar el máximo) para impedir bucles infinitos por poison pills.
+- Divide la consulta de reclamo (`Pending` vs `Dispatching` vencidas) y añade los índices parciales correspondientes (`WHERE "Status" = 'Dispatching'` y `WHERE "Status" = 'Processed'`) para eliminar el full-scan cada 2 segundos.
+
+### 5. [MEDIA] `StockMovementArchiverJob.cs` e `IdempotencyCleanupJob.cs`
+- En `StockMovementArchiverJob.cs` y `StockMovementArchive.cs`:
+  * Copia `CreatedAt = movement.CreatedAt` y `UpdatedAt = movement.UpdatedAt` en `FromStockMovement`.
+  * Ejecuta `ArchiveOldRecordsAsync` una vez tras `StartupReadiness.WaitUntilReadyAsync` antes de entrar al `PeriodicTimer` de 24h (para que instalaciones con reinicio diario sí archiven).
+  * Pasa `CancellationToken.None` a `RollbackAsync`, elimina el `finally` redundante y haz único `IX_StockMovements_Archive_OriginalMovementId` en `InventoryDbContext.cs` + migración.
+- En `IdempotencyCleanupJob.cs`, `SalesService.Checkout.cs:1140` y `SalesService.HoldOrders.cs:908`:
+  * Respeta el valor configurado de `Idempotency:TtlHours` en lugar de hardcodear `AddHours(24)`.
+  * Usa `FOR UPDATE SKIP LOCKED` y parámetro `DateTime.UtcNow` (compatible con SQLite y Postgres, en vez de `NOW()`), y captura `OperationCanceledException` en el `Task.Delay` inicial.
+
+### Pruebas y verificación obligatoria del Lote 12
+- Agrega pruebas unitarias y contra PostgreSQL 18 cubriendo:
+  1. Parser BCV con `"911,6243"`, `"1.050,45"`, tasa futura (`Fecha Valor` mañana no pisa hoy), tasa manual protegida y rechazo de pico `> 25%`.
+  2. `CreditMoraJob` concurrente con `RegisterCreditPaymentAsync` y `SalesReturnService` (sin bloqueo `(4, 0)`, sin suspensión fantasma y sin abortar clientes restantes).
+  3. `ServiceRestartCoordinator` recuperando `_isScheduled` tras fallo.
+  4. `OutboxProcessorJob` enviando evento desconocido a `DeadLetter` y cortando bucle en `Dispatching` vencido.
+  5. `StockMovementArchiverJob` preservando `CreatedAt`/`UpdatedAt` y primera ejecución inmediata; `IdempotencyCleanupJob` borrando por lotes con `DateTime.UtcNow` y `SalesService` respetando `Idempotency:TtlHours`.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`) y suite `.NET` completa.
+
+Ejecuta el **Lote 13A (Idempotencia, Reintentos y Recuperación ante Cortes de Red en `Web.Frontend`)** corrigiendo los hallazgos de auditoría para **Checkout, Cierre de Turno y Devoluciones/Cambios** exclusivamente en el cliente Web. No modifiques lógica del backend ni archivos de `Desktop.Client*`, no agregues dependencias nuevas, no reviertas trabajo previo del worktree y no hagas commit automático.
+
+---
+
+### 1. Helper Compartido con Fingerprint de Payload (`Web.Frontend/src/utils/idempotency.js`)
+- Evoluciona `utils/idempotency.js` (~25 líneas) para exportar `generateIdempotencyKey(prefix?)` y `createIdempotentAttemptHolder()` (`getKey(signature)`, `reset()`, `hasPendingKey()`):
+  * Si `signature` (serialización determinística del payload del intento) coincide con la guardada, devuelve exactamente la misma clave.
+  * Si `signature` cambia, rota a una clave nueva.
+  * `reset()` limpia clave y firma (únicamente tras `2xx` confirmado o cierre/descarte explícito del modal).
+- Elimina las copias duplicadas de generadores/holders ad-hoc en `salesApi.js`, `creditApi.js`, `customerCreditApi.js`, `pettyCashApi.js`, `salesReturnApi.js`, `PendingOrdersPage.jsx`, `CashDrawerOpenModal.jsx` y `CashDrawerCloseModal.jsx` para que todos reutilicen `utils/idempotency.js`.
+
+---
+
+### 2. Devoluciones Fase 2, Puente de Autorización de Cajeros y CxC (`Must Fix`)
+1. **Reparar puente de autorización y preservar clave en Devoluciones/Cambios (`RegisterReturnModal.jsx`, `CheckoutModal.jsx:886`, `salesReturnApi.js`, `salesReturnAuthorization.js`, `AuthorizationProvider.jsx`):**
+   - Corrige el cableado roto de `authCtx?.requestAuthorizationAndWait` en `RegisterReturnModal.jsx` y `CheckoutModal.jsx` para usar **`startWait`** de `AuthorizationProvider`.
+   - Alinea `salesReturnAuthorization.js` con `pettyCashAuthorization.js:170-185`: llama a `startWait({ context, retry })` y verifica `outcome?.ok === true && authorizedResult`.
+   - En `RegisterReturnModal.jsx`, mantén un `createIdempotentAttemptHolder()` en `useRef`; congela la clave **antes del primer intento** y pásala en `requestOptions.idempotencyKey` tanto en la llamada inicial como en el reintento autorizado (incluyendo `AuthorizationWaitModal.retryExecution`), limpiándola solo tras `2xx` o cierre del modal.
+2. **Devoluciones CxC y Pagos CxC (`CreditReturnModal.jsx:112-115`, `CreditPaymentModal.jsx:333`, `creditApi.js`):**
+   - Reemplaza el paso de `null` por clic por `createIdempotentAttemptHolder()` con firma de payload, limpiándolo solo tras `2xx` o cierre del modal.
+
+---
+
+### 3. Cierre de Turno y Cierre de Gaveta (`Must Fix`)
+1. **Cierre de Turno (`shiftApi.js:52-54`, `RegisterClosePage.jsx:172-208`, `shiftRecovery.js:1-4`):**
+   - Acepta y envía header `Idempotency-Key` en `closeShift` usando `createIdempotentAttemptHolder()` en `RegisterClosePage.jsx` (limpiando solo en `2xx` o al editar los montos declarados), permitiendo recuperar el Reporte Z exacto vía `X-Cache-Lookup: HIT`.
+   - Restringe `shouldRecoverClosedShift`: **nunca** recuperes ante un `400` genérico de validación; solo ante conflicto explícito de cierre ya existente (`409` o mensaje/código inequívoco de cierre duplicado) **y** valida que el reporte devuelto por `GET /api/shifts/current/report` corresponda al turno/fecha actual y al usuario en sesión antes de mostrarlo como Z recuperado.
+2. **Cierre de Gaveta (`CashDrawerCloseModal.jsx:58-68`):**
+   - Ajusta el `useEffect` para reiniciar la clave y el monto digitado **únicamente cuando `isOpen` pase a `true`**, nunca cuando `expectedCashBsS` se actualice por SignalR mientras el cajero escribe o reintenta.
+
+---
+
+### 4. Checkout Contado, Crédito y Liquidación de Pedidos Guardados (`Must Fix` / `Should Fix`)
+1. **Liquidación de Pedidos Guardados (`PendingOrdersPage.jsx:567-634`, `CheckoutModal.jsx:421-460,949-952`):**
+   - En `PendingOrdersPage.jsx:632`, agrega **`throw err;`** después de `setError(...)` para que `CheckoutModal` muestre el error dentro del modal y conserve `checkoutKeyHolderRef`.
+   - Limpia `abonoBatchKeysRef.current.delete(saleId)` al cerrar o descartar el modal (`handleCloseCheckout`) y asígnale firma de payload para rotar si el cajero cambia los abonos tras un fallo.
+   - En `CheckoutModal.jsx`, llama a `checkoutKeyHolderRef.current.reset()` en el `useEffect` cuando `isOpen` pase a `false` o cambie `activeSale?.id` (evita fuga de clave entre ventas mientras el modal permanece montado).
+2. **Checkout a Crédito (`CheckoutModal.jsx:777-800`, `creditApi.js:104-116`):**
+   - Pasa `idempotencyKey: checkoutKeyHolderRef.current.getKey(payloadSignature)` a `completeCreditSale` tanto en el intento inicial como en el reintento autorizado tras `403 CreditOverLimit`.
+
+---
+
+### 5. Locks Síncronos, Transporte `apiFetch` y Reconciliación Post-Timeout / `422`
+- **Locks síncronos contra doble clic en el mismo tick:** Añade `const submitLockRef = useRef(false)` (`if (submitLockRef.current) return; submitLockRef.current = true; try { ... } finally { submitLockRef.current = false; }`) al inicio de los handlers de envío en `CheckoutModal.jsx`, `HoldSaleModal.jsx`, `RegisterClosePage.jsx`, `CashDrawerCloseModal.jsx`, `RegisterReturnModal.jsx`, `CreditReturnModal.jsx` y `CreditPaymentModal.jsx`.
+- **Transporte y Timeouts (`Web.Frontend/src/services/api.js:267-287,341-346`):**
+  * Agrega soporte de `timeoutMs` opcional por llamada: usa `45000` ms para `/complete`, `/complete-credit`, `/payments/batch`, `/sales-returns` y `/shifts/close`; mantiene `15000` ms para lecturas.
+  * Ante caída transitoria de red (`TypeError` de `fetch`), ejecuta 1 reintento automático (~1s de espera) únicamente cuando `shouldRetry` lo permita (GET/DELETE o POST que lleve `Idempotency-Key`).
+  * Mapea `TimeoutError`, `AbortError` y caída de red a un mensaje claro en español: `"Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación."`
+- **Reconciliación tras timeout / `422`:** En Checkout y Devoluciones, ante `422` o error de resultado incierto en reintento, consulta el estado real en servidor (`GET /api/sales/{id}` / `GET /api/sales-returns/sales/{id}`); si la operación ya está confirmada, completa el flujo de éxito (limpiar carrito, mostrar recibo/ticket, cerrar modal y resetear clave).
+
+---
+
+### 6. Pruebas Obligatorias (`node:test`) y Verificación
+- **Corregir prueba artificial:** En `Web.Frontend/src/services/salesReturnApi.test.js:122-165`, prueba la forma real de producción (sin inyectar la clave desde el test) verificando que `RegisterReturnModal` + `salesReturnAuthorization` + `startWait` envían exactamente la misma `Idempotency-Key` en el intento inicial, tras `403` y tras timeout.
+- **Añadir cobertura completa en `Web.Frontend` (`node:test`):**
+  1. `CheckoutModal` (contado, crédito, liquidación de pedido guardado, cambio): reutiliza clave tras `TypeError`/timeout, rota al editar pagos o `isPendingPickup`, bloquea doble clic síncrono con `useRef`, completa cierre y limpieza de carrito ante `200 OK` con `X-Cache-Lookup: HIT`, y `PendingOrdersPage` relanza error preservando la clave y limpia `abonoBatchKeysRef` al cerrar.
+  2. `RegisterClosePage` + `shiftApi` + `shiftRecovery` + `CashDrawerCloseModal`: envía y reutiliza `Idempotency-Key`, rota al editar conteo, NO recupera en `400` de validación ni muestra Z de turnos viejos, y `CashDrawerCloseModal` no borra clave ni monto al cambiar `expectedCashBsS`.
+  3. `RegisterReturnModal` + `salesReturnAuthorization` + `AuthorizationProvider`: verifica `startWait({ context, retry })`, preservación de clave en `403` + timeout + reintento, y bloqueo síncrono de doble clic.
+  4. `CreditReturnModal` y `CreditPaymentModal`: reutilización tras corte de red, rotación al editar y bloqueo síncrono.
+  5. `api.js`: override `timeoutMs`, 1 reintento en `TypeError` solo con `Idempotency-Key` y mensaje en español.
+
+- Ejecuta `npm --prefix Web.Frontend test` y `npm --prefix Web.Frontend run lint` (`0 warnings / 0 errors`), reportando conteo exacto de pruebas y balance neto de líneas eliminadas/consolidadas.Ejecuta el **Lote 13B (Idempotencia, Reintentos y Recuperación ante Cortes de Red en `Desktop.Client.Core` y `Desktop.Client`)** corrigiendo los hallazgos de auditoría para **Checkout, Cierre Diario y Devoluciones/Cambios** exclusivamente en el cliente WPF/Desktop. No modifiques `Web.Frontend` ni lógica de negocio del backend, no agregues dependencias NuGet, no reviertas trabajo previo del worktree y no hagas commit automático.
+
+---
+
+### 1. Helper Compartido con Fingerprint de Payload (`Desktop.Client.Core/Helpers/IdempotentAttemptKey.cs`)
+- Extrae el patrón probado de `CashDrawerService.GetStableKey` a una clase pequeña y thread-safe `IdempotentAttemptKey` (~25 líneas) con `GetOrCreate(string signature)`, `Reset()` y `CurrentKey`:
+  * Devuelve la misma clave mientras la firma del payload no cambie.
+  * Rota automáticamente a un nuevo `Guid` si cambia la firma del payload.
+  * Se limpia únicamente tras `2xx` confirmado o cierre/cancelación explícita del diálogo.
+- Reutilízala en `CashDrawerService`, `CheckoutViewModel`, `DailyClosureViewModel`, `RegisterReturnViewModel`, `CreditReturnDialogViewModel`, `CreditPaymentDialogViewModel` y `PosViewModel.Orders`.
+
+---
+
+### 2. Eliminar Duplicaciones Directas de Dinero (`Must Fix`)
+1. **Abonos Parciales en Pedidos Guardados en Lote Atómico (`CheckoutViewModel.cs:957-971`, `ISalesService` / `SalesService.cs:243-259`):**
+   - Elimina el bucle `foreach` que envía un `POST /api/sales/{id}/payments` por pago con un `Guid.NewGuid()` distinto.
+   - Agrega `AddPaymentsBatchToHoldSaleAsync(int saleId, ..., string? idempotencyKey)` llamando al endpoint atómico ya existente **`POST /api/sales/{id}/payments/batch`** con una única clave fingerprinted administrada por `CheckoutViewModel`.
+2. **Devoluciones Fase 2 y Devoluciones CxC (`RegisterReturnViewModel.cs:477-514`, `CreditReturnDialogViewModel.cs:93-102`, `SalesReturnClientService.cs`):**
+   - Saca `Guid.NewGuid()` fuera de `ConfirmAsync`. Usa `IdempotentAttemptKey` con firma de líneas/resolución/notas en ambos ViewModels, preservando la clave tras errores de red y en el reintento desde `AuthorizationWaitDialog`, limpiándola únicamente tras `2xx` o cancelación explícita.
+3. **Pagos CxC y Movimientos Manuales de Gaveta (`CreditPaymentDialogViewModel.cs:328,372`, `CashDrawerService.cs:161-183`):**
+   - Reemplaza el `Guid.NewGuid()` por clic en `CreditPaymentDialogViewModel.ConfirmAsync` por `IdempotentAttemptKey` (limpiando solo en `2xx` o cierre).
+   - Aplica `IdempotentAttemptKey` / `GetStableKey` en `CashDrawerService.AddTransactionAsync` para evitar movimientos manuales de caja duplicados tras timeout.
+
+---
+
+### 3. Cierre Diario WPF: Clave Estable, `ClosureDate` Congelado y Recuperación (`Must Fix`)
+- En `IDailyClosureClientService` / `DailyClosureClientService.cs:25-42`: añade el parámetro opcional `string? idempotencyKey = null` a `CreateClosureAsync` (usándolo cuando venga informado).
+- En `DailyClosureViewModel.cs:687-742`:
+  * Mantén `IdempotentAttemptKey` **y congela `ClosureDate`** para el mismo intento de cierre (evitando que un nuevo `DateTime.UtcNow` en el clic #2 altere el hash en `DailyClosureController` y devuelva `422`), limpiando ambos solo tras `2xx` o `LoadExpectedTotalsAsync`.
+  * Ante `409 Conflict` (cierre ya registrado), hidrata `LastCreatedClosure` / recarga totales (`LoadExpectedTotalsAsync`) y publica `ShiftClosedMessage` en lugar de dejar el terminal bloqueado con un error crudo.
+  * Cablea `CanExecute = nameof(CanConfirmClosure)` (`!IsLoading && !IsSaved && DetailRows.Count > 0`) en `ConfirmClosureCommand` para impedir confirmar a mitad de carga o volver a disparar el cierre después de guardar con éxito.
+
+---
+
+### 4. Checkout, Crédito, Precio Manual (`403`) y Creación de Hold (`Must Fix` / `Should Fix`)
+- **Checkout Contado, Cambio y Crédito (`CheckoutViewModel.cs:597,948-1056`, `CheckoutViewModel.Exchange.cs`, `SalesService.cs:751-771`):**
+  * Sustituye el manejo sin firma de `_currentIdempotencyKey` por `IdempotentAttemptKey` con firma de pagos/flags (eliminando el bucle `422` si el cajero edita montos tras un error).
+  * Pasa `_currentIdempotencyKey` en **ambas** llamadas a `CompleteCreditSaleAsync` (`FinalizeCreditSaleAsync` L1020 y `RunCreditOverLimitAuthorizationAsync` L1054) para que los reintentos tras `403 CreditOverLimit` hagan replay en lugar de `403 AlreadyConsumed`.
+- **Precio Manual (`403` -> Aprobar -> Reintentar) y Creación de Hold (`SalesService.cs:72-87,225-241`, `PosViewModel.Orders.cs:169,218-226,462`):**
+  * Agrega `string? idempotencyKey = null` a `AddItemAsync` y `HoldSaleAsync`.
+  * Congela una clave única por flujo de espera en `RunAuthorizationWaitFlowAsync` (para que un corte tras aprobar precio manual haga replay limpio) y una clave fingerprinted en `HoldOrderAsync` (limpiada en `2xx` o al cambiar el carrito).
+
+---
+
+### 5. `CanExecute`, `ResilienceHandler` por Intento y Reconciliación Post-Timeout / `422`
+- **`CanExecute` en diálogos CxC:** Cablea `CanExecute = nameof(CanConfirm)` en `CreditPaymentDialogViewModel.ConfirmAsync` y `CreditReturnDialogViewModel.ConfirmAsync` (`!IsProcessing`).
+- **Timeout por intento en `ResilienceHandler` (`ResilienceHandler.cs:68-166`, `App.xaml.cs:253-373`):**
+  * Implementa un `CancellationTokenSource` enlazado **por intento** dentro de `ResilienceHandler` (`20s` normal, `45s` para cierre/devoluciones/checkout pesados), separado del `cancellationToken` del llamador, para que un socket TCP medio abierto no congele 100s ni aborte el `Task.Delay` de reintento.
+  * Acota los reintentos interactivos de POST con clave (ej. máximo 2 reintentos rápidos) para evitar congelar la caja varios minutos o activar falsamente el circuit breaker fatal en microcortes.
+- **Mensaje de timeout vs. cancelación (`CheckoutViewModel.cs:990-997`, `DailyClosureViewModel.cs`, `RegisterReturnViewModel.cs`):**
+  * Muestra `"Cobro Cancelado"` **únicamente** cuando el usuario canceló explícitamente (`_cts?.IsCancellationRequested == true`). Ante timeout/error de red (`TaskCanceledException` / `HttpRequestException`), mantén el diálogo y la clave intactos mostrando: `"Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación."`
+- **Reconciliación tras timeout / `422`:** En Checkout y Devoluciones, ante `422` o reintento de resultado incierto, consulta el estado en servidor (`GET /api/sales/{id}` / `GET /api/sales-returns/sales/{id}`); si ya está completado o devuelto, ejecuta el flujo de éxito completo (cerrar modal, `SaleCompletedNotificationMessage`, ticket y limpiar clave).
+
+---
+
+### 6. Pruebas Obligatorias (`xUnit`) y Verificación
+- **Corregir pruebas existentes que codificaban el defecto o ignoraban la clave:**
+  * `CommandCenter.Tests/Unit/ClientHttpContractTests.cs:810-841`: invierte `DailyClosure_CreateClosureAsync_GeneratesFreshIdempotencyKeyPerLogicalCall` para afirmar reutilización de clave en reintentos con la misma clave/payload y rotación al cambiar payload.
+  * `SalesReturnWpfTests.cs` y `CreditCheckoutUxTests.cs`: reemplaza `It.IsAny<string?>()` por aserciones estrictas de igualdad de `IdempotencyKey`.
+- **Añadir pruebas en `CommandCenter.Tests` (`xUnit`):**
+  1. `CheckoutViewModel`: contado, abono parcial en lote (`/payments/batch`), crédito, sobre-límite `403` -> aprobar -> reintento, cambio, rotación por firma, `X-Cache-Lookup: HIT` cerrando modal + `SaleCompletedNotificationMessage`, y distinción entre timeout y cancelación del usuario.
+  2. `PosViewModel.Orders`: precio manual `403` -> aprobar -> reintento y `HoldSaleAsync` preservando la misma clave.
+  3. `DailyClosureViewModel` + `DailyClosureClientService`: misma clave y mismo `ClosureDate` congelado en reintentos, rotación al editar montos, recuperación en `409` con `ShiftClosedMessage` + recarga, y `CanConfirmClosure` deshabilitado durante carga y tras guardar.
+  4. `RegisterReturnViewModel`, `CreditReturnDialogViewModel`, `CreditPaymentDialogViewModel`, `SalesReturnClientService` y `CashDrawerService.AddTransactionAsync`: misma clave tras `HttpRequestException`/timeout, rotación al editar y `CanConfirm` bloqueado durante ejecución.
+  5. `ResilienceHandler`: timeout por intento dispara reintento con idéntica `Idempotency-Key` sin abortar `Task.Delay` ni reportar cancelación de usuario.
+- Ejecuta `dotnet build CommandCenter.slnx -c Release -m:1` (`0 warnings / 0 errors`) y la suite `.NET` afectada + completa no-Docker (`ClientHttpContractTests`, `Phase5ClientResilienceTests`, `SalesReturnWpfTests`, `DailyClosure*`, `Checkout*`, `Credit*`), reportando conteo exacto de pruebas y balance neto de líneas.

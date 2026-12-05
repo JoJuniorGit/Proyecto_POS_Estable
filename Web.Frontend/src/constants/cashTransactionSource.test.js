@@ -23,12 +23,16 @@ describe('cashTransactionSource — REQ-ADB-05 contract-aligned mapping', () => 
     // Paso 13 / 8.188-T1 (S6): egreso de caja chica y su reversa compensatoria.
     assert.equal(CashTransactionSource.PettyCashExpense, 9);
     assert.equal(CashTransactionSource.PettyCashReversal, 10);
+    // Fase 1 (Anticipos): ingreso por anticipo, egreso por anulación y retiro Admin.
+    assert.equal(CashTransactionSource.CustomerAdvance, 11);
+    assert.equal(CashTransactionSource.CustomerAdvanceVoid, 12);
+    assert.equal(CashTransactionSource.CustomerAdvanceRefund, 13);
   });
 
   it('defines one {id, key, label} table covering every contract value', () => {
     const ids = SOURCE_DEFINITIONS.map((definition) => definition.id);
 
-    assert.deepEqual([...ids].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual([...ids].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     for (const definition of SOURCE_DEFINITIONS) {
       assert.equal(typeof definition.id, 'number');
       assert.ok(definition.key.length > 0);
@@ -52,6 +56,11 @@ describe('cashTransactionSource — REQ-ADB-05 contract-aligned mapping', () => 
     assert.equal(getSourceLabel(10), 'Reversa Caja Chica');
     assert.equal(getSourceLabel('PettyCashExpense'), 'Caja Chica');
     assert.equal(getSourceLabel('PettyCashReversal'), 'Reversa Caja Chica');
+    // Fase 1 (Anticipos): mismas etiquetas que el SourceDisplay del cliente WPF.
+    assert.equal(getSourceLabel(11), 'Anticipo Cliente');
+    assert.equal(getSourceLabel(12), 'Anulación Anticipo');
+    assert.equal(getSourceLabel(13), 'Devolución Anticipo');
+    assert.equal(getSourceLabel('CustomerAdvance'), 'Anticipo Cliente');
   });
 
   it('resolves the advance filter to CashAdvance (2) and never to Closing (4)', () => {

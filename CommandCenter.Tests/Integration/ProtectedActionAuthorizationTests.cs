@@ -429,7 +429,7 @@ public class ProtectedActionAuthorizationTests
             inventory.Setup(service => service.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<int> productIds, CancellationToken _) => productIds.Select(CreateProductInfo).ToArray());
             inventory.Setup(service => service.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(0m);
+                .ReturnsAsync(ExchangeRate);
 
             var mediator = new Mock<IMediator>();
             var cashDrawerService = new CashDrawerService(db);
@@ -458,13 +458,23 @@ public class ProtectedActionAuthorizationTests
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
             builder.Services.AddScoped<IAuthorizationNotifier, SignalRAuthorizationNotifier>();
+            var authorizationInventory = new Mock<IInventoryService>();
+            authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+                {
+                    Id = id,
+                    Name = $"Producto {id}",
+                    IsActive = true,
+                    IsFractional = true
+                });
             builder.Services.AddScoped<IAuthorizationCoordinator>(provider =>
                 new AuthorizationCoordinator(
                     provider.GetRequiredService<IAuthorizationService>(),
                     provider.GetRequiredService<IAuthorizationTokenService>(),
                     provider.GetRequiredService<IAuthorizationNotifier>(),
                     provider.GetRequiredService<SalesDbContext>(),
-                    TimeSpan.FromSeconds(60)));
+                    TimeSpan.FromSeconds(60),
+                    inventoryService: authorizationInventory.Object));
 
             var application = builder.Build();
             application.UseAuthentication();

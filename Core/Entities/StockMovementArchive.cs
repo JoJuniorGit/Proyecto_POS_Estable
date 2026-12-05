@@ -29,6 +29,9 @@ public class StockMovementArchive : BaseEntity
     // une activa + archivo, por lo que el archivo debe preservar TODOS los campos de auditoría).
     public int? StockCountSessionId { get; set; }
 
+    // Fase 2 (Devoluciones): espejo del vínculo a la devolución de venta.
+    public int? SalesReturnId { get; set; }
+
     /// <summary>
     /// 8.177-T1: mapeo único movimiento → archivo (usado por StockMovementArchiverJob). Copia
     /// todos los campos de auditoría y estampa la marca de archivado.
@@ -54,6 +57,7 @@ public class StockMovementArchive : BaseEntity
             SupplierInvoiceId = movement.SupplierInvoiceId,
             Observation = movement.Observation,
             StockCountSessionId = movement.StockCountSessionId,
+            SalesReturnId = movement.SalesReturnId,
             ArchivedAtUtc = DateTime.UtcNow
         };
     }

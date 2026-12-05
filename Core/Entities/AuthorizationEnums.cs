@@ -9,7 +9,13 @@ public enum AuthorizationActionType
     CreditOverLimit = 3,
 
     // Paso 13 / 8.188-T1 (S4/S6): egreso de caja chica que exige autorizacion jerarquica.
-    PettyCashExpense = 4
+    PettyCashExpense = 4,
+
+    // Fase 1 (Anticipos): retiro/devolucion de efectivo de saldo a favor exclusivo de Admin.
+    CustomerAdvanceRefund = 5,
+
+    // Fase 2 (Devoluciones): aprobacion de Admin/Supervisor requerida para que un Cajero confirme devoluciones.
+    SalesReturn = 6
 }
 
 public enum AuthorizationStatus

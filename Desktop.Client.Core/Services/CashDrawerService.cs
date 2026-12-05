@@ -425,6 +425,36 @@ public class CashDrawerService : ICashDrawerService
                 return false;
             }
 
+            bool isCancellation = TryGetJsonProperty(payload, "isCancellation", out var cancelElement)
+                && cancelElement.ValueKind is JsonValueKind.True or JsonValueKind.False
+                && cancelElement.GetBoolean();
+            int? expenseId = TryGetJsonProperty(payload, "expenseId", out var expenseElement)
+                && expenseElement.ValueKind == JsonValueKind.Number
+                && expenseElement.TryGetInt32(out int parsedExpenseId)
+                && parsedExpenseId > 0
+                    ? parsedExpenseId
+                    : null;
+            string? beneficiary = TryGetJsonProperty(payload, "beneficiary", out var beneficiaryElement)
+                && beneficiaryElement.ValueKind == JsonValueKind.String
+                    ? beneficiaryElement.GetString()
+                    : null;
+            string? concept = TryGetJsonProperty(payload, "concept", out var conceptElement)
+                && conceptElement.ValueKind == JsonValueKind.String
+                    ? conceptElement.GetString()
+                    : null;
+
+            // Lote 10 (S7): el contrato exige gasto exacto en anulaciones y ambos textos; sin ellos
+            // el hash no puede reproducirse y la solicitud se rechazaria en el servidor.
+            if (string.IsNullOrWhiteSpace(beneficiary) || string.IsNullOrWhiteSpace(concept))
+            {
+                return false;
+            }
+
+            if (isCancellation && !expenseId.HasValue)
+            {
+                return false;
+            }
+
             context = new PettyCashExpenseAuthorizationRequestContext
             {
                 SessionId = sessionId,
@@ -432,7 +462,11 @@ public class CashDrawerService : ICashDrawerService
                 AmountBsS = amountBsS,
                 AmountUsd = amountUsd,
                 Category = (PettyCashCategoryClient)categoryValue,
-                Terminal = System.Environment.MachineName
+                Terminal = System.Environment.MachineName,
+                IsCancellation = isCancellation,
+                ExpenseId = expenseId,
+                Beneficiary = beneficiary,
+                Concept = concept
             };
             return true;
         }

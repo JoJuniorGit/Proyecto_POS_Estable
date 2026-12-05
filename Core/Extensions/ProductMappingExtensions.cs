@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 
@@ -63,7 +64,7 @@ public static class ProductMappingExtensions
         return new Product
         {
             Name = request.Name,
-            SKU = request.SKU ?? string.Empty,
+            SKU = SkuNormalizer.Normalize(request.SKU),
             Description = request.Description ?? string.Empty,
             PriceUSD = request.PriceUSD > 0 ? request.PriceUSD : request.PriceRetailUSD,
             PriceRetailUSD = request.PriceRetailUSD > 0 ? request.PriceRetailUSD : request.PriceUSD,
@@ -97,7 +98,7 @@ public static class ProductMappingExtensions
         existing.Name = request.Name;
         if (!string.IsNullOrWhiteSpace(request.SKU))
         {
-            existing.SKU = request.SKU;
+            existing.SKU = SkuNormalizer.Normalize(request.SKU);
         }
         existing.Description = request.Description ?? string.Empty;
         existing.PriceRetailUSD = request.PriceRetailUSD > 0 ? request.PriceRetailUSD : request.PriceUSD;

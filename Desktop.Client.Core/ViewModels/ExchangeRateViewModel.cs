@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Helpers;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -14,8 +15,14 @@ namespace Desktop.Client.ViewModels;
 public partial class ExchangeRateViewModel : ObservableObject, IDisposable
 {
     private const int HistoryWindowSize = 365;
+    private const int HistoryPageSize = 25;
 
     private readonly Services.IExchangeRateService _exchangeRateService;
+    private List<ExchangeRateHistoryRowViewModel> _historyRowCache = new();
+    private int _historyPage = 1;
+    private int _historyTotalCount;
+    private int _historyTotalPages = 1;
+    private string _historyTargetPageInput = "1";
 
     private decimal _currentRate;
     public decimal CurrentRate
@@ -142,6 +149,24 @@ public partial class ExchangeRateViewModel : ObservableObject, IDisposable
     public ObservableCollection<Services.ExchangeRateHistoryDto> History { get; } = new();
     public ObservableCollection<ExchangeRateHistoryRowViewModel> HistoryRows { get; } = new();
     public Services.UserSession? UserSession { get; }
+
+    public int HistoryPage => _historyPage;
+    public int HistoryTotalCount => _historyTotalCount;
+    public int HistoryTotalPages => _historyTotalPages;
+    public int HistoryVisibleCount => HistoryRows.Count;
+    public IReadOnlyList<ExchangeRateHistoryPageNumber> HistoryPageNumbers { get; private set; } =
+        Array.Empty<ExchangeRateHistoryPageNumber>();
+
+    public string HistoryTargetPageInput
+    {
+        get => _historyTargetPageInput;
+        set => SetProperty(ref _historyTargetPageInput, value);
+    }
+
+    public bool CanGoHistoryFirst => _historyPage > 1 && _historyTotalPages > 1;
+    public bool CanGoHistoryPrevious => CanGoHistoryFirst;
+    public bool CanGoHistoryNext => _historyPage < _historyTotalPages && _historyTotalPages > 1;
+    public bool CanGoHistoryLast => CanGoHistoryNext;
 
     public ExchangeRateViewModel(Services.IExchangeRateService exchangeRateService, Services.UserSession? userSession = null)
     {
@@ -309,16 +334,21 @@ public partial class ExchangeRateViewModel : ObservableObject, IDisposable
             }
 
             var visible = history.Take(HistoryWindowSize).ToList();
+            var rows = new List<ExchangeRateHistoryRowViewModel>(visible.Count);
 
             History.Clear();
-            HistoryRows.Clear();
             for (var index = 0; index < visible.Count; index++)
             {
                 var item = visible[index];
                 History.Add(item);
                 var previous = index + 1 < visible.Count ? visible[index + 1] : null;
-                HistoryRows.Add(new ExchangeRateHistoryRowViewModel(item, index == 0, previous));
+                rows.Add(new ExchangeRateHistoryRowViewModel(item, index == 0, previous));
             }
+
+            _historyRowCache = rows;
+            _historyTotalCount = rows.Count;
+            _historyTotalPages = Math.Max(1, (int)Math.Ceiling(rows.Count / (double)HistoryPageSize));
+            ApplyHistoryPage(1);
         }
         finally
         {
@@ -328,10 +358,82 @@ public partial class ExchangeRateViewModel : ObservableObject, IDisposable
 
     private void ClearHistory()
     {
+        _historyRowCache.Clear();
+        _historyTotalCount = 0;
+        _historyTotalPages = 1;
+        _historyPage = 1;
         History.Clear();
-        HistoryRows.Clear();
+        ApplyHistoryPage(1);
         OnPropertyChanged(nameof(HasHistoryRecords));
         OnPropertyChanged(nameof(HasNoHistoryRecords));
+    }
+
+    private void ApplyHistoryPage(int page)
+    {
+        var totalPages = Math.Max(1, _historyTotalPages);
+        var safePage = _historyTotalCount <= 0
+            ? 1
+            : Math.Min(Math.Max(1, page), totalPages);
+        _historyPage = safePage;
+
+        HistoryRows.Clear();
+        if (_historyRowCache.Count > 0)
+        {
+            foreach (var row in _historyRowCache
+                         .Skip((safePage - 1) * HistoryPageSize)
+                         .Take(HistoryPageSize))
+            {
+                HistoryRows.Add(row);
+            }
+        }
+
+        var startPage = Math.Max(1, safePage - 2);
+        var endPage = Math.Min(totalPages, safePage + 2);
+        HistoryPageNumbers = _historyTotalCount <= 0
+            ? Array.Empty<ExchangeRateHistoryPageNumber>()
+            : Enumerable.Range(startPage, endPage - startPage + 1)
+                .Select(pageNumber => new ExchangeRateHistoryPageNumber(pageNumber, pageNumber == safePage))
+                .ToList();
+        HistoryTargetPageInput = safePage.ToString(CultureInfo.InvariantCulture);
+
+        OnPropertyChanged(nameof(HistoryPage));
+        OnPropertyChanged(nameof(HistoryVisibleCount));
+        OnPropertyChanged(nameof(HistoryTotalCount));
+        OnPropertyChanged(nameof(HistoryTotalPages));
+        OnPropertyChanged(nameof(HistoryPageNumbers));
+        OnPropertyChanged(nameof(CanGoHistoryFirst));
+        OnPropertyChanged(nameof(CanGoHistoryPrevious));
+        OnPropertyChanged(nameof(CanGoHistoryNext));
+        OnPropertyChanged(nameof(CanGoHistoryLast));
+        OnPropertyChanged(nameof(HasHistoryRecords));
+        OnPropertyChanged(nameof(HasNoHistoryRecords));
+    }
+
+    [RelayCommand]
+    private void HistoryFirstPage() => ApplyHistoryPage(1);
+
+    [RelayCommand]
+    private void HistoryPreviousPage() => ApplyHistoryPage(_historyPage - 1);
+
+    [RelayCommand]
+    private void HistoryNextPage() => ApplyHistoryPage(_historyPage + 1);
+
+    [RelayCommand]
+    private void HistoryLastPage() => ApplyHistoryPage(_historyTotalPages);
+
+    [RelayCommand]
+    private void HistoryGoToPage(int page) => ApplyHistoryPage(page);
+
+    [RelayCommand]
+    private void HistorySubmitGoToPage()
+    {
+        if (int.TryParse(HistoryTargetPageInput, NumberStyles.Integer, CultureInfo.InvariantCulture, out var page))
+        {
+            ApplyHistoryPage(page);
+            return;
+        }
+
+        HistoryTargetPageInput = _historyPage.ToString(CultureInfo.InvariantCulture);
     }
 
     private void OnCurrencyDisplayProfileChanged()
@@ -407,3 +509,6 @@ public sealed class ExchangeRateHistoryRowViewModel
     public string StatusBackground { get; }
     public string StatusForeground { get; }
 }
+
+/// <summary>Número de página del historial de tasas con su estado activo para el paginador.</summary>
+public sealed record ExchangeRateHistoryPageNumber(int PageNumber, bool IsActive);

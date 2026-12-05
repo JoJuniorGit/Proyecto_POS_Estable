@@ -216,7 +216,7 @@ public class SupplierInvoiceApplyIntegrationTests
         Assert.Null(savedLine.OcrNameConfidence);
         Assert.Null(savedLine.OcrQuantityConfidence);
         Assert.Null(savedLine.OcrUnitCostConfidence);
-        Assert.Equal(12.25m, savedProduct.CostPriceUSD);
+        Assert.Equal(7.0395m, savedProduct.CostPriceUSD);
         Assert.Equal(9.5m, savedProduct.StockQuantity);
         Assert.Equal(3.5m, movement.QuantityChange);
         Assert.Equal(SupplierInvoiceStatus.Applied, savedInvoice.Status);
@@ -347,7 +347,7 @@ public class SupplierInvoiceApplyIntegrationTests
         await using var verificationContext = database.CreateInventoryDbContext();
         var savedProduct = await verificationContext.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == productId);
         Assert.Equal("Concurrent catalog edit", savedProduct.Description);
-        Assert.Equal(11m, savedProduct.CostPriceUSD);
+        Assert.Equal(5.75m, savedProduct.CostPriceUSD);
         Assert.Equal(8m, savedProduct.StockQuantity);
         var movement = await verificationContext.StockMovements.AsNoTracking().SingleAsync(candidate => candidate.ProductId == productId);
         Assert.Equal("supplier-invoice-concurrency-user", movement.UserId);

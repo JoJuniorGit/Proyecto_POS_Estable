@@ -36,11 +36,23 @@ public class HoldSalePaymentRemediationTests
         return mock;
     }
 
-    private static SalesService CreateService(SalesDbContext context, IInventoryService? inventoryService = null, ICashDrawerService? cashDrawer = null)
+    private static SalesService CreateService(SalesDbContext context, IInventoryService? inventoryService = null, ICashDrawerService? cashDrawer = null, decimal officialRate = 50m)
     {
+        IInventoryService resolvedInventory;
+        if (inventoryService != null)
+        {
+            resolvedInventory = inventoryService;
+        }
+        else
+        {
+            var invMock = new Mock<IInventoryService>();
+            invMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(officialRate);
+            resolvedInventory = invMock.Object;
+        }
+
         return new SalesService(
             context,
-            inventoryService ?? new Mock<IInventoryService>().Object,
+            resolvedInventory,
             new Mock<IMediator>().Object,
             cashDrawer ?? CreateMockCashDrawer().Object,
             new Mock<ISystemSettingsService>().Object);
@@ -222,7 +234,7 @@ public class HoldSalePaymentRemediationTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = CreateService(context);
+        var service = CreateService(context, officialRate: 36.56m);
         var result = await service.AddPaymentToHoldSaleAsync(1, new AddPaymentRequestDto
         {
             PaymentMethodId = 1,
@@ -311,12 +323,16 @@ public class HoldSalePaymentRemediationTests
     {
         using var context = NewInMemoryDb(Guid.NewGuid().ToString());
         context.Customers.Add(new Customer { Id = 5, Name = "Maria Perez", CedulaOrRif = "V-11223344", IsDefault = false });
-        context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true, IsActive = true });
+        context.PaymentMethods.AddRange(
+            new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true, IsActive = true, Currency = "USD" },
+            new PaymentMethod { Id = 2, Name = "Efectivo Bs.S", IsCash = true, IsActive = true, Currency = "Bs.S" });
         var sale = new Sale { Id = 1, Status = SaleStatus.Pending, TotalUSD = 100m, TotalBsS = 5000m, AppliedRate = 50m, CustomerId = 5 };
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, cashDrawer: new CashDrawerService(context));
+        var cashDrawer = new CashDrawerService(context);
+        await cashDrawer.OpenSessionAsync(2500m, 50m);
+        var service = CreateService(context, cashDrawer: cashDrawer);
         var result = await service.HoldSaleAsync(1, new HoldSaleRequestDto
         {
             CustomerId = 5,
@@ -337,6 +353,7 @@ public class HoldSalePaymentRemediationTests
             .SingleAsync(t => t.SaleId == 1 && t.Type == CashTransactionType.Expense);
         Assert.Equal(50m, changeTx.AmountUsd);
         Assert.Equal(2500m, changeTx.AmountLocal);
+        Assert.Equal(2, changeTx.PaymentMethodId);
         Assert.True(changeTx.IsPhysicalCash);
         Assert.Equal(CashTransactionSource.SalePayment, changeTx.Source);
 

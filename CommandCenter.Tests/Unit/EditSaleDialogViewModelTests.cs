@@ -78,6 +78,8 @@ public class EditSaleDialogViewModelTests
         Assert.False(string.IsNullOrWhiteSpace(vm.NewTotalText));
         Assert.False(string.IsNullOrWhiteSpace(vm.TotalPaidText));
         Assert.False(string.IsNullOrWhiteSpace(vm.RemainingText));
+        Assert.Equal(250m, vm.OriginalTotalBsS);
+        Assert.Equal(5m, vm.OriginalTotalUsd);
         Assert.Equal(250m, vm.NewTotalBsS);
         Assert.False(vm.IsDirty);
         Assert.False(vm.SaveCommand.CanExecute(null));

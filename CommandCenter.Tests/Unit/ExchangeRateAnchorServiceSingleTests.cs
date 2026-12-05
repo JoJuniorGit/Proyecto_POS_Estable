@@ -99,8 +99,8 @@ public class ExchangeRateAnchorServiceSingleTests
 
         var result = await service.ResolveAsync(52m, ContextLabel, ReferenceId);
 
-        Assert.Equal(ExchangeRateAnchorOutcome.Accepted, result.Outcome);
-        Assert.Equal(52m, result.EffectiveRate);
+        Assert.Equal(ExchangeRateAnchorOutcome.Anchored, result.Outcome);
+        Assert.Equal(50m, result.EffectiveRate);
         Assert.Equal(50m, result.OfficialRate);
         inventory.Verify(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -129,8 +129,8 @@ public class ExchangeRateAnchorServiceSingleTests
 
         var result = await service.ResolveAsync(52m, ContextLabel, ReferenceId);
 
-        Assert.Equal(ExchangeRateAnchorOutcome.Accepted, result.Outcome);
-        Assert.Equal(52m, result.EffectiveRate);
+        Assert.Equal(ExchangeRateAnchorOutcome.Anchored, result.Outcome);
+        Assert.Equal(50m, result.EffectiveRate);
         inventory.Verify(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 

@@ -7,7 +7,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
+using Core.Logging;
+using Desktop.Client.Messages;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 
@@ -27,22 +32,54 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly ICustomerCreditClientService? _customerCreditService;
+    private readonly ISalesReturnClientService? _salesReturnService;
+    private readonly ClaimLeaseController _claimLease;
     private int _loadGeneration;
     private int? _reloadPage;
     private CancellationTokenSource? _orderDetailCts;
     private CreditReceivableClientItemDto? _orderDetailReceivable;
+    private int? _orderDetailSaleId;
 
     public CreditReceivablesViewModel(
         ISalesService salesService,
         IPaymentService paymentService,
         IDialogService dialogService,
-        UserSession? userSession = null)
+        UserSession? userSession = null,
+        ICustomerCreditClientService? customerCreditService = null,
+        ISalesReturnClientService? salesReturnService = null)
         : base(PaginationSupport.DefaultPageSize, "obligación", "obligaciones")
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _paymentService = paymentService ?? throw new ArgumentNullException(nameof(paymentService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _userSession = userSession;
+        _customerCreditService = customerCreditService;
+        _salesReturnService = salesReturnService;
+        _claimLease = new ClaimLeaseController(
+            acquireAsync: (customerId, ct) => _salesService.ClaimCustomerCreditAsync(customerId, "Management", false, ct),
+            heartbeatAsync: (customerId, token, ct) => _salesService.HeartbeatCustomerCreditAsync(customerId, token, ct),
+            releaseAsync: (customerId, token, force, ct) => _salesService.ReleaseCustomerCreditAsync(customerId, token, force, ct));
+        _claimLease.LeaseLost += OnClaimLeaseLost;
+
+        WeakReferenceMessenger.Default.Register<CreditReceivablesRefreshMessage>(this, async (r, _) =>
+        {
+            var vm = (CreditReceivablesViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
+
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.SalesReturnCompletedMessage>(this, async (r, _) =>
+        {
+            var vm = (CreditReceivablesViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
+
         ReceiptOpener = OpenPdfAsync;
         Receivables.CollectionChanged += (_, _) => NotifyDerivedPresentation();
         MonetaryProfilePresenter.Instance.PropertyChanged += OnMonetaryProfileChanged;
@@ -85,6 +122,11 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     [ObservableProperty] private CreditReceivableClientItemDto? _selectedReceivable;
     [ObservableProperty] private bool _isOrderDetailOpen;
     [ObservableProperty] private OrderDetailDrawerModel? _orderDetailModel;
+    [ObservableProperty] private bool _isOrderDetailReadOnlyByLock;
+    [ObservableProperty] private string? _orderDetailLockBannerText;
+    [ObservableProperty] private bool _canForceReleaseOrderDetail;
+
+    public bool CanForceRelease => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
 
     public bool CanGoPreviousOrderDetail
     {
@@ -259,10 +301,19 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
 
     private void ReconcileSelectionAfterLoad()
     {
-        if (SelectedReceivable is null) return;
-        if (!Receivables.Any(item => item.ReceivableId == SelectedReceivable.ReceivableId))
+        if (SelectedReceivable is not null && !Receivables.Any(item => item.ReceivableId == SelectedReceivable.ReceivableId))
         {
             SelectedReceivable = null;
+        }
+
+        if (IsOrderDetailOpen && _orderDetailReceivable is not null)
+        {
+            var refreshedDetail = Receivables.FirstOrDefault(item => item.ReceivableId == _orderDetailReceivable.ReceivableId);
+            if (refreshedDetail is not null)
+            {
+                _orderDetailReceivable = refreshedDetail;
+                UpdateOrderDetailLockState(refreshedDetail);
+            }
         }
     }
 
@@ -311,8 +362,18 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             return;
         }
 
+        if (row.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Cartera en gestión", row.LockTooltipText);
+            return;
+        }
+
+        bool acquired = false;
         try
         {
+            await _claimLease.AcquireAsync(row.CustomerId);
+            acquired = true;
+
             // El diálogo de abono necesita todas las obligaciones abiertas del cliente, no una página.
             var book = await _salesService.GetCreditReceivablesAsync(new CreditReceivablesFilterClientDto
             {
@@ -321,6 +382,14 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 PageSize = 200
             });
             var openReceivables = book.Items.Where(item => item.IsOpen).ToList();
+            var foreignLocked = openReceivables.FirstOrDefault(item => item.IsLockedByOther);
+            if (foreignLocked != null)
+            {
+                _dialogService.ShowWarning("Cartera en gestión", foreignLocked.LockTooltipText);
+                await EnsureLoadedAsync();
+                return;
+            }
+
             var methods = (await _paymentService.GetActiveMethodsAsync()).ToList();
 
             var dialogVm = new CreditPaymentDialogViewModel(
@@ -331,11 +400,23 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 openReceivables,
                 methods,
                 book.TodayRate,
-                row.CustomerCedulaOrRif);
+                row.CustomerCedulaOrRif,
+                _claimLease.ActiveClaimToken,
+                _customerCreditService);
 
             var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreditPaymentResultClientDto;
+            if (dialogVm.LostClaimConflict != null)
+            {
+                _claimLease.ClearAfterServerCompletion(row.CustomerId);
+                acquired = false;
+                await EnsureLoadedAsync();
+                return;
+            }
+
             if (result == null) return;
 
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
             await EnsureLoadedAsync();
 
             bool settled = !Receivables.Any(item => item.ReceivableId == row.ReceivableId);
@@ -352,9 +433,23 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 await PrintPaymentReceiptAsync(result.PaymentId);
             }
         }
+        catch (ClaimConflictException ex)
+        {
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
+            _dialogService.ShowError("Cartera bloqueada", ex.Message);
+            await EnsureLoadedAsync();
+        }
         catch (Exception ex)
         {
             _dialogService.ShowError("Abono CxC", $"No se pudo registrar el abono: {ex.Message}");
+        }
+        finally
+        {
+            if (acquired)
+            {
+                await _claimLease.ReleaseAsync();
+            }
         }
     }
 
@@ -431,6 +526,12 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             return;
         }
 
+        if (row.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Cartera en gestión", row.LockTooltipText);
+            return;
+        }
+
         if (!_dialogService.ShowConfirm(
                 "Anulación CxC",
                 $"¿Desea anular la venta a crédito {row.InvoiceDisplay} del cliente '{row.CustomerName}'? " +
@@ -439,15 +540,45 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             return;
         }
 
+        bool acquired = false;
         try
         {
-            await _salesService.CancelCreditSaleAsync(row.SaleId, "Anulación desde la cartera CxC");
+            await _claimLease.AcquireAsync(row.CustomerId);
+            acquired = true;
+            var claimToken = _claimLease.ActiveClaimToken;
+            if (claimToken.HasValue)
+            {
+                await _salesService.CancelCreditSaleAsync(
+                    row.SaleId,
+                    "Anulación desde la cartera CxC",
+                    claimToken);
+            }
+            else
+            {
+                await _salesService.CancelCreditSaleAsync(row.SaleId, "Anulación desde la cartera CxC");
+            }
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
             await EnsureLoadedAsync();
             SuccessMessage = $"Venta a crédito {row.InvoiceDisplay} anulada correctamente. El cupo fue restituido.";
+        }
+        catch (ClaimConflictException ex)
+        {
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
+            _dialogService.ShowError("Cartera bloqueada", ex.Message);
+            await EnsureLoadedAsync();
         }
         catch (Exception ex)
         {
             _dialogService.ShowError("Anulación CxC", $"No se pudo anular la venta a crédito: {ex.Message}");
+        }
+        finally
+        {
+            if (acquired)
+            {
+                await _claimLease.ReleaseAsync();
+            }
         }
     }
 
@@ -464,22 +595,61 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             return;
         }
 
+        if (row.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Cartera en gestión", row.LockTooltipText);
+            return;
+        }
+
+        bool acquired = false;
         try
         {
+            await _claimLease.AcquireAsync(row.CustomerId);
+            acquired = true;
+
             var sale = await _salesService.GetSaleAsync(row.SaleId);
-            var dialogVm = new CreditReturnDialogViewModel(_salesService, _dialogService, row, sale);
+            var dialogVm = new CreditReturnDialogViewModel(
+                _salesService,
+                _dialogService,
+                row,
+                sale,
+                _claimLease.ActiveClaimToken);
             var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreditReturnClientResultDto;
+            if (dialogVm.LostClaimConflict != null)
+            {
+                _claimLease.ClearAfterServerCompletion(row.CustomerId);
+                acquired = false;
+                await EnsureLoadedAsync();
+                return;
+            }
+
             if (result == null) return;
 
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
             await EnsureLoadedAsync();
 
             SuccessMessage = result.RefundedUSD > 0m
                 ? $"Devolución registrada. La caja reembolsó {CurrencyDisplay.FormatPrimary(result.RefundedUSD)} ({CurrencyDisplay.FormatSecondary(result.RefundedBsS)}). Saldo pendiente: {CurrencyDisplay.FormatPrimary(result.BalanceAfterUSD)}."
                 : $"Devolución registrada. Saldo pendiente actualizado: {CurrencyDisplay.FormatPrimary(result.BalanceAfterUSD)}.";
         }
+        catch (ClaimConflictException ex)
+        {
+            _claimLease.ClearAfterServerCompletion(row.CustomerId);
+            acquired = false;
+            _dialogService.ShowError("Cartera bloqueada", ex.Message);
+            await EnsureLoadedAsync();
+        }
         catch (Exception ex)
         {
             _dialogService.ShowError("Devolución CxC", $"No se pudo registrar la devolución: {ex.Message}");
+        }
+        finally
+        {
+            if (acquired)
+            {
+                await _claimLease.ReleaseAsync();
+            }
         }
     }
 
@@ -507,6 +677,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         {
             saleId = receivable.SaleId;
             _orderDetailReceivable = receivable;
+            _orderDetailSaleId = saleId;
+            UpdateOrderDetailLockState(receivable);
             placeholderSale = new SaleHistoryDto
             {
                 Id = receivable.SaleId,
@@ -524,6 +696,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         {
             saleId = paid.SaleId;
             _orderDetailReceivable = null;
+            _orderDetailSaleId = saleId;
+            UpdateOrderDetailLockState(null);
             placeholderSale = new SaleHistoryDto
             {
                 Id = paid.SaleId,
@@ -543,6 +717,8 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
 
         OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
         OnPropertyChanged(nameof(CanGoNextOrderDetail));
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
 
         _orderDetailCts?.Cancel();
         _orderDetailCts?.Dispose();
@@ -591,8 +767,132 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         IsOrderDetailOpen = false;
         OrderDetailModel = null;
         _orderDetailReceivable = null;
+        _orderDetailSaleId = null;
+        UpdateOrderDetailLockState(null);
         OnPropertyChanged(nameof(CanGoPreviousOrderDetail));
         OnPropertyChanged(nameof(CanGoNextOrderDetail));
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool CanReturnOrderDetail =>
+        _orderDetailSaleId.HasValue
+        && _salesReturnService != null
+        && !IsOrderDetailReadOnlyByLock
+        && _userSession?.IsDriver != true;
+
+    [RelayCommand(CanExecute = nameof(CanReturnOrderDetail))]
+    public async Task ReturnOrderDetailAsync()
+    {
+        if (!CanReturnOrderDetail || !_orderDetailSaleId.HasValue) return;
+        await ReturnSaleByIdAsync(_orderDetailSaleId.Value, _orderDetailReceivable?.CustomerId);
+    }
+
+    [RelayCommand]
+    public async Task ReturnReceivableSaleAsync(object? item)
+    {
+        if (item is CreditReceivableClientItemDto receivable)
+        {
+            if (receivable.IsLockedByOther)
+            {
+                _dialogService.ShowWarning("Cartera en gestión", receivable.LockTooltipText);
+                return;
+            }
+            await ReturnSaleByIdAsync(receivable.SaleId, receivable.CustomerId);
+        }
+        else if (item is PaidReceivableClientItemDto paid)
+        {
+            await ReturnSaleByIdAsync(paid.SaleId, null);
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenReturnReceiptAsync(int returnId)
+    {
+        await ReturnFlowHelper.OpenReturnTicketByIdAsync(returnId, _salesReturnService, _dialogService, ReceiptOpener);
+    }
+
+    private async Task ReturnSaleByIdAsync(int saleId, int? customerId)
+    {
+        if (_salesReturnService == null || _userSession?.IsDriver == true) return;
+        SalesReturnClaimClientContext? claimCtx = customerId.HasValue && _claimLease.ActiveResourceId == customerId.Value && _claimLease.ActiveClaimToken.HasValue
+            ? new SalesReturnClaimClientContext(_claimLease.ActiveClaimToken, SessionId: null, RequireActiveClaim: true)
+            : null;
+
+        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+            saleId,
+            _salesReturnService,
+            _dialogService,
+            _userSession,
+            claimCtx,
+            onCompletedAsync: async () =>
+            {
+                IsOrderDetailOpen = false;
+                await EnsureLoadedAsync();
+            },
+            receiptOpener: ReceiptOpener);
+    }
+
+    public Task ReleaseActiveClaimAsync() => _claimLease.ReleaseAsync();
+
+    [RelayCommand(CanExecute = nameof(CanForceRelease))]
+    public async Task ForceReleaseOrderDetailClaimAsync()
+    {
+        if (_orderDetailReceivable is null) return;
+        await ForceReleaseCreditClaimAsync(_orderDetailReceivable);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanForceRelease))]
+    public async Task ForceReleaseCreditClaimAsync(CreditReceivableClientItemDto? row)
+    {
+        if (row == null || !CanForceRelease) return;
+
+        if (!_dialogService.ShowConfirm(
+                "Forzar liberación",
+                $"¿Desea liberar el reclamo activo sobre la cartera CxC de '{row.CustomerName}'? El cajero actual perderá el control."))
+        {
+            return;
+        }
+
+        try
+        {
+            await _claimLease.ForceReleaseAsync(row.CustomerId);
+            await EnsureLoadedAsync();
+            SuccessMessage = $"Bloqueo de cartera CxC de {row.CustomerName} liberado.";
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("Error", $"No se pudo liberar el bloqueo: {ex.Message}");
+            await EnsureLoadedAsync();
+        }
+    }
+
+    private void UpdateOrderDetailLockState(CreditReceivableClientItemDto? receivable)
+    {
+        if (receivable?.IsLockedByOther == true)
+        {
+            IsOrderDetailReadOnlyByLock = true;
+            OrderDetailLockBannerText = receivable.LockTooltipText;
+            CanForceReleaseOrderDetail = CanForceRelease;
+        }
+        else
+        {
+            IsOrderDetailReadOnlyByLock = false;
+            OrderDetailLockBannerText = null;
+            CanForceReleaseOrderDetail = false;
+        }
+        ForceReleaseOrderDetailClaimCommand.NotifyCanExecuteChanged();
+        ForceReleaseCreditClaimCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReturnOrderDetail));
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnClaimLeaseLost(int customerId, ClaimConflictException ex)
+    {
+        ClientStateLogger.LogWarning($"[LOCK] Se perdió el reclamo sobre cartera del cliente #{customerId}: {ex.Message}", nameof(CreditReceivablesViewModel));
+        EnsureLoadedAsync().SafeFireAndForget("CreditReceivablesViewModel.OnClaimLeaseLost");
     }
 
     [RelayCommand]
@@ -625,6 +925,9 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     {
         _orderDetailCts?.Cancel();
         _orderDetailCts?.Dispose();
+        _claimLease.LeaseLost -= OnClaimLeaseLost;
+        _claimLease.Dispose();
+        WeakReferenceMessenger.Default.UnregisterAll(this);
         MonetaryProfilePresenter.Instance.PropertyChanged -= OnMonetaryProfileChanged;
     }
 }

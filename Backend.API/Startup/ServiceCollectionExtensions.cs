@@ -44,8 +44,9 @@ public static class ServiceCollectionExtensions
         var customPasswordBlacklist = builder.Configuration.GetSection("SecuritySettings:PasswordBlacklist").Get<string[]>();
         builder.Services.AddSingleton<Core.Interfaces.IPasswordPolicyService>(new Core.Services.PasswordPolicyService(customPasswordBlacklist));
         builder.Services.AddSingleton<INetworkDiscoveryService, NetworkDiscoveryService>();
-        builder.Services.AddScoped<IInventoryService, InventoryService>();
-        builder.Services.AddScoped<IProductManagementService>(sp => (InventoryService)sp.GetRequiredService<IInventoryService>());
+        builder.Services.AddScoped<InventoryService>();
+        builder.Services.AddScoped<IInventoryService>(sp => sp.GetRequiredService<InventoryService>());
+        builder.Services.AddScoped<IProductManagementService>(sp => sp.GetRequiredService<InventoryService>());
         // 8.179-T1 (S2): CRUD de categorías jerárquicas del catálogo.
         builder.Services.AddScoped<ICategoryService, CategoryService>();
         // 8.180-T1 (T1): sesiones de conteo físico ciego del Paso 6 — ciclo de vida, descuadre y
@@ -66,7 +67,7 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
-        builder.Services.AddScoped<IReservationService, Inventory.Module.Services.ReservationService>();
+        builder.Services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
         builder.Services.AddScoped<IMonetaryProfileService, MonetaryProfileService>();
@@ -98,6 +99,8 @@ public static class ServiceCollectionExtensions
         // checkout a crédito (cupo disponible, utilización, mora dinámica y bloqueos). Lo consume
         // el cierre de venta a crédito y el endpoint de perfil crediticio.
         builder.Services.AddScoped<Sales.Module.Interfaces.ICreditService, Sales.Module.Services.CreditService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ICustomerCreditService, Sales.Module.Services.CustomerCreditService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesReturnService, Sales.Module.Services.SalesReturnService>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IReceivablesExportService, Sales.Module.Services.ReceivablesExportService>();
         // 8.188-T2a (F2a, S1/S3/S5): caja chica bimonetaria — registro atomico con valoracion
         // dual server-side, liquidez fisica por moneda, autorizacion jerarquica y anulacion
@@ -117,6 +120,15 @@ public static class ServiceCollectionExtensions
         // configurar un perfil Single en una instalación nueva (idempotente, caché y SignalR).
         builder.Services.AddScoped<IMonetaryPaymentMethodSeeder, Sales.Module.Services.MonetaryPaymentMethodSeeder>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IHoldOrderNotifier, Backend.API.Services.SignalRHoldOrderNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesClaimNotifier, Backend.API.Services.SignalRSalesClaimNotifier>();
+        var managementClaimLeaseSeconds = builder.Configuration.GetValue<int?>("Claims:LeaseSeconds") ?? 90;
+        var managementClaimLeaseDuration = TimeSpan.FromSeconds(Math.Max(15, managementClaimLeaseSeconds));
+        builder.Services.AddScoped<Sales.Module.Interfaces.IManagementClaimService>(sp =>
+            new Sales.Module.Services.ManagementClaimService(
+                sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
+                sp.GetService<Sales.Module.Interfaces.ISalesClaimNotifier>(),
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<Sales.Module.Services.ManagementClaimService>>(),
+                managementClaimLeaseDuration));
         // 8.150-T4 (design D6): fuente unica de los tiempos de autorizaciones remotas. El mismo
         // TTL se inyecta en el token service, el coordinator y el servicio de estado, de modo que
         // la ventana de consumo no pueda divergir de la expiracion del token.
@@ -126,9 +138,13 @@ public static class ServiceCollectionExtensions
             new Sales.Module.Services.AuthorizationService(
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
                 authorizationRequestTimeout,
-                authorizationTokenTtl));
+                authorizationTokenTtl,
+                sp.GetService<Core.Interfaces.ISystemSettingsService>()));
         builder.Services.AddScoped<Backend.API.Services.IAuthorizationTokenService>(sp =>
-            new Backend.API.Services.AuthorizationTokenService(builder.Configuration, authorizationTokenTtl));
+            new Backend.API.Services.AuthorizationTokenService(
+                builder.Configuration,
+                authorizationTokenTtl,
+                sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>()));
         builder.Services.AddScoped<Sales.Module.Interfaces.IAuthorizationNotifier, Backend.API.Services.SignalRAuthorizationNotifier>();
         builder.Services.AddScoped<Backend.API.Services.IAuthorizationCoordinator>(sp =>
             new Backend.API.Services.AuthorizationCoordinator(
@@ -136,7 +152,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Backend.API.Services.IAuthorizationTokenService>(),
                 sp.GetRequiredService<Sales.Module.Interfaces.IAuthorizationNotifier>(),
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
-                authorizationTokenTtl));
+                authorizationTokenTtl,
+                sp.GetService<Core.Interfaces.IInventoryService>()));
         // 8.150-T6 (design D6): barrido periodico de expiraciones. El job solo notifica
         // (ExpireStaleAsync audita y hace push); intervalo Authorization:ExpirySweepSeconds,
         // default 5 s.
@@ -144,10 +161,12 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<Sales.Module.Interfaces.IDailyClosureService, Sales.Module.Services.DailyClosureService>();
         builder.Services.AddScoped<Core.Interfaces.ITodayExchangeRateProvider, Backend.API.Services.TodayExchangeRateProvider>();
         var idempotencyTtlHours = builder.Configuration.GetValue<double?>("Idempotency:TtlHours") ?? 24.0;
+        builder.Services.AddSingleton<Sales.Module.Services.IdempotencyMetrics>();
         builder.Services.AddScoped<Core.Interfaces.IIdempotencyService>(sp =>
             new Sales.Module.Services.IdempotencyService(
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
-                TimeSpan.FromHours(idempotencyTtlHours)));
+                TimeSpan.FromHours(idempotencyTtlHours),
+                sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
         builder.Services.AddHostedService<Backend.API.Jobs.ReservationExpiryJob>();
@@ -263,14 +282,10 @@ public static class ServiceCollectionExtensions
         builder.Services.AddHostedService<Backend.API.Jobs.BcvExchangeRateJob>();
         builder.Services.AddHostedService<Backend.API.Jobs.OutboxProcessorJob>();
 
-        builder.Services.AddSingleton<Backend.API.Services.ChannelReceiptPrintQueue>();
-        builder.Services.AddSingleton<Sales.Module.Receipts.IReceiptPrintQueue>(
-            sp => sp.GetRequiredService<Backend.API.Services.ChannelReceiptPrintQueue>());
         builder.Services.AddSingleton<Backend.API.Metrics.RequestMetricsRegistry>();
         builder.Services.AddSingleton<Backend.API.Services.IAuthorizationHubRateLimiter, Backend.API.Services.AuthorizationHubRateLimiter>();
         builder.Services.AddSingleton<Sales.Module.Receipts.IReceiptDocumentRenderer, Sales.Module.Receipts.SaleReceiptRenderer>();
         builder.Services.AddScoped<Sales.Module.Receipts.ISalesReceiptService, Sales.Module.Receipts.SalesReceiptService>();
-        builder.Services.AddHostedService<Backend.API.Jobs.ReceiptPrintBackgroundService>();
 
         builder.Services.AddRateLimiter(options =>
         {

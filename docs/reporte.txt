@@ -19868,3 +19868,214 @@ B5. Bundle web regenerado e incluido en Backend.API/wwwroot (index.html y
 
 C. COMMITS
 C1. feat(ui): topbar unica web, CxC enterprise y retiros en el detalle.
+
+-------------------------------------------------------------------------------
+ANEXO CV: RECLAMO EXCLUSIVO DE GESTION EN RETIROS PENDIENTES Y CXC (2026-11-30)
+-------------------------------------------------------------------------------
+Objetivo: extender el mecanismo de reclamo exclusivo (lease por terminal, sesion,
+usuario, TTL, heartbeat, liberacion automatica y liberacion forzada auditada)
+hacia Retiros Pendientes (custodia por SaleId) y Cuentas por Cobrar / CxC
+(granularidad por CustomerId para impedir colisiones FIFO vs factura).
+
+A. IMPLEMENTACION
+A1. Persistencia y Backend (.NET + PostgreSQL):
+    - Tabla unificada ManagementClaims (UNIQUE(ResourceType, ResourceId), xmin) y
+      ManagementClaimAudits (migracion AddManagementClaims).
+    - DTO unificado Core.DTOs.ResourceClaimDto, ResourceLockedException -> 409
+      Conflict (ResourceLockedProblemDetails en SalesController y
+      GlobalExceptionHandlerMiddleware), pg_advisory_xact_lock + FOR UPDATE en
+      DeliverPartialAsync, ConfirmPickupAsync, RegisterCreditPaymentAsync,
+      CancelCreditSaleAsync y RegisterCreditReturnAsync.
+    - Endpoints RBAC [Authorize(Roles="Admin,Manager,Cashier")] (Driver
+      bloqueado; force/takeover exclusivo Admin/Manager -> 403 si Cashier):
+      pending-pickups/{saleId}/claim|heartbeat|release y
+      customers/{customerId}/credit-claim|credit-heartbeat|credit-release.
+    - LogoutAsync libera reclamos activos por X-Claim-Session; SignalR
+      ExchangeRateHub emite PendingPickupsUpdated y CreditReceivablesUpdated.
+A2. Desktop WPF (Desktop.Client.Core + Desktop.Client):
+    - UserSession rotativo con ClaimSessionId + X-Claim-Session / X-Claim-Terminal
+      en UserSessionHeaderHandler y X-Claim-Token en SalesService.Claims.cs.
+    - ClaimLeaseController con heartbeat cada 25s, liberacion al cerrar detalle /
+      navegar <-> / salir de vista / Logout / Dispose, banners de solo lectura,
+      badges de fila y Forzar liberacion en PendingPickupsView y CreditReceivablesView.
+A3. Web POS (Web.Frontend):
+    - claimSession.js, resourceLock.js, useClaimLease.js, ResourceLockBadge y
+      ResourceLockBanner (modo claro/oscuro con tokens --ent-*) integrados en
+      PendingPickupsPage, PartialDeliveryModal, CreditReceivablesPage,
+      CreditPaymentModal, CreditReturnModal, OrderDetailModal y AuthContext.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion: dotnet build CommandCenter.slnx -c Release -> 0 errors, 0 warnings.
+B2. Carril PostgreSQL real (pwsh -NoProfile -File scripts/test-postgres-lane.ps1
+    -Cleanup): 53/53 superadas en 1m 43s (incluye ManagementClaimPostgresTests:
+    exclusividad custodia, carrera doble entrega concurrente, colision CxC FIFO
+    vs factura/anulacion/devolucion, heartbeat/release, expiracion TTL y takeover
+    auditado + regresiones de Pedidos Guardados en HoldOrderClaimTestsPostgres).
+B3. Suite .NET unitaria/SQLite: 4705/4705 superadas (incluye
+    ManagementClaimControllerTests y PickupAndCreditClaimViewModelTests).
+B4. Web Frontend: oxlint 0 warnings/0 errors (297 archivos), npm test 883/883
+    (206 suites) y npm run build exitoso hacia Backend.API/wwwroot.
+
+C. COMMITS
+C1. Pendiente de commit final tras cierre de ANEXO CV.
+
+-------------------------------------------------------------------------------
+ANEXO CVI: FASE 1 — ANTICIPOS Y SALDO A FAVOR (BOLSILLOS MULTIMONEDAS) (2026-12-01)
+-------------------------------------------------------------------------------
+Objetivo: implementar el motor contable y operativo de Anticipos y Saldo a
+Favor del Cliente en Backend (.NET + PostgreSQL), Desktop WPF y Web POS, con
+bolsillos estrictamente separados (VES/Bs.S vs USD), expiracion configurable,
+consumo FEFO/FIFO en POS y CxC (incluyendo pagos mixtos y pedidos guardados),
+anulacion inmutable, devolucion en efectivo exclusiva de Admin y aislamiento de
+rentabilidad y cierre diario.
+
+A. IMPLEMENTACION
+A1. Core y Migracion PostgreSQL:
+    - Core: SettingKeys.CustomerCredit.AdvanceExpirationDays, enum
+      AuthorizationActionType.CustomerAdvanceRefund (= 5), DTOs completos en
+      CustomerCreditDtos.cs y SaleDto/AddPaymentRequestDto extendidos.
+    - Sales.Module: entidades CustomerCreditLot (OriginType desacoplado para Fase 2
+      Devoluciones) y CustomerCreditMovement (kardex inmutable), configuracion
+      EF Core + indices FEFO/FIFO + CHECK constraints + xmin, CashTransactionSource
+      11..13 (CustomerAdvance, CustomerAdvanceVoid, CustomerAdvanceRefund),
+      SalePayment.PaymentMethodId nullable + CustomerCreditMovementId, y
+      ReceivablePayment.CustomerCreditMovementId + BatchId (migracion
+      20261201214456_AddCustomerCreditAdvancesPhase1).
+A2. Servicios, Concurrencia y Endpoints Backend:
+    - CustomerCreditService (.Advances, .Consumption, .Receipts): registro de
+      anticipos bloqueado a Cliente General y en caja abierta; vencimiento fijo
+      al emitir el lote; consumo FEFO/FIFO bajo pg_advisory_xact_lock + FOR UPDATE;
+      reversion atomica al anular venta o abono CxC; anulacion en turno original
+      o correccion en turno abierto sin mutar cierres historicos; retiro en
+      efectivo con validacion estricta de aprobador UserRole.Admin.
+    - Integracion en SalesService (.Checkout, .HoldOrders, .Payments,
+      .CreditPayments), DailyClosureService + ClosurePdfGenerator (lineas
+      informativas CustomerCreditSummary), ProfitabilityService (sin inflar margen),
+      CustomerAdvanceReceiptPdfGenerator (PDF 1.4 + ticket termico),
+      CustomerCreditController (/api/customer-credit/*) y SettingsController
+      (/api/settings/advance-expiration-days).
+A3. Desktop WPF (Desktop.Client.Core + Desktop.Client):
+    - ICustomerCreditClientService / CustomerCreditClientService,
+      AuthorizationHubService actionType=5, SettingsService / SettingsViewModel,
+      CheckoutViewModel.CustomerCredit (bolsillos USD/Bs.S + limpieza al cambiar
+      cliente), CreditPaymentDialogViewModel.CustomerCredit (pagos mixtos CxC),
+      RegisterCustomerAdvanceViewModel, CashRefundAdvanceViewModel,
+      CustomerAdvanceTicketViewModel y CreditReceivablesViewModel.Advances.
+    - Vistas XAML: 3ra pestana "Anticipos / Saldo" y drawer de billetera en
+      CreditReceivablesView, banner en CheckoutDialog, panel mixto en
+      CreditPaymentDialog, configuracion de vigencia en SettingsView y dialogos
+      RegisterCustomerAdvanceDialog / CashRefundAdvanceDialog / CustomerAdvanceTicketDialog.
+A4. Web POS (Web.Frontend):
+    - customerCreditApi.js, customerAdvanceAuthorization.js, authorizationHub.js
+      (actionType 5), cashTransactionSource.js (11..13), creditApi.js (pagos mixtos
+      y voidCreditPayment), CreditReceivablesPage + CreditReceivablesAdvancesSection,
+      RegisterAdvanceModal, AdvanceCashRefundModal, AdvanceTicketModal,
+      CheckoutModal (banner bolsillos), CreditPaymentModal (mixto) y SettingsPage.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion: dotnet build CommandCenter.slnx -c Release -> 0 errors, 0 warnings.
+B2. Suites enfocadas CustomerCredit + contratos:
+    - CustomerCreditUnitTests: 7/7 superadas.
+    - CustomerCreditPostgresTests: 9/9 superadas (PostgreSQL real + E2E concurrency).
+    - CustomerCreditWpfTests: 5/5 superadas.
+    - CrossLayerContractTests: 5/5 superadas.
+B3. Suite .NET completa contra PostgreSQL real (sin filtros):
+    - 4816/4817 superadas (0 omitidas); 1 fallo preexistente ajeno al cambio en
+      ManagementClaimPostgresTests.FullLifecycle_AcquireHeartbeatRelease_AllowsSecondTerminalToProceed
+      (fecha fija 2026-11-30 en linea 417 vs DateTime.UtcNow).
+B4. Cobertura de dominio (scripts/check-coverage.py, excluye *.Migrations.*):
+    - Core: 0.8474 (>= 0.7000) [OK].
+    - Sales.Module: 0.9085 (>= 0.8000) [OK].
+    - Inventory.Module: 0.9118 (>= 0.7200) [OK].
+B5. Web Frontend:
+    - npm run lint (oxlint): 0 warnings, 0 errors (306 archivos).
+    - npm test: 898/898 superadas (208 suites, 0 fallidas, 0 omitidas).
+    - npm run build: bundle regenerado en Backend.API/wwwroot.
+
+C. COMMITS
+C1. Pendiente de commit tras revision final del mantenedor.
+
+-------------------------------------------------------------------------------
+ANEXO CVII: FASE 2 — DEVOLUCIONES, CAMBIOS POR MERCANCIA Y NOTAS DE CREDITO (2026-12-02)
+-------------------------------------------------------------------------------
+Objetivo: implementar el modulo integral de Devoluciones de Ventas, Cambios por
+Mercancia y Notas de Credito en Backend (.NET 10 + PostgreSQL), Desktop WPF y
+Web POS bajo politica estricta de cero reembolso en efectivo (prelacion CxC ->
+Cambio por Mercancia -> Saldo a Favor en bolsillo local VES/Bs.S sobre el libro
+mayor de Fase 1).
+
+A. IMPLEMENTACION
+A1. Core y Migraciones PostgreSQL:
+    - Core: SettingKeys.SalesReturns.ReturnWindowDays, enum
+      AuthorizationActionType.SalesReturn (= 6), contratos en
+      SalesReturnDtos.cs (SalesReturnResolutionType, SalesReturnReasonCategory,
+      ReturnableSaleDto, Preview/Execute/Exchange/Summary/Ticket), y extensiones
+      en InventoryDtos/IInventoryService (ReturnStockMovementItemRequest) y
+      StockMovement.SalesReturnId.
+    - Inventory.Module: migracion 20261202031451_AddStockMovementSalesReturnIdPhase2
+      (columna e indice StockMovements.SalesReturnId) y soporte en InventoryService
+      para reingreso vendible (+N) y doble asiento de merma (+N Return -> -N
+      Damage, neto 0 en stock al costo historico UnitCostAtSale).
+    - Sales.Module: entidades SalesReturn y SalesReturnItem, migracion
+      20261202031458_AddSalesReturnsPhase2, SalesReturnId en SalePayment,
+      ReturnedFromCustodyQuantity en SaleItem, CreditLot en bolsillo local VES y
+      configuracion EF Core con xmin e indices unicos.
+A2. Servicios, Concurrencia, Documentos y Endpoints Backend:
+    - SalesReturnService (.Queries, .Execution, .Exchange, .Helpers, .Documents):
+      validacion historica inmutable por linea, control de plazo configurable
+      (ReturnWindowDays), prelacion automatica contra deuda abierta CxC, cambio
+      atomico por mercancia (diferencia positiva a caja o excedente al bolsillo
+      local VES), bloqueo a CLIENTE GENERAL para saldo a favor y excedentes,
+      integracion con reclamos exclusivos PendingPickup/CreditCustomer, y ajuste de
+      BuildPendingPickupQuery en SalesHistoryService preservando compatibilidad.
+    - ProfitabilityService y DailyClosureService: aislamiento de rentabilidad y
+      resumenes informativos de devoluciones sin egresos de caja; generador PDF
+      SalesReturnReceiptPdfGenerator.
+    - Backend.API: SalesReturnsController (/api/sales-returns/* con
+      Idempotency-Key, X-Authorization-Token y X-Claim-*), SettingsController
+      (/api/settings/return-window-days) y AuthorizationCoordinator
+      (SalesReturn = 6).
+A3. Desktop WPF (Desktop.Client.Core + Desktop.Client):
+    - ISalesReturnClientService / SalesReturnClientService, SettingsService /
+      SettingsViewModel.SalesReturns, AuthorizationHubService actionType=6,
+      PendingExchangeContext en PosViewModel.Exchange y CheckoutViewModel.Exchange,
+      RegisterReturnViewModel, ReturnReceiptViewModel y ReturnFlowHelper.
+    - Vistas XAML: RegisterReturnDialog, ReturnReceiptDialog, banner de cambio en
+      PosView/CheckoutDialog, tarjetas y badges de devolucion en
+      OrderDetailSlideOverControl, SalesHistoryView, PendingPickupsView,
+      CreditReceivablesView y configuracion de plazo en SettingsView.
+A4. Web POS (Web.Frontend):
+    - salesReturnApi.js (con resolveReturnTicket), salesReturnAuthorization.js,
+      ExchangeReturnContext.jsx, RegisterReturnModal.jsx, ReturnTicketModal.jsx y
+      salesReturns.css (tokens CSS Light/Dark).
+    - Integracion completa en App.jsx, PosPage.jsx (banner de cambio),
+      CheckoutModal.jsx (computeCheckoutExchangeState, credito aplicado,
+      diferencia/cambio y compuerta CLIENTE GENERAL), HistoryPage.jsx (badges y
+      buildHistoryDetailModel), PendingPickupsPage.jsx, CreditReceivablesPage.jsx
+      (reemplaza flujo heredado con cero reembolso en efectivo y reclamo CxC),
+      OrderDetailModal.jsx, SettingsPage.jsx y AuthorizationNotifications.jsx.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion: dotnet build CommandCenter.slnx -c Release
+    -p:TreatWarningsAsErrors=true -> 0 warnings, 0 errors.
+B2. Suites enfocadas SalesReturn:
+    - SalesReturnUnitTests: 3/3 superadas.
+    - SalesReturnPostgresTests: 6/6 superadas (PostgreSQL real + concurrencia + E2E).
+    - SalesReturnWpfTests: 3/3 superadas.
+    - CoverageConvergenceTests + SalesReturnUnitTests + SalesReturnWpfTests: 38/38 superadas.
+B3. Suite .NET completa contra PostgreSQL real aislado (puerto 55432, sin filtros):
+    - 4828/4829 superadas (0 omitidas, 4m 47s); 1 fallo preexistente ajeno al
+      cambio en ManagementClaimPostgresTests.FullLifecycle_AcquireHeartbeatRelease_AllowsSecondTerminalToProceed
+      (ya registrado en ANEXO CVI).
+B4. Cobertura de dominio (scripts/check-coverage.py, excluye *.Migrations.*):
+    - Core: 0.8521 (>= 0.7000) [OK].
+    - Sales.Module: 0.9079 (>= 0.8000) [OK].
+    - Inventory.Module: 0.9131 (>= 0.7200) [OK].
+B5. Web Frontend (Web.Frontend):
+    - npm run lint (oxlint): 0 warnings, 0 errors (312 archivos).
+    - npm test: 906/906 superadas (209 suites, 0 fallidas, 0 omitidas; incluye
+      salesReturnApi.test.js).
+    - npm run build (vite build): 2231 modulos transformados en Backend.API/wwwroot.
+
+C. COMMITS
+C1. Pendiente de commit tras revision final del mantenedor.

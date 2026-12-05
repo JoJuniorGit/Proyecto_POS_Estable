@@ -136,6 +136,9 @@ describe('authorizationHub payload builder', () => {
       pettyCashAmountBsS: 1825,
       pettyCashAmountUsd: 50,
       pettyCashCategory: 2,
+      pettyCashExpenseId: null,
+      pettyCashBeneficiary: 'Limpieza Total C.A.',
+      pettyCashConcept: 'Compra de jabon y cloro',
       terminal: 'Caja-Web-01',
     };
 

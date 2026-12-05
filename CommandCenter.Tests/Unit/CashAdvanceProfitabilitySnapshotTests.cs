@@ -39,6 +39,7 @@ public class CashAdvanceProfitabilitySnapshotTests
             .ReturnsAsync(cashCommission.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(50.0m);
         inventory
             .Setup(i => i.GetCashAdvanceProductAsync(It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });

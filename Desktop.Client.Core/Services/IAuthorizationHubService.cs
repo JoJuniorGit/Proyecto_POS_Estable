@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -87,6 +88,10 @@ public sealed record PettyCashExpenseAuthorizationRequestContext : IAuthorizatio
     public decimal AmountUsd { get; init; }
     public PettyCashCategoryClient Category { get; init; }
     public string? Terminal { get; init; }
+    public bool IsCancellation { get; init; }
+    public int? ExpenseId { get; init; }
+    public string? Beneficiary { get; init; }
+    public string? Concept { get; init; }
 
     // La acción no tiene venta; el contrato del hub acepta SaleId nulo y el servidor lo persiste
     // como NULL. La interfaz histórica exige un entero, por lo que se informa 0 sin enviarse.
@@ -94,6 +99,55 @@ public sealed record PettyCashExpenseAuthorizationRequestContext : IAuthorizatio
 
     public AuthorizationActionType ActionType => AuthorizationActionType.PettyCashExpense;
 }
+
+/// <summary>
+/// Fase 1 (Anticipos y Saldo a Favor): contexto del retiro/devolución en efectivo de un saldo a favor.
+/// Exige aprobación exclusiva de un Administrador.
+/// </summary>
+public sealed record CustomerAdvanceRefundAuthorizationRequestContext : IAuthorizationRequestContext
+{
+    public int CustomerId { get; init; }
+    public string? CustomerName { get; init; }
+    public string Currency { get; init; } = "VES";
+    public decimal Amount { get; init; }
+    public string? Terminal { get; init; }
+
+    public int SaleId => 0;
+
+    public AuthorizationActionType ActionType => AuthorizationActionType.CustomerAdvanceRefund;
+}
+
+/// <summary>
+/// Fase 2 (Devoluciones): contexto de autorización de devolución por Cajero aprobada por Admin/Supervisor.
+/// </summary>
+public sealed record SalesReturnAuthorizationRequestContext : IAuthorizationRequestContext
+{
+    public int SaleId { get; init; }
+    public int ResolutionType { get; init; }
+    public decimal TotalReturnedBsS { get; init; }
+    public int? CustomerId { get; init; }
+    public string? CustomerName { get; init; }
+    public string? ExchangePriceListType { get; init; }
+    public IReadOnlyList<SalesReturnLineClientContext>? ReturnLines { get; init; }
+    public IReadOnlyList<SalesReturnExchangeCustomPriceClientContext>? ExchangeCustomPrices { get; init; }
+    public string? Terminal { get; init; }
+
+    public AuthorizationActionType ActionType => AuthorizationActionType.SalesReturn;
+}
+
+/// <summary>Lote 10 (S1): linea devuelta del contexto WPF (buena, merma y custodia).</summary>
+public sealed record SalesReturnLineClientContext(
+    int OriginalOrderItemId,
+    decimal GoodConditionQty,
+    decimal DamagedMermaQty,
+    decimal CustodyReleasedQty);
+
+/// <summary>Lote 10 (S9): precio manual del carrito de cambio ligado al hash de SalesReturn.</summary>
+public sealed record SalesReturnExchangeCustomPriceClientContext(
+    int ProductId,
+    decimal Quantity,
+    decimal? CustomUnitPriceUsd,
+    decimal? CustomUnitPriceLocal);
 
 public sealed record AuthorizationRequestInfo(
     int RequestId,
@@ -271,6 +325,10 @@ public sealed class AuthorizationRequestedPayload : EventArgs
             return null;
         }
 
+        bool isCancellation = TryGetPropertyIgnoreCase(context, "isCancellation", out var cancelElement)
+            && cancelElement.ValueKind is JsonValueKind.True or JsonValueKind.False
+            && cancelElement.GetBoolean();
+
         return new PettyCashExpenseAuthorizationRequestContext
         {
             SessionId = sessionId,
@@ -278,7 +336,8 @@ public sealed class AuthorizationRequestedPayload : EventArgs
             AmountBsS = amountBsS,
             AmountUsd = amountUsd,
             Category = (PettyCashCategoryClient)categoryValue,
-            Terminal = Terminal
+            Terminal = Terminal,
+            IsCancellation = isCancellation
         };
     }
 

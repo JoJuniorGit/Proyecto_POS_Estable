@@ -60,6 +60,18 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
     /// <summary>Quick win 8.188 (Paso 13): etiqueta espanola del gasto de caja chica en supervision.</summary>
     public const string PettyCashExpenseActionLabel = "un gasto de caja chica";
 
+    /// <summary>Fase 1 (Anticipos): etiqueta de devolución en efectivo exclusiva de Administrador.</summary>
+    public const string CustomerAdvanceRefundActionLabel = "devolver efectivo de un anticipo";
+
+    /// <summary>Fase 2 (Devoluciones): etiqueta de devolución de venta autorizable por Supervisor.</summary>
+    public const string SalesReturnActionLabel = "procesar una devolución de venta";
+
+    /// <summary>Lote 10 (S9): etiqueta del sobregiro de crédito.</summary>
+    public const string CreditOverLimitActionLabel = "exceder el crédito disponible del cliente";
+
+    /// <summary>Lote 10 (S9): tope de la cola en memoria para sesiones prolongadas.</summary>
+    public const int MaxPendingRequests = 100;
+
     public const string CancelledNoticeMessage = "Solicitud cancelada por el cajero.";
 
     /// <summary>8.151 (W3, R7/design D4d): tope del set own-resolved, espejo de MAX_OWN_RESOLVED_IDS (W2).</summary>
@@ -244,7 +256,13 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
             ? ManualPriceOverrideActionLabel
             : string.Equals(actionType, "PettyCashExpense", StringComparison.OrdinalIgnoreCase)
                 ? PettyCashExpenseActionLabel
-                : actionType;
+                : string.Equals(actionType, "CustomerAdvanceRefund", StringComparison.OrdinalIgnoreCase)
+                    ? CustomerAdvanceRefundActionLabel
+                    : string.Equals(actionType, "SalesReturn", StringComparison.OrdinalIgnoreCase)
+                        ? SalesReturnActionLabel
+                        : string.Equals(actionType, "CreditOverLimit", StringComparison.OrdinalIgnoreCase)
+                            ? CreditOverLimitActionLabel
+                            : actionType;
     }
 
     /// <summary>8.150 (T10): detalle de presentacion del contexto (nunca se hashea, design D3).</summary>
@@ -272,6 +290,123 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
         if (TryGetDecimal(element, "customUnitPriceLocal", out var local))
         {
             parts.Add($"Precio Bs.S: {local.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        if (TryGetString(element, "customerName", out var custName) && !string.IsNullOrWhiteSpace(custName))
+        {
+            parts.Add($"Cliente: {custName}");
+        }
+
+        if (TryGetString(element, "currency", out var advCurr) && TryGetDecimal(element, "amount", out var advAmt))
+        {
+            string sym = string.Equals(advCurr, "USD", StringComparison.OrdinalIgnoreCase) ? "$" : "Bs.S";
+            parts.Add($"Retiro: {sym} {advAmt.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        // Lote 10 (S9): caja chica (sesion, categoria, beneficiario, concepto, anulacion y ambos
+        // montos). El contexto del backend usa `currency` numerico, por eso no cae en "Retiro".
+        if (TryGetInt(element, "sessionId", out var sessionId))
+        {
+            parts.Add($"Sesión #{sessionId}");
+            if (TryGetInt(element, "category", out var categoryValue)
+                && Enum.IsDefined(typeof(PettyCashCategoryClient), categoryValue))
+            {
+                parts.Add(PettyCashLabels.Category((PettyCashCategoryClient)categoryValue));
+            }
+            if (TryGetString(element, "beneficiary", out var beneficiary) && !string.IsNullOrWhiteSpace(beneficiary))
+            {
+                parts.Add($"Beneficiario: {beneficiary}");
+            }
+            if (TryGetString(element, "concept", out var concept) && !string.IsNullOrWhiteSpace(concept))
+            {
+                parts.Add($"Concepto: {concept}");
+            }
+            if (TryGetBool(element, "isCancellation", out var isCancellation) && isCancellation)
+            {
+                parts.Add("Anulación de gasto");
+            }
+
+            var pettyAmounts = new List<string>();
+            if (TryGetDecimal(element, "amountBsS", out var pettyBsS))
+            {
+                pettyAmounts.Add($"Bs.S {pettyBsS.ToString("0.00", CultureInfo.InvariantCulture)}");
+            }
+            if (TryGetDecimal(element, "amountUsd", out var pettyUsd))
+            {
+                pettyAmounts.Add($"$ {pettyUsd.ToString("0.00", CultureInfo.InvariantCulture)}");
+            }
+            if (pettyAmounts.Count > 0)
+            {
+                parts.Add(string.Join(" / ", pettyAmounts));
+            }
+        }
+
+        // Lote 10 (S9): sobregiro de credito con financiado y disponible.
+        if (TryGetDecimal(element, "financedUSD", out var financed))
+        {
+            parts.Add($"Financiado: $ {financed.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+        if (TryGetDecimal(element, "availableCreditUSD", out var available))
+        {
+            parts.Add($"Disponible: $ {available.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        // Lote 10 (S9): el backend canónico emite `totalReturnedBsS`; `returnTotalBsS` queda
+        // como fallback del contrato de solicitud usado por clientes previos.
+        bool hasReturnTotal = TryGetDecimal(element, "totalReturnedBsS", out var retBsS)
+            || TryGetDecimal(element, "returnTotalBsS", out retBsS);
+        if (hasReturnTotal)
+        {
+            string resolution = TryGetInt(element, "resolutionType", out var resolutionType)
+                ? resolutionType switch
+                {
+                    0 => "Saldo a Favor",
+                    1 => "Cambio por Mercancía",
+                    2 => "Reducción de deuda CxC",
+                    _ => string.Empty
+                }
+                : string.Empty;
+            parts.Add(string.IsNullOrEmpty(resolution)
+                ? $"Devolución: Bs.S {retBsS.ToString("0.00", CultureInfo.InvariantCulture)}"
+                : $"Devolución ({resolution}): Bs.S {retBsS.ToString("0.00", CultureInfo.InvariantCulture)}");
+
+            if (TryGetString(element, "exchangePriceListType", out var priceList) && !string.IsNullOrWhiteSpace(priceList))
+            {
+                parts.Add($"Lista: {(string.Equals(priceList, "Wholesale", StringComparison.OrdinalIgnoreCase) ? "Mayorista" : "Detal")}");
+            }
+
+            if (TryGetProperty(element, "returnLines", out var linesElement) && linesElement.ValueKind == JsonValueKind.Array)
+            {
+                var lineDescriptions = new List<string>();
+                foreach (var line in linesElement.EnumerateArray())
+                {
+                    if (!TryGetInt(line, "originalOrderItemId", out var lineId))
+                    {
+                        continue;
+                    }
+
+                    var quantities = new List<string>();
+                    if (TryGetDecimal(line, "goodConditionQty", out var good) && good != 0m) quantities.Add($"{good.ToString("0.###", CultureInfo.InvariantCulture)} buena(s)");
+                    if (TryGetDecimal(line, "damagedMermaQty", out var damaged) && damaged != 0m) quantities.Add($"{damaged.ToString("0.###", CultureInfo.InvariantCulture)} merma");
+                    if (TryGetDecimal(line, "custodyReleasedQty", out var custody) && custody != 0m) quantities.Add($"{custody.ToString("0.###", CultureInfo.InvariantCulture)} custodia");
+                    if (quantities.Count > 0)
+                    {
+                        lineDescriptions.Add($"Línea #{lineId}: {string.Join(", ", quantities)}");
+                    }
+                }
+
+                if (lineDescriptions.Count > 0)
+                {
+                    parts.Add(string.Join("; ", lineDescriptions));
+                }
+            }
+
+            if (TryGetProperty(element, "exchangeCustomPrices", out var customPricesElement)
+                && customPricesElement.ValueKind == JsonValueKind.Array
+                && customPricesElement.GetArrayLength() > 0)
+            {
+                parts.Add($"Precios manuales del cambio: {customPricesElement.GetArrayLength()}");
+            }
         }
 
         return string.Join(". ", parts);
@@ -336,6 +471,13 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
         }
 
         if (payload.RequestId <= 0 || PendingRequests.Any(item => item.RequestId == payload.RequestId))
+        {
+            return;
+        }
+
+        // Lote 10 (S9): tope de la cola en memoria; una rafaga de solicitudes no puede crecer sin
+        // limite durante una sesion larga (se descarta la nueva, preservando la que ya se muestra).
+        if (PendingRequests.Count >= MaxPendingRequests)
         {
             return;
         }
@@ -669,6 +811,27 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
 
         return property.ValueKind == JsonValueKind.String
             && decimal.TryParse(property.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool TryGetInt(JsonElement element, string name, out int value)
+    {
+        value = 0;
+        return TryGetProperty(element, name, out var property)
+            && property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt32(out value);
+    }
+
+    private static bool TryGetBool(JsonElement element, string name, out bool value)
+    {
+        value = false;
+        if (!TryGetProperty(element, name, out var property)
+            || property.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return false;
+        }
+
+        value = property.GetBoolean();
+        return true;
     }
 
     private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)

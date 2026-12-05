@@ -45,6 +45,49 @@ public static class Iso4217
         return SupportedCodes.Contains(normalizedCode);
     }
 
+    /// <summary>
+    /// Lote 9: normaliza y valida un código ISO 4217 soportado (compartido por servicios de tasa y conversión).
+    /// </summary>
+    public static string NormalizeAndValidate(string? code, string malformedMessage)
+    {
+        var normalized = Normalize(code);
+        if (normalized is null)
+        {
+            throw new ArgumentException(malformedMessage);
+        }
+
+        var isoCode = CurrencyCodeNormalizer.NormalizeToIso(normalized);
+        if (isoCode is not null)
+        {
+            return isoCode;
+        }
+
+        if (!IsWellFormedThreeLetters(normalized))
+        {
+            throw new ArgumentException(malformedMessage);
+        }
+
+        throw new ArgumentException($"El código '{normalized}' no es un código ISO 4217 reconocido.");
+    }
+
+    private static bool IsWellFormedThreeLetters(string normalizedCode)
+    {
+        if (normalizedCode.Length != 3)
+        {
+            return false;
+        }
+
+        foreach (var character in normalizedCode)
+        {
+            if (character is < 'A' or > 'Z')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static HashSet<string> BuildSupportedCodes()
     {
         var codes = new HashSet<string>(FallbackCodes, StringComparer.Ordinal);

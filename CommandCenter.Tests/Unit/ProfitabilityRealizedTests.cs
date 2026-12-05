@@ -182,8 +182,8 @@ public class ProfitabilityRealizedTests
                     unitCostUsd: 60m, unitCostLocal: 3000m)),
             CreateSale(2, InWindow, totalUsd: 0m, totalBsS: 0m, rate: 50m,
                 saleType: SaleType.CashAdvance, commissionUsd: 1.4m, commissionLocal: 70m),
-            // A sale collected before the window and cancelled inside it: its original fee must
-            // reverse in this period (S10), but its payment is not a current-period collection.
+            // A sale collected before the window and cancelled inside it: both its fee reversal and
+            // its cancelled collection revert in the cancellation window (S10).
             CreateSale(3, new DateTime(2026, 10, 30, 12, 0, 0, DateTimeKind.Utc),
                 totalUsd: 50m, totalBsS: 2500m, rate: 50m, cancelledAtUtc: InWindow.AddHours(3)));
 
@@ -202,8 +202,9 @@ public class ProfitabilityRealizedTests
         var realized = (await CreateService(context, MonetaryMode.Dual)
             .GetSummaryAsync(CreateWindowFilter())).Realized;
 
-        Assert.Equal(100m, realized.CollectedRevenue);
+        Assert.Equal(50m, realized.CollectedRevenue);
         Assert.Equal(100m, realized.KnownCostCollectedRevenue);
+        Assert.Equal(-50m, realized.UnknownCostCollectedRevenue);
         Assert.Equal(60m, realized.RealizedCogs);
         Assert.Equal(40m, realized.RealizedGrossProfit);
         Assert.Equal(1.4m, realized.ServiceCommissions);

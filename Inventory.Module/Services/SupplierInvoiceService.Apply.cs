@@ -18,10 +18,6 @@ public partial class SupplierInvoiceService
 {
     private const int MaxConcurrencyAttempts = 3;
 
-    // 8.182-T3 (S7): política pura y stateless de redondeo comercial (mismo servicio que el motor
-    // bulk; instancia static readonly, drop-in para inyección por DI fuera de esta superficie).
-    private static readonly IPricingRoundingPolicyService RoundingPolicy = new PricingRoundingPolicyService();
-
     public async Task<SupplierInvoiceDetailDto> ConfirmAsync(
         int invoiceId,
         ConfirmSupplierInvoiceRequestDto request,
@@ -167,6 +163,9 @@ public partial class SupplierInvoiceService
 
                     var confirmationsByLineId = request.Lines.ToDictionary(confirmation => confirmation.LineId);
                     var orderedLines = SupplierInvoiceApplyOrdering.OrderForApply(invoice.Lines);
+                    // Lote 7: la cotización Bs.S del catálogo se recalcula una vez por confirm
+                    // cuando el precio detal cambia (misma regla de techo que ProductCrud).
+                    var todayBsSRate = await GetCurrentBsSRateAsync(cancellationToken);
 
                     // 8.155 (REQ-AIO-01): precargas batch antes del loop.
                     var applicableLines = orderedLines
@@ -182,12 +181,28 @@ public partial class SupplierInvoiceService
                         .ToList();
 
                     var productsById = new Dictionary<int, Product>();
+                    var placeholderProductIds = new HashSet<int>();
                     if (applicableProductIds.Count > 0)
                     {
                         productsById = await _context.Products
                             .Include(product => product.ParentProduct)
                             .Where(product => !product.IsDeleted && applicableProductIds.Contains(product.Id))
                             .ToDictionaryAsync(product => product.Id, cancellationToken);
+
+                        if (productsById.Values.Any(product =>
+                            !product.IsActive
+                            || (product.ParentProduct is not null && !product.ParentProduct.IsActive)))
+                        {
+                            var placeholderIdsList = await _context.SupplierInvoiceLines
+                                .AsNoTracking()
+                                .Where(candidate => candidate.ResolvedProductId.HasValue
+                                    && applicableProductIds.Contains(candidate.ResolvedProductId.Value)
+                                    && candidate.MatchMethod == MatchMethod.None)
+                                .Select(candidate => candidate.ResolvedProductId!.Value)
+                                .Distinct()
+                                .ToListAsync(cancellationToken);
+                            placeholderProductIds = placeholderIdsList.ToHashSet();
+                        }
                     }
 
                     // 8.155 (REQ-AIO-02): alias existentes del proveedor para los códigos candidatos en
@@ -269,7 +284,19 @@ public partial class SupplierInvoiceService
 
                         // 8.184-T4 (S7): precedencia línea ?? factura — la regla persistida al
                         // resolver la línea contra el catálogo pisa la regla elegida en el confirm.
-                        ApplyApprovedLine(invoice.Id, line, product, confirmation, line.RoundingRule ?? request.RoundingRule);
+                        // Lote 7: una corrección del revisor puede volver el costo 0 después de
+                        // ValidateApprovedLine; se revalida antes de tocar stock/costos.
+                        EnsurePositiveUnitCost(line);
+                        ValidateInventoriableProduct(product, line);
+                        await ApplyApprovedLineAsync(
+                            invoice.Id,
+                            line,
+                            product,
+                            confirmation,
+                            line.RoundingRule ?? request.RoundingRule,
+                            todayBsSRate,
+                            placeholderProductIds,
+                            cancellationToken);
                         // 8.166: aprende/actualiza el factor caja→unidad por proveedor+producto.
                         UpdateRememberedFactor(factorsByProductId, invoice.SupplierId, productId, line.ConversionFactor);
                         if (!string.IsNullOrWhiteSpace(line.SupplierCode))
@@ -411,23 +438,35 @@ public partial class SupplierInvoiceService
             or RoundingRuleType.VesCashFriendlyStep5
             or RoundingRuleType.VesCashFriendlyStep10;
 
-    private void ApplyApprovedLine(
+    private async Task ApplyApprovedLineAsync(
         int invoiceId,
         SupplierInvoiceLine line,
         Product product,
         ConfirmLineDto confirmation,
-        RoundingRuleType roundingRule)
+        RoundingRuleType roundingRule,
+        decimal todayBsSRate,
+        HashSet<int> placeholderProductIds,
+        CancellationToken cancellationToken)
     {
         var retailMargin = confirmation.MarginRetailOverride ?? product.ProfitMarginRetail;
         var wholesaleMargin = confirmation.MarginWholesaleOverride
             ?? (product.HasWholesale ? product.ProfitMarginWholesale : retailMargin);
-        if (confirmation.MarginWholesaleOverride.HasValue && confirmation.MarginWholesaleOverride.Value != retailMargin)
-        {
-            product.HasWholesale = true;
-        }
+        var enableWholesale = product.HasWholesale
+            || (confirmation.MarginWholesaleOverride.HasValue
+                && confirmation.MarginWholesaleOverride.Value != retailMargin);
 
-        // 8.165: la cantidad efectiva que entra a stock respeta el factor caja→unidad de la línea.
+        // SRE-09 / Lote 7: una variante con stock compartido incrementa el stock del padre y su
+        // costo se expresa en unidades base del padre (costo del paquete / factor de la variante).
+        var sharedParent = product.ParentProduct is { IsDeleted: false, IsStockShared: true } parent
+            ? parent
+            : null;
         var appliedQuantity = line.Quantity * line.ConversionFactor;
+        var movementUnitCost = line.UnitCostUSD;
+        if (sharedParent is not null)
+        {
+            appliedQuantity = InventoryService.ApplyConversion(appliedQuantity, product.ConversionFactor, false);
+            movementUnitCost = DivideUnitCost(line.UnitCostUSD, product.ConversionFactor);
+        }
 
         if (!string.IsNullOrWhiteSpace(confirmation.Name)
             && !string.IsNullOrWhiteSpace(line.Name)
@@ -437,35 +476,81 @@ public partial class SupplierInvoiceService
             product.Name = line.Name;
         }
 
-        product.Cost = line.UnitCostUSD;
-        product.CostPriceUSD = line.UnitCostUSD;
+        var sharesParentPricing = sharedParent is not null && !sharedParent.HasIndependentPricing;
+
+        if (sharedParent is null)
+        {
+            ApplyWeightedAverageCost(product, movementUnitCost, appliedQuantity);
+        }
+        else if (!sharedParent.HasIndependentPricing)
+        {
+            // Con precios compartidos el padre centraliza WAC, precios y costo base de las variantes.
+            ApplyWeightedAverageCost(sharedParent, movementUnitCost, appliedQuantity);
+        }
+        else
+        {
+            // Con precios independientes la variante conserva su costo por paquete y el padre el WAC base.
+            var roundedPackCost = Math.Round(line.UnitCostUSD, 4, MidpointRounding.AwayFromZero);
+            product.Cost = roundedPackCost;
+            product.CostPriceUSD = roundedPackCost;
+            product.UpdatedAt = DateTime.UtcNow;
+            ApplyWeightedAverageCost(sharedParent, movementUnitCost, appliedQuantity);
+        }
 
         // 8.182-T3 (S7): precios finales de la línea (redondeo del confirm + salvaguarda Detal/Mayor).
         // 8.183 (R3): los márgenes persistidos son SIEMPRE los del revisor/operados (verbatim); el
         // redondeo solo mueve precios. Con ExactMath = flujo vigente byte a byte.
+        // Lote 7: con precios compartidos el dueño del pricing es el padre; la variante solo espeja.
+        var pricingTarget = sharesParentPricing ? sharedParent! : product;
+        var pricingCost = sharesParentPricing ? movementUnitCost : line.UnitCostUSD;
         var pricing = ResolveApprovedLinePricing(
-            line.UnitCostUSD,
+            pricingCost,
             retailMargin,
             wholesaleMargin,
-            product.HasWholesale,
+            enableWholesale,
             roundingRule);
-        product.ProfitMarginRetail = pricing.RetailMargin;
-        product.ProfitMarginWholesale = pricing.WholesaleMargin;
+        pricingTarget.ProfitMarginRetail = pricing.RetailMargin;
+        pricingTarget.ProfitMarginWholesale = pricing.WholesaleMargin;
         // Legacy: ProfitPercentage espeja el margen retail del revisor (nunca el efectivo del redondeo).
-        product.ProfitPercentage = pricing.RetailMargin;
-        product.PriceRetailUSD = pricing.RetailPrice;
-        product.PriceUSD = product.PriceRetailUSD;
-        product.PriceWholesaleUSD = pricing.WholesalePrice;
-        product.UpdatedAt = DateTime.UtcNow;
-        line.SuggestedRetailPriceUSD = product.PriceRetailUSD;
-        line.SuggestedWholesalePriceUSD = product.PriceWholesaleUSD;
+        pricingTarget.ProfitPercentage = pricing.RetailMargin;
+        pricingTarget.PriceRetailUSD = pricing.RetailPrice;
+        pricingTarget.PriceUSD = pricing.RetailPrice;
+        pricingTarget.PriceWholesaleUSD = pricing.WholesalePrice;
+        pricingTarget.HasWholesale = enableWholesale;
+        var isInvoicePlaceholder = line.MatchMethod == MatchMethod.None
+            || placeholderProductIds.Contains(pricingTarget.Id);
+        if (isInvoicePlaceholder
+            && !pricingTarget.IsActive
+            && !pricingTarget.IsDeleted
+            && pricingTarget.PriceRetailUSD > 0m
+            && line.OldCostPriceUSD == 0m
+            && line.OldStockQuantity == 0m)
+        {
+            pricingTarget.IsActive = true;
+        }
+        // Lote 7: el precio etiquetado en Bs.S se deriva del nuevo detal con la tasa vigente
+        // (misma regla de techo del catálogo); sin tasa se conserva el valor previo.
+        if (todayBsSRate > 0m)
+        {
+            pricingTarget.PriceBsS = PricingCalculator.ToBsSCeiling(pricing.RetailPrice, todayBsSRate);
+        }
+        pricingTarget.UpdatedAt = DateTime.UtcNow;
+        line.SuggestedRetailPriceUSD = pricingTarget.PriceRetailUSD;
+        line.SuggestedWholesalePriceUSD = pricingTarget.PriceWholesaleUSD;
+
+        var shouldPropagateToVariants = sharesParentPricing
+            || (sharedParent is null
+                && product.IsGroupHeader
+                && product.IsStockShared
+                && !product.HasIndependentPricing);
+        if (shouldPropagateToVariants)
+        {
+            await PropagateSharedPricesToVariantsAsync(sharedParent ?? product, cancellationToken);
+        }
 
         if (appliedQuantity > 0m)
         {
-            // SRE-09: Redirect stock increment to shared parent product when applicable.
-            var stockTarget = product.ParentProduct is { IsDeleted: false, IsStockShared: true } parent
-                ? parent
-                : product;
+            var stockTarget = sharedParent ?? product;
             stockTarget.StockQuantity += appliedQuantity;
             stockTarget.UpdatedAt = DateTime.UtcNow;
 
@@ -484,9 +569,87 @@ public partial class SupplierInvoiceService
                 OriginType = StockMovementOriginType.Import,
                 ReasonCode = StockMovementReason.PurchaseEntry,
                 SupplierInvoiceId = invoiceId,
-                UnitCostUSD = line.UnitCostUSD
+                UnitCostUSD = movementUnitCost
             };
             _context.StockMovements.Add(movement);
+        }
+    }
+
+    /// <summary>
+    /// Lote 7: WAC de 4 decimales. Si no hay stock/costo previo válido, el costo entrante manda.
+    /// </summary>
+    private static void ApplyWeightedAverageCost(Product target, decimal incomingUnitCost, decimal appliedQuantity)
+    {
+        var oldStock = target.StockQuantity;
+        var oldCost = target.CostPriceUSD;
+        var newCost = oldStock > 0m && appliedQuantity > 0m && oldCost > 0m
+            ? Math.Round(
+                ((oldStock * oldCost) + (appliedQuantity * incomingUnitCost)) / (oldStock + appliedQuantity),
+                4,
+                MidpointRounding.AwayFromZero)
+            : Math.Round(incomingUnitCost, 4, MidpointRounding.AwayFromZero);
+
+        target.CostPriceUSD = newCost;
+        target.Cost = newCost;
+        target.UpdatedAt = DateTime.UtcNow;
+    }
+
+    private static decimal DivideUnitCost(decimal unitCost, decimal conversionFactor) =>
+        conversionFactor <= 0m || conversionFactor == 1m
+            ? unitCost
+            : Math.Round(unitCost / conversionFactor, 4, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// Lote 7: con precios compartidos el padre es la autoridad; las variantes espejan precios
+    /// y costo base por unidad del padre (coherente con InventoryService.Returns).
+    /// </summary>
+    private async Task PropagateSharedPricesToVariantsAsync(Product parent, CancellationToken cancellationToken)
+    {
+        var variants = await _context.Products
+            .Where(candidate => candidate.ParentProductId == parent.Id && !candidate.IsDeleted)
+            .ToListAsync(cancellationToken);
+
+        foreach (var variant in variants)
+        {
+            variant.CostPriceUSD = parent.CostPriceUSD;
+            variant.Cost = parent.Cost;
+            variant.PriceRetailUSD = parent.PriceRetailUSD;
+            variant.PriceWholesaleUSD = parent.PriceWholesaleUSD;
+            variant.ProfitMarginRetail = parent.ProfitMarginRetail;
+            variant.ProfitMarginWholesale = parent.ProfitMarginWholesale;
+            variant.HasWholesale = parent.HasWholesale;
+            variant.MinWholesaleQuantity = parent.MinWholesaleQuantity;
+            variant.PriceUSD = parent.PriceRetailUSD;
+            variant.PriceBsS = parent.PriceBsS;
+            variant.ProfitPercentage = parent.ProfitMarginRetail;
+            variant.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    private static void EnsurePositiveUnitCost(SupplierInvoiceLine line)
+    {
+        if (line.UnitCostUSD <= 0m)
+        {
+            throw new ArgumentException(
+                "Approved supplier invoice unit cost must be greater than zero.",
+                nameof(line));
+        }
+    }
+
+    private static void ValidateInventoriableProduct(Product product, SupplierInvoiceLine line)
+    {
+        if (product.IsCashAdvance)
+        {
+            throw new ArgumentException(
+                $"Supplier invoice line {line.Id} is linked to a cash advance product, which cannot receive inventory.",
+                nameof(line));
+        }
+
+        if (product.IsGroupHeader && (!product.IsStockShared || product.HasIndependentPricing))
+        {
+            throw new ArgumentException(
+                $"Supplier invoice line {line.Id} is linked to a non-inventoriable group header product.",
+                nameof(line));
         }
     }
 
@@ -517,8 +680,8 @@ public partial class SupplierInvoiceService
             return (retailMath, wholesaleMath, retailMargin, wholesaleMargin);
         }
 
-        var retailRounding = RoundingPolicy.Round(retailMath, roundingRule, unitCostUsd, null, false);
-        var wholesaleRounding = RoundingPolicy.Round(wholesaleMath, roundingRule, unitCostUsd, null, false);
+        var retailRounding = PricingRoundingPolicy.Round(retailMath, roundingRule, unitCostUsd, null, false);
+        var wholesaleRounding = PricingRoundingPolicy.Round(wholesaleMath, roundingRule, unitCostUsd, null, false);
         var retailMoved = retailRounding.RoundedValue != retailMath;
         var wholesaleMoved = wholesaleRounding.RoundedValue != wholesaleMath;
 
@@ -560,7 +723,7 @@ public partial class SupplierInvoiceService
             return (wholesalePrice, true, false);
         }
 
-        var lowered = RoundingPolicy.FindLowerStep(wholesalePrice, roundingRule);
+        var lowered = PricingRoundingPolicy.FindLowerStep(wholesalePrice, roundingRule);
         return lowered is > 0m && (unitCostUsd <= 0m || lowered.Value > unitCostUsd)
             ? (lowered.Value, true, true)
             : (wholesalePrice, false, false);
@@ -756,6 +919,24 @@ public partial class SupplierInvoiceService
         }
     }
 
+    /// <summary>
+    /// Lote 7: tasa Bs.S vigente para recalcular el precio etiquetado del catálogo. Sin tasa
+    /// registrada devuelve 0 y el confirm conserva el PriceBsS previo. No invoca _rateProvider
+    /// para no alterar la semántica de validación BCV en facturas USD o pruebas con mocks estrictos.
+    /// </summary>
+    private async Task<decimal> GetCurrentBsSRateAsync(CancellationToken cancellationToken)
+    {
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        var rate = await _context.ExchangeRateHistory
+            .AsNoTracking()
+            .Where(record => record.Date <= today && record.Rate > 0m)
+            .OrderByDescending(record => record.Date)
+            .Select(record => record.Rate)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return rate > 0m ? PricingCalculator.RoundExchangeRateCeiling(rate) : 0m;
+    }
+
     private static string GetSecondaryRateRequiredMessage(string presentationCurrency) =>
         $"An applied exchange rate greater than zero is required for supplier invoices in {presentationCurrency}.";
 
@@ -804,11 +985,9 @@ public partial class SupplierInvoiceService
 
     private static void ValidateApprovedLine(SupplierInvoiceLine line, ConfirmLineDto confirmation)
     {
-        if (line.UnitCostUSD < 0m)
-        {
-            throw new ArgumentException("Approved supplier invoice unit cost cannot be negative.", nameof(line));
-        }
-
+        // Lote 7: un costo 0 no puede borrar el costo/precios del producto (línea promocional o
+        // error de carga). El mensaje cubre también las correcciones revalidadas tras el apply.
+        EnsurePositiveUnitCost(line);
         if (line.UnitCostUSD > MaxInvoiceNumericValue)
         {
             throw new ArgumentException("Approved supplier invoice unit cost exceeds the maximum supported value.", nameof(line));

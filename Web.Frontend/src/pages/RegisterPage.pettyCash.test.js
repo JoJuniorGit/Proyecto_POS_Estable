@@ -83,6 +83,8 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(source, /CashDrawerCloseModal/);
     assert.match(source, /canUsePettyCash/);
     assert.match(source, /canCloseCashDrawerSession/);
+    assert.match(source, /canViewTheoreticalBalance\s*=\s*role === 'Admin' \|\| role === 'Manager'/);
+    assert.match(source, /if\s*\(!balances && sessionData\?\.id && canViewTheoreticalBalance\)/);
     assert.match(source, /register-subnav/);
     assert.match(source, /dedicated/);
   });

@@ -79,6 +79,22 @@ public partial class CheckoutViewModel
     {
         if (item == null) return;
 
+        if (item.IsCustomerCredit)
+        {
+            if (string.Equals(item.CustomerCreditCurrency, "USD", StringComparison.OrdinalIgnoreCase))
+            {
+                CreditUsdInputText = item.AmountUsd.ToString("N2", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                CreditLocalInputText = item.AmountBsS.ToString("N2", CultureInfo.InvariantCulture);
+            }
+
+            Payments.Remove(item);
+            RecalculateBalances();
+            return;
+        }
+
         SelectedMethod = AvailableMethods.FirstOrDefault(m => m.Id == item.Dto.PaymentMethodId);
         AmountBsSText = item.AmountBsS.ToString("N2", CultureInfo.InvariantCulture);
         CurrentReference = item.Dto.ReferenceNumber ?? string.Empty;
@@ -141,6 +157,8 @@ public class CheckoutPaymentItem
     public string MethodName { get; }
     public decimal AmountBsS { get; }
     public bool IsCash { get; }
+    public string? CustomerCreditCurrency => Dto.CustomerCreditCurrency;
+    public bool IsCustomerCredit => !string.IsNullOrWhiteSpace(Dto.CustomerCreditCurrency);
     public decimal AmountUsd => Dto.Amount;
     public string ReferenceDisplay => string.IsNullOrWhiteSpace(Dto.ReferenceNumber) ? "—" : Dto.ReferenceNumber!;
 

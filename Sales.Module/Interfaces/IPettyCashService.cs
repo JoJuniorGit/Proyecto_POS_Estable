@@ -50,7 +50,8 @@ public interface IPettyCashService
         int? actingUserId = null,
         UserRole? actingRole = null,
         int? authorizedByUserId = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int? authorizationRequestId = null);
 
     /// <summary>Gastos del turno (activos y anulados) en orden de registro, con su movimiento vinculado.</summary>
     Task<IReadOnlyList<PettyCashExpenseResultDto>> GetSessionExpensesAsync(

@@ -563,16 +563,33 @@ public class CashDrawerService : ICashDrawerService
                     }
                 }
 
+                string currencyCode = await ResolveTransactionCurrencyCodeAsync(type, source, paymentMethodId, cancellationToken, resolvedCurrencyCode);
+
                 if (type == CashTransactionType.Expense && isPhysicalCash && source != CashTransactionSource.Closing)
                 {
-                    var currentBalance = await GetCurrentBalanceLocalAsync(sessionId, cancellationToken);
-                    if (currentBalance < amountLocal)
+                    string localDrawerCurrency = await ResolveLocalDrawerCurrencyAsync(cancellationToken);
+                    string? normalizedTxCurrency = Core.Common.CurrencyCodeNormalizer.NormalizeToIso(currencyCode) ?? currencyCode;
+                    string? normalizedLocalDrawer = Core.Common.CurrencyCodeNormalizer.NormalizeToIso(localDrawerCurrency) ?? localDrawerCurrency;
+                    bool isUsdDrawerBucket = string.Equals(normalizedTxCurrency, "USD", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(normalizedLocalDrawer, "USD", StringComparison.OrdinalIgnoreCase);
+
+                    if (isUsdDrawerBucket)
                     {
-                        throw new InvalidOperationException("Saldo de efectivo en caja insuficiente para realizar el egreso.");
+                        decimal currentBalanceUsd = await GetPhysicalBalanceAsync(sessionId, PettyCashCurrency.Usd, cancellationToken);
+                        if (currentBalanceUsd < amountUsd)
+                        {
+                            throw new InvalidOperationException("Saldo de efectivo en caja insuficiente para realizar el egreso.");
+                        }
+                    }
+                    else
+                    {
+                        decimal currentBalanceLocal = await GetPhysicalBalanceAsync(sessionId, PettyCashCurrency.BsS, cancellationToken);
+                        if (currentBalanceLocal < amountLocal)
+                        {
+                            throw new InvalidOperationException("Saldo de efectivo en caja insuficiente para realizar el egreso.");
+                        }
                     }
                 }
-
-                string currencyCode = await ResolveTransactionCurrencyCodeAsync(type, source, paymentMethodId, cancellationToken, resolvedCurrencyCode);
 
                 var transaction = new CashTransaction
                 {

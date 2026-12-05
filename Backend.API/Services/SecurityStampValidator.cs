@@ -80,10 +80,13 @@ public class SecurityStampValidator : ISecurityStampValidator
         var user = await _db.Users
             .AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.SecurityStamp, u.IsActive, u.LockoutEndUtc })
+            .Select(u => new { u.SecurityStamp, u.IsActive })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (user == null || !user.IsActive || (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow))
+        // Lote 10 (S5): el lockout de PIN/login NO revoca sesiones ya autenticadas. Un cajero que
+        // falla 5 veces el PIN local no debe expulsar al supervisor de su JWT/SignalR vigente; la
+        // revocacion sigue ocurriendo por SecurityStamp (cambio de credenciales/baja).
+        if (user == null || !user.IsActive)
         {
             _cache.Remove(cacheKey);
             return false;

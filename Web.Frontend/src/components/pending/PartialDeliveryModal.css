@@ -229,6 +229,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .ppd-guide {
@@ -289,6 +290,7 @@
 
 /* ── Product table ────────────────────────────────────────── */
 .ppd-table {
+  flex-shrink: 0;
   border: 1px solid var(--ppd-border);
   border-radius: 12px;
   overflow: hidden;
@@ -320,7 +322,8 @@
 }
 
 .ppd-table-body {
-  max-height: 280px;
+  /* Five 58px rows need 290px: keep the fifth product fully visible and editable. */
+  max-height: 340px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -505,6 +508,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .ppd-notes-head {
@@ -728,6 +732,11 @@
 
   .ppd-table-head {
     display: none;
+  }
+
+  .ppd-table-body {
+    max-height: none;
+    overflow: visible;
   }
 
   .ppd-row {

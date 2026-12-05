@@ -540,7 +540,7 @@ public class SupplierInvoiceCreationTests
         var updatedA = await context.Products.AsNoTracking().SingleAsync(p => p.Id == productA.Id);
         var updatedB = await context.Products.AsNoTracking().SingleAsync(p => p.Id == productB.Id);
 
-        Assert.Equal(3.00m, updatedA.CostPriceUSD);
+        Assert.Equal(2.3333m, updatedA.CostPriceUSD);
         Assert.Equal(15m, updatedA.StockQuantity);
 
         Assert.Equal(3.00m, updatedB.CostPriceUSD);
