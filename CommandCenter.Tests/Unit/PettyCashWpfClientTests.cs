@@ -141,7 +141,10 @@ public class PettyCashWpfClientTests
                 "currency": 1,
                 "amountBss": 1275.00,
                 "amountUsd": 25.5000,
-                "category": 2
+                "category": 2,
+                "expenseId": null,
+                "beneficiary": "Ferretería Central",
+                "concept": "Reparación de vitrina"
               }
             }
             """));
@@ -155,6 +158,9 @@ public class PettyCashWpfClientTests
         Assert.Equal(1275.00m, ex.Context.AmountBsS);
         Assert.Equal(25.5000m, ex.Context.AmountUsd);
         Assert.Equal(PettyCashCategoryClient.MantenimientoReparaciones, ex.Context.Category);
+        Assert.Null(ex.Context.ExpenseId);
+        Assert.Equal("Ferretería Central", ex.Context.Beneficiary);
+        Assert.Equal("Reparación de vitrina", ex.Context.Concept);
         Assert.Contains("autorización", ex.Message);
     }
 
@@ -259,6 +265,9 @@ public class PettyCashWpfClientTests
             AmountBsS = 1275.00m,
             AmountUsd = 25.5000m,
             Category = PettyCashCategoryClient.MantenimientoReparaciones,
+            ExpenseId = null,
+            Beneficiary = "Ferretería Central",
+            Concept = "Reparación de vitrina",
             Terminal = "Caja-04"
         };
 
@@ -273,8 +282,12 @@ public class PettyCashWpfClientTests
         Assert.Equal(1275.00m, root.GetProperty("pettyCashAmountBsS").GetDecimal());
         Assert.Equal(25.5000m, root.GetProperty("pettyCashAmountUsd").GetDecimal());
         Assert.Equal((int)PettyCashCategoryClient.MantenimientoReparaciones, root.GetProperty("pettyCashCategory").GetInt32());
+        Assert.True(root.TryGetProperty("pettyCashExpenseId", out var expenseIdElement));
+        Assert.Equal(JsonValueKind.Null, expenseIdElement.ValueKind);
+        Assert.Equal("Ferretería Central", root.GetProperty("pettyCashBeneficiary").GetString());
+        Assert.Equal("Reparación de vitrina", root.GetProperty("pettyCashConcept").GetString());
         Assert.Equal("Caja-04", root.GetProperty("terminal").GetString());
-        Assert.Equal(7, root.EnumerateObject().Count());
+        Assert.Equal(10, root.EnumerateObject().Count());
         Assert.False(root.TryGetProperty("saleId", out _));
         Assert.False(root.TryGetProperty("productId", out _));
     }

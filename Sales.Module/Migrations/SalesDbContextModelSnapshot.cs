@@ -155,7 +155,8 @@ namespace Sales.Module.Migrations
                     b.HasIndex("RequestedByUserId", "SaleId", "ActionType")
                         .IsUnique()
                         .HasDatabaseName("IX_AuthorizationRequests_PendingDedupe")
-                        .HasFilter("\"Status\" = 0");
+                        .HasFilter("\"Status\" = 0")
+                        .AreNullsDistinct(false);
 
                     b.ToTable("AuthorizationRequests");
                 });
@@ -397,6 +398,12 @@ namespace Sales.Module.Migrations
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 

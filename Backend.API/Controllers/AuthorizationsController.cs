@@ -4,6 +4,7 @@ using Backend.API.Hubs;
 using Backend.API.Services;
 using Core.Entities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Sales.Module.DTOs;
 using Sales.Module.Services;
@@ -23,11 +24,15 @@ namespace Backend.API.Controllers;
 public class AuthorizationsController : ControllerBase
 {
     private readonly IAuthorizationCoordinator _coordinator;
+    private readonly IAuthorizationHubRateLimiter? _rateLimiter;
 
-    public AuthorizationsController(IAuthorizationCoordinator coordinator)
+    public AuthorizationsController(
+        IAuthorizationCoordinator coordinator,
+        IAuthorizationHubRateLimiter? rateLimiter = null)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
         _coordinator = coordinator;
+        _rateLimiter = rateLimiter;
     }
 
     [HttpPost]
@@ -38,6 +43,14 @@ public class AuthorizationsController : ControllerBase
         if (!TryReadIdentity(out var identity))
         {
             return this.ApiUnauthorized("No autorizado.");
+        }
+
+        if (IsRateLimited(identity.UserId, "RestCreateAuthorization", out int retryAfterSeconds))
+        {
+            return this.ApiProblem(
+                $"Demasiadas solicitudes de autorización. Reintente en {retryAfterSeconds} segundos.",
+                StatusCodes.Status429TooManyRequests,
+                "Too Many Requests");
         }
 
         var result = await _coordinator.CreateAsync(request, identity.UserId, identity.Name, identity.Role, cancellationToken);
@@ -121,6 +134,14 @@ public class AuthorizationsController : ControllerBase
         if (!TryReadIdentity(out var identity))
         {
             return this.ApiUnauthorized("No autorizado.");
+        }
+
+        if (IsRateLimited(identity.UserId, "RestResolveAuthorization", out int retryAfterSeconds))
+        {
+            return this.ApiProblem(
+                $"Demasiadas resoluciones de autorización. Reintente en {retryAfterSeconds} segundos.",
+                StatusCodes.Status429TooManyRequests,
+                "Too Many Requests");
         }
 
         var result = await _coordinator.ResolveAsync(
@@ -215,6 +236,13 @@ public class AuthorizationsController : ControllerBase
             LocalResolveOutcome.Expired => this.ApiConflict(result.Message),
             _ => this.ApiNotFound(result.Message)
         };
+    }
+
+    private bool IsRateLimited(int userId, string operation, out int retryAfterSeconds)
+    {
+        retryAfterSeconds = 0;
+        return _rateLimiter is not null
+            && !_rateLimiter.TryAcquire(userId, operation, out retryAfterSeconds);
     }
 
     private bool TryReadIdentity(out ControllerIdentity identity)

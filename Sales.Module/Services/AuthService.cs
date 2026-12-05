@@ -35,6 +35,34 @@ public class AuthService : IAuthService
     // and change-password flows (AccessFailedCount, LockoutEndUtc, LastLoginUtc, SecurityStamp)
     // and persisted via SaveChangesAsync; AsNoTracking here would silently disable the
     // failed-attempt counter and the brute-force lockout.
+    private async Task<bool> RegisterFailedAttemptAtomicallyAsync(User user, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        bool lockedNow = LoginLockoutPolicy.RegisterFailedAttempt(user, utcNow);
+
+        if (!_db.Database.IsRelational())
+        {
+            // InMemory (tests unitarios) no soporta ExecuteUpdate: se conserva el SaveChanges.
+            await _db.SaveChangesAsync(cancellationToken);
+            return lockedNow;
+        }
+
+        await _db.Users
+            .Where(candidate => candidate.Id == user.Id
+                && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                .SetProperty(
+                    candidate => candidate.LockoutEndUtc,
+                    candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                        ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                        : candidate.LockoutEndUtc),
+                cancellationToken);
+
+        // La mutacion en memoria solo sirve para el log; el valor autoritativo es el UPDATE.
+        _db.ChangeTracker.Clear();
+        return lockedNow;
+    }
+
     private async Task<User?> FindUserByCedulaAsync(string searchInput, CancellationToken cancellationToken = default)
     {
         var searchLower = searchInput.ToLower();
@@ -86,7 +114,10 @@ public class AuthService : IAuthService
 
         if (!passwordMatches)
         {
-            if (LoginLockoutPolicy.RegisterFailedAttempt(user, DateTime.UtcNow))
+            // Lote 10 (S5): el contador y el lockout se persisten en un unico UPDATE atomico;
+            // con User.xmin configurado, dos logins concurrentes ya no pueden pisarse.
+            bool lockedNow = await RegisterFailedAttemptAtomicallyAsync(user, DateTime.UtcNow, cancellationToken);
+            if (lockedNow)
             {
                 _logger?.LogWarning(
                     "Usuario {Username} alcanzó {MaxAttempts} intentos fallidos; cuenta bloqueada por {LockoutMinutes} minutos.",
@@ -94,7 +125,6 @@ public class AuthService : IAuthService
                     LoginLockoutPolicy.MaxFailedAttempts,
                     LoginLockoutPolicy.LockoutMinutes);
             }
-            await _db.SaveChangesAsync(cancellationToken);
             _logger?.LogWarning(
                 "Contraseña incorrecta para usuario {Username} (intento {Attempt}/{MaxAttempts}).",
                 obfCedula,
@@ -102,6 +132,11 @@ public class AuthService : IAuthService
                 LoginLockoutPolicy.MaxFailedAttempts);
             return new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
         }
+
+        // Lote 10 residual: conservar los valores leídos para no pisar un cambio concurrente
+        // de contraseña/security stamp con un UPDATE ciego.
+        string originalPasswordHash = user.PasswordHash!;
+        string? originalSecurityStamp = user.SecurityStamp;
 
         LoginLockoutPolicy.ResetOnSuccess(user);
         user.LastLoginUtc = DateTime.UtcNow;
@@ -116,7 +151,10 @@ public class AuthService : IAuthService
             user.PasswordHash = PasswordHasher.HashPassword(password);
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        if (!await PersistSuccessfulLoginAsync(user, originalPasswordHash, originalSecurityStamp, cancellationToken))
+        {
+            return new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
+        }
 
         if (user.MustChangePassword)
         {
@@ -124,6 +162,64 @@ public class AuthService : IAuthService
         }
 
         return new AuthenticationResult(AuthenticationOutcome.Success, user);
+    }
+
+    /// <summary>
+    /// Lote 10 (S5) + residual: persiste el exito del login con UPDATEs atomicos. Las columnas
+    /// PasswordHash/SecurityStamp solo se escriben si el login realmente las cambio, y siempre
+    /// con compare-and-swap contra el valor leido, para no revertir un reset/cambio de contraseña
+    /// concurrente. Devuelve false si otra operacion gano la carrera (el login falla cerrado).
+    /// </summary>
+    private async Task<bool> PersistSuccessfulLoginAsync(
+        User user,
+        string originalPasswordHash,
+        string? originalSecurityStamp,
+        CancellationToken cancellationToken)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        if (!string.Equals(user.PasswordHash, originalPasswordHash, StringComparison.Ordinal))
+        {
+            int passwordUpdated = await _db.Users
+                .Where(candidate => candidate.Id == user.Id && candidate.PasswordHash == originalPasswordHash)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(candidate => candidate.PasswordHash, user.PasswordHash),
+                    cancellationToken);
+            if (passwordUpdated == 0)
+            {
+                _db.ChangeTracker.Clear();
+                return false;
+            }
+        }
+
+        if (!string.Equals(user.SecurityStamp, originalSecurityStamp, StringComparison.Ordinal))
+        {
+            int stampUpdated = await _db.Users
+                .Where(candidate => candidate.Id == user.Id && candidate.SecurityStamp == originalSecurityStamp)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(candidate => candidate.SecurityStamp, user.SecurityStamp),
+                    cancellationToken);
+            if (stampUpdated == 0)
+            {
+                _db.ChangeTracker.Clear();
+                return false;
+            }
+        }
+
+        int sessionUpdated = await _db.Users
+            .Where(candidate => candidate.Id == user.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.AccessFailedCount, 0)
+                .SetProperty(candidate => candidate.LockoutEndUtc, (DateTime?)null)
+                .SetProperty(candidate => candidate.LastLoginUtc, user.LastLoginUtc),
+                cancellationToken);
+
+        _db.ChangeTracker.Clear();
+        return sessionUpdated > 0;
     }
 
     public async Task<PasswordChangeResult> ChangePasswordAsync(string cedula, string currentPassword, string newPassword, CancellationToken cancellationToken = default)
@@ -152,7 +248,8 @@ public class AuthService : IAuthService
 
         if (!PasswordHasher.VerifyPassword(currentPassword, user.PasswordHash))
         {
-            if (LoginLockoutPolicy.RegisterFailedAttempt(user, DateTime.UtcNow))
+            bool lockedNow = await RegisterFailedAttemptAtomicallyAsync(user, DateTime.UtcNow, cancellationToken);
+            if (lockedNow)
             {
                 AppLogger.LogStructuredSecurity(
                     "ACCOUNT_LOCKED",
@@ -162,7 +259,6 @@ public class AuthService : IAuthService
                     "Lockout",
                     new { Username = ObfuscateCedula(user.Username), LockoutMinutes = LoginLockoutPolicy.LockoutMinutes });
             }
-            await _db.SaveChangesAsync(cancellationToken);
             _logger?.LogWarning(
                 "Contraseña actual incorrecta en change-password para usuario {Username} (intento {Attempt}/{MaxAttempts}).",
                 ObfuscateCedula(user.Username),
@@ -178,16 +274,34 @@ public class AuthService : IAuthService
         }
 
         var newPasswordHash = PasswordHasher.HashPassword(newPassword);
+        string newSecurityStamp = Guid.NewGuid().ToString("N");
 
         await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
-            user.AccessFailedCount = 0;
-            user.LockoutEndUtc = null;
-            user.PasswordHash = newPasswordHash;
-            user.MustChangePassword = false;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            await _db.SaveChangesAsync(cancellationToken);
+            if (_db.Database.IsRelational())
+            {
+                await _db.Users
+                    .Where(candidate => candidate.Id == user.Id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(candidate => candidate.AccessFailedCount, 0)
+                        .SetProperty(candidate => candidate.LockoutEndUtc, (DateTime?)null)
+                        .SetProperty(candidate => candidate.PasswordHash, newPasswordHash)
+                        .SetProperty(candidate => candidate.MustChangePassword, false)
+                        .SetProperty(candidate => candidate.SecurityStamp, newSecurityStamp),
+                        cancellationToken);
+                _db.ChangeTracker.Clear();
+            }
+            else
+            {
+                user.AccessFailedCount = 0;
+                user.LockoutEndUtc = null;
+                user.PasswordHash = newPasswordHash;
+                user.MustChangePassword = false;
+                user.SecurityStamp = newSecurityStamp;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
             if (tx != null)
             {
                 await tx.CommitAsync(cancellationToken);

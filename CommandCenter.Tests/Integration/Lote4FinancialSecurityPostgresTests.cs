@@ -485,7 +485,9 @@ public sealed class Lote4FinancialSecurityPostgresTests
             AmountBsS = 3000m,
             AmountUsd = 60m,
             Category = PettyCashCategory.FletesAcarreo,
-            IsCancellation = false
+            IsCancellation = false,
+            Beneficiary = "Tealca",
+            Concept = "Flete Postgres"
         };
         var regPayload = AuthorizationContextCanonicalizer.BuildPettyCashExpensePayload(regCtx);
         var regReq = (await authService.CreateAsync(new CreateAuthorizationRequestDto
@@ -513,7 +515,9 @@ public sealed class Lote4FinancialSecurityPostgresTests
             AmountBsS = 3000m,
             AmountUsd = 60m,
             Category = PettyCashCategory.FletesAcarreo,
-            IsCancellation = true
+            IsCancellation = true,
+            Beneficiary = "Tealca",
+            Concept = "Flete Postgres"
         };
         var cancelPayload = AuthorizationContextCanonicalizer.BuildPettyCashExpensePayload(cancelCtx);
         var cancelReq = (await authService.CreateAsync(new CreateAuthorizationRequestDto
@@ -550,6 +554,23 @@ public sealed class Lote4FinancialSecurityPostgresTests
             Beneficiary = "Tealca",
             ReferenceNumber = "PG-100"
         }, actingUserId: cashier.Id, actingRole: UserRole.Cashier, authorizedByUserId: admin.Id, authorizationRequestId: regReq.Id);
+
+        // Lote 10 (S7): el grant de anulacion se liga al gasto exacto (ExpenseId + textos).
+        string cancellationHash = AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(new PettyCashExpenseAuthorizationContext
+        {
+            SessionId = created.SessionId,
+            Currency = PettyCashCurrency.BsS,
+            AmountBsS = created.AmountBsS,
+            AmountUsd = created.AmountUsd,
+            Category = PettyCashCategory.FletesAcarreo,
+            IsCancellation = true,
+            ExpenseId = created.Id,
+            Beneficiary = "Tealca",
+            Concept = "Flete Postgres"
+        });
+        await salesDb.AuthorizationRequests
+            .Where(request => request.Id == cancelReq.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(request => request.ContextHash, cancellationHash));
 
         // Grant de registro rechazado para anulación
         await Assert.ThrowsAsync<PettyCashAuthorizationRequiredException>(() =>

@@ -34,6 +34,20 @@ export async function executeSalesReturnWithAuthorization({
     }
 
     const ctx = ext.authorizationContext || {};
+    const exchangeItems = payload.exchangeOrder?.items ?? [];
+    // Lote 10 (S8): el hash del token incluye SOLO las lineas con precio manual del cambio; si
+    // viaja el carrito completo, el contexto de ejecucion (que filtra) nunca coincide.
+    const exchangeCustomPrices = ctx.exchangeCustomPrices ?? exchangeItems
+      .filter((item) => item?.isCustomPrice
+        || item?.customUnitPriceUsd != null
+        || item?.customUnitPriceLocal != null
+        || item?.customUnitPrice != null)
+      .map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        customUnitPriceUsd: item.customUnitPriceUsd ?? item.customUnitPrice ?? null,
+        customUnitPriceLocal: item.customUnitPriceLocal ?? null,
+      }));
     const authContext = {
       actionType: AUTHORIZATION_ACTION_TYPES.SalesReturn,
       saleId: ctx.saleId ?? saleId,
@@ -41,6 +55,9 @@ export async function executeSalesReturnWithAuthorization({
       returnTotalBsS: ctx.returnTotalBsS ?? fallbackTotalBsS,
       customerId: ctx.customerId ?? payload.reassignCustomerId ?? null,
       customerName: customerName || null,
+      returnLines: ctx.returnLines ?? payload.items ?? [],
+      exchangePriceListType: ctx.exchangePriceListType ?? payload.exchangeOrder?.priceListType ?? null,
+      exchangeCustomPrices,
       terminal: getClaimTerminalLabel(),
     };
 

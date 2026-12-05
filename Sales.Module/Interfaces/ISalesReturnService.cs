@@ -29,7 +29,8 @@ public interface ISalesReturnService
         int? authorizedByUserId = null,
         ClaimExecutionContext? claimContext = null,
         bool isPriceOverrideAuthorized = false,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int? effectiveResolution = null);
 
     Task<IReadOnlyList<SalesReturnSummaryDto>> GetReturnsForSaleAsync(
         int saleId,

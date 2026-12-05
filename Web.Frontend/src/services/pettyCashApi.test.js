@@ -320,6 +320,9 @@ describe('pettyCashApi — 403 authorizationAction=PettyCashExpense', () => {
           amountBss: 1825,
           amountUsd: 50,
           category: 2,
+          expenseId: null,
+          beneficiary: null,
+          concept: null,
         });
 
         const message = buildPettyCashAuthorizationMessage(err);

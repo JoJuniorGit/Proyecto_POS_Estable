@@ -170,6 +170,9 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                 ["pettyCashAmountBsS"] = pettyCash.AmountBsS,
                 ["pettyCashAmountUsd"] = pettyCash.AmountUsd,
                 ["pettyCashCategory"] = (int)pettyCash.Category,
+                ["pettyCashExpenseId"] = pettyCash.ExpenseId,
+                ["pettyCashBeneficiary"] = pettyCash.Beneficiary,
+                ["pettyCashConcept"] = pettyCash.Concept,
                 ["terminal"] = pettyCash.Terminal
             };
             if (pettyCash.IsCancellation)
@@ -202,6 +205,9 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                 ["returnTotalBsS"] = salesReturn.TotalReturnedBsS,
                 ["customerId"] = salesReturn.CustomerId,
                 ["customerName"] = salesReturn.CustomerName,
+                ["returnLines"] = salesReturn.ReturnLines,
+                ["exchangePriceListType"] = salesReturn.ExchangePriceListType,
+                ["exchangeCustomPrices"] = salesReturn.ExchangeCustomPrices,
                 ["terminal"] = salesReturn.Terminal
             };
         }

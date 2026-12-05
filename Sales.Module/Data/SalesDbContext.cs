@@ -624,6 +624,14 @@ modelBuilder.Entity<User>().HasData(
                 .HasColumnType("xid")
                 .ValueGeneratedOnAddOrUpdate()
                 .IsConcurrencyToken();
+
+            // Lote 10 (S5): los contadores de login/lockout se editan desde login y desde el PIN
+            // local; xmin evita pisar un incremento concurrente en los SaveChanges restantes.
+            modelBuilder.Entity<User>()
+                .Property<uint>("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
         }
 
         // Seed initial payment methods
@@ -712,10 +720,18 @@ modelBuilder.Entity<User>().HasData(
         {
             // Dedupe atomico: una unica Pending por (cajero, venta, accion); el filtro usa
             // el valor 0 de AuthorizationStatus.Pending (convencion int de SaleStatus).
-            entity.HasIndex(request => new { request.RequestedByUserId, request.SaleId, request.ActionType })
+            var pendingDedupeIndex = entity.HasIndex(request => new { request.RequestedByUserId, request.SaleId, request.ActionType })
                 .IsUnique()
                 .HasFilter("\"Status\" = 0")
                 .HasDatabaseName("IX_AuthorizationRequests_PendingDedupe");
+
+            // Lote 10 residual: el indice real de PostgreSQL se crea con NULLS NOT DISTINCT
+            // (SaleId NULL). Se declara en el modelo para que no derive en una migracion futura;
+            // SQLite no lo soporta y los tests usan EnsureCreated.
+            if (Database.ProviderName != "Microsoft.EntityFrameworkCore.Sqlite")
+            {
+                pendingDedupeIndex.AreNullsDistinct(false);
+            }
 
             entity.HasIndex(request => new { request.Status, request.ExpiresAt })
                 .HasDatabaseName("IX_AuthorizationRequests_Status_ExpiresAt");

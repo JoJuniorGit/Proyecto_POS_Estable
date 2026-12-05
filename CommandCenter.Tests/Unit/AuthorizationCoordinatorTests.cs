@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -76,6 +78,20 @@ public class AuthorizationCoordinatorTests
             CustomUnitPriceLocal = local,
             Terminal = terminal
         };
+
+    private static Mock<IInventoryService> CreateInventoryMock()
+    {
+        var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+            {
+                Id = id,
+                Name = "Cafe molido",
+                IsActive = true,
+                IsFractional = true
+            });
+        return inventory;
+    }
 
     private static AuthorizationRequestDto SampleRequest(
         int id = 7,
@@ -152,9 +168,22 @@ public class AuthorizationCoordinatorTests
         public SqliteStack()
         {
             (Db, _connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S11): ResolveAsync re-valida el rol/estado del resolutor en BD.
+            Db.Users.Add(new User
+            {
+                Id = 2,
+                Cedula = "V-00000002",
+                Name = "Admin Dos",
+                Username = "admin2",
+                FullName = "Admin Dos",
+                Role = UserRole.Admin,
+                IsActive = true
+            });
+            Db.SaveChanges();
             Service = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
             TokenService = CreateTokenService();
-            Coordinator = new AuthorizationCoordinator(Service, TokenService, Notifier, Db);
+            Coordinator = new AuthorizationCoordinator(
+            Service, TokenService, Notifier, Db, inventoryService: CreateInventoryMock().Object);
         }
 
         public async Task SeedSaleAsync(int saleId, int? cashierId)
@@ -285,7 +314,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         CreateAuthorizationRequestDto? captured = null;
         var created = SampleRequest();
@@ -320,7 +350,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.CreateAsync(It.IsAny<CreateAuthorizationRequestDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CreateAuthorizationResult(CreateAuthorizationOutcome.Deduplicated, SampleRequest()));
@@ -337,7 +368,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.CreateAsync(It.IsAny<CreateAuthorizationRequestDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CreateAuthorizationResult(CreateAuthorizationOutcome.ElevationNotRequired, Message: AuthorizationMessages.ElevationNotRequired));
@@ -396,7 +428,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         var resolved = SampleRequest(status: AuthorizationStatus.Rejected, mode: AuthorizationResolutionMode.Remote, resolvedAt: UtcNowSeconds(), resolvedByName: "Admin Uno");
         service.Setup(s => s.ResolveAsync(7, 2, "Admin Uno", false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -420,7 +453,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.ResolveAsync(7, 3, "Admin Dos", true, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolveAuthorizationResult(
@@ -441,7 +475,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.ResolveAsync(7, 2, "Admin Uno", true, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ResolveAuthorizationResult(ResolveAuthorizationOutcome.Expired, SampleRequest(), AuthorizationMessages.RequestExpired));
@@ -489,7 +524,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.ResolveLocalAsync(7, "usuario2", "mala", null, It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<bool>()))
             .ReturnsAsync(new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, Message: AuthorizationMessages.InvalidCredentials));
@@ -697,7 +733,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         var result = await coordinator.ConsumeAsync("not-a-token", 445, 70, Operation());
 
@@ -756,7 +793,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         var cancelled = SampleRequest(status: AuthorizationStatus.Cancelled, resolvedAt: UtcNowSeconds());
         service.Setup(s => s.CancelAsync(7, 70, It.IsAny<CancellationToken>()))
@@ -780,7 +818,8 @@ public class AuthorizationCoordinatorTests
         var service = new Mock<IAuthorizationService>();
         var notifier = new Mock<IAuthorizationNotifier>();
         using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var coordinator = new AuthorizationCoordinator(service.Object, CreateTokenService(), notifier.Object, db);
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
 
         service.Setup(s => s.CancelAsync(7, 71, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CancelAuthorizationResult(CancelAuthorizationOutcome.Forbidden, Message: AuthorizationMessages.CancelRequesterOnly));

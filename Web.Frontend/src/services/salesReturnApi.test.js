@@ -164,6 +164,48 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
     );
   });
 
+  it('3b. executeSalesReturnWithAuthorization envía solo las líneas de cambio con precio manual', async () => {
+    await withMockedFetch(
+      (url, init) => {
+        if (!init.headers['X-Authorization-Token']) {
+          return jsonResponse(403, {
+            authorizationRequired: true,
+            authorizationAction: SALES_RETURN_ACTION,
+            authorizationContext: { saleId: 77, returnResolutionType: 1, returnTotalBsS: 450 },
+          });
+        }
+        return jsonResponse(200, { id: 910, returnNumber: 'DEV-000910' });
+      },
+      async () => {
+        let capturedAuthCtx = null;
+        const outcome = await executeSalesReturnWithAuthorization({
+          saleId: 77,
+          payload: {
+            resolutionType: 1,
+            items: [{ originalOrderItemId: 5, goodConditionQty: 1 }],
+            exchangeOrder: {
+              priceListType: 'Retail',
+              items: [
+                { productId: 10, quantity: 1, customUnitPriceUsd: 7, customUnitPriceLocal: 700, isCustomPrice: true },
+                { productId: 11, quantity: 2 },
+              ],
+            },
+          },
+          requestAuthorizationAndWait: async (ctx, retry) => {
+            capturedAuthCtx = ctx;
+            await retry('ADMIN-TOKEN-99');
+            return { outcome: 'granted' };
+          },
+        });
+
+        assert.strictEqual(outcome.ok, true);
+        assert.deepStrictEqual(capturedAuthCtx.exchangeCustomPrices, [
+          { productId: 10, quantity: 1, customUnitPriceUsd: 7, customUnitPriceLocal: 700 },
+        ]);
+      }
+    );
+  });
+
   it('4. executeSalesReturnWithAuthorization informa rechazo o expiración de autorización', async () => {
     await withMockedFetch(
       () => jsonResponse(403, {
@@ -200,6 +242,7 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
       customerName: 'Pedro Diaz',
       returnResolutionType: 1,
       returnTotalBsS: 320.5,
+      exchangeCustomPrices: [{ productId: 9, quantity: 1, customUnitPriceUsd: 10 }],
       terminal: 'Caja Web',
     });
     assert.deepStrictEqual(payload, {
@@ -209,6 +252,9 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
       customerName: 'Pedro Diaz',
       returnResolutionType: 1,
       returnTotalBsS: 320.5,
+      returnLines: null,
+      exchangePriceListType: null,
+      exchangeCustomPrices: [{ productId: 9, quantity: 1, customUnitPriceUsd: 10 }],
       terminal: 'Caja Web',
     });
 
@@ -216,7 +262,7 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
       actionType: 'SalesReturn',
       requestedByName: 'Cajero 01',
       saleId: 88,
-      context: { customerName: 'Pedro Diaz', returnTotalBsS: 320.5 },
+      context: { customerName: 'Pedro Diaz', totalReturnedBsS: 320.5 },
     });
     assert.match(msg, /procesar una devolución de venta/);
     assert.match(msg, /Bs\.S 320\.50/);

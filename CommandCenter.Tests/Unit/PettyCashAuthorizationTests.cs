@@ -52,13 +52,19 @@ public class PettyCashAuthorizationTests
         PettyCashCurrency currency = PettyCashCurrency.BsS,
         decimal amountBsS = 365.50m,
         decimal amountUsd = 10.0000m,
-        PettyCashCategory category = PettyCashCategory.InsumosLimpieza) => new()
+        PettyCashCategory category = PettyCashCategory.InsumosLimpieza,
+        int? expenseId = null,
+        string? beneficiary = "Limpieza Total C.A.",
+        string? concept = "Compra de jabon y cloro") => new()
         {
             SessionId = sessionId,
             Currency = currency,
             AmountBsS = amountBsS,
             AmountUsd = amountUsd,
-            Category = category
+            Category = category,
+            ExpenseId = expenseId,
+            Beneficiary = beneficiary,
+            Concept = concept
         };
 
     private static RequestAuthorizationContract PettyCashContract(
@@ -67,7 +73,8 @@ public class PettyCashAuthorizationTests
         decimal amountBsS = 365.50m,
         decimal amountUsd = 10.0000m,
         PettyCashCategory category = PettyCashCategory.InsumosLimpieza,
-        bool isCancellation = false) => new()
+        bool isCancellation = false,
+        int? expenseId = null) => new()
         {
             ActionType = AuthorizationActionType.PettyCashExpense,
             PettyCashSessionId = sessionId,
@@ -75,7 +82,10 @@ public class PettyCashAuthorizationTests
             PettyCashAmountBsS = amountBsS,
             PettyCashAmountUsd = amountUsd,
             PettyCashCategory = category,
-            PettyCashIsCancellation = isCancellation ? true : null
+            PettyCashIsCancellation = isCancellation ? true : null,
+            PettyCashExpenseId = isCancellation ? expenseId ?? 500 : null,
+            PettyCashBeneficiary = "Limpieza Total C.A.",
+            PettyCashConcept = "Compra de jabon y cloro"
         };
 
     private static AuthorizationTokenService CreateTokenService(int ttlSeconds = 60) =>
@@ -138,7 +148,17 @@ public class PettyCashAuthorizationTests
             Service = new PettyCashService(Db, Drawer, inventory.Object, settings.Object);
             AuthService = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), settings.Object);
             TokenService = CreateTokenService();
-            Coordinator = new AuthorizationCoordinator(AuthService, TokenService, Notifier, Db);
+            var authorizationInventory = new Mock<IInventoryService>();
+            authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+                {
+                    Id = id,
+                    Name = "Cafe molido",
+                    IsActive = true,
+                    IsFractional = true
+                });
+            Coordinator = new AuthorizationCoordinator(
+                AuthService, TokenService, Notifier, Db, inventoryService: authorizationInventory.Object);
         }
 
         public void Dispose()
@@ -200,6 +220,10 @@ public class PettyCashAuthorizationTests
         int? requestedByUserIdOverride = null)
     {
         var now = DateTime.UtcNow;
+        var openSessionId = await db.CashDrawerSessions
+            .Where(session => session.Status == CashDrawerStatus.Open)
+            .Select(session => (int?)session.Id)
+            .FirstOrDefaultAsync() ?? 1;
         var grant = new AuthorizationRequest
         {
             ActionType = actionType,
@@ -211,7 +235,16 @@ public class PettyCashAuthorizationTests
             ResolvedByUserId = resolvedByUserId,
             ResolvedByName = "Admin Uno",
             ContextJson = "{}",
-            ContextHash = new string('a', 64),
+            ContextHash = Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
+                sessionId: openSessionId,
+                currency: (int)PettyCashCurrency.BsS,
+                amountBsS: 365.50m,
+                amountUsd: 10.0000m,
+                category: (int)PettyCashCategory.InsumosLimpieza,
+                isCancellation: false,
+                expenseId: null,
+                beneficiary: "Limpieza Total C.A.",
+                concept: "Compra de jabon y cloro"),
             CreatedAt = now.AddSeconds(-10),
             ExpiresAt = now.AddSeconds(50),
             ResolvedAt = now.AddSeconds(-5),
@@ -298,7 +331,9 @@ public class PettyCashAuthorizationTests
             AmountBsS = 365.50m,
             Category = PettyCashCategory.InsumosLimpieza,
             Currency = PettyCashCurrency.BsS,
-            SessionId = 55
+            SessionId = 55,
+            Beneficiary = "Limpieza Total C.A.",
+            Concept = "Compra de jabon y cloro"
         }));
 
         Assert.NotEqual(baseline, AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(Operation(sessionId: 56)));
@@ -349,7 +384,7 @@ public class PettyCashAuthorizationTests
         var incomplete = new RequestAuthorizationContract { ActionType = AuthorizationActionType.PettyCashExpense };
         var errors = incomplete.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(incomplete)).ToList();
 
-        Assert.Equal(5, errors.Count);
+        Assert.Equal(7, errors.Count);
     }
 
     [Fact]
@@ -461,7 +496,8 @@ public class PettyCashAuthorizationTests
             ProductId = 10,
             ProductName = "Cafe molido",
             Quantity = 2m,
-            CustomUnitPriceUsd = 9.99m
+            CustomUnitPriceUsd = 9.99m,
+            CustomUnitPriceLocal = 499.5m
         };
         var created = await stack.Coordinator.CreateAsync(manualPrice, 70, "Cajero 70", UserRole.Cashier);
         await stack.Coordinator.ResolveAsync(created.Request!.Id, 2, "Admin Uno", approved: true);
@@ -693,7 +729,8 @@ public class PettyCashAuthorizationTests
             sessionId: session.Id,
             amountBsS: 100m,
             amountUsd: expense.AmountUsd,
-            isCancellation: true), 70, "Cajero 70", UserRole.Cashier);
+            isCancellation: true,
+            expenseId: expense.Id), 70, "Cajero 70", UserRole.Cashier);
         await stack.Coordinator.ResolveAsync(created.Request!.Id, 2, "Admin Uno", approved: true);
         var token = stack.Notifier.ResolvedNotifications.Single().Token!;
         controller.ControllerContext.HttpContext.Request.Headers["X-Authorization-Token"] = token;
@@ -1002,7 +1039,8 @@ public class PettyCashAuthorizationTests
                 sessionId: session.Id,
                 amountBsS: (decimal)context["amountBss"]!,
                 amountUsd: (decimal)context["amountUsd"]!,
-                isCancellation: true),
+                isCancellation: true,
+                expenseId: expense.Id),
             ManagerUserId,
             "Manager Tres",
             UserRole.Manager);
@@ -1023,4 +1061,49 @@ public class PettyCashAuthorizationTests
         Assert.Equal(1, await stack.Db.CashTransactions.AsNoTracking()
             .CountAsync(candidate => candidate.Source == CashTransactionSource.PettyCashReversal));
     }
-}
+
+    [Fact]
+    public void BuildPettyCashExpensePayload_BindsCancellationExpenseBeneficiaryAndConcept()
+    {
+        var registration = AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(Operation());
+        var cancellation = AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(Operation(expenseId: 77));
+
+        Assert.NotEqual(registration, cancellation);
+
+        var payload = AuthorizationContextCanonicalizer.BuildPettyCashExpensePayload(Operation(expenseId: 77));
+        Assert.Contains("\"expenseId\":77", payload.ContextJson);
+        Assert.Contains("\"beneficiary\":\"Limpieza Total C.A.\"", payload.ContextJson);
+        Assert.Contains("\"concept\":\"Compra de jabon y cloro\"", payload.ContextJson);
+    }
+
+    [Fact]
+    public void RequestAuthorizationContract_CancellationWithoutExpenseId_IsInvalid()
+    {
+        var valid = PettyCashContract(isCancellation: true, expenseId: 501);
+        Assert.Empty(valid.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(valid)));
+
+        var invalid = PettyCashContract(isCancellation: true);
+        invalid.PettyCashExpenseId = null;
+        var errors = invalid.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(invalid)).ToList();
+        Assert.Contains(errors, error => error.MemberNames.Contains(nameof(RequestAuthorizationContract.PettyCashExpenseId)));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_GrantContextHashDrift_IsRejectedWithoutPersistingExpense()
+    {
+        using var stack = new AuthorizationStack();
+        await SeedPaymentMethodsAsync(stack.Db);
+        await SeedOpenSessionAsync(stack.Db);
+        var grant = await SeedConsumedGrantAsync(stack.Db);
+
+        // El grant se aprobo por 365.50 Bs.S; el reintento asienta 366 Bs.S (drift por tasa).
+        var ex = await Assert.ThrowsAsync<PettyCashAuthorizationRequiredException>(() => stack.Service.RegisterAsync(
+            Request(amount: 366m),
+            actingUserId: 70,
+            actingRole: UserRole.Cashier,
+            authorizedByUserId: 2,
+            authorizationRequestId: grant.Id));
+
+        Assert.NotEmpty(ex.Message);
+        Assert.Empty(await stack.Db.PettyCashExpenses.AsNoTracking().ToListAsync());
+    }}

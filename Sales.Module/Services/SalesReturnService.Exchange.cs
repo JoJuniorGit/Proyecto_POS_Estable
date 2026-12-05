@@ -17,6 +17,8 @@ namespace Sales.Module.Services;
 
 public partial class SalesReturnService
 {
+    private const decimal ExchangeCustomPriceToleranceLocal = 0.05m;
+
     private sealed record ExchangeSettlementOutcome(
         Sale ExchangeSale,
         decimal AppliedCreditBsS,
@@ -161,6 +163,18 @@ public partial class SalesReturnService
                     throw new ArgumentException($"El precio personalizado para '{product.Name}' debe ser mayor a cero.");
                 }
                 unitPriceUsd = requestedUsd.Value;
+
+                // Lote 10 (S3): si el ítem envía ambas monedas, deben ser coherentes con la tasa
+                // efectiva del servidor; una pareja inflada no puede colarse como precio aprobado.
+                if (lineReq.CustomUnitPriceLocal.HasValue && effectiveRate > 0m)
+                {
+                    decimal expectedLocal = PricingCalculator.RoundToDigital(unitPriceUsd * effectiveRate);
+                    if (Math.Abs(lineReq.CustomUnitPriceLocal.Value - expectedLocal) > ExchangeCustomPriceToleranceLocal)
+                    {
+                        throw new ArgumentException(
+                            $"El precio personalizado para '{product.Name}' no coincide con la tasa de cambio vigente.");
+                    }
+                }
             }
             else
             {
@@ -405,7 +419,8 @@ public partial class SalesReturnService
             cashShiftId = activeSession.Id;
         }
 
-        exchangeSale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
+        exchangeSale.InvoiceNumber = null;
+        exchangeSale.Status = SaleStatus.Pending;
         _context.Sales.Add(exchangeSale);
         await _context.SaveChangesAsync(cancellationToken);
 
@@ -433,6 +448,7 @@ public partial class SalesReturnService
             ? await PaymentMethodFeeResolver.LoadRuleContextsAsync(_context, commercialMethodIds, DateTime.UtcNow, cancellationToken)
             : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
+        var addedExchangeCashTransactions = new List<CashTransaction>();
         foreach (var line in resolvedPayments)
         {
             if (line.IsWallet)
@@ -445,7 +461,7 @@ public partial class SalesReturnService
                     effectiveRate,
                     actorUserId,
                     relatedSaleId: exchangeSale.Id,
-                    reason: $"Diferencia en cambio {salesReturn.ReturnNumber} - Factura N° {exchangeSale.InvoiceNumber}",
+                    reason: $"Diferencia en cambio {salesReturn.ReturnNumber} - Venta #{exchangeSale.Id}",
                     cancellationToken: cancellationToken);
 
                 var walletPay = new SalePayment
@@ -489,7 +505,7 @@ public partial class SalesReturnService
 
             if (pm.IsCash && activeSession != null)
             {
-                _context.CashTransactions.Add(new CashTransaction
+                var cashTx = new CashTransaction
                 {
                     SessionId = activeSession.Id,
                     Type = CashTransactionType.Income,
@@ -498,25 +514,32 @@ public partial class SalesReturnService
                     ExchangeRate = snapshotRate,
                     AmountLocal = line.AmountLocal,
                     IsPhysicalCash = true,
-                    Description = $"Factura N° {exchangeSale.InvoiceNumber} (Dif. cambio {salesReturn.ReturnNumber})",
+                    Description = $"Venta #{exchangeSale.Id} (Dif. cambio {salesReturn.ReturnNumber})",
                     TransactionTime = DateTime.UtcNow,
                     SaleId = exchangeSale.Id,
                     PaymentMethodId = pm.Id,
                     CurrencyCode = methodCurrency
-                });
+                };
+                _context.CashTransactions.Add(cashTx);
+                addedExchangeCashTransactions.Add(cashTx);
             }
         }
 
         // Vuelto solo sobre el efectivo físico entregado en exceso contra la diferencia (nunca desde
         // Saldo a Favor, pagos electrónicos ni crédito de la devolución).
+        HashSet<CashTransaction>? existingChangeCash = null;
         if (changeBsS > toleranceBsS && activeSession != null)
         {
+            existingChangeCash = _context.CashTransactions.Local
+                .Where(t => t.SessionId == activeSession.Id && t.SaleId == exchangeSale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment)
+                .ToHashSet();
+
             await _cashDrawerService.RecordSaleChangeAsync(
                 sessionId: activeSession.Id,
                 changeUsd: changeUsd,
                 changeBsS: changeBsS,
                 exchangeRate: snapshotRate,
-                description: $"Vuelto dif. cambio Factura N° {exchangeSale.InvoiceNumber}",
+                description: $"Vuelto dif. cambio Venta #{exchangeSale.Id}",
                 saleId: exchangeSale.Id,
                 cashPaymentMethodId: firstLocalCashMethodId,
                 pendingCashIncomeBsS: localCashPaidBsS,
@@ -530,13 +553,37 @@ public partial class SalesReturnService
         bool allowNegativeStock = string.Equals(allowNegativeRaw, "True", StringComparison.OrdinalIgnoreCase);
 
         var stampedDeductions = stockDeductions
-            .Select(d => d with { SaleId = exchangeSale.Id, Reason = $"Sale #{exchangeSale.InvoiceNumber} (Cambio {salesReturn.ReturnNumber})" })
+            .Select(d => d with { SaleId = exchangeSale.Id, Reason = $"Sale #{exchangeSale.Id} (Cambio {salesReturn.ReturnNumber})" })
             .ToList();
         await _inventoryService.UpdateStockBatchAsync(
             stampedDeductions,
             userId: actorUserId.ToString(),
             allowNegativeStock: allowNegativeStock,
             cancellationToken: cancellationToken);
+
+        // Generar consecutivo fiscal solo después de validar pagos, débito, vuelto y stock.
+        exchangeSale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
+        exchangeSale.Status = SaleStatus.Completed;
+
+        foreach (var cashTx in addedExchangeCashTransactions)
+        {
+            cashTx.Description = $"Factura N° {exchangeSale.InvoiceNumber} (Dif. cambio {salesReturn.ReturnNumber})";
+        }
+
+        if (existingChangeCash != null && activeSession != null)
+        {
+            foreach (var changeTx in _context.CashTransactions.Local
+                .Where(t => t.SessionId == activeSession.Id && t.SaleId == exchangeSale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment && !existingChangeCash.Contains(t)))
+            {
+                changeTx.Description = $"Vuelto dif. cambio Factura N° {exchangeSale.InvoiceNumber}";
+            }
+        }
+
+        foreach (var creditMove in _context.CustomerCreditMovements.Local
+            .Where(m => m.RelatedSaleId == exchangeSale.Id && m.MovementType == CustomerCreditMovementType.PosConsumption))
+        {
+            creditMove.Reason = $"Diferencia en cambio {salesReturn.ReturnNumber} - Factura N° {exchangeSale.InvoiceNumber}";
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
 

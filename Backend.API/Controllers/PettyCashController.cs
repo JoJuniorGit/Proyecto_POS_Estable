@@ -449,13 +449,16 @@ public class PettyCashController : ControllerBase
         AmountBsS = signal.AmountBsS,
         AmountUsd = signal.AmountUsd,
         Category = (PettyCashCategory)signal.Category,
-        IsCancellation = signal.IsCancellation
+        IsCancellation = signal.IsCancellation,
+        ExpenseId = signal.ExpenseId,
+        Beneficiary = signal.Beneficiary,
+        Concept = signal.Concept
     };
 
     /// <summary>
     /// Contexto exacto del 403: el hub debe reenviarlo (sessionId, currency, amountBss, amountUsd,
-    /// category) para que la solicitud quede ligada al mismo hash del token. Los enums viajan como
-    /// enteros (convención del repo: sin JsonStringEnumConverter).
+    /// category, expenseId para anulaciones, beneficiary/concept) para que la solicitud quede
+    /// ligada al mismo hash del token. Los enums viajan como enteros.
     /// </summary>
     private static IReadOnlyDictionary<string, object?> BuildForbiddenExtensions(PettyCashAuthorizationRequiredException signal) =>
         new Dictionary<string, object?>
@@ -469,7 +472,10 @@ public class PettyCashController : ControllerBase
                 ["amountBss"] = signal.AmountBsS,
                 ["amountUsd"] = signal.AmountUsd,
                 ["category"] = signal.Category,
-                ["isCancellation"] = signal.IsCancellation
+                ["isCancellation"] = signal.IsCancellation,
+                ["expenseId"] = signal.ExpenseId,
+                ["beneficiary"] = signal.Beneficiary,
+                ["concept"] = signal.Concept
             }
         };
 

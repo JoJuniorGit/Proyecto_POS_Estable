@@ -24,7 +24,8 @@ public partial class SalesReturnService
         int? authorizedByUserId = null,
         ClaimExecutionContext? claimContext = null,
         bool isPriceOverrideAuthorized = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? effectiveResolution = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!Enum.IsDefined(request.ReasonCategory))
@@ -125,6 +126,46 @@ public partial class SalesReturnService
                         "SELECT pg_advisory_xact_lock({0}, {1})",
                         new object[] { SaleLockClass, saleId },
                         cancellationToken);
+
+                    // Re-chequeo de idempotencia bajo el lock para resolver carreras concurrentes sin 500/409.
+                    if (!string.IsNullOrEmpty(idempotencyKey))
+                    {
+                        var lockedExistingReturn = await _context.SalesReturns
+                            .AsNoTracking()
+                            .AsSplitQuery()
+                            .Include(r => r.Items)
+                            .Include(r => r.OriginalOrder)
+                            .Include(r => r.ExchangeOrder)
+                            .Include(r => r.CreditLot)
+                            .Include(r => r.Receivable)
+                            .Include(r => r.CreatedByUser)
+                            .Include(r => r.AuthorizedByUser)
+                            .FirstOrDefaultAsync(r => r.IdempotencyKey == idempotencyKey, cancellationToken);
+
+                        if (lockedExistingReturn != null)
+                        {
+                            if (lockedExistingReturn.OriginalOrderId != saleId)
+                            {
+                                throw new InvalidOperationException("La clave de idempotencia ya fue utilizada en otra factura.");
+                            }
+
+                            if (transaction != null)
+                            {
+                                await transaction.CommitAsync(cancellationToken);
+                                await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                            }
+
+                            return BuildResultDto(
+                                lockedExistingReturn,
+                                lockedExistingReturn.OriginalOrder,
+                                lockedExistingReturn.ExchangeOrder,
+                                lockedExistingReturn.CreditLot,
+                                lockedExistingReturn.Receivable,
+                                newPocketBalance: null,
+                                isReplay: true);
+                        }
+                    }
+
                     await _context.Database.ExecuteSqlRawAsync(
                         "SELECT 1 FROM \"Sales\" WHERE \"Id\" = {0} FOR UPDATE",
                         new object[] { saleId },
@@ -261,6 +302,16 @@ public partial class SalesReturnService
                     throw new ArgumentException("Existe crédito disponible para el cliente: debe elegir 'Saldo a Favor' o 'Cambio por Mercancía'.");
                 }
 
+                // Lote 10 (S2): TOCTOU por pago CxC concurrente. La resolucion autorizada fuera del
+                // lock debe seguir siendo la misma que el impacto real; si un cobro dejo la deuda en
+                // cero, resolvedResolution degrada a CxCDebtReductionOnly y NO se debe ejecutar la
+                // nota de credito/cambio aprobada.
+                if (effectiveResolution.HasValue && effectiveResolution.Value != (int)resolvedResolution)
+                {
+                    throw new InvalidOperationException(
+                        "La resolución autorizada cambió porque la deuda de la factura fue modificada por otra operación. Genere una nueva autorización.");
+                }
+
                 if (resolvedResolution == SalesReturnResolutionType.MerchandiseExchange
                     && (request.ExchangeOrder == null || request.ExchangeOrder.Items == null || request.ExchangeOrder.Items.Count == 0))
                 {
@@ -361,12 +412,26 @@ public partial class SalesReturnService
                 // Reducir obligación CxC en primer lugar si existe saldo abierto.
                 if (receivable != null && impact.DebtReductionUsd > 0m)
                 {
+                    bool hasNonVoidedPayments = await _context.CreditPaymentAllocations
+                        .AsNoTracking()
+                        .AnyAsync(a => a.ReceivableId == receivable.Id && !a.ReceivablePayment.IsVoided, cancellationToken);
+
+                    int graceDays = sale.Customer?.CreditGraceDays
+                        ?? await _context.Customers
+                            .AsNoTracking()
+                            .Where(c => c.Id == receivable.CustomerId)
+                            .Select(c => c.CreditGraceDays)
+                            .FirstOrDefaultAsync(cancellationToken);
+                    var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(nowUtc);
+
                     receivable.BalanceUSD = impact.OpenDebtAfterUsd;
                     receivable.Status = impact.OpenDebtAfterUsd <= 0m
-                        ? ReceivableStatus.Pagada
-                        : (receivable.PaymentAllocations.Count > 0 || receivable.BalanceUSD < receivable.OriginalUSD
-                            ? ReceivableStatus.Parcial
-                            : receivable.Status);
+                        ? (hasNonVoidedPayments ? ReceivableStatus.Pagada : ReceivableStatus.Anulada)
+                        : CreditService.IsOverdueBeyondGrace(receivable.DueDateUtc, graceDays, venezuelaToday)
+                            ? ReceivableStatus.Vencida
+                            : (hasNonVoidedPayments || receivable.BalanceUSD < receivable.OriginalUSD
+                                ? ReceivableStatus.Parcial
+                                : receivable.Status);
 
                     if (impact.OpenDebtAfterUsd <= 0m)
                     {

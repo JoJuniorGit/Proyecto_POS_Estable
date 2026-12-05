@@ -181,12 +181,30 @@ public partial class SalesController : ControllerBase
         bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
         bool hasCustomPrice = request.CustomUnitPriceUsd.HasValue || request.CustomUnitPriceLocal.HasValue;
 
+        // Lote 10 (S6): la cantidad se valida ANTES de consumir el token del precio manual, de
+        // modo que una aprobacion para 0.5/0.001 jamas se cobre como 1 unidad.
+        try
+        {
+            await _salesService.ValidateAddItemQuantityAsync(request.ProductId, request.Quantity, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
+
         // 8.150 (T5, design D5): el precio manual de un usuario no elevado exige un token
         // efimero single-use. Si ya existe replay idempotente HIT se devolvió arriba sin
         // quemar un token nuevo; en MISS, sin token o token inválido, rechaza con 403 sin
         // persistir idempotencia.
         if (hasCustomPrice && !isAuthorized)
         {
+            // Lote 10 residual: el token manual liga ambos precios; sin el local explícito el
+            // monto aprobado se derivaría con la tasa vigente al ejecutar.
+            if (request.CustomUnitPriceUsd is null or <= 0m || request.CustomUnitPriceLocal is null or <= 0m)
+            {
+                return this.ApiBadRequest("El precio manual requiere monto en USD y en moneda local.");
+            }
+
             string? authorizationToken = Request.Headers.TryGetValue(AuthorizationTokenHeader, out var headerValues)
                 ? headerValues.ToString()
                 : null;

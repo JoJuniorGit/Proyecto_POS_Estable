@@ -532,6 +532,17 @@ public sealed class SalesReturnPostgresTests
             returnTotalBsS = 1000m,
             customerId = cust.Id,
             customerName = cust.Name,
+            returnLines = new[]
+            {
+                new
+                {
+                    originalOrderItemId = sale.Items.Single().Id,
+                    goodConditionQty = 1m,
+                    damagedMermaQty = 0m,
+                    custodyReleasedQty = 0m
+                }
+            },
+            exchangePriceListType = (string?)null,
             terminal = "CAJA-1"
         });
         Assert.Equal(HttpStatusCode.OK, createAuthResp.StatusCode);

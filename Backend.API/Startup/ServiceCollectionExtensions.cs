@@ -44,8 +44,9 @@ public static class ServiceCollectionExtensions
         var customPasswordBlacklist = builder.Configuration.GetSection("SecuritySettings:PasswordBlacklist").Get<string[]>();
         builder.Services.AddSingleton<Core.Interfaces.IPasswordPolicyService>(new Core.Services.PasswordPolicyService(customPasswordBlacklist));
         builder.Services.AddSingleton<INetworkDiscoveryService, NetworkDiscoveryService>();
-        builder.Services.AddScoped<IInventoryService, InventoryService>();
-        builder.Services.AddScoped<IProductManagementService>(sp => (InventoryService)sp.GetRequiredService<IInventoryService>());
+        builder.Services.AddScoped<InventoryService>();
+        builder.Services.AddScoped<IInventoryService>(sp => sp.GetRequiredService<InventoryService>());
+        builder.Services.AddScoped<IProductManagementService>(sp => sp.GetRequiredService<InventoryService>());
         // 8.179-T1 (S2): CRUD de categorías jerárquicas del catálogo.
         builder.Services.AddScoped<ICategoryService, CategoryService>();
         // 8.180-T1 (T1): sesiones de conteo físico ciego del Paso 6 — ciclo de vida, descuadre y
@@ -66,7 +67,7 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
-        builder.Services.AddScoped<IReservationService, Inventory.Module.Services.ReservationService>();
+        builder.Services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
         builder.Services.AddScoped<IMonetaryProfileService, MonetaryProfileService>();
@@ -140,7 +141,10 @@ public static class ServiceCollectionExtensions
                 authorizationTokenTtl,
                 sp.GetService<Core.Interfaces.ISystemSettingsService>()));
         builder.Services.AddScoped<Backend.API.Services.IAuthorizationTokenService>(sp =>
-            new Backend.API.Services.AuthorizationTokenService(builder.Configuration, authorizationTokenTtl));
+            new Backend.API.Services.AuthorizationTokenService(
+                builder.Configuration,
+                authorizationTokenTtl,
+                sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>()));
         builder.Services.AddScoped<Sales.Module.Interfaces.IAuthorizationNotifier, Backend.API.Services.SignalRAuthorizationNotifier>();
         builder.Services.AddScoped<Backend.API.Services.IAuthorizationCoordinator>(sp =>
             new Backend.API.Services.AuthorizationCoordinator(
@@ -148,7 +152,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Backend.API.Services.IAuthorizationTokenService>(),
                 sp.GetRequiredService<Sales.Module.Interfaces.IAuthorizationNotifier>(),
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
-                authorizationTokenTtl));
+                authorizationTokenTtl,
+                sp.GetService<Core.Interfaces.IInventoryService>()));
         // 8.150-T6 (design D6): barrido periodico de expiraciones. El job solo notifica
         // (ExpireStaleAsync audita y hace push); intervalo Authorization:ExpirySweepSeconds,
         // default 5 s.

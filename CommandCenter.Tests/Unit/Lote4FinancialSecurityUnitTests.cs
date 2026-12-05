@@ -669,16 +669,20 @@ public sealed class Lote4FinancialSecurityUnitTests
             AmountBsS = 3000m,
             AmountUsd = 60m,
             Category = PettyCashCategory.FletesAcarreo,
-            IsCancellation = false
+            IsCancellation = false,
+            Beneficiary = "MRW",
+            Concept = "Envío prueba"
         };
         var cancelContext = new PettyCashExpenseAuthorizationContext
         {
             SessionId = 1,
             Currency = PettyCashCurrency.BsS,
-            AmountBsS = 1000m,
-            AmountUsd = 20m,
+            AmountBsS = 3000m,
+            AmountUsd = 60m,
             Category = PettyCashCategory.FletesAcarreo,
-            IsCancellation = true
+            IsCancellation = true,
+            Beneficiary = "MRW",
+            Concept = "Envío prueba"
         };
         var regSameAmounts = new PettyCashExpenseAuthorizationContext
         {
@@ -687,7 +691,9 @@ public sealed class Lote4FinancialSecurityUnitTests
             AmountBsS = 1000m,
             AmountUsd = 20m,
             Category = PettyCashCategory.FletesAcarreo,
-            IsCancellation = false
+            IsCancellation = false,
+            Beneficiary = "MRW",
+            Concept = "Envío prueba"
         };
         Assert.NotEqual(
             AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(regSameAmounts),
@@ -781,6 +787,24 @@ public sealed class Lote4FinancialSecurityUnitTests
             Beneficiary = "MRW",
             ReferenceNumber = "REF-1"
         }, actingUserId: cashier.Id, actingRole: UserRole.Cashier, authorizedByUserId: admin.Id, authorizationRequestId: aboveThresholdReq.Request!.Id);
+
+        // Lote 10 (S7): la anulacion liga el gasto exacto; se replica el hash que el 403 real
+        // habria emitido con ExpenseId y los textos del gasto (el tracker se limpia en Register).
+        string cancellationHash = AuthorizationContextCanonicalizer.ComputePettyCashExpenseHash(new PettyCashExpenseAuthorizationContext
+        {
+            SessionId = expense.SessionId,
+            Currency = PettyCashCurrency.BsS,
+            AmountBsS = expense.AmountBsS,
+            AmountUsd = expense.AmountUsd,
+            Category = PettyCashCategory.FletesAcarreo,
+            IsCancellation = true,
+            ExpenseId = expense.Id,
+            Beneficiary = "MRW",
+            Concept = "Envío prueba"
+        });
+        await harness.SalesDb.AuthorizationRequests
+            .Where(request => request.Id == cancelReq.Request!.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(request => request.ContextHash, cancellationHash));
 
         // Manager rechazado en CancelAsync
         var mgrCancelEx = await Assert.ThrowsAsync<PettyCashAuthorizationRequiredException>(() =>

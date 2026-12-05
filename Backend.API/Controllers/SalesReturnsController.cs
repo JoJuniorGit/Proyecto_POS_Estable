@@ -175,11 +175,14 @@ public class SalesReturnsController : ControllerBase
         }
 
         int? authorizedByUserId;
-        bool isPriceOverrideAuthorized;
-        if (User.IsInRole("Admin") || User.IsInRole("Manager"))
+        int? effectiveResolution = null;
+        bool isElevated = User.IsInRole("Admin") || User.IsInRole("Manager");
+        if (isElevated)
         {
             authorizedByUserId = actorUserId;
-            isPriceOverrideAuthorized = true;
+            // Lote 10 residual: tambien el camino elevado debe detectar que la resolucion cambio
+            // bajo el lock (pago CxC concurrente). La resolucion solicitada es la expectativa.
+            effectiveResolution = (int)request.ResolutionType;
         }
         else
         {
@@ -209,17 +212,20 @@ public class SalesReturnsController : ControllerBase
                 return this.ApiConflict(ex.Message);
             }
 
-            int effectiveResolution = preview.AvailableCreditBsS <= 0m
+            int resolvedResolution = preview.AvailableCreditBsS <= 0m
                 ? (int)SalesReturnResolutionType.CxCDebtReductionOnly
                 : (int)request.ResolutionType;
+            effectiveResolution = resolvedResolution;
 
-            var exchangeCustomPrices = ExtractExchangeCustomPrices(request, effectiveResolution);
+            var exchangeCustomPrices = ExtractExchangeCustomPrices(request, resolvedResolution);
             var authCtx = new SalesReturnAuthorizationContext
             {
                 SaleId = saleId,
-                ResolutionType = effectiveResolution,
-                TotalReturnedBsS = preview.TotalReturnedBsS,
+                ResolutionType = resolvedResolution,
+                TotalReturnedBsS = Math.Round(preview.TotalReturnedBsS, 2, MidpointRounding.AwayFromZero),
                 CustomerId = request.ReassignCustomerId ?? preview.EffectiveCustomerId,
+                ExchangePriceListType = AuthorizationContextCanonicalizer.NormalizePriceListType(request.ExchangeOrder?.PriceListType),
+                ReturnLines = BuildReturnLines(request),
                 ExchangeCustomPrices = exchangeCustomPrices.Count > 0 ? exchangeCustomPrices : null
             };
 
@@ -238,7 +244,6 @@ public class SalesReturnsController : ControllerBase
                 if (consume.Status == AuthorizationConsumeStatus.Consumed && consume.AuthorizedByUserId.HasValue)
                 {
                     authorizedByUserId = consume.AuthorizedByUserId.Value;
-                    isPriceOverrideAuthorized = true;
                 }
                 else
                 {
@@ -265,6 +270,10 @@ public class SalesReturnsController : ControllerBase
             }
         }
 
+        // Lote 10 (S2): el permiso de precio manual en el cambio se deriva de las lineas custom
+        // reales, nunca de un true incondicional por rol.
+        bool isPriceOverrideAuthorized = ExtractExchangeCustomPrices(request, effectiveResolution ?? (int)request.ResolutionType).Count > 0;
+
         try
         {
             var claimContext = ResolveClaimExecutionContext(actorUserId);
@@ -275,7 +284,8 @@ public class SalesReturnsController : ControllerBase
                 authorizedByUserId,
                 claimContext,
                 isPriceOverrideAuthorized,
-                HttpContext?.RequestAborted ?? cancellationToken);
+                HttpContext?.RequestAborted ?? cancellationToken,
+                effectiveResolution);
 
             await _idempotencyResolver.RegisterSuccessAsync(
                 resolved,
@@ -398,6 +408,17 @@ public class SalesReturnsController : ControllerBase
         };
     }
 
+    private static IReadOnlyList<SalesReturnLineContext> BuildReturnLines(CreateSalesReturnRequest request)
+        => request.Items
+            .Select(line => new SalesReturnLineContext
+            {
+                OriginalOrderItemId = line.OriginalOrderItemId,
+                GoodConditionQty = line.GoodConditionQty,
+                DamagedMermaQty = line.DamagedMermaQty,
+                CustodyReleasedQty = line.CustodyReleasedQty
+            })
+            .ToList();
+
     private static IReadOnlyList<SalesReturnExchangeCustomPriceContext> ExtractExchangeCustomPrices(
         CreateSalesReturnRequest request,
         int effectiveResolution)
@@ -440,7 +461,9 @@ public class SalesReturnsController : ControllerBase
             ["saleId"] = ctx.SaleId,
             ["returnResolutionType"] = ctx.ResolutionType,
             ["returnTotalBsS"] = ctx.TotalReturnedBsS,
-            ["customerId"] = ctx.CustomerId
+            ["customerId"] = ctx.CustomerId,
+            ["returnLines"] = ctx.ReturnLines,
+            ["exchangePriceListType"] = ctx.ExchangePriceListType
         };
 
         if (ctx.ExchangeCustomPrices is { Count: > 0 })

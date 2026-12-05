@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Connections;
@@ -209,6 +211,7 @@ public class AuthorizationHubIntegrationTests
             ProductName = "Harina",
             Quantity = 1m,
             CustomUnitPriceUsd = 4.5m,
+            CustomUnitPriceLocal = 450m,
             Terminal = "Caja-01"
         };
 
@@ -237,6 +240,7 @@ public class AuthorizationHubIntegrationTests
             ProductName = "Azucar",
             Quantity = 3m,
             CustomUnitPriceUsd = 2.25m,
+            CustomUnitPriceLocal = 225m,
             Terminal = "Caja-01"
         });
         var requestId = createResult.GetProperty("requestId").GetInt32();
@@ -267,6 +271,7 @@ public class AuthorizationHubIntegrationTests
             ProductName = "Leche",
             Quantity = 1m,
             CustomUnitPriceUsd = 1.75m,
+            CustomUnitPriceLocal = 175m,
             Terminal = "Caja-01"
         });
         var requestId = createResult.GetProperty("requestId").GetInt32();
@@ -544,6 +549,11 @@ public class AuthorizationHubIntegrationTests
         public static async Task<HubTestApplication> CreateAsync(bool enableStampValidation = false)
         {
             var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S11): ResolveAsync re-valida el rol/estado del resolutor en BD.
+            db.Users.AddRange(
+                new User { Id = 2, Cedula = "V-00000002", Name = "Admin Dos", Username = "admin2", FullName = "Admin Dos", Role = UserRole.Admin, IsActive = true },
+                new User { Id = 3, Cedula = "V-00000003", Name = "Manager Tres", Username = "manager3", FullName = "Manager Tres", Role = UserRole.Manager, IsActive = true });
+            await db.SaveChangesAsync();
             var tokenService = new AuthorizationTokenService(
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -578,13 +588,30 @@ public class AuthorizationHubIntegrationTests
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
             builder.Services.AddScoped<IAuthorizationNotifier, SignalRAuthorizationNotifier>();
+            var authorizationInventory = new Mock<IInventoryService>();
+            authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+                {
+                    Id = id,
+                    Name = id switch
+                    {
+                        10 => "Cafe molido",
+                        11 => "Harina",
+                        12 => "Azucar",
+                        13 => "Leche",
+                        _ => $"Producto {id}"
+                    },
+                    IsActive = true,
+                    IsFractional = true
+                });
             builder.Services.AddScoped<IAuthorizationCoordinator>(provider =>
                 new AuthorizationCoordinator(
                     provider.GetRequiredService<IAuthorizationService>(),
                     provider.GetRequiredService<IAuthorizationTokenService>(),
                     provider.GetRequiredService<IAuthorizationNotifier>(),
                     provider.GetRequiredService<SalesDbContext>(),
-                    TimeSpan.FromSeconds(60)));
+                    TimeSpan.FromSeconds(60),
+                    inventoryService: authorizationInventory.Object));
 
             var application = builder.Build();
             application.UseAuthentication();

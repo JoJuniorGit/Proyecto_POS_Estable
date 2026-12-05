@@ -254,10 +254,42 @@ public partial class SalesService : ISalesService
 
         if (product != null && !product.IsFractional)
         {
-            return Math.Max(1m, Math.Truncate(quantity));
+            // Lote 10 (S6): nunca redondear 0.5/0.001 a 1 en silencio; la cantidad aprobada por el
+            // supervisor debe ser exactamente la cantidad cobrada.
+            if (quantity % 1m != 0m)
+            {
+                throw new ArgumentException(
+                    $"La cantidad del producto '{product.Name}' debe ser un número entero.",
+                    nameof(quantity));
+            }
+
+            return quantity;
         }
 
-        return Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
+        decimal adjusted = Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
+        if (adjusted <= 0m)
+        {
+            throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(quantity));
+        }
+
+        return adjusted;
+    }
+
+    public async Task ValidateAddItemQuantityAsync(
+        int productId,
+        decimal quantity,
+        System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (quantity <= 0m)
+        {
+            throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(quantity));
+        }
+
+        SaleProductInfoDto? product = _inventoryService != null
+            ? await _inventoryService.GetSaleProductByIdAsync(productId, cancellationToken)
+            : null;
+
+        ValidateAndAdjustQuantity(product, quantity);
     }
 
     private async Task<decimal> ValidateAndAdjustQuantityForProductAsync(int productId, decimal quantity)
@@ -430,7 +462,8 @@ public partial class SalesService : ISalesService
     {
         existingItem.Quantity += quantity;
         decimal grossPrice = customUnitPriceUsd ?? productInfo?.PriceUSD ?? existingItem.UnitPrice;
-        decimal grossPriceBsS = customUnitPriceLocal ?? productInfo?.PriceBsS ?? existingItem.UnitPriceBsS;
+        decimal grossPriceBsS = customUnitPriceLocal
+            ?? (customUnitPriceUsd.HasValue ? 0m : productInfo?.PriceBsS ?? existingItem.UnitPriceBsS);
 
         existingItem.UnitPrice = Math.Round(grossPrice, 4);
         existingItem.UnitPriceBsS = Math.Round(grossPriceBsS, 4);
@@ -450,7 +483,8 @@ public partial class SalesService : ISalesService
         }
 
         decimal grossPrice = customUnitPriceUsd ?? fetchedProduct.PriceUSD;
-        decimal grossPriceBsS = customUnitPriceLocal ?? fetchedProduct.PriceBsS;
+        decimal grossPriceBsS = customUnitPriceLocal
+            ?? (customUnitPriceUsd.HasValue ? 0m : fetchedProduct.PriceBsS);
 
         return new SaleItem
         {

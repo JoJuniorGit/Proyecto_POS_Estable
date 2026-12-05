@@ -367,4 +367,90 @@ public sealed class SalesReturnUnitTests
         string thermal = DailyClosureService.GenerateReceiptContent(loaded);
         Assert.Contains("Notas de Crédito Emitidas por Devolución", thermal, StringComparison.Ordinal);
     }
-}
+
+    [Fact]
+    public async Task ExecuteReturn_EffectiveResolutionChangedByConcurrentCxcPayment_IsRejectedBeforeMutation()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+        int itemId = sale.Items.Single().Id;
+
+        var request = new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Devolucion aprobada antes del pago CxC",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = itemId,
+                    GoodConditionQty = 1m
+                }
+            }
+        };
+
+        // Lote 10 (S2): la resolucion autorizada fuera del lock era CxCDebtReductionOnly, pero al
+        // entrar el impacto real ofrece credito (StoreCredit) => TOCTOU, no se ejecuta.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            request,
+            admin.Id,
+            admin.Id,
+            effectiveResolution: (int)SalesReturnResolutionType.CxCDebtReductionOnly));
+
+        Assert.Contains("resolución autorizada", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_ExchangeCustomPricesIncoherentWithEffectiveRate_AreRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+        int itemId = sale.Items.Single().Id;
+
+        var request = new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.MerchandiseExchange,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Cambio con precio manual incoherente",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = itemId,
+                    GoodConditionQty = 1m
+                }
+            },
+            ExchangeOrder = new ReturnExchangeOrderRequest
+            {
+                PriceListType = "Retail",
+                Items =
+                {
+                    new ReturnExchangeCartItemRequest
+                    {
+                        ProductId = prod.Id,
+                        Quantity = 1m,
+                        IsCustomPrice = true,
+                        CustomUnitPriceUsd = 10m,
+                        // Con tasa 50 el contravalor correcto seria 500 Bs.S; 999 no es coherente.
+                        CustomUnitPriceLocal = 999m
+                    }
+                }
+            }
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            request,
+            admin.Id,
+            admin.Id,
+            isPriceOverrideAuthorized: true,
+            effectiveResolution: (int)SalesReturnResolutionType.MerchandiseExchange));
+
+        Assert.Contains("no coincide con la tasa", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+    }}

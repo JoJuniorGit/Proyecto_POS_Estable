@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using Core.Entities;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Backend.API.Services;
@@ -21,7 +22,10 @@ public class AuthorizationTokenService : IAuthorizationTokenService
     private readonly string _issuer;
     private readonly TimeSpan _tokenTtl;
 
-    public AuthorizationTokenService(IConfiguration configuration, TimeSpan? tokenTtl = null)
+    public AuthorizationTokenService(
+        IConfiguration configuration,
+        TimeSpan? tokenTtl = null,
+        IHostEnvironment? hostEnvironment = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -29,8 +33,9 @@ public class AuthorizationTokenService : IAuthorizationTokenService
                   ?? configuration["JwtSettings:Key"]
                   ?? Environment.GetEnvironmentVariable("JWT_SETTINGS_KEY");
 
-        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
-        bool isDevelopment = string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase);
+        // Lote 10 (S11): el entorno lo decide el host (IHostEnvironment), no una lectura directa
+        // de ASPNETCORE_ENVIRONMENT; sin host se asume produccion (fail-closed).
+        bool isDevelopment = hostEnvironment?.IsDevelopment() ?? false;
 
         if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
         {

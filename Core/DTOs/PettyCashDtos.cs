@@ -29,6 +29,15 @@ public sealed class PettyCashAuthorizationRequiredException : InvalidOperationEx
     /// <summary>Indica si la autorización corresponde a una anulación (exige Admin estricto).</summary>
     public bool IsCancellation { get; }
 
+    /// <summary>Lote 10 (S7): gasto exacto cuando la autorización es una anulación.</summary>
+    public int? ExpenseId { get; }
+
+    /// <summary>Lote 10 (S7): beneficiario normalizado que el supervisor debe ver y aprobar.</summary>
+    public string? Beneficiary { get; }
+
+    /// <summary>Lote 10 (S7): concepto normalizado que el supervisor debe ver y aprobar.</summary>
+    public string? Concept { get; }
+
     public PettyCashAuthorizationRequiredException(
         int sessionId,
         int currency,
@@ -36,7 +45,10 @@ public sealed class PettyCashAuthorizationRequiredException : InvalidOperationEx
         decimal amountUsd,
         int category,
         string message,
-        bool isCancellation = false)
+        bool isCancellation = false,
+        int? expenseId = null,
+        string? beneficiary = null,
+        string? concept = null)
         : base(message)
     {
         SessionId = sessionId;
@@ -45,5 +57,8 @@ public sealed class PettyCashAuthorizationRequiredException : InvalidOperationEx
         AmountUsd = amountUsd;
         Category = category;
         IsCancellation = isCancellation;
+        ExpenseId = expenseId;
+        Beneficiary = beneficiary;
+        Concept = concept;
     }
 }

@@ -45,6 +45,9 @@ const PETTY_CASH_REQUEST_CONTRACT_FIELDS = Object.freeze([
   'pettyCashAmountBsS',
   'pettyCashAmountUsd',
   'pettyCashCategory',
+  'pettyCashExpenseId',
+  'pettyCashBeneficiary',
+  'pettyCashConcept',
   'terminal',
 ]);
 
@@ -62,6 +65,9 @@ const SALES_RETURN_FIELDS = Object.freeze([
   'returnTotalBsS',
   'customerId',
   'customerName',
+  'returnLines',
+  'exchangePriceListType',
+  'exchangeCustomPrices',
   'terminal',
 ]);
 

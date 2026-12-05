@@ -18,6 +18,9 @@ const CONTEXT_403 = Object.freeze({
   amountBss: 1825,
   amountUsd: 50,
   category: 2,
+  expenseId: null,
+  beneficiary: 'Limpieza Total C.A.',
+  concept: 'Compra de jabon y cloro',
 });
 
 function pettyCash403(overrides = {}) {
@@ -37,6 +40,9 @@ const AUTHORIZED_CONTEXT = Object.freeze({
   pettyCashAmountBsS: 1825,
   pettyCashAmountUsd: 50,
   pettyCashCategory: 2,
+  pettyCashExpenseId: null,
+  pettyCashBeneficiary: 'Limpieza Total C.A.',
+  pettyCashConcept: 'Compra de jabon y cloro',
   terminal: 'Caja-Web-01',
 });
 
@@ -74,15 +80,17 @@ describe('pettyCashAuthorization — contexto canonico del 403', () => {
 
   it('1c. maps isCancellation true to pettyCashIsCancellation and omits it when false', () => {
     const cancellationContext = buildPettyCashExpenseAuthorizationContext(
-      { ...CONTEXT_403, isCancellation: true },
+      { ...CONTEXT_403, expenseId: 501, isCancellation: true },
       { terminal: 'Caja-Web-01' }
     );
     assert.deepStrictEqual(cancellationContext, {
       ...AUTHORIZED_CONTEXT,
+      pettyCashExpenseId: 501,
       pettyCashIsCancellation: true,
     });
     assert.deepStrictEqual(buildAuthorizationRequestPayload(cancellationContext), {
       ...AUTHORIZED_CONTEXT,
+      pettyCashExpenseId: 501,
       pettyCashIsCancellation: true,
     });
 
@@ -108,6 +116,9 @@ describe('pettyCashAuthorization — contexto canonico del 403', () => {
       { ...CONTEXT_403, amountBss: 'x' },
       { ...CONTEXT_403, amountUsd: -5 },
       { ...CONTEXT_403, amountUsd: null },
+      { ...CONTEXT_403, beneficiary: null },
+      { ...CONTEXT_403, concept: '   ' },
+      { ...CONTEXT_403, expenseId: null, isCancellation: true },
     ];
 
     for (const invalid of invalidContexts) {

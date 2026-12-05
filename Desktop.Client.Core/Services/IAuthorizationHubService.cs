@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -88,6 +89,9 @@ public sealed record PettyCashExpenseAuthorizationRequestContext : IAuthorizatio
     public PettyCashCategoryClient Category { get; init; }
     public string? Terminal { get; init; }
     public bool IsCancellation { get; init; }
+    public int? ExpenseId { get; init; }
+    public string? Beneficiary { get; init; }
+    public string? Concept { get; init; }
 
     // La acción no tiene venta; el contrato del hub acepta SaleId nulo y el servidor lo persiste
     // como NULL. La interfaz histórica exige un entero, por lo que se informa 0 sin enviarse.
@@ -123,10 +127,27 @@ public sealed record SalesReturnAuthorizationRequestContext : IAuthorizationRequ
     public decimal TotalReturnedBsS { get; init; }
     public int? CustomerId { get; init; }
     public string? CustomerName { get; init; }
+    public string? ExchangePriceListType { get; init; }
+    public IReadOnlyList<SalesReturnLineClientContext>? ReturnLines { get; init; }
+    public IReadOnlyList<SalesReturnExchangeCustomPriceClientContext>? ExchangeCustomPrices { get; init; }
     public string? Terminal { get; init; }
 
     public AuthorizationActionType ActionType => AuthorizationActionType.SalesReturn;
 }
+
+/// <summary>Lote 10 (S1): linea devuelta del contexto WPF (buena, merma y custodia).</summary>
+public sealed record SalesReturnLineClientContext(
+    int OriginalOrderItemId,
+    decimal GoodConditionQty,
+    decimal DamagedMermaQty,
+    decimal CustodyReleasedQty);
+
+/// <summary>Lote 10 (S9): precio manual del carrito de cambio ligado al hash de SalesReturn.</summary>
+public sealed record SalesReturnExchangeCustomPriceClientContext(
+    int ProductId,
+    decimal Quantity,
+    decimal? CustomUnitPriceUsd,
+    decimal? CustomUnitPriceLocal);
 
 public sealed record AuthorizationRequestInfo(
     int RequestId,
