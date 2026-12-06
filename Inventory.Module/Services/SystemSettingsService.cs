@@ -61,8 +61,9 @@ public class SystemSettingsService : ISystemSettingsService
         return value;
     }
 
-    // 8.211-T6-U10: a single query for the five profile keys; cache is refreshed per key after
-    // the read. This avoids composing a profile from values read at different times.
+    // 8.211-T6-U10: if all requested keys are cached, serve atomically from memory; otherwise
+    // fetch all requested keys in a single query and refresh cache per key so a profile is never
+    // composed from values read at different times.
     public async Task<IReadOnlyDictionary<string, string?>> GetSettingsAsync(IReadOnlyCollection<string> keys, System.Threading.CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -73,6 +74,30 @@ public class SystemSettingsService : ISystemSettingsService
         if (requested.Count == 0)
         {
             return result;
+        }
+
+        if (_cache is not null)
+        {
+            bool allCached = true;
+            foreach (var key in requested)
+            {
+                if (_cache.TryGetValue(CachePrefix + key, out string? cached) && cached is not null)
+                {
+                    result[key] = cached == NullSentinel ? null : cached;
+                }
+                else
+                {
+                    allCached = false;
+                    break;
+                }
+            }
+
+            if (allCached)
+            {
+                return result;
+            }
+
+            result.Clear();
         }
 
         var rows = await _context.SystemSettings.AsNoTracking()

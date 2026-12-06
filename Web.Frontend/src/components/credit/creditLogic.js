@@ -183,25 +183,24 @@ export function computeCreditCheckoutState({
     ? creditOverLimitMessage({ financedUSD, availableCreditUSD: Number(profile.availableCreditUSD || 0) })
     : null;
 
+  // Paridad WPF: el sobregiro no bloquea el botón; el backend dispara 403 CreditOverLimit
+  // y la terminal web abre la solicitud de autorización remota/local de Supervisor o Admin.
   const canFinalize = Boolean(hasRegisteredCustomer)
     && !isLoadingProfile
     && !(typeof profileError === 'string' && profileError.trim().length > 0)
     && profile != null
-    && profileBlockMessage == null
-    && !isOverLimit;
+    && profileBlockMessage == null;
 
   return { financedUSD, financedBsS, profileBlockMessage, isOverLimit, overLimitMessage, canFinalize };
 }
 
 /**
- * Mensaje del bloqueo por sobregiro. El residual de esta fase: la terminal web NO abre flujo de
- * solicitud de autorización (el hub web no transporta el contexto CreditOverLimit); la
- * autorización se resuelve presencialmente desde una caja WPF y luego se reintenta acá.
+ * Aviso de sobregiro de cupo: informa los montos antes de confirmar y avisa que al registrar
+ * se solicitará la autorización remota o local de un Administrador o Supervisor.
  */
 export function creditOverLimitMessage({ financedUSD = 0, availableCreditUSD = 0 } = {}) {
   return `El monto financiado (${formatUSD(Number(financedUSD) || 0)}) excede el crédito disponible (${formatUSD(Number(availableCreditUSD) || 0)}). `
-    + 'Se requiere la autorización de un Administrador o Supervisor desde una caja WPF (módulo Cuentas por Cobrar); '
-    + 'esta terminal web no envía solicitudes de autorización en esta fase.';
+    + 'Se solicitará autorización de un Administrador o Supervisor.';
 }
 
 /**

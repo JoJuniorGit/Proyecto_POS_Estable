@@ -64,11 +64,10 @@ public partial class PosViewModel
 
             try
             {
-                var results = await _productService.GetSuggestionsAsync(trimmedCode, true, CancellationToken.None);
-                var product = results.FirstOrDefault(p => p.SKU == trimmedCode) ?? results.FirstOrDefault();
+                var product = await _productService.GetQuickInfoAsync(trimmedCode);
 
-                // 8.143: código desconocido => feedback explícito al usuario (antes era un no-op silencioso).
-                if (product == null || product.Id <= 0)
+                // 8.143: código desconocido o inactivo => feedback explícito al usuario (antes era un no-op silencioso).
+                if (product == null || product.Id <= 0 || !product.IsActive)
                 {
                     if (_dialogService != null)
                     {

@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # Script de Compilación y Publicación Autónoma (.NET Self-Contained)
 # Uso: .\build-release.ps1 [-Fast]
 #   -Fast: desactiva ReadyToRun y analyzers en publish, y compila el
@@ -193,6 +193,49 @@ try {
 
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "secrets.json" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+    # Empaquetado de herramientas cliente PostgreSQL 18 (pg_dump, pg_restore y DLLs mínimas).
+    # Sobreescribible vía variable de entorno PG18_BIN_PATH; falla explícitamente si faltan binarios.
+    $pg18BinSource = if (-not [string]::IsNullOrWhiteSpace($env:PG18_BIN_PATH)) {
+        $env:PG18_BIN_PATH.Trim()
+    } else {
+        "C:\Program Files\PostgreSQL\18\bin"
+    }
+    $pgRequiredFiles = @(
+        "pg_dump.exe",
+        "pg_restore.exe",
+        "libpq.dll",
+        "libcrypto-3-x64.dll",
+        "libssl-3-x64.dll",
+        "libintl-9.dll",
+        "libiconv-2.dll",
+        "libwinpthread-1.dll",
+        "zlib1.dll"
+    )
+    $pgOptionalFiles = @("liblz4.dll", "libzstd.dll", "libcurl.dll")
+
+    $missingPgFiles = $pgRequiredFiles | Where-Object { -not (Test-Path (Join-Path $pg18BinSource $_)) }
+    if ($missingPgFiles) {
+        throw "Faltan binarios cliente PostgreSQL 18 en '$pg18BinSource' (defina PG18_BIN_PATH): $($missingPgFiles -join ', ')"
+    }
+
+    $pgTargetDirs = @(
+        (Join-Path $rootDir "publish\tools\postgres"),
+        (Join-Path $rootDir "publish\BackendAPI\tools\postgres")
+    )
+    foreach ($targetDir in $pgTargetDirs) {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+        foreach ($file in $pgRequiredFiles) {
+            Copy-Item -Path (Join-Path $pg18BinSource $file) -Destination (Join-Path $targetDir $file) -Force
+        }
+        foreach ($file in $pgOptionalFiles) {
+            $optPath = Join-Path $pg18BinSource $file
+            if (Test-Path $optPath) {
+                Copy-Item -Path $optPath -Destination (Join-Path $targetDir $file) -Force
+            }
+        }
+    }
+    Write-Host "Herramientas cliente PostgreSQL 18 empaquetadas desde '$pg18BinSource'." -ForegroundColor Green
 
     # # 8.27-A04: verificación de que los artefactos publicados NO contienen literales de
     # credenciales conocidos (p. ej. PosHttpsDev2026! o la clave JWT dev histórica). Si un

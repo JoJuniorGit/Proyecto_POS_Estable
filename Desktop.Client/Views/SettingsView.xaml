@@ -20,6 +20,8 @@
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
             <converters:DualOnlyVisibilityConverter x:Key="DualOnlyVisibilityConverter"/>
+            <converters:InverseBooleanConverter x:Key="InverseBooleanConverter"/>
+            <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
 
             <Style x:Key="SettingsSectionTabItem" TargetType="TabItem">
                 <Setter Property="Width" Value="248"/>
@@ -656,7 +658,7 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="ACCIONES" Width="105">
+                                                <DataGridTemplateColumn Header="" Width="105">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -839,7 +841,7 @@
                                                                     ElementStyle="{StaticResource SettingsTableTextStyle}"/>
                                                 <DataGridTextColumn Header="ESTADO" Binding="{Binding StatusDisplay}" Width="Auto"
                                                                     ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTemplateColumn Header="ACCIONES" Width="105">
+                                                <DataGridTemplateColumn Header="" Width="105">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -1254,6 +1256,137 @@
                                             </StackPanel>
                                         </Border>
                                     </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Respaldos de Base de Datos (solo Admin) -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    AutomationProperties.AutomationId="Settings_BackupsCard"
+                                    Visibility="{Binding UserSession.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}">
+                                                <materialDesign:PackIcon Kind="DatabaseCheckOutline" Width="18" Height="18" Foreground="#6D28D9"
+                                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="Respaldos de Base de Datos" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                                <TextBlock Text="Respaldo automático con pg_dump y prueba semanal automatizada de restauración."
+                                                           Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Respaldar Ahora" Command="{Binding RunManualBackupCommand}"
+                                                    IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                    Background="#6D28D9" Foreground="White" BorderThickness="0"
+                                                    Padding="12,6" Height="34" Margin="0,0,8,0" FontWeight="SemiBold" Cursor="Hand"/>
+                                            <Button Content="Probar Restauración" Command="{Binding VerifyLatestBackupCommand}"
+                                                    IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                    Background="#FFFFFF" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                                                    Padding="12,6" Height="34" FontWeight="SemiBold" Cursor="Hand"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <UniformGrid Columns="4" Margin="0,0,0,12">
+                                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Último Respaldo" FontSize="10.5" Foreground="#64748B"/>
+                                                <TextBlock Text="{Binding BackupLastRunDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Última Prueba Restore" FontSize="10.5" Foreground="#64748B"/>
+                                                <TextBlock Text="{Binding BackupLastVerifyDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Próxima Ejecución" FontSize="10.5" Foreground="#64748B"/>
+                                                <TextBlock Text="{Binding BackupNextRunDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                                            <StackPanel>
+                                                <TextBlock Text="Almacenamiento" FontSize="10.5" Foreground="#64748B"/>
+                                                <TextBlock Text="{Binding BackupStorageSummary}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="2*"/>
+                                            <ColumnDefinition Width="95"/>
+                                            <ColumnDefinition Width="95"/>
+                                            <ColumnDefinition Width="125"/>
+                                            <ColumnDefinition Width="90"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                            <TextBlock Text="Carpeta de Respaldos" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox Text="{Binding BackupDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                                     BorderBrush="#94A3B8" BorderThickness="1" Padding="8,5" Height="32"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                            <TextBlock Text="Cada (h)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <ComboBox ItemsSource="{Binding BackupIntervalOptions}" SelectedItem="{Binding BackupIntervalHours}"
+                                                      BorderBrush="#94A3B8" BorderThickness="1" Height="32"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                            <TextBlock Text="Hora (VET)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox Text="{Binding BackupPreferredLocalTime, UpdateSourceTrigger=PropertyChanged}"
+                                                     BorderBrush="#94A3B8" BorderThickness="1" Padding="8,5" Height="32"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="3" Margin="0,0,8,0">
+                                            <TextBlock Text="Día Verificación" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <ComboBox ItemsSource="{Binding BackupVerifyDayOptions}" SelectedItem="{Binding BackupWeeklyVerifyDay}"
+                                                      BorderBrush="#94A3B8" BorderThickness="1" Height="32"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4" Margin="0,0,8,0">
+                                            <TextBlock Text="Retención (d)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox Text="{Binding BackupRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                     BorderBrush="#94A3B8" BorderThickness="1" Padding="8,5" Height="32"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="5" Content="Guardar" Command="{Binding SaveBackupSettingsCommand}"
+                                                IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                Background="#6D28D9" Foreground="White" BorderThickness="0"
+                                                Padding="14,0" Height="32" VerticalAlignment="Bottom" FontWeight="SemiBold" Cursor="Hand"/>
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding BackupFeedbackMessage}" Foreground="#15803D" FontSize="11.5" Margin="0,0,0,4"
+                                               Visibility="{Binding BackupFeedbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding BackupErrorMessage}" Foreground="#B91C1C" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Visibility="{Binding BackupErrorMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                                    <DataGrid ItemsSource="{Binding BackupHistory}" AutoGenerateColumns="False" IsReadOnly="True"
+                                              CanUserAddRows="False" MaxHeight="220" HeadersVisibility="Column"
+                                              BorderBrush="#CBD5E1" BorderThickness="1" Background="#FFFFFF" RowHeight="32"
+                                              VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Fecha (UTC)" Binding="{Binding StartedAtUtc, StringFormat=dd/MM/yyyy HH:mm}" Width="125"/>
+                                            <DataGridTextColumn Header="Tipo" Binding="{Binding OperationType}" Width="140"/>
+                                            <DataGridTextColumn Header="Estado" Binding="{Binding Status}" Width="85"/>
+                                            <DataGridTextColumn Header="Archivo" Binding="{Binding FileName}" Width="*"/>
+                                            <DataGridTextColumn Header="Duración (ms)" Binding="{Binding DurationMs}" Width="90"/>
+                                            <DataGridTemplateColumn Header="Acción" Width="90">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="Descargar"
+                                                                Command="{Binding DataContext.DownloadBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                IsEnabled="{Binding CanDownload}"
+                                                                Padding="6,2" FontSize="11" Height="24"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
                                 </StackPanel>
                             </Border>
 

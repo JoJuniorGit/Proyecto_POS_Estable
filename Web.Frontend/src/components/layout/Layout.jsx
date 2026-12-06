@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+import BackupAlertBanner from './BackupAlertBanner';
 import { TopbarProvider, useTopbarState } from '../../context/TopbarContext';
 
 const VIEW_TITLES = {
@@ -77,6 +78,8 @@ function LayoutShell({ children, currentView, onNavigate, exchangeRate, isRateOu
           isRateOutdated={isRateOutdated}
           onMenuClick={() => setSidebarOpen(true)}
         />
+
+        <BackupAlertBanner onNavigate={onNavigate} />
 
         <main className="app-content">
           {children}

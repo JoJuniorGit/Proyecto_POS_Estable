@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Backend.API.Attributes;
+using Backend.API.Controllers;
+using Backend.API.Services.Backup;
+using Core.DTOs;
+using Core.Entities;
+using Core.Interfaces;
+using Inventory.Module.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Xunit;
+
+namespace CommandCenter.Tests.Unit;
+
+public class BackupSystemUnitTests
+{
+    [Fact]
+    public async Task PostgresToolLocator_CascadeOrder_AndRejectsIncompatibleMajorVersion()
+    {
+        var existingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\CustomPg\pg_dump.exe",
+            @"C:\App\tools\postgres\pg_dump.exe",
+            @"C:\Program Files\PostgreSQL\15\bin\pg_dump.exe",
+            @"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe"
+        };
+
+        var runner = new Mock<IBackupProcessRunner>();
+        runner.Setup(r => r.RunAsync(@"C:\CustomPg\pg_dump.exe", It.IsAny<IReadOnlyList<string>>(), null, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessExecutionResult(0, "pg_dump (PostgreSQL) 15.6", "", false));
+        runner.Setup(r => r.RunAsync(@"C:\App\tools\postgres\pg_dump.exe", It.IsAny<IReadOnlyList<string>>(), null, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessExecutionResult(0, "pg_dump (PostgreSQL) 18.1", "", false));
+        runner.Setup(r => r.RunAsync(@"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe", It.IsAny<IReadOnlyList<string>>(), null, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessExecutionResult(0, "pg_dump (PostgreSQL) 18.1", "", false));
+        runner.Setup(r => r.RunAsync(@"C:\Program Files\PostgreSQL\15\bin\pg_dump.exe", It.IsAny<IReadOnlyList<string>>(), null, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessExecutionResult(0, "pg_dump (PostgreSQL) 15.6", "", false));
+
+        var locator = new PostgresToolLocator(
+            runner.Object,
+            bundledToolsRoot: @"C:\App\tools\postgres",
+            windowsPostgresRoot: @"C:\Program Files\PostgreSQL",
+            fileExists: p => existingFiles.Contains(p),
+            getDirectories: _ => new[] { @"C:\Program Files\PostgreSQL\15", @"C:\Program Files\PostgreSQL\18" });
+
+        // CustomPg is v15 (< server v18), so locator skips it and resolves BundledTools v18.
+        var resolved = await locator.ResolveToolAsync("pg_dump.exe", @"C:\CustomPg", serverMajorVersion: 18);
+        Assert.Equal(@"C:\App\tools\postgres\pg_dump.exe", resolved.ExecutablePath);
+        Assert.Equal(18, resolved.MajorVersion);
+        Assert.Equal("BundledTools", resolved.ResolutionSource);
+
+        // When only PG 15 exists against PG 18 server, locator rejects with clear error.
+        var onlyOldFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\Program Files\PostgreSQL\15\bin\pg_dump.exe"
+        };
+        var oldOnlyLocator = new PostgresToolLocator(
+            runner.Object,
+            bundledToolsRoot: @"C:\Missing",
+            windowsPostgresRoot: @"C:\Program Files\PostgreSQL",
+            fileExists: p => onlyOldFiles.Contains(p),
+            getDirectories: _ => new[] { @"C:\Program Files\PostgreSQL\15" });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            oldOnlyLocator.ResolveToolAsync("pg_dump.exe", null, serverMajorVersion: 18));
+        Assert.Contains("15", ex.Message);
+        Assert.Contains("18", ex.Message);
+    }
+
+    [Fact]
+    public void CatchUpLogic_DetectsOverdueBackupAndWeeklyVerify()
+    {
+        var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(BackupScheduleCalculator.IsBackupCatchUpDue(now, null, intervalHours: 24));
+        Assert.False(BackupScheduleCalculator.IsBackupCatchUpDue(now, now.AddHours(-23), intervalHours: 24));
+        Assert.True(BackupScheduleCalculator.IsBackupCatchUpDue(now, now.AddHours(-25), intervalHours: 24));
+        Assert.True(BackupScheduleCalculator.IsBackupCatchUpDue(now, now.AddHours(-7), intervalHours: 6));
+
+        Assert.False(BackupScheduleCalculator.IsWeeklyVerifyCatchUpDue(now, null, hasValidBackup: false));
+        Assert.True(BackupScheduleCalculator.IsWeeklyVerifyCatchUpDue(now, null, hasValidBackup: true));
+        Assert.False(BackupScheduleCalculator.IsWeeklyVerifyCatchUpDue(now, now.AddDays(-6), hasValidBackup: true));
+        Assert.True(BackupScheduleCalculator.IsWeeklyVerifyCatchUpDue(now, now.AddDays(-8), hasValidBackup: true));
+    }
+
+    [Fact]
+    public void RetentionPolicy_90Days_PreservesLatestSuccessAndLatestVerifiedEvenIfOlder()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_ret_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+            string oldRegular = "commandcenter_20260101_060000_utc.dump";       // > 90d -> delete
+            string oldRegular6h = "commandcenter_20260101_120000_utc.dump";     // > 90d -> delete
+            string oldLatestSuccess = "commandcenter_20260201_000000_utc.dump"; // > 90d -> protected
+            string oldLatestVerified = "commandcenter_20260115_000000_utc.dump";// > 90d -> protected
+            string recentFile = "commandcenter_20261205_000000_utc.dump";       // < 90d -> keep
+
+            foreach (var f in new[] { oldRegular, oldRegular6h, oldLatestSuccess, oldLatestVerified, recentFile })
+            {
+                File.WriteAllText(Path.Combine(tempDir, f), "dump-data");
+            }
+
+            var journal = new BackupHistoryJournal();
+            var protectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                oldLatestSuccess,
+                oldLatestVerified
+            };
+
+            int deleted = journal.ApplyRetention(tempDir, retentionDays: 90, protectedFiles, now);
+
+            Assert.Equal(2, deleted);
+            Assert.False(File.Exists(Path.Combine(tempDir, oldRegular)));
+            Assert.False(File.Exists(Path.Combine(tempDir, oldRegular6h)));
+            Assert.True(File.Exists(Path.Combine(tempDir, oldLatestSuccess)));
+            Assert.True(File.Exists(Path.Combine(tempDir, oldLatestVerified)));
+            Assert.True(File.Exists(Path.Combine(tempDir, recentFile)));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Alerts_PathValidation_AndDownloadPathTraversalProtection()
+    {
+        var now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+
+        var okAlerts = BackupScheduleCalculator.EvaluateAlerts(now, now.AddHours(-10), now.AddDays(-5), intervalHours: 24);
+        Assert.Empty(okAlerts);
+
+        var overdueAlerts = BackupScheduleCalculator.EvaluateAlerts(now, now.AddHours(-49), now.AddDays(-11), intervalHours: 24);
+        Assert.Contains(overdueAlerts, a => a.Code == "BackupOverdue");
+        Assert.Contains(overdueAlerts, a => a.Code == "RestoreVerifyOverdue");
+
+        // System roots and app base dir rejected.
+        Assert.Throws<ArgumentException>(() => BackupPathValidator.ValidateAndNormalizeDirectory(@"C:\", verifyWriteAccess: false));
+        Assert.Throws<ArgumentException>(() => BackupPathValidator.ValidateAndNormalizeDirectory(Environment.GetFolderPath(Environment.SpecialFolder.Windows), verifyWriteAccess: false));
+        Assert.Throws<ArgumentException>(() => BackupPathValidator.ValidateAndNormalizeDirectory(AppContext.BaseDirectory, verifyWriteAccess: false));
+
+        // Path traversal rejected.
+        Assert.False(BackupPathValidator.IsPathStrictlyInsideDirectory(@"C:\Backups\..\Windows\win.ini", @"C:\Backups"));
+        Assert.False(BackupPathValidator.IsPathStrictlyInsideDirectory(@"C:\Backups2\file.dump", @"C:\Backups"));
+        Assert.True(BackupPathValidator.IsPathStrictlyInsideDirectory(@"C:\Backups\commandcenter_20261206_000000_utc.dump", @"C:\Backups"));
+    }
+
+    [Fact]
+    public async Task BackupsController_EnforcesAdminRbac_NoRestoreEndpoint_AndReturns409OnConcurrency()
+    {
+        // Structural RBAC + SecurityStamp + No production restore endpoint.
+        var authorizeAttr = typeof(BackupsController).GetCustomAttribute<AuthorizeAttribute>();
+        Assert.NotNull(authorizeAttr);
+        Assert.Equal("Admin", authorizeAttr!.Roles);
+        Assert.NotNull(typeof(BackupsController).GetCustomAttribute<RequireSecurityStampValidationAttribute>());
+
+        var actions = typeof(BackupsController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        Assert.DoesNotContain(actions, m => m.Name.Contains("RestoreDatabase", StringComparison.OrdinalIgnoreCase));
+
+        // Cashier / Manager denied with 403 Forbidden via CanMutateSettings guard.
+        var mockService = new Mock<IBackupService>();
+        var nonAdmin = new Mock<ICurrentUserService>();
+        nonAdmin.SetupGet(u => u.CanMutateSettings).Returns(false);
+
+        var controllerNonAdmin = new BackupsController(mockService.Object, nonAdmin.Object);
+        var getForbidden = await controllerNonAdmin.GetOverviewAsync();
+        Assert.Equal(403, Assert.IsType<ObjectResult>(getForbidden.Result).StatusCode);
+
+        var runForbidden = await controllerNonAdmin.RunManualBackupAsync();
+        Assert.Equal(403, Assert.IsType<ObjectResult>(runForbidden.Result).StatusCode);
+
+        // Admin authorized; concurrent run returns 409 Conflict.
+        var admin = new Mock<ICurrentUserService>();
+        admin.SetupGet(u => u.CanMutateSettings).Returns(true);
+        admin.SetupGet(u => u.UserId).Returns("1");
+
+        mockService.Setup(s => s.GetOverviewAsync(1, 20, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BackupOverviewDto { IsHealthy = true });
+        mockService.Setup(s => s.RunBackupAsync(BackupOperationType.ManualBackup, 1, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BackupOperationInProgressException("En curso"));
+
+        var controllerAdmin = new BackupsController(mockService.Object, admin.Object);
+        var okResult = await controllerAdmin.GetOverviewAsync();
+        Assert.IsType<OkObjectResult>(okResult.Result);
+
+        var conflictResult = await controllerAdmin.RunManualBackupAsync();
+        Assert.IsType<ConflictObjectResult>(conflictResult.Result);
+    }
+
+    [Fact]
+    public async Task DiskJournal_AppendsAndReadsWithoutDatabaseAccess()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_journal_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var journal = new BackupHistoryJournal();
+            var entry = new BackupExecutionLogDto
+            {
+                Id = 0,
+                OperationType = nameof(BackupOperationType.ManualBackup),
+                Status = nameof(BackupExecutionStatus.Failed),
+                StartedAtUtc = DateTime.UtcNow,
+                CompletedAtUtc = DateTime.UtcNow,
+                ErrorSummary = "DB offline"
+            };
+
+            await journal.AppendSafeAsync(tempDir, entry);
+            var read = await journal.ReadRecentAsync(tempDir);
+
+            var item = Assert.Single(read);
+            Assert.Equal("Failed", item.Status);
+            Assert.Equal("DB offline", item.ErrorSummary);
+            Assert.Equal("DiskJournal", item.Source);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ResolveDownloadAsync_RejectsRecordOutsideAuthorizedDirectory()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_dl_{Guid.NewGuid():N}");
+        var outsideDir = Path.Combine(Path.GetTempPath(), $"cc_outside_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        Directory.CreateDirectory(outsideDir);
+        try
+        {
+            var outsideFile = Path.Combine(outsideDir, "secret.dump");
+            await File.WriteAllTextAsync(outsideFile, "data");
+
+            var options = new DbContextOptionsBuilder<InventoryDbContext>()
+                .UseInMemoryDatabase($"dl_guard_{Guid.NewGuid():N}")
+                .Options;
+            using var db = new InventoryDbContext(options);
+            db.BackupExecutionLogs.Add(new BackupExecutionLog
+            {
+                Id = 99,
+                OperationType = BackupOperationType.ManualBackup,
+                Status = BackupExecutionStatus.Succeeded,
+                StartedAtUtc = DateTime.UtcNow,
+                CompletedAtUtc = DateTime.UtcNow,
+                FileName = "secret.dump",
+                FilePath = outsideFile
+            });
+            await db.SaveChangesAsync();
+
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Backup:Directory"] = tempDir })
+                .Build();
+            var settingsMock = new Mock<ISystemSettingsService>();
+            settingsMock.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            var tzMock = new Mock<ITimeZoneProvider>();
+            tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TimeZoneInfo.Utc);
+
+            var service = new DatabaseBackupService(
+                db,
+                settingsMock.Object,
+                config,
+                tzMock.Object,
+                new Mock<IPostgresToolLocator>().Object,
+                new Mock<IBackupProcessRunner>().Object,
+                new BackupHistoryJournal(),
+                NullLogger<DatabaseBackupService>.Instance);
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ResolveDownloadAsync(99));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+            Directory.Delete(outsideDir, recursive: true);
+        }
+    }
+}

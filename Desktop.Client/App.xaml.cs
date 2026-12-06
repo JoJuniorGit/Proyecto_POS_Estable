@@ -349,6 +349,11 @@ public partial class App : Application
             client.BaseAddress = baseAddressUri;
         }));
 
+        ConfigureClient(builder.Services.AddHttpClient<IBackupClientService, BackupClientService>(client =>
+        {
+            client.BaseAddress = baseAddressUri;
+        }));
+
         ConfigureClient(builder.Services.AddHttpClient<ISettingsService, SettingsService>(client =>
         {
             client.BaseAddress = baseAddressUri;
@@ -419,7 +424,28 @@ public partial class App : Application
             // 8.9-M12: timeout de 5s en el arranque — si el servidor no responde, se continúa
             // con la versión actual (el servicio degrada a IsCompatible=true y no bloquea).
             using var versionCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var checkResult = await versionService.CheckVersionAsync(versionCts.Token);
+            var versionCheckTask = versionService.CheckVersionAsync(versionCts.Token);
+
+            // Restaurar sesión previa resguardada en DPAPI (H-DCC-11 / R7) y validar en paralelo con version-check.
+            UserSession? restoredSession = null;
+            Task<bool>? sessionCheckTask = null;
+            try
+            {
+                var userSession = _host.Services.GetRequiredService<UserSession>();
+                if (userSession.TryRestoreTokenFromStorage())
+                {
+                    restoredSession = userSession;
+                    Core.Logging.AppLogger.LogStart($"Sesión previa restaurada exitosamente para '{userSession.UserName}' ({userSession.CurrentUser?.Role}). Validando con el backend...");
+                    var userService = _host.Services.GetRequiredService<IUserService>();
+                    sessionCheckTask = userService.CheckSessionStatusAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.AppLogger.LogCrash(ex, "App.OnStartup.RestoreToken");
+            }
+
+            var checkResult = await versionCheckTask;
 
             if (!checkResult.IsCompatible)
             {
@@ -440,18 +466,14 @@ public partial class App : Application
             StartupTimeline.Mark("Wpf.VersionCheck.Done");
             Core.Logging.AppLogger.LogStart("WPF Desktop Client version check passed. Displaying MainWindow.");
 
-            // Restaurar sesión previa resguardada en DPAPI (H-DCC-11 / R7)
-            try
+            if (restoredSession != null && sessionCheckTask != null)
             {
-                var userSession = _host.Services.GetRequiredService<UserSession>();
-                if (userSession.TryRestoreTokenFromStorage())
+                try
                 {
-                    Core.Logging.AppLogger.LogStart($"Sesión previa restaurada exitosamente para '{userSession.UserName}' ({userSession.CurrentUser?.Role}). Validando con el backend...");
-                    var userService = _host.Services.GetRequiredService<IUserService>();
-                    bool isValid = await userService.CheckSessionStatusAsync();
+                    bool isValid = await sessionCheckTask;
                     if (!isValid)
                     {
-                        userSession.Logout();
+                        restoredSession.Logout();
                         Core.Logging.AppLogger.LogStart("El token restaurado fue rechazado por el servidor (401). Sesión local purgada.");
                     }
                     else
@@ -459,10 +481,10 @@ public partial class App : Application
                         Core.Logging.AppLogger.LogStart("Token restaurado es válido en el servidor.");
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                Core.Logging.AppLogger.LogCrash(ex, "App.OnStartup.RestoreToken");
+                catch (Exception ex)
+                {
+                    Core.Logging.AppLogger.LogCrash(ex, "App.OnStartup.RestoreToken");
+                }
             }
 
             StartupTimeline.Mark("Wpf.SessionReady");

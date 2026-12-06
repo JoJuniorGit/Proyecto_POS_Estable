@@ -101,7 +101,7 @@ public class ProductService : IProductService
     {
         try
         {
-            return await _httpClient.GetFromJsonAsync<Core.DTOs.ProductQuickInfoDto>($"api/products/quick-check/{sku}");
+            return await _httpClient.GetFromJsonAsync<Core.DTOs.ProductQuickInfoDto>($"api/products/quick-check/{System.Uri.EscapeDataString(sku)}");
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {

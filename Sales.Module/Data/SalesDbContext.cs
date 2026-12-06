@@ -275,6 +275,11 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<Sale>()
             .HasIndex(s => new { s.Status, s.Date });
 
+        // Historial de ventas filtrado por cajero y rango de fecha.
+        modelBuilder.Entity<Sale>()
+            .HasIndex(s => new { s.Status, s.CashierId, s.Date })
+            .HasDatabaseName("IX_Sales_Status_CashierId_Date");
+
         modelBuilder.Entity<Sale>()
             .HasIndex(s => new { s.Status, s.DeliveryStatus });
 

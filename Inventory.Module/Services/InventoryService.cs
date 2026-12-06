@@ -121,6 +121,8 @@ public partial class InventoryService : IInventoryService
             _cache?.Remove(cacheKey);
         }
         _cache?.Remove(ExchangeRateCacheKey);
+        _cache?.Remove(Core.Constants.CacheKeys.AllCategories);
+        _cache?.Remove(Core.Constants.CacheKeys.CategoryNodes);
         _productCacheKeys.Clear();
     }
 

@@ -19,4 +19,14 @@ public static class CacheKeys
     /// Sesión de caja activa actualmente abierta.
     /// </summary>
     public const string ActiveCashDrawerSession = "active_cash_drawer_session";
+
+    /// <summary>
+    /// Lista ordenada de categorías jerárquicas con ruta y profundidad precalculadas.
+    /// </summary>
+    public const string AllCategories = "all_categories";
+
+    /// <summary>
+    /// Mapa ligero (Id, ParentCategoryId) para resolver subárboles de categorías sin escanear la tabla.
+    /// </summary>
+    public const string CategoryNodes = "category_nodes";
 }

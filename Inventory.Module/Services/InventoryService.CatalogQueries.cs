@@ -26,7 +26,7 @@ public partial class InventoryService
         // 8.179-T1 (S4): filtro por subárbol completo de la categoría (POS Web).
         if (categoryId.HasValue)
         {
-            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
+            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token, _cache);
             query = query.Where(p => _context.ProductCategories.Any(pc => pc.ProductId == p.Id && subtreeIds.Contains(pc.CategoryId)));
         }
 
@@ -34,53 +34,58 @@ public partial class InventoryService
         {
             string trimmed = filter.Trim();
             string lower = trimmed.ToLower();
-            string normalizedSku = SkuNormalizer.Normalize(trimmed);
 
-            // Direct barcode match check for variants or standalone products
-            var exactSkuMatch = await query
-                .Where(p => p.SKU == normalizedSku)
-                .Select(p => new Core.DTOs.ProductQuickInfoDto
-                {
-                    Id = p.Id,
-                    Name = p.Name,
-                    SKU = p.SKU,
-                    PriceUSD = p.PriceUSD,
-                    PriceRetailUSD = p.PriceRetailUSD,
-                    PriceWholesaleUSD = p.PriceWholesaleUSD,
-                    PriceBsS = p.PriceBsS,
-                    StockQuantity = p.StockQuantity,
-                    ReservedQuantity = p.ReservedQuantity,
-                    IsCashAdvance = p.IsCashAdvance,
-                    IsActive = p.IsActive,
-                    ProfitPercentage = p.ProfitPercentage,
-                    ParentProductId = p.ParentProductId,
-                    ParentIsStockShared = p.ParentProduct != null && p.ParentProduct.IsStockShared,
-                    IsGroupHeader = p.IsGroupHeader,
-                    IsStockShared = p.IsStockShared,
-                    HasIndependentPricing = p.HasIndependentPricing,
-                    ConversionFactor = p.ConversionFactor,
-                    VariantCount = p.IsGroupHeader ? p.Variants.Count(v => !v.IsDeleted) : 0,
-                    ConsolidatedStock = p.IsGroupHeader
-                        ? (p.IsStockShared ? p.StockQuantity : (p.Variants.Where(v => !v.IsDeleted).Sum(v => (decimal?)v.StockQuantity) ?? 0m))
-                        : p.StockQuantity,
-                    // 8.186-T1 (S1): el canal Mayor necesita la bandera real para gatear el efectivo.
-                    HasWholesale = p.HasWholesale,
-                    RoundingRuleCashBs = p.RoundingRuleCashBs
-                })
-                .FirstOrDefaultAsync(token);
-
-            if (exactSkuMatch != null)
+            // Direct barcode match check only when input matches valid SKU syntax (skips extra DB
+            // round-trip for multi-word text searches).
+            if (IsValidSkuFormat(trimmed))
             {
-                exactSkuMatch.RoundingRuleCashBs ??= defaultCashRule;
-                // 8.186-T1 (S1/S3): efectivo Bs.S proyectado en la misma pasada (tasa/toggle una vez).
-                await ProjectEffectiveBsSBatchAsync(new List<Core.DTOs.ProductQuickInfoDto> { exactSkuMatch }, defaultCashRule, token);
-                return new List<Core.DTOs.ProductQuickInfoDto> { exactSkuMatch };
+                string normalizedSku = SkuNormalizer.Normalize(trimmed);
+                var exactSkuMatch = await query
+                    .Where(p => p.SKU == normalizedSku)
+                    .Select(p => new Core.DTOs.ProductQuickInfoDto
+                    {
+                        Id = p.Id,
+                        Name = p.Name,
+                        SKU = p.SKU,
+                        PriceUSD = p.PriceUSD,
+                        PriceRetailUSD = p.PriceRetailUSD,
+                        PriceWholesaleUSD = p.PriceWholesaleUSD,
+                        PriceBsS = p.PriceBsS,
+                        StockQuantity = p.StockQuantity,
+                        ReservedQuantity = p.ReservedQuantity,
+                        IsCashAdvance = p.IsCashAdvance,
+                        IsActive = p.IsActive,
+                        ProfitPercentage = p.ProfitPercentage,
+                        ParentProductId = p.ParentProductId,
+                        ParentIsStockShared = p.ParentProduct != null && p.ParentProduct.IsStockShared,
+                        IsGroupHeader = p.IsGroupHeader,
+                        IsStockShared = p.IsStockShared,
+                        HasIndependentPricing = p.HasIndependentPricing,
+                        ConversionFactor = p.ConversionFactor,
+                        VariantCount = 0,
+                        ConsolidatedStock = p.StockQuantity,
+                        // 8.186-T1 (S1): el canal Mayor necesita la bandera real para gatear el efectivo.
+                        HasWholesale = p.HasWholesale,
+                        RoundingRuleCashBs = p.RoundingRuleCashBs
+                    })
+                    .FirstOrDefaultAsync(token);
+
+                if (exactSkuMatch != null)
+                {
+                    var singleResult = new List<Core.DTOs.ProductQuickInfoDto> { exactSkuMatch };
+                    await PopulateGroupHeaderMetricsAsync(singleResult, token);
+                    exactSkuMatch.RoundingRuleCashBs ??= defaultCashRule;
+                    // 8.186-T1 (S1/S3): efectivo Bs.S proyectado en la misma pasada (tasa/toggle una vez).
+                    await ProjectEffectiveBsSBatchAsync(singleResult, defaultCashRule, token);
+                    return singleResult;
+                }
             }
 
             // For text/partial search, return root products (parents or standalone)
             if (_context.Database.IsNpgsql())
             {
-                query = query.Where(p => p.ParentProductId == null && (EF.Functions.ILike(p.Name, $"%{lower}%") || EF.Functions.ILike(p.SKU, $"%{lower}%")));
+                var pattern = ToLikePattern(lower);
+                query = query.Where(p => p.ParentProductId == null && (EF.Functions.ILike(p.Name, pattern) || EF.Functions.ILike(p.SKU, pattern)));
             }
             else
             {
@@ -115,15 +120,15 @@ public partial class InventoryService
                 IsStockShared = p.IsStockShared,
                 HasIndependentPricing = p.HasIndependentPricing,
                 ConversionFactor = p.ConversionFactor,
-                VariantCount = p.IsGroupHeader ? p.Variants.Count(v => !v.IsDeleted) : 0,
-                ConsolidatedStock = p.IsGroupHeader
-                    ? (p.IsStockShared ? p.StockQuantity : (p.Variants.Where(v => !v.IsDeleted).Sum(v => (decimal?)v.StockQuantity) ?? 0m))
-                    : p.StockQuantity,
+                VariantCount = 0,
+                ConsolidatedStock = p.StockQuantity,
                 // 8.186-T1 (S1): el canal Mayor necesita la bandera real para gatear el efectivo.
                 HasWholesale = p.HasWholesale,
                 RoundingRuleCashBs = p.RoundingRuleCashBs
             })
             .ToListAsync(token);
+
+        await PopulateGroupHeaderMetricsAsync(items, token);
 
         foreach (var item in items)
         {
@@ -144,7 +149,7 @@ public partial class InventoryService
         // posicionales existentes; filtra por la categoría y todas sus descendientes.
         if (categoryId.HasValue)
         {
-            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token);
+            var subtreeIds = await _context.ResolveCategorySubtreeIdsAsync(categoryId.Value, token, _cache);
             query = query.Where(p => _context.ProductCategories.Any(pc => pc.ProductId == p.Id && subtreeIds.Contains(pc.CategoryId)));
         }
 
@@ -170,7 +175,8 @@ public partial class InventoryService
             string lower = filter.Trim().ToLower();
             if (_context.Database.IsNpgsql())
             {
-                query = query.Where(p => EF.Functions.ILike(p.Name, $"%{lower}%") || EF.Functions.ILike(p.SKU, $"%{lower}%"));
+                var pattern = ToLikePattern(lower);
+                query = query.Where(p => EF.Functions.ILike(p.Name, pattern) || EF.Functions.ILike(p.SKU, pattern));
             }
             else
             {
@@ -178,7 +184,7 @@ public partial class InventoryService
             }
         }
 
-        var totalCount = await query.CountAsync(token);
+        var baseQuery = query;
 
         query = (sortBy?.ToLower().Trim()) switch
         {
@@ -245,13 +251,17 @@ public partial class InventoryService
                 // canonico en pantalla mientras el POS, que resuelve server-side, muestra el efectivo).
                 RoundingRuleUsd = p.RoundingRuleUsd,
                 RoundingRuleCashBs = p.RoundingRuleCashBs,
-                VariantCount = p.IsGroupHeader ? p.Variants.Count(v => !v.IsDeleted) : 0,
-                ConsolidatedStock = p.IsGroupHeader
-                    ? (p.IsStockShared ? p.StockQuantity : (p.Variants.Where(v => !v.IsDeleted).Sum(v => (decimal?)v.StockQuantity) ?? 0m))
-                    : p.StockQuantity,
+                VariantCount = 0,
+                ConsolidatedStock = p.StockQuantity,
                 // 8.192: Batch loading de categorias posterior para evitar subconsulta correlacionada N+1
             })
             .ToListAsync(token);
+
+        var totalCount = page == 1 && items.Count < pageSize
+            ? items.Count
+            : await baseQuery.CountAsync(token);
+
+        await PopulateGroupHeaderMetricsAsync(items, token);
 
         // 8.192: Carga en lote de categorias asociadas para los items de la pagina actual
         if (items.Count > 0)
@@ -320,7 +330,7 @@ public partial class InventoryService
 
             // ResolveCategorySubtreeIdsAsync includes the root and returns an empty set when the
             // category does not exist, so unknown ids never magnify the report.
-            foreach (var subtreeId in await _context.ResolveCategorySubtreeIdsAsync(categoryId, cancellationToken))
+            foreach (var subtreeId in await _context.ResolveCategorySubtreeIdsAsync(categoryId, cancellationToken, _cache))
             {
                 resolvedCategoryIds.Add(subtreeId);
             }
@@ -429,15 +439,16 @@ public partial class InventoryService
             var term = searchText.Trim().ToLowerInvariant();
             if (_context.Database.IsNpgsql())
             {
+                var pattern = ToLikePattern(term);
                 query = query.Where(product =>
-                    EF.Functions.ILike(product.Name, $"%{term}%") ||
-                    EF.Functions.ILike(product.SKU, $"%{term}%") ||
+                    EF.Functions.ILike(product.Name, pattern) ||
+                    EF.Functions.ILike(product.SKU, pattern) ||
                     (product.IsGroupHeader
                         && product.IsStockShared
                         && product.Variants.Any(variant =>
                             !variant.IsDeleted &&
-                            (EF.Functions.ILike(variant.Name, $"%{term}%") ||
-                             EF.Functions.ILike(variant.SKU, $"%{term}%")))));
+                            (EF.Functions.ILike(variant.Name, pattern) ||
+                             EF.Functions.ILike(variant.SKU, pattern)))));
             }
             else
             {
@@ -549,5 +560,101 @@ public partial class InventoryService
                 };
             })
             .ToList();
+    }
+
+    private static bool IsValidSkuFormat(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > SkuNormalizer.MaxLength)
+        {
+            return false;
+        }
+
+        foreach (char c in value)
+        {
+            bool allowed = (c >= 'A' && c <= 'Z')
+                || (c >= 'a' && c <= 'z')
+                || (c >= '0' && c <= '9')
+                || c == '-'
+                || c == '_';
+            if (!allowed)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string ToLikePattern(string term)
+    {
+        var escaped = term
+            .Replace("\\", "\\\\")
+            .Replace("%", "\\%")
+            .Replace("_", "\\_");
+        return $"%{escaped}%";
+    }
+
+    private async Task PopulateGroupHeaderMetricsAsync(
+        IReadOnlyList<Core.DTOs.ProductQuickInfoDto> items,
+        System.Threading.CancellationToken token)
+    {
+        var groupHeaderIds = items.Where(i => i.IsGroupHeader).Select(i => i.Id).ToList();
+        if (groupHeaderIds.Count == 0)
+        {
+            return;
+        }
+
+        var metrics = await LoadGroupHeaderMetricsAsync(groupHeaderIds, token);
+        foreach (var item in items)
+        {
+            if (!item.IsGroupHeader) continue;
+            metrics.TryGetValue(item.Id, out var m);
+            item.VariantCount = m.VariantCount;
+            if (!item.IsStockShared)
+            {
+                item.ConsolidatedStock = m.VariantsStock;
+            }
+        }
+    }
+
+    private async Task PopulateGroupHeaderMetricsAsync(
+        IReadOnlyList<Core.DTOs.ProductDto> items,
+        System.Threading.CancellationToken token)
+    {
+        var groupHeaderIds = items.Where(i => i.IsGroupHeader).Select(i => i.Id).ToList();
+        if (groupHeaderIds.Count == 0)
+        {
+            return;
+        }
+
+        var metrics = await LoadGroupHeaderMetricsAsync(groupHeaderIds, token);
+        foreach (var item in items)
+        {
+            if (!item.IsGroupHeader) continue;
+            metrics.TryGetValue(item.Id, out var m);
+            item.VariantCount = m.VariantCount;
+            if (!item.IsStockShared)
+            {
+                item.ConsolidatedStock = m.VariantsStock;
+            }
+        }
+    }
+
+    private async Task<Dictionary<int, (int VariantCount, decimal VariantsStock)>> LoadGroupHeaderMetricsAsync(
+        List<int> groupHeaderIds,
+        System.Threading.CancellationToken token)
+    {
+        var rows = await _context.Products.AsNoTracking()
+            .Where(v => !v.IsDeleted && v.ParentProductId.HasValue && groupHeaderIds.Contains(v.ParentProductId.Value))
+            .GroupBy(v => v.ParentProductId!.Value)
+            .Select(g => new
+            {
+                ParentId = g.Key,
+                VariantCount = g.Count(),
+                VariantsStock = g.Sum(v => v.StockQuantity)
+            })
+            .ToListAsync(token);
+
+        return rows.ToDictionary(r => r.ParentId, r => (r.VariantCount, r.VariantsStock));
     }
 }

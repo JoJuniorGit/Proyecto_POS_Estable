@@ -97,7 +97,7 @@
                                                  Foreground="#64748B"
                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
                                                  Margin="0,0,10,0" IsHitTestVisible="False"/>
-                        <ToggleButton Focusable="False" ClickMode="Press" Background="Transparent"
+                        <ToggleButton Focusable="False" ClickMode="Release" Background="Transparent"
                                       BorderThickness="0"
                                       IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                             <ToggleButton.Template>
@@ -106,10 +106,12 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <Popup IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                        <Popup x:Name="PART_Popup"
+                               IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                                Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
                             <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
-                                    CornerRadius="8" Margin="0,4,0,0" MaxHeight="240" MinWidth="150">
+                                    CornerRadius="8" Margin="0,4,0,0" MaxHeight="240"
+                                    MinWidth="{TemplateBinding ActualWidth}">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <StackPanel IsItemsHost="True"/>
                                 </ScrollViewer>

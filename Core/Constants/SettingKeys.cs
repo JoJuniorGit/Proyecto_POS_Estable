@@ -38,4 +38,16 @@ public static class SettingKeys
     {
         public const string ReturnWindowDays = "Returns.ReturnWindowDays";
     }
+
+    // Respaldos automatizados y verificación semanal de restauración (cambios en caliente por Admin).
+    public static class Backup
+    {
+        public const string Enabled = "Backup.Enabled";
+        public const string Directory = "Backup.Directory";
+        public const string IntervalHours = "Backup.IntervalHours";
+        public const string PreferredLocalTime = "Backup.PreferredLocalTime";
+        public const string RetentionDays = "Backup.RetentionDays";
+        public const string WeeklyVerifyDayOfWeek = "Backup.WeeklyVerifyDayOfWeek";
+        public const string WeeklyVerifyLocalTime = "Backup.WeeklyVerifyLocalTime";
+    }
 }

@@ -10,11 +10,9 @@ import PaymentList from './PaymentList';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import { completeSale, updateSaleCustomer, getCheckoutPreview, getSale } from '../../services/salesApi';
 import {
-  completeCreditSale,
-  extractCreditOverLimitContext,
+  completeCreditSaleWithAuthorization,
   getCreditProfile,
   getCreditSaleReceipt,
-  isCreditOverLimitError,
 } from '../../services/creditApi';
 import { getCustomerBalances } from '../../services/customerCreditApi';
 import {
@@ -854,25 +852,31 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     };
 
     try {
-      const invoiceNumber = await completeCreditSale(saleId, {
+      const outcome = await completeCreditSaleWithAuthorization({
+        saleId,
         exchangeRate: rateToUse,
         payments: rawPayments,
         cashierId: user?.id,
         idempotencyKey,
+        customerId: creditProfile?.customerId ?? activeSale?.customerId ?? null,
+        customerName: activeSale?.customerName ?? null,
+        fallbackFinancedUSD: creditView.financedUSD,
+        fallbackAvailableCreditUSD: creditProfile?.availableCreditUSD ?? 0,
+        startWait: authCtx?.startWait,
       });
 
-      await completeCreditSuccess(invoiceNumber);
-    } catch (err) {
-      console.error('[CheckoutModal] Error al registrar la venta a crédito:', err);
-      if (isCreditOverLimitError(err)) {
-        // La clave fingerprinted queda pendiente en el holder: el reintento autorizado tras el
-        // 403 CreditOverLimit reutiliza exactamente el mismo intento (evita AlreadyConsumed).
-        const context = extractCreditOverLimitContext(err);
+      if (outcome.ok) {
+        await completeCreditSuccess(outcome.invoiceNumber);
+        return;
+      }
+
+      const err = outcome.error;
+      if (outcome.overLimitContext) {
         setError(creditOverLimitMessage({
-          financedUSD: context?.financedUSD ?? creditView.financedUSD,
-          availableCreditUSD: context?.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
+          financedUSD: outcome.overLimitContext.financedUSD ?? creditView.financedUSD,
+          availableCreditUSD: outcome.overLimitContext.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
         }));
-      } else if (isUncertainRequestError(err)) {
+      } else if (err && isUncertainRequestError(err)) {
         // 13A.5 / S15: timeout o 422 con resultado incierto: reconciliar contra el servidor antes
         // de mostrar error. Si la venta ya se confirmó, se completa el flujo de éxito.
         try {
@@ -884,9 +888,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         } catch (reconcileErr) {
           console.warn('[CheckoutModal] No se pudo reconciliar la venta a crédito:', reconcileErr);
         }
-        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
       } else {
-        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
       }
     } finally {
       setIsProcessing(false);

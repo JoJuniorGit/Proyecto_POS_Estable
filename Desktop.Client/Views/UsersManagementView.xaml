@@ -523,7 +523,7 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTemplateColumn Header="ACCIONES" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                                        <DataGridTemplateColumn Header="" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Button Command="{Binding DataContext.OpenEditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -821,7 +821,7 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTemplateColumn Header="ACCIONES" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
+                                        <DataGridTemplateColumn Header="" Width="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderRightStyle}">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Button Command="{Binding DataContext.OpenEditCustomerCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"

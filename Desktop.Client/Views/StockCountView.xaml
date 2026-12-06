@@ -405,7 +405,7 @@
                                                         Width="150"
                                                         HeaderStyle="{StaticResource ScHeaderStyle}"
                                                         ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                    <DataGridTemplateColumn Header="ACCIONES" Width="92"
+                                    <DataGridTemplateColumn Header="" Width="92"
                                                             HeaderStyle="{StaticResource ScHeaderRightStyle}">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
@@ -542,7 +542,7 @@
                                 <DataGridTextColumn Header="ACTUALIZADO" Binding="{Binding UpdatedAtText}" Width="145"
                                                     HeaderStyle="{StaticResource ScHeaderStyle}"
                                                     ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                <DataGridTemplateColumn Header="ACCIONES" Width="250"
+                                <DataGridTemplateColumn Header="" Width="250"
                                                         HeaderStyle="{StaticResource ScHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>

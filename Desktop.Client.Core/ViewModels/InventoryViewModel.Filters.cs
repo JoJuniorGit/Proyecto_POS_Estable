@@ -170,13 +170,8 @@ public partial class InventoryViewModel
                 return;
             }
 
-            if (text.Length < 1)
-            {
-                return; 
-            }
-
-            // 40ms Debounce para escritura rápida
-            await Task.Delay(40, token);
+            // Debounce alineado con PosViewModel/Web para no disparar consultas paginadas por tecla.
+            await Task.Delay(250, token);
             
             await LoadDataAsync(false, targetPage: 1, token: token);
         }

@@ -20146,3 +20146,54 @@ C4. Tests de Outbox con IHubContext y test de indice parcial corregido.
 D. COMMITS
 D1. Commit unico de cierre de lotes 11-13; push a V0.15 para validacion del CI de GitHub.
 
+
+ANEXO CIX: OPTIMIZACION DE ARRANQUE DESDE start.bat Y CONSOLIDACION DE CAMBIOS PENDIENTES (2026-12-06)
+====================================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Orquestacion de arranque en scripts/start.bat (Fast Mode):
+    - Limpieza en una sola pasada: un unico taskkill para Desktop.Client.exe y Backend.API.exe,
+      y una sola consulta netstat -ano -p TCP filtrada a estado LISTENING para puertos 5000,
+      5001 y 5173 (antes 3 llamadas secuenciales a netstat).
+    - Lanzamiento paralelo inmediato de Web Frontend (npm run dev) sin esperar a que termine la
+      compilacion/arranque de .NET.
+    - Verificacion rapida de vigencia de binarios (PowerShell -NoProfile): si los ejecutables
+      Debug son mas recientes que las fuentes, se omite dotnet build y se lanzan directamente
+      Backend.API.exe y Desktop.Client.exe (soporta --rebuild / -r para forzar recompilacion).
+    - Cuando hay cambios de codigo: compila Backend.API con --no-restore -m (fallback a build
+      completo), lanza Backend.API.exe de inmediato y compila Desktop.Client en paralelo con el
+      arranque del backend.
+    - Espera de disponibilidad en localhost:5000 con un unico proceso PowerShell sondeando cada
+      100 ms (antes 2 procesos PowerShell + timeout de 1s por iteracion).
+    - Eliminacion de las pausas fijas de 5s + 5s (timeout /t 5) que sumaban 10s muertos.
+A2. Optimizacion de consultas de arranque en Backend.API/Startup/DatabaseInitializer.cs:
+    - Verificacion de marcador __ConvergenceApplied mediante to_regclass en lugar de
+      information_schema.tables.
+    - Reutilizacion de la lista de PaymentMethods cargada por EnsureDefaultPaymentMethods al
+      invocar EnsureP0CommissionAndOperatingExpenseDefaults (elimina consulta duplicada).
+    - Agrupacion por lote de las consultas de reglas activas (PaymentMethodFeeRules) y gastos
+      operativos (OperatingExpenses) en una consulta por tabla con AsNoTracking.
+A3. Paralelizacion de arranque en Desktop.Client/App.xaml.cs:
+    - Ejecucion en paralelo de CheckVersionAsync y CheckSessionStatusAsync cuando existe sesion
+      DPAPI restaurada, manteniendo el bloqueo fail-fast si la version es obsoleta.
+A4. Consolidacion de cambios pendientes en el arbol de trabajo:
+    - Sistema de respaldos automaticos y manuales (BackupsController, DatabaseBackupBackgroundService,
+      BackupService, migracion AddBackupExecutionLogs, UI Web/WPF y script Restore-CommandCenterBackup.ps1).
+    - Indices compuestos de Kardex y trigram/cashier en Clientes/Ventas (migraciones
+      AddKardexCompositeIndexes y AddCustomersTrgmAndSalesCashierIndexes) y mejoras de cache/busqueda.
+    - Ajustes de UI Web/WPF y bundle de produccion actualizado en Backend.API/wwwroot.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion Release: dotnet build CommandCenter.slnx -c Release -> 0 warnings, 0 errors.
+B2. Pruebas .NET (Release):
+    - Suite sin carril Postgres externo: 4914/4914 superadas (0 fallidas, 0 omitidas).
+    - Carril focalizado con PostgreSQL 18 real (OperatingExpenseSeedTests,
+      WebApplicationFactorySmokeTests, BackupRestorePostgresTests, SearchAndCacheQuickWinsTests):
+      17/17 superadas (0 fallidas, 0 omitidas).
+B3. Web.Frontend:
+    - npm test: 963/963 superadas (222 suites, 0 fallidas, 0 omitidas).
+    - npm run lint: 0 warnings, 0 errors (323 archivos).
+B4. Benchmark en vivo de scripts/start.bat (modo rapido con binarios vigentes):
+    - Tiempo total de arranque hasta sistema operativo: 7961 ms (~8.0s vs ~28-35s previo).
+    - Puertos y procesos verificados activos: :5000 (HTTP), :5001 (HTTPS), :5173 (Vite) y
+      Desktop.Client.exe.

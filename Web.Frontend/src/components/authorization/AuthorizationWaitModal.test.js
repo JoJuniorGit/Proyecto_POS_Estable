@@ -106,6 +106,30 @@ describe('AuthorizationWaitModal (structural, SSR)', () => {
     assert.ok(!html.includes('Factura'), 'la caja chica no tiene venta asociada');
   });
 
+  it('1c. renders the CreditOverLimit context (sale, customer, financed and available USD)', () => {
+    const html = render({
+      context: {
+        actionType: 3,
+        saleId: 77,
+        customerId: 7,
+        customerName: 'Ana Pérez',
+        financedUSD: 200.5,
+        availableCreditUSD: 50,
+        terminal: 'Caja-Web-01',
+      },
+    });
+
+    assert.match(html, /Esperando autorización remota\.\.\./);
+    assert.match(html, /Factura/);
+    assert.match(html, /#77/);
+    assert.match(html, /Cliente/);
+    assert.match(html, /Ana Pérez/);
+    assert.match(html, /Monto a financiar/);
+    assert.match(html, /\$ 200\.50/);
+    assert.match(html, /Crédito disponible/);
+    assert.match(html, /\$ 50\.00/);
+  });
+
   it('2. opens the supervisor credential form and keeps the wait state on invalid credentials', () => {
     const html = render({ isLocalFormOpen: true, localError: AUTHORIZATION_STRINGS.invalidCredentials });
 

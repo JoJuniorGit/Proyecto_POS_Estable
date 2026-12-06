@@ -619,7 +619,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                   <th>Desde</th>
                   <th>Hasta</th>
                   <th>Estado</th>
-                  <th className="is-center">Acciones</th>
+                  <th className="is-center" />
                 </tr>
               </thead>
               <tbody>

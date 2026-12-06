@@ -365,7 +365,35 @@
             <!-- The currently active View (e.g. POS or Inventory or Login) -->
             <!-- Cache de vistas: MainWindow.xaml.cs reutiliza la instancia por ViewModel para
                  no reconstruir el arbol XAML en cada cambio de vista. -->
-            <ContentControl x:Name="MainContent"/>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Banner discreto de salud de respaldos (solo Admin) -->
+                <Border Grid.Row="0" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="0,0,0,1"
+                        Padding="14,7"
+                        AutomationProperties.AutomationId="Main_BackupAlertBanner"
+                        Visibility="{Binding HasBackupAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Grid.Column="0" Kind="DatabaseAlertOutline" Width="17" Height="17"
+                                                 Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding BackupAlertBannerText}" Foreground="#92400E"
+                                   FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" Content="Ir a Respaldos" Command="{Binding NavigateToBackupsCommand}"
+                                Background="#6D28D9" Foreground="White" BorderThickness="0" Padding="10,4"
+                                FontSize="11.5" FontWeight="SemiBold" Margin="12,0,0,0" Cursor="Hand"/>
+                    </Grid>
+                </Border>
+
+                <ContentControl Grid.Row="1" x:Name="MainContent"/>
+            </Grid>
         </materialDesign:DialogHost>
 
     </materialDesign:DrawerHost>

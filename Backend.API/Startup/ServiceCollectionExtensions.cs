@@ -170,6 +170,11 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
         builder.Services.AddHostedService<Backend.API.Jobs.ReservationExpiryJob>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupProcessRunner, Backend.API.Services.Backup.BackupProcessRunner>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IPostgresToolLocator, Backend.API.Services.Backup.PostgresToolLocator>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupHistoryJournal, Backend.API.Services.Backup.BackupHistoryJournal>();
+        builder.Services.AddScoped<Core.Interfaces.IBackupService, Backend.API.Services.Backup.DatabaseBackupService>();
+        builder.Services.AddHostedService<Backend.API.Jobs.DatabaseBackupBackgroundService>();
 
         builder.Services.AddMediatR(cfg =>
         {

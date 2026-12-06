@@ -256,7 +256,7 @@ export default function PettyCashPanel({
                 {showUsd && <th className="text-right">MONTO {usdCurrencyLabel}</th>}
                 <th>ESTADO</th>
                 <th>AUTORIZADOR</th>
-                <th className="text-center">ACCIONES</th>
+                <th className="text-center" />
               </tr>
             </thead>
             <tbody>

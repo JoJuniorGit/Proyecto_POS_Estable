@@ -1,0 +1,305 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Database, Download, Loader2, Play, ShieldCheck } from 'lucide-react';
+import { backupsApi, formatBackupBytes } from '../../services/backupsApi';
+import './BackupsSection.css';
+
+const VERIFY_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const INTERVAL_OPTIONS = [6, 12, 24];
+
+function formatDate(utcStr) {
+  if (!utcStr) return '—';
+  const d = new Date(utcStr);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+export default function BackupsSection({ isAdmin }) {
+  const [overview, setOverview] = useState(null);
+  const [form, setForm] = useState({
+    enabled: true,
+    directory: 'C:\\ProgramData\\CommandCenterPOS\\Backups',
+    intervalHours: 24,
+    preferredLocalTime: '23:30',
+    retentionDays: 90,
+    weeklyVerifyDayOfWeek: 'Sunday',
+    weeklyVerifyLocalTime: '03:00',
+  });
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+
+  const loadOverview = useCallback(async (signal) => {
+    if (!isAdmin) return;
+    try {
+      const data = await backupsApi.getOverview({ page: 1, pageSize: 12 }, signal);
+      setOverview(data);
+      setForm({
+        enabled: Boolean(data.enabled),
+        directory: data.backupDirectory || '',
+        intervalHours: Number(data.intervalHours || 24),
+        preferredLocalTime: data.preferredLocalTime || '23:30',
+        retentionDays: Number(data.retentionDays || 90),
+        weeklyVerifyDayOfWeek: data.weeklyVerifyDayOfWeek || 'Sunday',
+        weeklyVerifyLocalTime: data.weeklyVerifyLocalTime || '03:00',
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setError(err?.message || 'No se pudo cargar el estado de respaldos.');
+      }
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadOverview(controller.signal);
+    return () => controller.abort();
+  }, [loadOverview]);
+
+  if (!isAdmin) return null;
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await backupsApi.updateSettings(form);
+      await loadOverview();
+      setFeedback('Configuración de respaldos guardada.');
+    } catch (err) {
+      setError(err?.message || 'No se pudo guardar la configuración.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunBackup = async () => {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await backupsApi.runManualBackup();
+      await loadOverview();
+      if (res?.status === 'Succeeded') {
+        setFeedback(`Respaldo completado: ${res.fileName}`);
+      } else {
+        setError(res?.errorSummary || 'El respaldo manual falló.');
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudo ejecutar el respaldo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await backupsApi.verifyLatestBackup();
+      await loadOverview();
+      if (res?.status === 'Succeeded') {
+        setFeedback(`Restauración verificada (${res.verifiedMigrationId || 'OK'}).`);
+      } else {
+        setError(res?.errorSummary || 'La prueba de restauración falló.');
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudo ejecutar la verificación.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownload = async (row) => {
+    if (!row?.canDownload) return;
+    setBusy(true);
+    setError('');
+    try {
+      const blob = await backupsApi.downloadBackupBlob(row.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = row.fileName || `backup_${row.id}.dump`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err?.message || 'No se pudo descargar el archivo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const history = Array.isArray(overview?.history) ? overview.history : [];
+
+  return (
+    <div className="set-card backup-section" data-testid="settings-backups-section">
+      <div className="backup-header">
+        <div className="set-critical-main">
+          <span className="set-card-icon" aria-hidden="true">
+            <Database size={18} />
+          </span>
+          <div>
+            <h3 className="set-card-title">Respaldos de Base de Datos</h3>
+            <p className="set-card-subtitle">
+              Respaldo programado con pg_dump y prueba semanal automatizada de restauración.
+            </p>
+          </div>
+        </div>
+        <div className="backup-actions">
+          <button type="button" className="btn-primary" onClick={handleRunBackup} disabled={busy}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            <span>Respaldar Ahora</span>
+          </button>
+          <button type="button" className="btn-secondary" onClick={handleVerify} disabled={busy}>
+            <ShieldCheck size={14} />
+            <span>Probar Restauración</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="backup-metrics">
+        <div className="backup-metric">
+          <span className="backup-metric__label">Último Respaldo</span>
+          <span className="backup-metric__value">{formatDate(overview?.lastSuccessfulBackupUtc)}</span>
+        </div>
+        <div className="backup-metric">
+          <span className="backup-metric__label">Última Prueba Restore</span>
+          <span className="backup-metric__value">{formatDate(overview?.lastSuccessfulRestoreVerifyUtc)}</span>
+        </div>
+        <div className="backup-metric">
+          <span className="backup-metric__label">Próxima Ejecución</span>
+          <span className="backup-metric__value">
+            {overview?.enabled ? formatDate(overview?.nextScheduledBackupUtc) : 'Desactivado'}
+          </span>
+        </div>
+        <div className="backup-metric">
+          <span className="backup-metric__label">Almacenamiento ({overview?.retentionDays ?? 90} días)</span>
+          <span className="backup-metric__value">
+            {overview?.totalFiles ?? 0} archivos · {formatBackupBytes(overview?.totalBytes)}
+          </span>
+        </div>
+      </div>
+
+      <form className="backup-form" onSubmit={handleSave}>
+        <div className="backup-field">
+          <label htmlFor="backup-dir">Carpeta de Respaldos</label>
+          <input
+            id="backup-dir"
+            type="text"
+            value={form.directory}
+            onChange={(e) => setForm((f) => ({ ...f, directory: e.target.value }))}
+            required
+          />
+        </div>
+        <div className="backup-field">
+          <label htmlFor="backup-interval">Cada (h)</label>
+          <select
+            id="backup-interval"
+            value={form.intervalHours}
+            onChange={(e) => setForm((f) => ({ ...f, intervalHours: Number(e.target.value) }))}
+          >
+            {INTERVAL_OPTIONS.map((h) => (
+              <option key={h} value={h}>{h}h</option>
+            ))}
+          </select>
+        </div>
+        <div className="backup-field">
+          <label htmlFor="backup-time">Hora (VET)</label>
+          <input
+            id="backup-time"
+            type="time"
+            value={form.preferredLocalTime}
+            onChange={(e) => setForm((f) => ({ ...f, preferredLocalTime: e.target.value }))}
+            required
+          />
+        </div>
+        <div className="backup-field">
+          <label htmlFor="backup-day">Día Verificación</label>
+          <select
+            id="backup-day"
+            value={form.weeklyVerifyDayOfWeek}
+            onChange={(e) => setForm((f) => ({ ...f, weeklyVerifyDayOfWeek: e.target.value }))}
+          >
+            {VERIFY_DAYS.map((day) => (
+              <option key={day} value={day}>{day}</option>
+            ))}
+          </select>
+        </div>
+        <div className="backup-field">
+          <label htmlFor="backup-ret">Retención (d)</label>
+          <input
+            id="backup-ret"
+            type="number"
+            min={7}
+            max={3650}
+            value={form.retentionDays}
+            onChange={(e) => setForm((f) => ({ ...f, retentionDays: Number(e.target.value) }))}
+            required
+          />
+        </div>
+        <button type="submit" className="btn-primary" disabled={busy}>
+          Guardar
+        </button>
+      </form>
+
+      {feedback && <p className="backup-feedback">{feedback}</p>}
+      {error && <p className="backup-error">{error}</p>}
+
+      <div className="backup-table-wrap">
+        <table className="backup-table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Estado</th>
+              <th>Tamaño</th>
+              <th>Duración</th>
+              <th>Verificación / Error</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.length === 0 ? (
+              <tr>
+                <td colSpan={7}>Sin ejecuciones registradas.</td>
+              </tr>
+            ) : (
+              history.map((row) => {
+                const pillClass =
+                  row.status === 'Succeeded'
+                    ? 'backup-pill backup-pill--ok'
+                    : row.status === 'Failed'
+                      ? 'backup-pill backup-pill--err'
+                      : 'backup-pill backup-pill--run';
+                return (
+                  <tr key={`${row.id}-${row.startedAtUtc}`}>
+                    <td>{formatDate(row.startedAtUtc)}</td>
+                    <td>{row.operationType}</td>
+                    <td><span className={pillClass}>{row.status}</span></td>
+                    <td>{row.fileSizeBytes ? formatBackupBytes(row.fileSizeBytes) : '—'}</td>
+                    <td>{row.durationMs != null ? `${row.durationMs} ms` : '—'}</td>
+                    <td>{row.errorSummary || row.verifiedMigrationId || row.fileName || '—'}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="backup-dl-btn"
+                        disabled={!row.canDownload || busy}
+                        onClick={() => handleDownload(row)}
+                      >
+                        <Download size={13} />
+                        <span>Descargar</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

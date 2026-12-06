@@ -755,7 +755,7 @@ const handlePageChange = (newPage) => {
                     <th>Cajero</th>
                     <th className="is-right">{`Total ${localCurrencyLabel}`}</th>
                     <th className="is-center">Estado</th>
-                    <th className="is-right">Acciones</th>
+                    <th className="is-right" />
                   </tr>
                 </thead>
                 <tbody>

@@ -58,6 +58,10 @@ Source: "Configure-PosService.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; 8.27-A02/A4: scripts de operación desplegados al puesto: certificado HTTPS por sitio y backup PostgreSQL
 Source: "..\scripts\create-https-cert.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\scripts\backup-postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\scripts\Restore-CommandCenterBackup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+#if DirExists("..\publish\tools\postgres")
+Source: "..\publish\tools\postgres\*"; DestDir: "{app}\tools\postgres"; Flags: ignoreversion
+#endif
 ; 8.69-A1: reinicio fácil del servicio (Req.9, DQ-009 opción C); detecta nssm.exe relativo a la instalación
 Source: "RestartPOS.bat"; DestDir: "{app}"; Flags: ignoreversion
 ; 8.107-A1: monitoreo de salud y SLO (headless + dashboard WinForms) y plantilla de config compartida
@@ -70,6 +74,8 @@ Source: "..\docs\monitor-config.json.example"; DestDir: "{app}\tools\monitoring"
 Name: "{commonappdata}\Registro de cierres"; Permissions: users-modify
 ; 8.107-A1: datos del monitoreo (CSVs, log, estado y resumen SLO) escribibles sin elevacion
 Name: "{commonappdata}\CommandCenterPOS\monitoring"; Permissions: users-modify
+; Carpeta oficial de respaldos automatizados: ACL restrictiva (solo SYSTEM y Administrators; el servicio NT SERVICE\PosBackendService recibe permisos en Configure-PosService.ps1)
+Name: "{commonappdata}\CommandCenterPOS\Backups"; Permissions: admins-full system-full
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\DesktopClient\{#MyAppExeName}"

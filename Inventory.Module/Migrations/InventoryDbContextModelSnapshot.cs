@@ -22,6 +22,83 @@ namespace Inventory.Module.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Core.Entities.BackupExecutionLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BackupExecutionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<string>("FilePath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OperationType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Sha256Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int?>("TriggerUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VerifiedMigrationId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("VerifiedTableCountsJson")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupExecutionId");
+
+                    b.HasIndex("StartedAtUtc")
+                        .IsDescending()
+                        .HasDatabaseName("IX_BackupExecutionLogs_StartedAtUtc");
+
+                    b.HasIndex("OperationType", "Status", "CompletedAtUtc")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("IX_BackupExecutionLogs_OperationType_Status_CompletedAtUtc");
+
+                    b.ToTable("BackupExecutionLogs", (string)null);
+                });
+
             modelBuilder.Entity("Core.Entities.Category", b =>
                 {
                     b.Property<int>("Id")
@@ -562,6 +639,10 @@ namespace Inventory.Module.Migrations
                     b.HasIndex("StockCountSessionId")
                         .HasDatabaseName("IX_StockMovements_StockCountSessionId");
 
+                    b.HasIndex("ProductId", "MovementDate")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_StockMovements_ProductId_MovementDate");
+
                     b.ToTable("StockMovements");
                 });
 
@@ -653,6 +734,10 @@ namespace Inventory.Module.Migrations
 
                     b.HasIndex("SalesReturnId")
                         .HasDatabaseName("IX_StockMovements_Archive_SalesReturnId");
+
+                    b.HasIndex("ProductId", "MovementDate")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_StockMovements_Archive_ProductId_MovementDate");
 
                     b.ToTable("StockMovements_Archive", (string)null);
                 });
@@ -1166,6 +1251,16 @@ namespace Inventory.Module.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("SystemSettings");
+                });
+
+            modelBuilder.Entity("Core.Entities.BackupExecutionLog", b =>
+                {
+                    b.HasOne("Core.Entities.BackupExecutionLog", "SourceBackup")
+                        .WithMany()
+                        .HasForeignKey("BackupExecutionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("SourceBackup");
                 });
 
             modelBuilder.Entity("Core.Entities.Category", b =>

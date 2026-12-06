@@ -148,6 +148,25 @@ describe('authorizationHub payload builder', () => {
     assert.ok(!('saleId' in payload), 'la caja chica viaja sin venta (el servidor persiste NULL)');
     assert.ok(!('productId' in payload), 'el contexto de caja chica no se degrada al override manual');
   });
+
+  it('1d. maps the CreditOverLimit context with actionType=3 and exact over-limit fields', () => {
+    assert.strictEqual(AUTHORIZATION_ACTION_TYPES.CreditOverLimit, 3);
+
+    const context = {
+      actionType: AUTHORIZATION_ACTION_TYPES.CreditOverLimit,
+      saleId: 91,
+      customerId: 7,
+      customerName: 'Ana Pérez',
+      financedUSD: 200.5,
+      availableCreditUSD: 50,
+      terminal: 'Caja-Web-01',
+    };
+
+    const payload = buildAuthorizationRequestPayload({ ...context, ignored: 'extra' });
+
+    assert.deepStrictEqual(payload, context);
+    assert.ok(!('productId' in payload), 'el contexto CreditOverLimit no se degrada al override manual');
+  });
 });
 
 describe('authorizationHub connection conventions', () => {

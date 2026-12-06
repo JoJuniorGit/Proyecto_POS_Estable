@@ -86,11 +86,13 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         IDialogService? dialogService = null,
         IConnectionManager? connectionManager = null,
         IDispatcherInvoker? dispatcherInvoker = null,
-        IProfitabilityClientService? profitabilityService = null)
+        IProfitabilityClientService? profitabilityService = null,
+        IBackupClientService? backupService = null)
     {
         _paymentService = paymentService;
         _settingsService = settingsService;
         _profitabilityService = profitabilityService;
+        _backupService = backupService;
         UserSession = userSession;
         _dialogService = dialogService;
         _connectionManager = connectionManager;
@@ -130,6 +132,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 LoadPaymentMethodFeeRulesAsync());
             await LoadAdvanceExpirationDaysAsync();
             await LoadReturnWindowDaysAsync();
+            await LoadBackupOverviewAsync();
             _hasLoaded = true;
             StartupTimeline.Mark("Wpf.Settings.Load.Done");
         }

@@ -149,8 +149,8 @@ public static class DatabaseInitializer
             try
             {
                 var markerTableExists = (await salesDb.Database.SqlQueryRaw<int>(
-                    @"SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '__ConvergenceApplied'"
-                ).ToListAsync()).Any();
+                    @"SELECT CASE WHEN to_regclass('public.""__ConvergenceApplied""') IS NOT NULL THEN 1 ELSE 0 END AS ""Value"""
+                ).ToListAsync()).FirstOrDefault() == 1;
 
                 if (markerTableExists)
                 {
@@ -546,8 +546,8 @@ END $$;");
                 }
             }
 
-            EnsureDefaultPaymentMethods(salesDb);
-            EnsureP0CommissionAndOperatingExpenseDefaults(salesDb);
+            var activePaymentMethods = EnsureDefaultPaymentMethods(salesDb);
+            EnsureP0CommissionAndOperatingExpenseDefaults(salesDb, activePaymentMethods);
         }
         catch (System.Exception ex)
         {
@@ -568,7 +568,7 @@ END $$;");
     /// default keeps a single physical method per currency, which the drawer auto-open path
     /// requires when a sale completes without an explicit MethodBalances payload.
     /// </summary>
-    private static void EnsureDefaultPaymentMethods(Sales.Module.Data.SalesDbContext salesDb)
+    private static List<PaymentMethod> EnsureDefaultPaymentMethods(Sales.Module.Data.SalesDbContext salesDb)
     {
         var defaults = Sales.Module.PaymentMethodDefaults.CreateDefault();
         var existing = salesDb.PaymentMethods
@@ -645,6 +645,8 @@ END $$;");
             salesDb.SaveChanges();
             AppLogger.LogStart("[Seed] Ensured default payment methods (Efectivo, Tarjeta PDV, Transferencia/Pago Movil, Divisas USD).");
         }
+
+        return existing.Where(method => !method.IsDeleted).ToList();
     }
 
     /// <summary>
@@ -654,7 +656,9 @@ END $$;");
     /// renombra, borra ni desactiva metodos historicos, no sobrescribe una regla activa existente y
     /// usa la descripcion exacta como clave natural de los gastos.
     /// </summary>
-    internal static void EnsureP0CommissionAndOperatingExpenseDefaults(Sales.Module.Data.SalesDbContext salesDb)
+    internal static void EnsureP0CommissionAndOperatingExpenseDefaults(
+        Sales.Module.Data.SalesDbContext salesDb,
+        List<PaymentMethod>? preloadedActiveMethods = null)
     {
         ArgumentNullException.ThrowIfNull(salesDb);
 
@@ -663,7 +667,7 @@ END $$;");
         // configuration retroactively to prior months.
         var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
         var effectiveFromDate = new DateOnly(venezuelaToday.Year, venezuelaToday.Month, 1);
-        var existingMethods = salesDb.PaymentMethods
+        var existingMethods = preloadedActiveMethods ?? salesDb.PaymentMethods
             .Where(method => !method.IsDeleted)
             .ToList();
         var nextDisplayOrder = existingMethods.Count == 0
@@ -709,6 +713,18 @@ END $$;");
         // 2) Reglas activas por transaccion. Una regla activa existente es configuracion del
         // administrador y no se toca; jamas se asigna comision a efectivo ni al metodo generico
         // legacy "Tarjeta (Punto de Venta)".
+        var candidateMethodIds = P0CommissionMethods
+            .Select(item => methodsByName[item.Name])
+            .Where(method => !method.IsCash && !method.IsDeleted)
+            .Select(method => method.Id)
+            .ToList();
+        var existingRules = salesDb.PaymentMethodFeeRules
+            .AsNoTracking()
+            .Where(rule => candidateMethodIds.Contains(rule.PaymentMethodId) &&
+                           (rule.IsActive || rule.EffectiveFromUtc == effectiveFromUtc))
+            .Select(rule => new { rule.PaymentMethodId, rule.IsActive, rule.EffectiveFromUtc })
+            .ToList();
+
         var rulesChanged = false;
         foreach (var (name, percentage) in P0CommissionMethods)
         {
@@ -718,18 +734,14 @@ END $$;");
                 continue;
             }
 
-            var hasActiveRule = salesDb.PaymentMethodFeeRules.Any(rule =>
-                rule.PaymentMethodId == method.Id && rule.IsActive);
-            if (hasActiveRule)
+            if (existingRules.Any(rule => rule.PaymentMethodId == method.Id && rule.IsActive))
             {
                 continue;
             }
 
             // El indice unico (PaymentMethodId, EffectiveFromUtc) impide duplicar la fecha de
             // inicio. Si ya existe una fila inactiva con esa fecha, se preserva y no se duplica.
-            var sameDayRuleExists = salesDb.PaymentMethodFeeRules.Any(rule =>
-                rule.PaymentMethodId == method.Id && rule.EffectiveFromUtc == effectiveFromUtc);
-            if (sameDayRuleExists)
+            if (existingRules.Any(rule => rule.PaymentMethodId == method.Id && rule.EffectiveFromUtc == effectiveFromUtc))
             {
                 continue;
             }
@@ -759,18 +771,28 @@ END $$;");
 
         // 3) Gastos operativos mensuales. La descripcion exacta es la clave de idempotencia: si ya
         // existe un gasto activo equivalente, se omite.
+        const string tdcMaintenanceDesc = "Mantenimiento de cuenta TDC";
+        const string posMonthlyDesc = "Gastos mensuales del POS";
+        var existingExpenseDescriptions = salesDb.OperatingExpenses
+            .AsNoTracking()
+            .Where(expense => expense.Description == tdcMaintenanceDesc || expense.Description == posMonthlyDesc)
+            .Select(expense => expense.Description)
+            .ToHashSet(StringComparer.Ordinal);
+
         var expensesChanged = EnsureOperatingExpense(
             salesDb,
-            "Mantenimiento de cuenta TDC",
+            tdcMaintenanceDesc,
             monthlyAmountUsd: 1.60m,
             paymentMethodId: methodsByName["Tarjeta de Crédito (TDC)"].Id,
-            effectiveFromDate);
+            effectiveFromDate,
+            existingExpenseDescriptions);
         expensesChanged |= EnsureOperatingExpense(
             salesDb,
-            "Gastos mensuales del POS",
+            posMonthlyDesc,
             monthlyAmountUsd: 41.12m,
             paymentMethodId: null,
-            effectiveFromDate);
+            effectiveFromDate,
+            existingExpenseDescriptions);
 
         if (expensesChanged)
         {
@@ -791,13 +813,12 @@ END $$;");
         string description,
         decimal monthlyAmountUsd,
         int? paymentMethodId,
-        DateOnly effectiveFromDate)
+        DateOnly effectiveFromDate,
+        HashSet<string> existingExpenseDescriptions)
     {
         // Any row with the canonical description is the idempotency key, including an inactive
         // one: a restart must not resurrect a charge the admin deliberately disabled.
-        var alreadyExists = salesDb.OperatingExpenses.Any(expense =>
-            expense.Description == description);
-        if (alreadyExists)
+        if (existingExpenseDescriptions.Contains(description))
         {
             return false;
         }

@@ -1,0 +1,205 @@
+.backup-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 18px;
+  background: var(--warning-light, #fef3c7);
+  border-bottom: 1px solid var(--warning, #f59e0b);
+  color: var(--text-primary, #0f172a);
+  font-size: 0.82rem;
+}
+
+.backup-alert-banner--error {
+  background: var(--danger-light, #fee2e2);
+  border-bottom-color: var(--danger, #ef4444);
+}
+
+.backup-alert-banner__copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.backup-alert-banner__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-alert-banner__btn {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--set-accent, #6d28d9);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backup-section {
+  margin-bottom: 18px;
+}
+
+.backup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.backup-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.backup-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.backup-metric {
+  background: var(--set-soft, var(--bg-hover));
+  border: 1px solid var(--set-border, var(--border));
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.backup-metric__label {
+  font-size: 0.72rem;
+  color: var(--set-muted, var(--text-muted));
+  display: block;
+  margin-bottom: 3px;
+}
+
+.backup-metric__value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--set-text, var(--text-primary));
+}
+
+.backup-form {
+  display: grid;
+  grid-template-columns: 2fr repeat(4, minmax(95px, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 960px) {
+  .backup-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.backup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.backup-field label {
+  font-size: 0.74rem;
+  color: var(--set-muted, var(--text-muted));
+  font-weight: 500;
+}
+
+.backup-field input,
+.backup-field select {
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--set-border, var(--border));
+  background: var(--set-surface, var(--bg-surface));
+  color: var(--set-text, var(--text-primary));
+  font-size: 0.82rem;
+}
+
+.backup-feedback {
+  font-size: 0.8rem;
+  margin: 4px 0 10px;
+  color: var(--set-success, #15803d);
+}
+
+.backup-error {
+  font-size: 0.8rem;
+  margin: 4px 0 10px;
+  color: var(--set-danger, #b91c1c);
+}
+
+.backup-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--set-border, var(--border));
+  border-radius: 8px;
+}
+
+.backup-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.backup-table th,
+.backup-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--set-border, var(--border));
+  color: var(--set-text, var(--text-primary));
+}
+
+.backup-table th {
+  font-size: 0.72rem;
+  color: var(--set-muted, var(--text-muted));
+  background: var(--set-soft, var(--bg-hover));
+  font-weight: 600;
+}
+
+.backup-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.backup-pill--ok {
+  background: var(--success-light, #dcfce7);
+  color: var(--success, #15803d);
+}
+
+.backup-pill--err {
+  background: var(--danger-light, #fee2e2);
+  color: var(--danger, #b91c1c);
+}
+
+.backup-pill--run {
+  background: var(--warning-light, #fef3c7);
+  color: var(--warning, #b45309);
+}
+
+.backup-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--set-border, var(--border));
+  background: var(--set-surface, var(--bg-surface));
+  color: var(--set-text, var(--text-primary));
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.backup-dl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

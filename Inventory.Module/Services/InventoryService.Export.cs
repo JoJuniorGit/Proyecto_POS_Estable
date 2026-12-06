@@ -30,7 +30,15 @@ public partial class InventoryService
         if (!string.IsNullOrWhiteSpace(filter))
         {
             var cleanFilter = filter.Trim().ToLower();
-            query = query.Where(p => p.SKU.ToLower().Contains(cleanFilter) || p.Name.ToLower().Contains(cleanFilter));
+            if (_context.Database.IsNpgsql())
+            {
+                var pattern = ToLikePattern(cleanFilter);
+                query = query.Where(p => EF.Functions.ILike(p.SKU, pattern) || EF.Functions.ILike(p.Name, pattern));
+            }
+            else
+            {
+                query = query.Where(p => p.SKU.ToLower().Contains(cleanFilter) || p.Name.ToLower().Contains(cleanFilter));
+            }
         }
 
         var products = await query.OrderBy(p => p.SKU).ToListAsync(cancellationToken);

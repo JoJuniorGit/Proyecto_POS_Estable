@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # Configure-PosService.ps1 — Configuración robusta e idempotente del servicio POS y Firewall
 # =====================================================================
 # Función:
@@ -472,6 +472,29 @@ if (-not (Test-Path $certTools)) {
     } else {
         Log "Certificado HTTPS del puesto ya existe y es válido con la contraseña actual."
     }
+}
+
+# ---------------------------------------------------------------------
+# 4.3b Carpeta oficial de respaldos automatizados en ProgramData con ACL
+# restrictiva (solo SYSTEM, Administrators y NT SERVICE\PosBackendService).
+# ---------------------------------------------------------------------
+$backupsDataDir = Join-Path $env:ProgramData "CommandCenterPOS\Backups"
+try {
+    if (-not (Test-Path $backupsDataDir)) {
+        New-Item -ItemType Directory -Force -Path $backupsDataDir | Out-Null
+    }
+    $backupAcl = New-Object System.Security.AccessControl.DirectorySecurity
+    $backupAcl.SetAccessRuleProtection($true, $false)
+    $inheritFlags = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit, ObjectInherit"
+    $propFlags = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $backupAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("NT AUTHORITY\SYSTEM", "FullControl", $inheritFlags, $propFlags, $allow)))
+    $backupAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("BUILTIN\Administrators", "FullControl", $inheritFlags, $propFlags, $allow)))
+    $backupAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("NT SERVICE\$ServiceName", "Modify", $inheritFlags, $propFlags, $allow)))
+    Set-Acl -Path $backupsDataDir -AclObject $backupAcl
+    Log "Directorio de respaldos asegurado con ACL restrictiva: $backupsDataDir" "SUCCESS"
+} catch {
+    Log "Aviso al aplicar ACL restrictiva en ${backupsDataDir}: $($_.Exception.Message)" "WARN"
 }
 
 # ---------------------------------------------------------------------

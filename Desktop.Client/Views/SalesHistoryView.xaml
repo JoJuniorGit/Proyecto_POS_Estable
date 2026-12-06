@@ -539,7 +539,7 @@
                             </DataGridTemplateColumn>
 
                             <!-- ACCIONES -->
-                            <DataGridTemplateColumn Header="ACCIONES"
+                            <DataGridTemplateColumn Header=""
                                                     HeaderStyle="{StaticResource SalesRightHeaderStyle}"
                                                     Width="86">
                                 <DataGridTemplateColumn.CellTemplate>

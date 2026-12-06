@@ -1,5 +1,7 @@
 import { api } from './api';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
+import { getClaimTerminalLabel } from '../utils/claimSession.js';
+import { AUTHORIZATION_ACTION_TYPES } from './authorizationHub.js';
 
 /**
  * 8.187-T5 (Paso 11/12, F4, S1-S7): cliente HTTP del crédito CxC en el POS web.
@@ -7,10 +9,6 @@ import { generateIdempotencyKey } from '../utils/idempotency.js';
  * Espeja el contrato del backend y del cliente WPF (T4): la tasa del abono la resuelve el
  * servidor desde la fuente BCV cacheada y la UI solo consume montos/estados. Acá NO se
  * implementa política de cupo, mora ni redondeo fiscal: el servidor es la única autoridad.
- *
- * Residual T5: el 403 `authorizationAction=CreditOverLimit` se traduce a un mensaje claro que
- * pide la autorización presencial desde una caja WPF; esta terminal web no tiene flujo de
- * solicitud de autorización en esta fase (el hub web no transporta el contexto de sobregiro).
  */
 
 export const CREDIT_OVER_LIMIT_ACTION = 'CreditOverLimit';
@@ -114,6 +112,99 @@ export async function completeCreditSale(saleId, { exchangeRate, payments = [], 
     payments,
     idempotencyKey: key,
   }, { headers });
+}
+
+function describeCreditOverLimitSettlement(outcome = {}) {
+  if (outcome?.cancelled) return 'La autorización de sobregiro fue cancelada.';
+  if (outcome?.outcome === 'rejected') {
+    return outcome.reason
+      ? `La autorización de sobregiro fue rechazada: ${outcome.reason}`
+      : 'La autorización de sobregiro fue rechazada.';
+  }
+  if (outcome?.outcome === 'expired') {
+    return 'La solicitud de autorización expiró. Intente nuevamente.';
+  }
+  return 'No se pudo completar la venta a crédito autorizada.';
+}
+
+/**
+ * Cierra una venta a crédito; si el backend responde 403 CreditOverLimit, abre el flujo de
+ * espera bloqueante vía `startWait({ context, retry })` y reintenta con X-Authorization-Token
+ * reutilizando exactamente la misma Idempotency-Key del intento original.
+ */
+export async function completeCreditSaleWithAuthorization({
+  saleId,
+  exchangeRate,
+  payments = [],
+  cashierId = null,
+  idempotencyKey = null,
+  customerId = null,
+  customerName = null,
+  fallbackFinancedUSD = 0,
+  fallbackAvailableCreditUSD = 0,
+  startWait = null,
+  completeFn = completeCreditSale,
+}) {
+  const key = idempotencyKey || generateIdempotencyKey('credit-complete');
+
+  try {
+    const invoiceNumber = await completeFn(saleId, {
+      exchangeRate,
+      payments,
+      cashierId,
+      idempotencyKey: key,
+    });
+    return { ok: true, invoiceNumber };
+  } catch (err) {
+    if (!isCreditOverLimitError(err)) {
+      return { ok: false, error: err, message: err?.message || 'Ocurrió un error al registrar la venta a crédito.' };
+    }
+
+    const ctx = extractCreditOverLimitContext(err);
+    if (typeof startWait !== 'function') {
+      return {
+        ok: false,
+        error: err,
+        overLimitContext: ctx,
+        message: err?.message || 'Se requiere autorización de un Administrador o Supervisor.',
+      };
+    }
+
+    const authContext = {
+      actionType: AUTHORIZATION_ACTION_TYPES.CreditOverLimit,
+      saleId: ctx?.saleId ?? saleId,
+      customerId: ctx?.customerId ?? customerId,
+      customerName: ctx?.customerName ?? customerName,
+      financedUSD: ctx?.financedUSD ?? fallbackFinancedUSD,
+      availableCreditUSD: ctx?.availableCreditUSD ?? fallbackAvailableCreditUSD,
+      terminal: getClaimTerminalLabel(),
+    };
+
+    try {
+      let authorizedInvoice = null;
+      const outcome = await startWait({
+        context: authContext,
+        retry: async (token) => {
+          authorizedInvoice = await completeFn(saleId, {
+            exchangeRate,
+            payments,
+            cashierId,
+            authorizationToken: token,
+            idempotencyKey: key,
+          });
+          return authorizedInvoice;
+        },
+      });
+
+      if (outcome?.ok === true && authorizedInvoice != null) {
+        return { ok: true, invoiceNumber: authorizedInvoice };
+      }
+
+      return { ok: false, message: describeCreditOverLimitSettlement(outcome) };
+    } catch (authErr) {
+      return { ok: false, error: authErr, message: authErr?.message || 'No se pudo iniciar la solicitud de autorización.' };
+    }
+  }
 }
 
 /**

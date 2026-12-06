@@ -1831,6 +1831,9 @@ namespace Sales.Module.Migrations
                     b.HasIndex("SaleType", "Status", "Date")
                         .HasDatabaseName("IX_Sales_SaleType_Status_Date");
 
+                    b.HasIndex("Status", "CashierId", "Date")
+                        .HasDatabaseName("IX_Sales_Status_CashierId_Date");
+
                     b.ToTable("Sales");
                 });
 
