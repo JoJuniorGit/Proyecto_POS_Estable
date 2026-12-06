@@ -35,6 +35,7 @@ public class CashAdvanceCoordinatorTests
         ICurrencyRateService? currencyRateService = null)
     {
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 
@@ -189,6 +190,7 @@ public class CashAdvanceCoordinatorTests
             .ReturnsAsync("7.0");
 
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
         inventoryMock.Setup(i => i.GetTodayExchangeRateAsync())

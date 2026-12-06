@@ -1,3 +1,4 @@
+using Core.Entities;
 using Sales.Module.DTOs;
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,12 @@ public class ExpectedTotalDto
     public int PaymentMethodId { get; set; }
     public string PaymentMethodName { get; set; } = string.Empty;
     public decimal ExpectedAmountBsS { get; set; }
+
+    /// <summary>
+    /// Saldo esperado acumulado en su moneda nativa USD para métodos denominados en USD
+    /// (cuando todas las transacciones del método registran su monto nativo en USD).
+    /// </summary>
+    public decimal? ExpectedAmountUsd { get; set; }
 
     /// <summary>
     /// 8.211-T3b2 (S8): moneda persistida del método de pago, ya normalizada por
@@ -68,5 +75,8 @@ public interface IDailyClosureService
 
     // 8.7-B5: los comprobantes se escriben DESPUÉS del commit de la transacción Serializable,
     // nunca dentro de ella (evita I/O de disco bloqueando aislamiento Serializable).
-    Task WriteClosedClosureReceiptsAsync(DailyClosureResponseDto closure, CancellationToken cancellationToken = default);
+    Task WriteClosedClosureReceiptsAsync(
+        DailyClosureResponseDto closure,
+        UserRole? closingUserRole = null,
+        CancellationToken cancellationToken = default);
 }

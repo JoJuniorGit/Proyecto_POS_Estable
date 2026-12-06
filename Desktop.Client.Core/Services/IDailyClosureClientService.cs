@@ -69,8 +69,14 @@ public class CreateClosureDetailRequest
     public decimal ActualAmountBsS { get; set; }
 }
 
+/// <summary>409: the closure date is already registered; the caller hydrates and reloads totals.</summary>
+public sealed class DailyClosureConflictException : InvalidOperationException
+{
+    public DailyClosureConflictException(string message) : base(message) { }
+}
+
 public interface IDailyClosureClientService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
-    Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request);
+    Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null);
 }

@@ -319,13 +319,26 @@ public partial class App : Application
             sp.GetRequiredService<Desktop.Client.Services.IExchangeRateService>(),
             sp.GetRequiredService<Desktop.Client.Services.IPaymentService>(),
             sp.GetRequiredService<Desktop.Client.Services.IDialogService>(),
-            sp.GetRequiredService<Desktop.Client.Services.UserSession>()));
+            sp.GetRequiredService<Desktop.Client.Services.UserSession>(),
+            sp.GetRequiredService<Desktop.Client.Services.ICustomerCreditClientService>()));
 
 
         builder.Services.AddSingleton<PendingPickupsViewModel>();
 
         // T4 (F3): cartera CxC, abonos y estado de cuenta (Admin/Manager/Cashier).
         builder.Services.AddSingleton<CreditReceivablesViewModel>();
+
+        // Fase 1 (Anticipos y Saldo a Favor): billeteras multimonedas, comprobantes y retiro Admin.
+        ConfigureClient(builder.Services.AddHttpClient<ICustomerCreditClientService, CustomerCreditClientService>(client =>
+        {
+            client.BaseAddress = baseAddressUri;
+        }));
+
+        // Fase 2 (Devoluciones, Cambios por Mercancía y Notas de Crédito): servicio REST unificado.
+        ConfigureClient(builder.Services.AddHttpClient<ISalesReturnClientService, SalesReturnClientService>(client =>
+        {
+            client.BaseAddress = baseAddressUri;
+        }));
 
         builder.Services.AddSingleton<SettingsViewModel>();
         builder.Services.AddSingleton<ExchangeRateViewModel>();

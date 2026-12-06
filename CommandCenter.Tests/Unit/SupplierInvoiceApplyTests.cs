@@ -39,7 +39,7 @@ public class SupplierInvoiceApplyTests
         var savedApproved = await context.Products.SingleAsync(product => product.Id == approvedProduct.Id);
         var savedRejected = await context.Products.SingleAsync(product => product.Id == rejectedProduct.Id);
         Assert.Equal(nameof(SupplierInvoiceStatus.Applied), result.Status);
-        Assert.Equal(9m, savedApproved.CostPriceUSD);
+        Assert.Equal(5.4286m, savedApproved.CostPriceUSD);
         Assert.Equal(7m, savedApproved.StockQuantity);
         Assert.Equal(7m, savedRejected.CostPriceUSD);
         Assert.Equal(8m, savedRejected.StockQuantity);
@@ -65,7 +65,8 @@ public class SupplierInvoiceApplyTests
         }));
 
         var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
-        Assert.Equal(6m, savedProduct.CostPriceUSD);
+        // WAC: (10 * 4 + 10 * 6) / 20 = 5.
+        Assert.Equal(5m, savedProduct.CostPriceUSD);
         Assert.Equal(20m, savedProduct.StockQuantity);
         var movement = await context.StockMovements.SingleAsync();
         Assert.Equal(10m, movement.QuantityChange);
@@ -98,6 +99,200 @@ public class SupplierInvoiceApplyTests
         // 1200 / 3 = 400 Bs.S por unidad -> 1 USD con la tasa del documento (400).
         Assert.Equal(1m, savedProduct.CostPriceUSD);
         Assert.Equal(9m, savedProduct.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_RejectsZeroUnitCostWithoutApplyingChanges()
+    {
+        // Lote 7: una línea promocional/errónea en $0 no puede borrar costo y precios del producto.
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("APPLY-ZERO-COST", 4m, 6m, 20m);
+        var line = CreateLine(product, 1m, 0m);
+        line.UnitCostDocument = 0m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmAsync(
+            invoice.Id,
+            new ConfirmSupplierInvoiceRequestDto(new[]
+            {
+                new ConfirmLineDto(line.Id, true, null, null)
+            })));
+
+        Assert.Contains("greater than zero", exception.Message, StringComparison.OrdinalIgnoreCase);
+        var savedProduct = await context.Products.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == product.Id);
+        var savedInvoice = await context.SupplierInvoices.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == invoice.Id);
+        Assert.Equal(4m, savedProduct.CostPriceUSD);
+        Assert.Equal(6m, savedProduct.StockQuantity);
+        Assert.Equal(SupplierInvoiceStatus.Draft, savedInvoice.Status);
+        Assert.Empty(await context.StockMovements.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_UsesWeightedAverageCostForExistingStock()
+    {
+        // Lote 7: 100 @ $10 + 10 @ $20 = $10.9091 (4 decimales, AwayFromZero).
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("APPLY-WAC", 10m, 100m, 20m);
+        var line = CreateLine(product, 10m, 20m);
+        line.UnitCostDocument = 20m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, null, null)
+        }));
+
+        var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
+        Assert.Equal(10.9091m, savedProduct.CostPriceUSD);
+        Assert.Equal(110m, savedProduct.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_SharedStockVariant_AddsConvertedQuantityAndParentBaseCost()
+    {
+        // Lote 7: 5 packs x factor 6 = +30 unidades base del padre; el costo del movimiento y del
+        // padre se divide por el factor de la variante (12 / 6 = 2).
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var parent = CreateProduct("APPLY-SHARED-PARENT", 2m, 10m, 20m);
+        parent.IsGroupHeader = true;
+        parent.IsStockShared = true;
+        parent.HasIndependentPricing = false;
+        var variant = CreateProduct("APPLY-SHARED-VARIANT", 12m, 0m, 20m);
+        variant.ParentProduct = parent;
+        variant.ConversionFactor = 6m;
+        context.Products.AddRange(parent, variant);
+        await context.SaveChangesAsync();
+
+        var line = CreateLine(variant, 5m, 12m);
+        line.UnitCostDocument = 12m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, null, null)
+        }));
+
+        var savedParent = await context.Products.SingleAsync(candidate => candidate.Id == parent.Id);
+        var savedVariant = await context.Products.SingleAsync(candidate => candidate.Id == variant.Id);
+        var movement = await context.StockMovements.SingleAsync();
+        Assert.Equal(40m, savedParent.StockQuantity);
+        Assert.Equal(2m, savedParent.CostPriceUSD);
+        Assert.Equal(2m, savedParent.Cost);
+        Assert.Equal(2m, savedVariant.CostPriceUSD);
+        Assert.Equal(2m, savedVariant.Cost);
+        Assert.Equal(30m, movement.QuantityChange);
+        Assert.Equal(2m, movement.UnitCostUSD);
+        // El precio compartido y el costo base por unidad del padre se propagan a la variante.
+        Assert.Equal(savedParent.PriceRetailUSD, savedVariant.PriceRetailUSD);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_SharedStockVariantWithIndependentPricing_UpdatesParentWacAndVariantPackCost()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var parent = CreateProduct("APPLY-SHARED-IND-PARENT", 2m, 10m, 20m);
+        parent.IsGroupHeader = true;
+        parent.IsStockShared = true;
+        parent.HasIndependentPricing = true;
+        var variant = CreateProduct("APPLY-SHARED-IND-VARIANT", 10m, 0m, 25m);
+        variant.ParentProduct = parent;
+        variant.ConversionFactor = 6m;
+        context.Products.AddRange(parent, variant);
+        await context.SaveChangesAsync();
+
+        var line = CreateLine(variant, 5m, 12m);
+        line.UnitCostDocument = 12m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, null, null)
+        }));
+
+        var savedParent = await context.Products.SingleAsync(candidate => candidate.Id == parent.Id);
+        var savedVariant = await context.Products.SingleAsync(candidate => candidate.Id == variant.Id);
+        var movement = await context.StockMovements.SingleAsync();
+        Assert.Equal(40m, savedParent.StockQuantity);
+        Assert.Equal(2m, savedParent.CostPriceUSD);
+        Assert.Equal(12m, savedVariant.CostPriceUSD);
+        Assert.Equal(12m, savedVariant.Cost);
+        Assert.Equal(15m, savedVariant.PriceRetailUSD);
+        Assert.NotEqual(savedParent.PriceRetailUSD, savedVariant.PriceRetailUSD);
+        Assert.Equal(30m, movement.QuantityChange);
+        Assert.Equal(2m, movement.UnitCostUSD);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_SharedStockParentDirectReceive_PropagatesPricesAndBaseCostToVariants()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var parent = CreateProduct("APPLY-SHARED-DIRECT-PARENT", 2m, 10m, 20m);
+        parent.IsGroupHeader = true;
+        parent.IsStockShared = true;
+        parent.HasIndependentPricing = false;
+        var variant = CreateProduct("APPLY-SHARED-DIRECT-VARIANT", 2m, 0m, 20m);
+        variant.ParentProduct = parent;
+        variant.ConversionFactor = 6m;
+        context.Products.AddRange(parent, variant);
+        await context.SaveChangesAsync();
+
+        var line = CreateLine(parent, 10m, 4m);
+        line.UnitCostDocument = 4m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, null, null)
+        }));
+
+        var savedParent = await context.Products.SingleAsync(candidate => candidate.Id == parent.Id);
+        var savedVariant = await context.Products.SingleAsync(candidate => candidate.Id == variant.Id);
+        Assert.Equal(20m, savedParent.StockQuantity);
+        Assert.Equal(3m, savedParent.CostPriceUSD);
+        Assert.Equal(3m, savedParent.Cost);
+        Assert.Equal(3m, savedVariant.CostPriceUSD);
+        Assert.Equal(3m, savedVariant.Cost);
+        Assert.Equal(savedParent.PriceRetailUSD, savedVariant.PriceRetailUSD);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, true)]
+    public async Task ConfirmAsync_RejectsNonInventoriableProducts(
+        bool isCashAdvance,
+        bool isGroupHeader,
+        bool isStockShared,
+        bool hasIndependentPricing)
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("APPLY-NON-INVENTORIABLE", 4m, 0m, 20m);
+        product.IsCashAdvance = isCashAdvance;
+        product.IsGroupHeader = isGroupHeader;
+        product.IsStockShared = isStockShared;
+        product.HasIndependentPricing = hasIndependentPricing;
+        var line = CreateLine(product, 1m, 5m);
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmAsync(
+            invoice.Id,
+            new ConfirmSupplierInvoiceRequestDto(new[]
+            {
+                new ConfirmLineDto(line.Id, true, null, null)
+            })));
+
+        var savedInvoice = await context.SupplierInvoices.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == invoice.Id);
+        Assert.Equal(SupplierInvoiceStatus.Draft, savedInvoice.Status);
+        Assert.Empty(await context.StockMovements.ToListAsync());
     }
 
     [Fact]
@@ -279,9 +474,9 @@ public class SupplierInvoiceApplyTests
 
         var savedLower = await context.Products.SingleAsync(product => product.Id == lowerProduct.Id);
         var savedHigher = await context.Products.SingleAsync(product => product.Id == higherProduct.Id);
-        Assert.Equal(6m, savedLower.CostPriceUSD);
+        Assert.Equal(3.6471m, savedLower.CostPriceUSD);
         Assert.Equal(17m, savedLower.StockQuantity);
-        Assert.Equal(11m, savedHigher.CostPriceUSD);
+        Assert.Equal(5.7826m, savedHigher.CostPriceUSD);
         Assert.Equal(23m, savedHigher.StockQuantity);
 
         var movements = await context.StockMovements.OrderBy(movement => movement.Id).ToListAsync();
@@ -376,7 +571,7 @@ public class SupplierInvoiceApplyTests
         var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
         var movement = await context.StockMovements.SingleAsync();
         Assert.Equal(6.5m, savedProduct.StockQuantity);
-        Assert.Equal(3.5m, savedProduct.Cost);
+        Assert.Equal(3.1923m, savedProduct.Cost);
         Assert.Equal(123.45m, savedProduct.PriceBsS);
         Assert.Equal(36.5m, savedProduct.LastConversionRate);
         Assert.Equal(product.Id, movement.ProductId);
@@ -408,8 +603,8 @@ public class SupplierInvoiceApplyTests
         }));
 
         var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
-        Assert.Equal(7.25m, savedProduct.CostPriceUSD);
-        Assert.Equal(7.25m, savedProduct.Cost);
+        Assert.Equal(5.95m, savedProduct.CostPriceUSD);
+        Assert.Equal(5.95m, savedProduct.Cost);
         Assert.False(memoryCache.TryGetValue("product_quick_Abc-123", out _));
         Assert.False(memoryCache.TryGetValue("product_quick_ABC-123", out _));
         Assert.False(memoryCache.TryGetValue("product_sku_ABC-123", out _));
@@ -542,7 +737,7 @@ public class SupplierInvoiceApplyTests
         Assert.Null(savedLine.OcrNameConfidence);
         Assert.Null(savedLine.OcrQuantityConfidence);
         Assert.Null(savedLine.OcrUnitCostConfidence);
-        Assert.Equal(12.25m, savedProduct.CostPriceUSD);
+        Assert.Equal(7.0395m, savedProduct.CostPriceUSD);
         Assert.Equal(9.5m, savedProduct.StockQuantity);
         Assert.Equal(3.5m, movement.QuantityChange);
     }
@@ -569,7 +764,7 @@ public class SupplierInvoiceApplyTests
         var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
         Assert.Equal(730m, savedLine.UnitCostDocument);
         Assert.Equal(20m, savedLine.UnitCostUSD);
-        Assert.Equal(20m, savedProduct.CostPriceUSD);
+        Assert.Equal(6.2857m, savedProduct.CostPriceUSD);
         Assert.Null(savedLine.OcrUnitCostConfidence);
         Assert.Equal(1m, savedLine.Quantity);
     }
@@ -631,7 +826,7 @@ public class SupplierInvoiceApplyTests
         Assert.Equal(41.5m, savedLine.OcrNameConfidence);
         Assert.Equal(63.2m, savedLine.OcrQuantityConfidence);
         Assert.Equal(78.9m, savedLine.OcrUnitCostConfidence);
-        Assert.Equal(9m, savedProduct.CostPriceUSD);
+        Assert.Equal(5.25m, savedProduct.CostPriceUSD);
         Assert.Equal(8m, savedProduct.StockQuantity);
     }
 

@@ -27,12 +27,16 @@ public class HoldPaymentConcurrencyPostgresTests
     private const int SaleId = 987656;
     private const int ActorId = 9100;
 
-    private static SalesService CreateService(SalesDbContext context) =>
-        new(context,
-            new Mock<IInventoryService>().Object,
+    private static SalesService CreateService(SalesDbContext context)
+    {
+        var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        return new(context,
+            inventory.Object,
             new Mock<IMediator>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object);
+    }
 
     private static async Task<Exception?> TryAddPaymentAsync(SalesService service, AddPaymentRequestDto request)
     {

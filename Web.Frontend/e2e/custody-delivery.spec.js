@@ -106,7 +106,7 @@ test.describe('Partial custody delivery', () => {
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Retiro Completo (100%)' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro' });
     await expect(modal).toBeVisible();
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     await expect(quantities).toHaveCount(2);
@@ -152,7 +152,7 @@ test.describe('Partial custody delivery', () => {
 
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
-    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro' });
     await expect(modal).toBeVisible();
 
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
@@ -206,7 +206,7 @@ test.describe('Partial custody delivery', () => {
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro' });
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     await quantities.nth(0).fill('2.5');
     await quantities.nth(1).fill('0.75');
@@ -238,7 +238,7 @@ test.describe('Partial custody delivery', () => {
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Registrar Retiro Parcial' });
+    const modal = page.getByRole('dialog', { name: 'Registrar Retiro' });
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     const remaining = modal.locator('.ppd-remaining');
     const summary = modal.locator('.ppd-summary');

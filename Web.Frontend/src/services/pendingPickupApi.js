@@ -48,8 +48,9 @@ export async function getPendingPickupsPage({
  * @param {number} saleId - ID de la venta
  * @returns {Promise<Object>} Detalle actualizado de la venta (SaleHistoryDto)
  */
-export async function confirmPickup(saleId) {
-  return await api.post(`/api/sales/${saleId}/confirm-pickup`);
+export async function confirmPickup(saleId, { claimToken = null } = {}) {
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
+  return await api.post(`/api/sales/${saleId}/confirm-pickup`, null, headers ? { headers } : {});
 }
 
 /**
@@ -58,17 +59,48 @@ export async function confirmPickup(saleId) {
  * @param {Array<{ saleItemId: number, quantity: number }>} items - Cantidades retiradas por línea
  * @param {string|null} notes - Nota opcional del retiro
  * @param {string} idempotencyKey - Clave estable durante el intento de despacho
+ * @param {{ claimToken?: string|null }} [options]
  * @returns {Promise<Object>} Comprobante de despacho en camelCase
  */
-export async function deliverPartialPickup(saleId, items, notes, idempotencyKey) {
+export async function deliverPartialPickup(saleId, items, notes, idempotencyKey, { claimToken = null } = {}) {
   if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
     throw new TypeError('La clave de idempotencia es obligatoria.');
+  }
+
+  const headers = { 'Idempotency-Key': idempotencyKey };
+  if (claimToken) {
+    headers['X-Claim-Token'] = claimToken;
   }
 
   return await api.post(
     `/api/sales/${saleId}/deliveries`,
     { items, notes: notes || null },
-    { headers: { 'Idempotency-Key': idempotencyKey } }
+    { headers }
+  );
+}
+
+export async function claimPendingPickup(saleId, { action = 'Management', takeover = false, reason = null } = {}) {
+  return await api.post(
+    `/api/sales/pending-pickups/${saleId}/claim?force=${takeover ? 'true' : 'false'}`,
+    { action, takeover, reason }
+  );
+}
+
+export async function heartbeatPendingPickup(saleId, claimToken = null) {
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
+  return await api.post(
+    `/api/sales/pending-pickups/${saleId}/heartbeat`,
+    claimToken ? { claimToken } : {},
+    headers ? { headers } : {}
+  );
+}
+
+export async function releasePendingPickup(saleId, { claimToken = null, force = false, reason = null } = {}) {
+  const headers = claimToken ? { 'X-Claim-Token': claimToken } : undefined;
+  return await api.post(
+    `/api/sales/pending-pickups/${saleId}/release?force=${force ? 'true' : 'false'}`,
+    { claimToken: claimToken || null, reason },
+    headers ? { headers } : {}
   );
 }
 

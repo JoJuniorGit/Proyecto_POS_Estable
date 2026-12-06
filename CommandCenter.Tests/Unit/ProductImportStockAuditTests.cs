@@ -176,33 +176,73 @@ public class ProductImportStockAuditTests
     }
 
     [Fact]
-    public async Task BulkImport_WithOverwriteMerge_DuplicateSkuInSameBatch_MergesStockAndReferencesSameProduct()
+    public async Task BulkImport_WithOverwriteMerge_DuplicateSkuInSameBatch_IsRejectedBeforeAnyWrite()
     {
-        // AUD-23 follow-up: en un lote con SKU duplicado, el segundo renglón actualiza un producto
-        // creado en el mismo lote (Id aún sin asignar). Con FK explícito 0 el proveedor relacional
-        // rechaza el INSERT; la referencia por navegación lo resuelve (SQLite reproduce el caso).
+        // The importer normalizes every SKU and rejects case-insensitive duplicates inside the
+        // same file before opening the transaction. No product/movement may be persisted.
         var (db, connection) = Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
         using (connection)
         using (db)
         {
             var service = new InventoryService(db);
-            var (added, updated) = await service.BulkImportProductsAsync(new List<ProductImportDto>
+
+            var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
+                service.BulkImportProductsAsync(new List<ProductImportDto>
+                {
+                    BuildStockDto("AUD23-DUP-SKU", "Duplicado en Lote", 10m),
+                    BuildStockDto("AUD23-DUP-SKU", "Duplicado en Lote", 5m)
+                }, overwriteMerge: true));
+
+            Assert.Contains("duplicados", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(await db.Products.ToListAsync());
+            Assert.Empty(await db.StockMovements.ToListAsync());
+        }
+    }
+
+    [Fact]
+    public async Task BulkImport_MergeSharedStockVariantWithStock_IsRejected()
+    {
+        // Una fila sin ProductType/GroupNameOrKey que matchea el SKU de una variante de un padre
+        // con stock compartido no debe sumar stock a la variante: ventas y deducciones resuelven
+        // al padre y ese stock quedaria invisible.
+        var (db, connection) = Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        using (connection)
+        using (db)
+        {
+            var sharedParent = new Product
             {
-                BuildStockDto("AUD23-DUP-SKU", "Duplicado en Lote", 10m),
-                BuildStockDto("AUD23-DUP-SKU", "Duplicado en Lote", 5m)
-            }, overwriteMerge: true);
+                SKU = "AUD23-SH-PAR",
+                Name = "Grupo Compartido",
+                IsGroupHeader = true,
+                IsStockShared = true,
+                StockQuantity = 40m,
+                IsActive = true
+            };
+            var sharedVariant = new Product
+            {
+                SKU = "AUD23-SH-VAR",
+                Name = "Variante Compartida",
+                ParentProduct = sharedParent,
+                ConversionFactor = 2m,
+                StockQuantity = 0m,
+                CostPriceUSD = 2m,
+                PriceRetailUSD = 3m,
+                UnitOfMeasure = UnitOfMeasureType.Und,
+                IsActive = true
+            };
+            db.Products.AddRange(sharedParent, sharedVariant);
+            await db.SaveChangesAsync();
 
-            Assert.Equal(1, added);
-            Assert.Equal(1, updated);
+            var service = new InventoryService(db);
+            var dto = BuildStockDto("AUD23-SH-VAR", "Variante Compartida", 5m);
 
-            var product = await db.Products.SingleAsync(p => p.SKU == "AUD23-DUP-SKU");
-            Assert.Equal(15m, product.StockQuantity);
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.BulkImportProductsAsync(new List<ProductImportDto> { dto }, overwriteMerge: true));
 
-            var movements = await db.StockMovements.OrderBy(m => m.Id).ToListAsync();
-            Assert.Equal(2, movements.Count);
-            Assert.All(movements, m => Assert.Equal(product.Id, m.ProductId));
-            Assert.Equal(10m, movements[0].QuantityChange);
-            Assert.Equal(5m, movements[1].QuantityChange);
+            Assert.Contains("stock compartido", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0m, (await db.Products.AsNoTracking().SingleAsync(p => p.Id == sharedVariant.Id)).StockQuantity);
+            Assert.Equal(40m, (await db.Products.AsNoTracking().SingleAsync(p => p.Id == sharedParent.Id)).StockQuantity);
+            Assert.Empty(await db.StockMovements.ToListAsync());
         }
     }
 }

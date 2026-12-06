@@ -666,34 +666,7 @@ public sealed class ProfitabilityExportService : IProfitabilityExportService
     private static bool IsUsdReport(ProfitabilitySummaryDto summary) =>
         string.Equals(summary.ReportCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase);
 
-    private static string EscapeCsvField(string? field)
-    {
-        if (string.IsNullOrEmpty(field))
-        {
-            return string.Empty;
-        }
-
-        // CWE-1236 precedent (StockKardexService.Export): neutralize NUL, leading spaces and
-        // formula starts that Excel would evaluate as code.
-        field = field.Replace("\0", string.Empty);
-        var trimmedStart = field.TrimStart();
-        bool hadLeadingSpace = trimmedStart.Length != field.Length;
-
-        if (hadLeadingSpace
-            || field.StartsWith('=') || field.StartsWith('+')
-            || field.StartsWith('-') || field.StartsWith('@')
-            || field.StartsWith('\t') || field.StartsWith('\r'))
-        {
-            field = "'" + trimmedStart;
-        }
-
-        if (field.Contains(';') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
-        {
-            return "\"" + field.Replace("\"", "\"\"") + "\"";
-        }
-
-        return field;
-    }
+    private static string EscapeCsvField(string? field) => Core.Helpers.CsvSanitizer.EscapeField(field);
 
     private sealed record PettyCashCategoryRow(
         string CategoryName,

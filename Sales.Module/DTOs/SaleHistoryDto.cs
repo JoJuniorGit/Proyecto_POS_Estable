@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Core.DTOs;
 
 namespace Sales.Module.DTOs;
 
@@ -31,6 +32,12 @@ public class SaleHistoryDto
     public string? CustomerCedula { get; set; }
     public string DeliveryStatus { get; set; } = "Delivered";
     public DateTime? PickupDate { get; set; }
+    public int SalesReturnsCount { get; set; }
+    public decimal TotalReturnedBsS { get; set; }
+    public decimal TotalReturnedUsd { get; set; }
+    public bool IsFullyReturned { get; set; }
+    public bool IsPartiallyReturned => SalesReturnsCount > 0 && !IsFullyReturned;
+    public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
 }

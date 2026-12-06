@@ -1,6 +1,9 @@
 {
   "project": "V0.1",
   "initialized": true,
-  "current_change": null,
-  "changes": []
+  "current_change": "change-009",
+  "changes": [
+    "change-008",
+    "change-009"
+  ]
 }

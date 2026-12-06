@@ -5,17 +5,16 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.Client.Helpers;
 
 namespace Desktop.Client.Services;
 
 public class CashDrawerService : ICashDrawerService
 {
     private readonly HttpClient _httpClient;
-    private readonly object _idempotencyLock = new();
-    private string? _openSignature;
-    private string? _openIdempotencyKey;
-    private string? _closeSignature;
-    private string? _closeIdempotencyKey;
+    private readonly IdempotentAttemptKey _openAttempt = new();
+    private readonly IdempotentAttemptKey _closeAttempt = new();
+    private readonly IdempotentAttemptKey _transactionAttempt = new();
 
     public CashDrawerService(HttpClient httpClient)
     {
@@ -55,7 +54,7 @@ public class CashDrawerService : ICashDrawerService
         }
 
         var signature = JsonSerializer.Serialize(request);
-        var idempotencyKey = GetStableKey(isOpen: true, signature);
+        var idempotencyKey = _openAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/open")
         {
             Content = JsonContent.Create(request)
@@ -64,7 +63,7 @@ public class CashDrawerService : ICashDrawerService
         using var response = await _httpClient.SendAsync(httpRequest);
         response.EnsureSuccessStatusCode();
         var session = (await response.Content.ReadFromJsonAsync<CashDrawerSessionDto>())!;
-        CompleteStableKey(isOpen: true, signature);
+        _openAttempt.Reset();
         return session;
     }
 
@@ -89,7 +88,7 @@ public class CashDrawerService : ICashDrawerService
         }
 
         var signature = JsonSerializer.Serialize(request);
-        var idempotencyKey = GetStableKey(isOpen: false, signature);
+        var idempotencyKey = _closeAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/close")
         {
             Content = JsonContent.Create(request)
@@ -98,38 +97,8 @@ public class CashDrawerService : ICashDrawerService
         using var response = await _httpClient.SendAsync(httpRequest);
         response.EnsureSuccessStatusCode();
         var session = (await response.Content.ReadFromJsonAsync<CashDrawerSessionDto>())!;
-        CompleteStableKey(isOpen: false, signature);
+        _closeAttempt.Reset();
         return session;
-    }
-
-    private string GetStableKey(bool isOpen, string signature)
-    {
-        lock (_idempotencyLock)
-        {
-            ref var storedSignature = ref (isOpen ? ref _openSignature : ref _closeSignature);
-            ref var storedKey = ref (isOpen ? ref _openIdempotencyKey : ref _closeIdempotencyKey);
-            if (!string.Equals(storedSignature, signature, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(storedKey))
-            {
-                storedSignature = signature;
-                storedKey = Guid.NewGuid().ToString("N");
-            }
-
-            return storedKey;
-        }
-    }
-
-    private void CompleteStableKey(bool isOpen, string signature)
-    {
-        lock (_idempotencyLock)
-        {
-            ref var storedSignature = ref (isOpen ? ref _openSignature : ref _closeSignature);
-            ref var storedKey = ref (isOpen ? ref _openIdempotencyKey : ref _closeIdempotencyKey);
-            if (string.Equals(storedSignature, signature, StringComparison.Ordinal))
-            {
-                storedSignature = null;
-                storedKey = null;
-            }
-        }
     }
 
     public async Task<decimal> GetCurrentBalanceLocalAsync(int sessionId)
@@ -170,16 +139,19 @@ public class CashDrawerService : ICashDrawerService
             ExchangeRate = exchangeRate
         };
 
+        string signature = JsonSerializer.Serialize(request);
+        string idempotencyKey = _transactionAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/transaction")
         {
             Content = JsonContent.Create(request)
         };
-        // 8.149 (SRE-02): el backend exige Idempotency-Key; el retry del ResilienceHandler reenvia el
-        // MISMO request, por lo que la clave se mantiene estable dentro del intento logico.
-        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
-        var response = await _httpClient.SendAsync(httpRequest);
+        // A timeout after commit must replay the same movement, not duplicate the drawer entry.
+        httpRequest.Headers.Add("Idempotency-Key", idempotencyKey);
+        using var response = await _httpClient.SendAsync(httpRequest);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CashTransactionDto>())!;
+        var transaction = (await response.Content.ReadFromJsonAsync<CashTransactionDto>())!;
+        _transactionAttempt.Reset();
+        return transaction;
     }
 
     public async Task<decimal?> GetAdvanceCommissionAsync(bool isTransfer, System.Threading.CancellationToken cancellationToken = default)
@@ -425,6 +397,36 @@ public class CashDrawerService : ICashDrawerService
                 return false;
             }
 
+            bool isCancellation = TryGetJsonProperty(payload, "isCancellation", out var cancelElement)
+                && cancelElement.ValueKind is JsonValueKind.True or JsonValueKind.False
+                && cancelElement.GetBoolean();
+            int? expenseId = TryGetJsonProperty(payload, "expenseId", out var expenseElement)
+                && expenseElement.ValueKind == JsonValueKind.Number
+                && expenseElement.TryGetInt32(out int parsedExpenseId)
+                && parsedExpenseId > 0
+                    ? parsedExpenseId
+                    : null;
+            string? beneficiary = TryGetJsonProperty(payload, "beneficiary", out var beneficiaryElement)
+                && beneficiaryElement.ValueKind == JsonValueKind.String
+                    ? beneficiaryElement.GetString()
+                    : null;
+            string? concept = TryGetJsonProperty(payload, "concept", out var conceptElement)
+                && conceptElement.ValueKind == JsonValueKind.String
+                    ? conceptElement.GetString()
+                    : null;
+
+            // Lote 10 (S7): el contrato exige gasto exacto en anulaciones y ambos textos; sin ellos
+            // el hash no puede reproducirse y la solicitud se rechazaria en el servidor.
+            if (string.IsNullOrWhiteSpace(beneficiary) || string.IsNullOrWhiteSpace(concept))
+            {
+                return false;
+            }
+
+            if (isCancellation && !expenseId.HasValue)
+            {
+                return false;
+            }
+
             context = new PettyCashExpenseAuthorizationRequestContext
             {
                 SessionId = sessionId,
@@ -432,7 +434,11 @@ public class CashDrawerService : ICashDrawerService
                 AmountBsS = amountBsS,
                 AmountUsd = amountUsd,
                 Category = (PettyCashCategoryClient)categoryValue,
-                Terminal = System.Environment.MachineName
+                Terminal = System.Environment.MachineName,
+                IsCancellation = isCancellation,
+                ExpenseId = expenseId,
+                Beneficiary = beneficiary,
+                Concept = concept
             };
             return true;
         }

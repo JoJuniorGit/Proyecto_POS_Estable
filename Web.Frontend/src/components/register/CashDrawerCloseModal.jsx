@@ -4,7 +4,8 @@ import AtmAmountInput from '../ui/AtmAmountInput';
 import { Lock, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
-import { closeCashDrawerSession, createIdempotencyKey } from '../../services/pettyCashApi';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { closeCashDrawerSession } from '../../services/pettyCashApi';
 import { formatPhysicalMethodAmount } from '../../services/cashDrawerApi';
 import {
   buildCashDrawerClosePayload,
@@ -50,65 +51,74 @@ export default function CashDrawerCloseModal({
   const [usdAmount, setUsdAmount] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const idempotencyAttemptRef = useRef(null);
+  const idempotencyHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  if (!idempotencyHolderRef.current) {
+    idempotencyHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   const isAllowed = canCloseCashDrawerSession(role);
   const hasTheoreticalUsd = expectedCashUsd !== null && expectedCashUsd !== undefined;
 
   useEffect(() => {
-    if (!isOpen) {
-      idempotencyAttemptRef.current = null;
-      return;
+    // S13: reiniciar clave y monto SOLO al abrir el modal. Un update de expectedCashBsS por
+    // SignalR mientras el cajero escribe o reintenta jamás debe borrar el conteo ni la clave.
+    if (isOpen && !wasOpenRef.current) {
+      setLocalAmount(Number(expectedCashBsS) || 0);
+      setUsdAmount('');
+      setLoading(false);
+      setError('');
+      idempotencyHolderRef.current.reset();
     }
-    setLocalAmount(Number(expectedCashBsS) || 0);
-    setUsdAmount('');
-    setLoading(false);
-    setError('');
-    idempotencyAttemptRef.current = null;
-  }, [isOpen, expectedCashBsS]);
+    wasOpenRef.current = isOpen;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   async function handleSubmit(event) {
     event.preventDefault();
-    setError('');
-
-    if (!isAllowed) {
-      setError('Solo un Administrador o Gerente puede cerrar la sesión de caja.');
-      return;
-    }
-
-    const validation = validateCashDrawerCloseDraft({
-      actualClosingBalanceLocal: localAmount,
-      actualClosingBalanceUsd: usdAmount,
-      localCurrencyLabel,
-      usdCurrencyLabel,
-    });
-    if (validation) {
-      setError(validation);
-      return;
-    }
-
-    setLoading(true);
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     try {
-      const payload = buildCashDrawerClosePayload({
+      setError('');
+
+      if (!isAllowed) {
+        setError('Solo un Administrador o Gerente puede cerrar la sesión de caja.');
+        return;
+      }
+
+      const validation = validateCashDrawerCloseDraft({
         actualClosingBalanceLocal: localAmount,
         actualClosingBalanceUsd: usdAmount,
-        currentExchangeRate: exchangeRate,
+        localCurrencyLabel,
+        usdCurrencyLabel,
       });
-      const signature = JSON.stringify(payload);
-      if (idempotencyAttemptRef.current?.signature !== signature) {
-        idempotencyAttemptRef.current = { signature, key: createIdempotencyKey() };
+      if (validation) {
+        setError(validation);
+        return;
       }
-      const result = await closeCashDrawerSession(payload, {
-        idempotencyKey: idempotencyAttemptRef.current.key,
-      });
-      idempotencyAttemptRef.current = null;
-      onSuccess?.(result);
-      onClose?.();
-    } catch (err) {
-      console.error('Error cerrando la sesión de caja:', err);
-      setError(err?.message || 'No se pudo cerrar la sesión de caja.');
+
+      setLoading(true);
+      try {
+        const payload = buildCashDrawerClosePayload({
+          actualClosingBalanceLocal: localAmount,
+          actualClosingBalanceUsd: usdAmount,
+          currentExchangeRate: exchangeRate,
+        });
+        const result = await closeCashDrawerSession(payload, {
+          idempotencyKey: idempotencyHolderRef.current.getKey(JSON.stringify(payload)),
+        });
+        idempotencyHolderRef.current.reset();
+        onSuccess?.(result);
+        onClose?.();
+      } catch (err) {
+        console.error('Error cerrando la sesión de caja:', err);
+        setError(err?.message || 'No se pudo cerrar la sesión de caja.');
+      } finally {
+        setLoading(false);
+      }
     } finally {
-      setLoading(false);
+      submitLockRef.current = false;
     }
   }
 

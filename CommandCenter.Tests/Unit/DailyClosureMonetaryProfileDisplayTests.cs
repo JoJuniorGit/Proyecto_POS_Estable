@@ -136,7 +136,7 @@ public class DailyClosureMonetaryProfileDisplayTests
             ApplyDualProfile();
             SetupTotals(closureService);
             closureService
-                .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+                .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
                 .ReturnsAsync(CreateUsdResult());
             dialogService
                 .Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()))
@@ -162,7 +162,7 @@ public class DailyClosureMonetaryProfileDisplayTests
                     request.Details.Count == 1 &&
                     request.Details[0].ExpectedAmountBsS == 500m &&
                     request.Details[0].ActualAmountBsS == 550m &&
-                    request.ActualClosingBalanceUsd == 13.25m)), Times.Once);
+                    request.ActualClosingBalanceUsd == 13.25m), It.IsAny<string?>()), Times.Once);
             }
             finally
             {
@@ -202,7 +202,7 @@ public class DailyClosureMonetaryProfileDisplayTests
                 dialogService.Verify(d => d.ShowWarning(
                     "Advertencia",
                     "Ingrese un conteo EUR válido o deje el campo vacío."), Times.Once);
-                closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+                closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
 
                 Assert.Equal(500m, viewModel.TotalExpectedBsS);
                 Assert.Equal(550m, viewModel.TotalActualBsS);

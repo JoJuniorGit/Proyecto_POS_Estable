@@ -24,11 +24,15 @@ namespace CommandCenter.Tests.Unit;
 /// </summary>
 public class CashDrawerPhysicalMethodBalancesTests
 {
-    private static CashDrawerController CreateController(ICashDrawerService cashDrawerService)
+    private static CashDrawerController CreateController(
+        ICashDrawerService cashDrawerService,
+        Core.Entities.UserRole role = Core.Entities.UserRole.Admin)
     {
         var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
         var settings = Mock.Of<ISystemSettingsService>();
+        var currentUser = new Mock<ICurrentUserService>();
+        currentUser.SetupGet(u => u.UserRole).Returns(role);
         var coordinator = new CashAdvanceCoordinator(
             salesDb,
             Mock.Of<ISalesService>(),
@@ -39,7 +43,7 @@ public class CashDrawerPhysicalMethodBalancesTests
             cashDrawerService,
             settings,
             salesDb,
-            Mock.Of<ICurrentUserService>(),
+            currentUser.Object,
             inventoryDb,
             coordinator);
     }
@@ -59,7 +63,7 @@ public class CashDrawerPhysicalMethodBalancesTests
 
         var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
         Assert.NotNull(authorize);
-        Assert.Equal("Admin,Manager,Cashier", authorize!.Roles);
+        Assert.Equal("Admin,Manager", authorize!.Roles);
 
         var sessionIdParameter = method.GetParameters().Single(parameter => parameter.Name == "sessionId");
         Assert.Equal(typeof(int), sessionIdParameter.ParameterType);

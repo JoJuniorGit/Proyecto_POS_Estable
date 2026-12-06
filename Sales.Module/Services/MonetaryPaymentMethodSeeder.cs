@@ -294,7 +294,8 @@ public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
 
         usedMethodIds.UnionWith(await _context.SalePayments
             .AsNoTracking()
-            .Select(payment => payment.PaymentMethodId)
+            .Where(payment => payment.PaymentMethodId != null)
+            .Select(payment => payment.PaymentMethodId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken));
 

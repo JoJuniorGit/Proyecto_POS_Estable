@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -25,13 +26,39 @@ public partial class InventoryService
         bool originalIsStockShared = entry.OriginalValues.GetValue<bool>(nameof(Product.IsStockShared));
         bool originalHasIndependentPricing = entry.OriginalValues.GetValue<bool>(nameof(Product.HasIndependentPricing));
         decimal originalConversionFactor = entry.OriginalValues.GetValue<decimal>(nameof(Product.ConversionFactor));
+        decimal originalStockQuantity = entry.OriginalValues.GetValue<decimal>(nameof(Product.StockQuantity));
+        decimal originalReservedQuantity = entry.OriginalValues.GetValue<decimal>(nameof(Product.ReservedQuantity));
 
         EnsureGroupFlagsUnchanged(product, originalIsGroupHeader, originalIsStockShared, originalHasIndependentPricing);
         await EnsureUnmarkingGroupWithoutVariantsAsync(product, cancellationToken);
-        await ApplyUpdateProductRulesAsync(product, existing, originalConversionFactor, cancellationToken);
+        await ApplyUpdateProductRulesAsync(
+            product,
+            existing,
+            originalConversionFactor,
+            originalStockQuantity,
+            originalReservedQuantity,
+            cancellationToken);
 
+        product.SKU = SkuNormalizer.Normalize(product.SKU);
         ValidateProductSku(product.SKU, product.IsGroupHeader);
+
+        if (await _context.Products.AnyAsync(
+                p => p.SKU == product.SKU && p.Id != product.Id && !p.IsDeleted,
+                cancellationToken))
+        {
+            throw new InvalidOperationException($"Product with SKU {product.SKU} already exists.");
+        }
+
         ValidateAndCalculateProductPrices(product);
+
+        if (product.PriceRetailUSD > 0m)
+        {
+            decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
+            if (todayRate > 0m)
+            {
+                product.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(product.PriceRetailUSD, todayRate);
+            }
+        }
 
         await PersistProductUpdateAsync(existing, product, cancellationToken);
 
@@ -66,7 +93,13 @@ public partial class InventoryService
         product.HasIndependentPricing = false;
     }
 
-    private async Task ApplyUpdateProductRulesAsync(Product product, Product existing, decimal originalConversionFactor, System.Threading.CancellationToken cancellationToken)
+    private async Task ApplyUpdateProductRulesAsync(
+        Product product,
+        Product existing,
+        decimal originalConversionFactor,
+        decimal originalStockQuantity,
+        decimal originalReservedQuantity,
+        System.Threading.CancellationToken cancellationToken)
     {
         if (product.IsCashAdvance)
         {
@@ -74,11 +107,11 @@ public partial class InventoryService
         }
         else if (product.IsGroupHeader)
         {
-            ApplyGroupHeaderUpdateRules(product, existing);
+            ApplyGroupHeaderUpdateRules(product, existing, originalStockQuantity, originalReservedQuantity);
         }
         else if (product.ParentProductId.HasValue)
         {
-            await ApplyVariantUpdateRulesAsync(product, originalConversionFactor, cancellationToken);
+            await ApplyVariantUpdateRulesAsync(product, originalConversionFactor, originalStockQuantity, originalReservedQuantity, cancellationToken);
         }
         else
         {
@@ -86,7 +119,11 @@ public partial class InventoryService
         }
     }
 
-    private static void ApplyGroupHeaderUpdateRules(Product product, Product existing)
+    private static void ApplyGroupHeaderUpdateRules(
+        Product product,
+        Product existing,
+        decimal originalStockQuantity,
+        decimal originalReservedQuantity)
     {
         product.ConversionFactor = 1.0000m;
         if (string.IsNullOrWhiteSpace(product.SKU))
@@ -96,6 +133,12 @@ public partial class InventoryService
         product.ParentProductId = null;
         if (!product.IsStockShared)
         {
+            if (originalStockQuantity != 0m || originalReservedQuantity > 0m)
+            {
+                throw new InvalidOperationException(
+                    $"No se puede convertir '{product.Name}' (SKU {product.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({originalStockQuantity:G29}) o reservas activas ({originalReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+            }
+
             product.StockQuantity = 0m;
             product.ReservedQuantity = 0m;
             product.LowStockThreshold = 0m;
@@ -110,7 +153,12 @@ public partial class InventoryService
         }
     }
 
-    private async Task ApplyVariantUpdateRulesAsync(Product product, decimal originalConversionFactor, System.Threading.CancellationToken cancellationToken)
+    private async Task ApplyVariantUpdateRulesAsync(
+        Product product,
+        decimal originalConversionFactor,
+        decimal originalStockQuantity,
+        decimal originalReservedQuantity,
+        System.Threading.CancellationToken cancellationToken)
     {
         var parent = await _context.Products.FindAsync(new object[] { product.ParentProductId!.Value }, cancellationToken);
         if (parent != null && !parent.IsDeleted)
@@ -121,6 +169,12 @@ public partial class InventoryService
 
             if (parent.IsStockShared)
             {
+                if (originalStockQuantity != 0m || originalReservedQuantity > 0m)
+                {
+                    throw new InvalidOperationException(
+                        $"No se puede vincular '{product.Name}' (SKU {product.SKU}) al grupo con stock compartido '{parent.Name}' mientras tenga stock propio ({originalStockQuantity:G29}) o reservas activas ({originalReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                }
+
                 product.StockQuantity = 0m;
                 product.ReservedQuantity = 0m;
                 product.LowStockThreshold = 0m;
@@ -184,6 +238,7 @@ public partial class InventoryService
                     .SetProperty(p => p.HasWholesale, product.HasWholesale)
                     .SetProperty(p => p.MinWholesaleQuantity, product.MinWholesaleQuantity)
                     .SetProperty(p => p.PriceUSD, product.PriceRetailUSD)
+                    .SetProperty(p => p.PriceBsS, product.PriceBsS)
                     .SetProperty(p => p.Cost, product.CostPriceUSD)
                     .SetProperty(p => p.ProfitPercentage, product.ProfitMarginRetail)
                     .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), cancellationToken);
@@ -201,6 +256,7 @@ public partial class InventoryService
             v.HasWholesale = product.HasWholesale;
             v.MinWholesaleQuantity = product.MinWholesaleQuantity;
             v.PriceUSD = product.PriceRetailUSD;
+            v.PriceBsS = product.PriceBsS;
             v.Cost = product.CostPriceUSD;
             v.ProfitPercentage = product.ProfitMarginRetail;
             v.UpdatedAt = DateTime.UtcNow;

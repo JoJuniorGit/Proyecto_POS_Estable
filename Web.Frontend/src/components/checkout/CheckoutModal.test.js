@@ -1,9 +1,12 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import CheckoutModal, { shouldSwitchCreditToCash } from './CheckoutModal.jsx';
-import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import CheckoutModal, { buildCheckoutAttemptSignature, shouldSwitchCreditToCash } from './CheckoutModal.jsx';
+import { createCheckoutKeyHolder, createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { CartProvider } from '../../context/CartContext';
 import { ExchangeRateProvider } from '../../context/ExchangeRateContext';
 import { AuthProvider } from '../../context/AuthContext';
@@ -100,6 +103,47 @@ describe('CheckoutModal Idempotency-Key Lifecycle [8.2-CR1 / 8.6-B4]', () => {
     holder.reset();
     holder.getOrCreateKey();
     assert.strictEqual(called, 2, 'after reset a NEW uuid must be generated');
+  });
+});
+
+describe('CheckoutModal 13A.4/13A.5 wiring — fingerprint, reconciliation and sync lock', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const source = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.jsx'), 'utf-8');
+
+  it('4. the attempt signature is stable for a retry and rotates when payments/pickup change', () => {
+    const payments = [{ paymentMethodId: 1, amount: 10 }];
+    const base = { kind: 'complete-sale', saleId: 31, exchangeRate: 50, roundingAdjustment: 0, payments };
+
+    const first = buildCheckoutAttemptSignature(base);
+    const retry = buildCheckoutAttemptSignature({ ...base });
+    const editedPayments = buildCheckoutAttemptSignature({ ...base, payments: [{ paymentMethodId: 1, amount: 12 }] });
+    const pickup = buildCheckoutAttemptSignature({ ...base, isPendingPickup: true });
+
+    assert.strictEqual(first, retry);
+    assert.notStrictEqual(first, editedPayments);
+    assert.notStrictEqual(first, pickup);
+
+    const holder = createIdempotentAttemptHolder();
+    const key = holder.getKey(first);
+    assert.strictEqual(holder.getKey(retry), key);
+    assert.notStrictEqual(holder.getKey(editedPayments), key);
+  });
+
+  it('5. the component uses the shared holder, resets on close/sale change and exposes the sync lock', () => {
+    assert.match(source, /createIdempotentAttemptHolder\(\)/);
+    assert.match(source, /checkoutKeyHolderRef\.current\.getKey\(attemptSignature\)/);
+    assert.match(source, /if \(!isOpen\) \{\s*checkoutKeyHolderRef\.current\.reset\(\);/);
+    assert.match(source, /checkoutSaleIdRef\.current !== saleId[\s\S]{0,120}checkoutKeyHolderRef\.current\.reset\(\)/);
+    assert.match(source, /const submitLockRef = useRef\(false\)/);
+    assert.match(source, /if \(submitLockRef\.current\) return;\s*submitLockRef\.current = true;/);
+  });
+
+  it('6. checkout and returns bridge startWait and reconcile uncertain outcomes via GET sale', () => {
+    assert.match(source, /startWait: authCtx\?\.startWait/);
+    assert.match(source, /getSale\(activeSale\.id\)/);
+    assert.match(source, /getSale\(saleId\)/);
+    assert.match(source, /isUncertainRequestError\(err\)/);
+    assert.match(source, /idempotencyKey,/);
   });
 });
 

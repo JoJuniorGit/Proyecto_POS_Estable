@@ -1,4 +1,5 @@
 using Core.Entities;
+using Sales.Module.Entities;
 
 namespace Sales.Module.DTOs;
 
@@ -115,7 +116,55 @@ public enum ConsumeAuthorizationOutcome
     TokenExpired
 }
 
-public sealed record ConsumeAuthorizationResult(ConsumeAuthorizationOutcome Outcome, string? Message = null);
+public sealed record ConsumeAuthorizationResult(
+    ConsumeAuthorizationOutcome Outcome,
+    string? Message = null,
+    int? RequestId = null,
+    int? AuthorizedByUserId = null);
+
+/// <summary>
+/// Lote 11 (S1): el token de autorización no pudo reclamarse dentro de la transacción financiera.
+/// El servicio de dominio la lanza y el controlador la traduce al 403 del contrato de la acción
+/// protegida; la transacción ya se revirtió, por lo que el token no quedó consumido.
+/// </summary>
+public sealed class AuthorizationConsumeFailedException : Exception
+{
+    public AuthorizationConsumeFailedException(ConsumeAuthorizationOutcome outcome, string? message = null)
+        : base(message ?? "La autorización presentada no es válida o ya fue utilizada.")
+    {
+        Outcome = outcome;
+    }
+
+    public ConsumeAuthorizationOutcome Outcome { get; }
+}
+
+/// <summary>
+/// Lote 11 (S1): contexto de caja chica calculado DENTRO de la transaccion del servicio (la tasa y
+/// la valoracion bimonetaria son server-side). El controlador lo traduce al contexto canonico de
+/// Backend.API para consumir el token con el binding exacto.
+/// </summary>
+public sealed record PettyCashAuthorizationInput(
+    int SessionId,
+    PettyCashCurrency Currency,
+    decimal AmountBsS,
+    decimal AmountUsd,
+    PettyCashCategory Category,
+    bool IsCancellation,
+    int? ExpenseId,
+    string? Beneficiary,
+    string? Concept);
+
+/// <summary>
+/// Lote 11 (S1): contexto de sobregiro calculado por la evaluacion de solvencia dentro de la
+/// transaccion de cierre; el controlador lo traduce al contexto canonico de consumo.
+/// </summary>
+public sealed record CreditOverLimitAuthorizationInput(
+    int CustomerId,
+    int SaleId,
+    decimal FinancedUSD,
+    decimal AvailableCreditUSD,
+    string? CustomerName,
+    string Message);
 
 // 8.151 (W1, design D4): desenlaces de la cancelacion del solicitante. La transicion
 // Pending -> Cancelled es atomica y solo el dueno de la solicitud puede reclamarla.

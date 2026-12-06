@@ -18,6 +18,23 @@ namespace CommandCenter.Tests.Unit;
 public class InventoryServiceProfitabilityCatalogTests
 {
     [Fact]
+    public async Task GetSaleProductsByIdsAsync_ZeroCost_ProjectsNullCost()
+    {
+        // Lote 7: CostPriceUSD = 0 se proyecta como null (costo desconocido) hacia ventas.
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var withCost = new Product { Name = "Con costo", SKU = "COST-1", CostPriceUSD = 4.5m };
+        var withoutCost = new Product { Name = "Sin costo", SKU = "COST-0", CostPriceUSD = 0m };
+        context.Products.AddRange(withCost, withoutCost);
+        await context.SaveChangesAsync();
+        var service = new InventoryService(context);
+
+        var products = await service.GetSaleProductsByIdsAsync(new[] { withCost.Id, withoutCost.Id });
+
+        Assert.Equal(4.5m, products.Single(product => product.Id == withCost.Id).CostPriceUSD);
+        Assert.Null(products.Single(product => product.Id == withoutCost.Id).CostPriceUSD);
+    }
+
+    [Fact]
     public async Task GetProductIdsByCategoryAsync_IncludeSubtree_ResolvesRootAndDescendants()
     {
         using var context = TestDatabaseFactory.CreateInventoryDbContext();

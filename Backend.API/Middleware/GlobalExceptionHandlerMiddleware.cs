@@ -296,9 +296,10 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
-        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException concurrencyEx)
         {
-            AppLogger.LogWarn($"Handled DbUpdateConcurrencyException (409) in Request: {requestPath} - {exception.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            var entrySummary = string.Join(", ", concurrencyEx.Entries.Select(e => $"{e.Metadata.ClrType.Name}:{e.State}"));
+            AppLogger.LogWarn($"Handled DbUpdateConcurrencyException (409) in Request: {requestPath} - Entries=[{entrySummary}] - {concurrencyEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
             string msg = "El registro fue modificado concurrentemente por otro usuario o proceso. Por favor recargue e intente nuevamente.";
             await WriteProblemDetailsAsync(
                 context,
@@ -310,6 +311,33 @@ public class GlobalExceptionHandlerMiddleware
                 msg,
                 requestPath,
                 null);
+            return;
+        }
+
+        if (exception is Sales.Module.Exceptions.ResourceLockedException lockedEx)
+        {
+            AppLogger.LogWarn($"Handled ResourceLockedException (409) in Request: {requestPath} - {lockedEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
+            var payload = new Dictionary<string, object?>
+            {
+                ["type"] = "https://httpstatuses.com/409",
+                ["title"] = "Conflict",
+                ["status"] = StatusCodes.Status409Conflict,
+                ["error"] = lockedEx.IsLostClaim ? "ClaimLost" : "ResourceLocked",
+                ["message"] = lockedEx.Message,
+                ["detail"] = lockedEx.Message,
+                ["instance"] = requestPath,
+                ["traceId"] = traceId,
+                ["claimedByUserId"] = lockedEx.ClaimedByUserId,
+                ["claimedByUser"] = lockedEx.ClaimedByUser,
+                ["claimedByTerminal"] = lockedEx.ClaimedByTerminal,
+                ["claimAction"] = lockedEx.ClaimAction,
+                ["claimedAt"] = lockedEx.ClaimedAtUtc,
+                ["expiresAt"] = lockedEx.ExpiresAtUtc,
+                ["isLostClaim"] = lockedEx.IsLostClaim
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
             return;
         }
 
@@ -409,6 +437,6 @@ public class GlobalExceptionHandlerMiddleware
     private static bool IsDomainException(Exception ex)
     {
         var source = ex.TargetSite?.DeclaringType?.Assembly.GetName().Name ?? "";
-        return source.StartsWith("Sales") || source.StartsWith("Inventory") || source.StartsWith("Core") || source.StartsWith("Backend") || source.StartsWith("Logistics") || source.StartsWith("CommandCenter");
+        return source.StartsWith("Sales") || source.StartsWith("Inventory") || source.StartsWith("Core") || source.StartsWith("Backend") || source.StartsWith("CommandCenter");
     }
 }

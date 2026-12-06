@@ -30,7 +30,12 @@ public enum CashTransactionSource
 
     // Paso 13 / 8.188-T1 (S6): egreso de caja chica y su reversa compensatoria.
     PettyCashExpense = 9,
-    PettyCashReversal = 10
+    PettyCashReversal = 10,
+
+    // Fase 1 (Anticipos): ingreso por anticipo, egreso por anulación y retiro Admin.
+    CustomerAdvance = 11,
+    CustomerAdvanceVoid = 12,
+    CustomerAdvanceRefund = 13
 }
 
 public class CashTransaction

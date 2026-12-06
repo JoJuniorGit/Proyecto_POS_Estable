@@ -99,7 +99,12 @@ public sealed class SaleReceiptContext
                 i.UnitPriceBsS,
                 i.SubtotalBsS)).ToList(),
             Payments = sale.Payments.Select(p => new ReceiptPayment(
-                p.PaymentMethod?.Name,
+                p.PaymentMethod?.Name
+                    ?? (p.CustomerCreditMovementId.HasValue
+                        ? (string.Equals(p.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+                            ? "Saldo a Favor (USD)"
+                            : "Saldo a Favor (Bs.S)")
+                        : null),
                 p.Amount,
                 p.AmountBsS,
                 p.ExchangeRate,

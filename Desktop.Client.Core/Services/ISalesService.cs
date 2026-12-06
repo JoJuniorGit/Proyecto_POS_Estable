@@ -33,7 +33,20 @@ public class PendingPickupClientDto
     public decimal TotalUnits { get; set; }
     public decimal DeliveredUnits { get; set; }
     public string DeliveryStatus { get; set; } = "PendingPickup";
+    public ResourceClaimClientDto? ActiveClaim { get; set; }
     public List<PendingPickupItemDto> Items { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsLockedByMe => ActiveClaim?.HasOwnLock == true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LockBadgeText => ActiveClaim?.LockBadgeText ?? string.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string LockTooltipText => ActiveClaim?.LockTooltipText ?? string.Empty;
 
     [System.Text.Json.Serialization.JsonIgnore]
     public PartialDeliveryDialogResult? PendingDraft { get; set; }
@@ -309,15 +322,17 @@ public class PartialDeliveryItemRequestDto
 public class SalePaymentDto
 {
     public int PaymentMethodId { get; set; }
+    public string? CustomerCreditCurrency { get; set; }
     public decimal Amount { get; set; }
     public decimal AmountBsS { get; set; }
     public decimal AmountLocal { get; set; }
     public string? ReferenceNumber { get; set; }
 
     public SalePaymentDto() { }
-    public SalePaymentDto(int paymentMethodId, decimal amount, decimal amountBsS, string? referenceNumber)
+    public SalePaymentDto(int paymentMethodId, decimal amount, decimal amountBsS, string? referenceNumber, string? customerCreditCurrency = null)
     {
         PaymentMethodId = paymentMethodId;
+        CustomerCreditCurrency = customerCreditCurrency;
         Amount = amount;
         AmountBsS = amountBsS;
         AmountLocal = amountBsS;
@@ -369,8 +384,22 @@ public class SaleHistoryDto
     public string CashierName { get; set; } = "Usuario Desconocido";
     public string? CustomerName { get; set; }
     public string? CustomerCedula { get; set; }
+    public int SalesReturnsCount { get; set; }
+    public decimal TotalReturnedBsS { get; set; }
+    public bool IsFullyReturned { get; set; }
+    public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasReturns => SalesReturnsCount > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ReturnStatusBadgeText => IsFullyReturned
+        ? "Devuelta"
+        : HasReturns
+            ? $"Con Devolución ({SalesReturnsCount})"
+            : string.Empty;
 }
 
 public class PaymentDetailDto
@@ -390,12 +419,28 @@ public class SaleItemHistoryDto
     public decimal SubtotalBsS { get; set; }
 }
 
+/// <summary>
+/// Shared user-facing message for uncertain network outcomes: the key is preserved so a retry
+/// replays instead of duplicating the financial operation.
+/// </summary>
+public static class RecoverableOperationMessage
+{
+    public const string ConnectionInterrupted =
+        "Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación.";
+}
+
+/// <summary>422 on a money mutation that may still have committed; callers reconcile before retrying.</summary>
+public sealed class SaleCheckoutUnprocessableException : InvalidOperationException
+{
+    public SaleCheckoutUnprocessableException(string message) : base(message) { }
+}
+
 public interface ISalesService
 {
     SaleDto? CurrentSale { get; }
     Task<SaleDto> GetSaleAsync(int saleId);
     Task<SaleDto> StartSaleAsync(int? cashierId = null);
-    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null);
+    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null);
     Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate);
     Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate);
     Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate);
@@ -404,8 +449,9 @@ public interface ISalesService
     Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments);
     Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request);
+    Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null);
     Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request);
+    Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(int saleId, IReadOnlyList<AddPaymentRequestDto> payments, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ClaimSaleAsync(int saleId, string action, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default);
     Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
@@ -428,12 +474,28 @@ public interface ISalesService
         string? status = null,
         string? sort = null);
     Task ConfirmPickupAsync(int saleId);
+    Task ConfirmPickupAsync(int saleId, Guid? claimToken, CancellationToken cancellationToken = default)
+        => ConfirmPickupAsync(saleId);
     Task<DeliveryReceiptClientDto> DeliverPartialAsync(
         int saleId,
         IReadOnlyList<PartialDeliveryItemRequestDto> items,
         string? notes,
         string idempotencyKey,
         CancellationToken cancellationToken = default);
+    Task<DeliveryReceiptClientDto> DeliverPartialAsync(
+        int saleId,
+        IReadOnlyList<PartialDeliveryItemRequestDto> items,
+        string? notes,
+        string idempotencyKey,
+        Guid? claimToken,
+        CancellationToken cancellationToken = default)
+        => DeliverPartialAsync(saleId, items, notes, idempotencyKey, cancellationToken);
+    Task<ResourceClaimClientDto?> ClaimPendingPickupAsync(int saleId, string? action = null, bool takeover = false, CancellationToken cancellationToken = default)
+        => Task.FromResult<ResourceClaimClientDto?>(null);
+    Task<ResourceClaimClientDto?> HeartbeatPendingPickupAsync(int saleId, Guid? claimToken, CancellationToken cancellationToken = default)
+        => Task.FromResult<ResourceClaimClientDto?>(null);
+    Task ReleasePendingPickupAsync(int saleId, Guid? claimToken = null, bool force = false, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
     Task<byte[]> GetDeliveryNoteAsync(int saleId, int deliveryId, CancellationToken cancellationToken = default);
     Task UpdateSaleItemsAsync(int saleId, IEnumerable<UpdateSaleItemDto> items, decimal exchangeRate);
     Task<byte[]?> GetReceiptAsync(int saleId);
@@ -502,24 +564,79 @@ public interface ISalesService
     Task<CreditPaymentResultClientDto> RegisterCreditPaymentAsync(
         CreditPaymentRequestClientDto request,
         CancellationToken cancellationToken = default);
+    Task<CreditPaymentResultClientDto> RegisterCreditPaymentAsync(
+        CreditPaymentRequestClientDto request,
+        Guid? claimToken,
+        CancellationToken cancellationToken = default)
+        => RegisterCreditPaymentAsync(request, cancellationToken);
+
+    Task<CreditPaymentResultClientDto> VoidCreditPaymentAsync(
+        int paymentId,
+        string reason,
+        CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
 
     /// <summary>Anula una venta a crédito sin abonos (restituye stock y cupo; sin movimiento de caja).</summary>
     Task<CreditCancelClientResultDto> CancelCreditSaleAsync(
         int saleId,
         string? reason,
         CancellationToken cancellationToken = default);
+    Task<CreditCancelClientResultDto> CancelCreditSaleAsync(
+        int saleId,
+        string? reason,
+        Guid? claimToken,
+        CancellationToken cancellationToken = default)
+        => CancelCreditSaleAsync(saleId, reason, cancellationToken);
 
     /// <summary>Registra la devolución total o parcial de una venta a crédito.</summary>
     Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
         int saleId,
         CreditReturnRequestClientDto request,
         CancellationToken cancellationToken = default);
+    Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
+        int saleId,
+        CreditReturnRequestClientDto request,
+        Guid? claimToken,
+        CancellationToken cancellationToken = default)
+        => RegisterCreditReturnAsync(saleId, request, cancellationToken);
+
+    Task<ResourceClaimClientDto?> ClaimCustomerCreditAsync(int customerId, string? action = null, bool takeover = false, CancellationToken cancellationToken = default)
+        => Task.FromResult<ResourceClaimClientDto?>(null);
+    Task<ResourceClaimClientDto?> HeartbeatCustomerCreditAsync(int customerId, Guid? claimToken, CancellationToken cancellationToken = default)
+        => Task.FromResult<ResourceClaimClientDto?>(null);
+    Task ReleaseCustomerCreditAsync(int customerId, Guid? claimToken = null, bool force = false, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 
     /// <summary>Comprobante PDF de venta a crédito; null cuando la venta no existe (404).</summary>
     Task<byte[]?> GetCreditSaleReceiptAsync(int saleId, CancellationToken cancellationToken = default);
 
     /// <summary>Comprobante PDF de abono; null cuando el abono no existe (404).</summary>
     Task<byte[]?> GetCreditPaymentReceiptAsync(int paymentId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Capability for flows that own the idempotency key (for example the POS retry after supervisor
+/// authorization). Test doubles that only implement <see cref="ISalesService"/> keep the legacy
+/// contract; production calls forward the frozen key to the optional service parameters.
+/// </summary>
+public interface IIdempotentSalesAttempts
+{
+    Task<SaleDto> AddItemWithIdempotencyKeyAsync(
+        int saleId,
+        int productId,
+        decimal quantity,
+        decimal exchangeRate,
+        decimal? customUnitPriceUsd,
+        decimal? customUnitPriceBsS,
+        string? authorizationToken,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<SaleDto> HoldSaleWithIdempotencyKeyAsync(
+        int saleId,
+        HoldSaleRequestDto request,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>DTO for updating an item quantity in a pending/OnHold sale.</summary>

@@ -32,4 +32,7 @@ public class StockMovement : BaseEntity
     // 8.180-T1 (S1): vínculo con la sesión de conteo físico que aplicó el ajuste (trazabilidad del
     // Paso 6). Nullable: los movimientos de otros orígenes y los históricos no tienen sesión.
     public int? StockCountSessionId { get; set; }
+
+    // Fase 2 (Devoluciones): vínculo al encabezado de devolución para enlazar reingreso y asiento doble de merma.
+    public int? SalesReturnId { get; set; }
 }

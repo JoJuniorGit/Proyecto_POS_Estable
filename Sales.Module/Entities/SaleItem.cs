@@ -15,6 +15,11 @@ public class SaleItem
 
     public decimal DeliveredQuantity { get; set; }
 
+    // Fase 2 (Devoluciones): unidades devueltas directamente desde custodia sin haber sido
+    // entregadas al cliente; PendingCustody = Quantity - DeliveredQuantity - ReturnedFromCustodyQuantity.
+    [Column(TypeName = "decimal(18,3)")]
+    public decimal ReturnedFromCustodyQuantity { get; set; }
+
     // Financial Snapshot
     [Column(TypeName = "decimal(18,4)")]
     public decimal UnitPrice { get; set; }

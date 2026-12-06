@@ -105,7 +105,7 @@ public class OrderDetailProjectionTests
             Assert.True(model.IsDualCurrency);
             Assert.Equal("Tasa vigente", model.RateLabel);
             Assert.Equal("1 USD = 65,00 Bs.S", model.RateFormatted);
-            Assert.Equal("Total estimado", model.PrimaryTotalLabel);
+            Assert.Equal("Total", model.PrimaryTotalLabel);
             Assert.Equal("Bs.S 650,00", model.PrimaryTotalFormatted);
 
             var item = Assert.Single(model.Items);

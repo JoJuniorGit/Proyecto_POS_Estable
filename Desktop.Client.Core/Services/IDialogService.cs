@@ -185,6 +185,31 @@ public interface IDialogService
         ViewModels.PettyCashCancelDialogViewModel viewModel) =>
         Task.FromResult<PettyCashExpenseClientDto?>(null);
 
+    /// <summary>Fase 1 (Anticipos): modal de registro de anticipo por cliente.</summary>
+    Task<RegisterCustomerAdvanceResultDto?> ShowRegisterCustomerAdvanceDialogAsync(
+        ViewModels.RegisterCustomerAdvanceViewModel viewModel) =>
+        Task.FromResult<RegisterCustomerAdvanceResultDto?>(null);
+
+    /// <summary>Fase 1 (Anticipos): modal de retiro/devolución en efectivo con autorización Admin.</summary>
+    Task<RefundCustomerAdvanceResultDto?> ShowCashRefundAdvanceDialogAsync(
+        ViewModels.CashRefundAdvanceViewModel viewModel) =>
+        Task.FromResult<RefundCustomerAdvanceResultDto?>(null);
+
+    /// <summary>Fase 1 (Anticipos): visor de ticket e impresión PDF del anticipo.</summary>
+    Task ShowCustomerAdvanceTicketDialogAsync(
+        ViewModels.CustomerAdvanceTicketViewModel viewModel) =>
+        Task.CompletedTask;
+
+    /// <summary>Fase 2 (Devoluciones): modal de registro de devolución / cambio por mercancía.</summary>
+    Task<ViewModels.RegisterReturnDialogResult?> ShowRegisterReturnDialogAsync(
+        ViewModels.RegisterReturnViewModel viewModel) =>
+        Task.FromResult<ViewModels.RegisterReturnDialogResult?>(null);
+
+    /// <summary>Fase 2 (Devoluciones): visor de comprobante DEV-XXXXX e impresión PDF.</summary>
+    Task ShowReturnReceiptDialogAsync(
+        ViewModels.ReturnReceiptViewModel viewModel) =>
+        Task.CompletedTask;
+
     /// <summary>
     /// T4 (S2): arqueo de cierre de la sesión de caja con conteo USD opcional. La implementación
     /// headless devuelve null (cierre cancelado).

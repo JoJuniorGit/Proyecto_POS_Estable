@@ -590,9 +590,9 @@ public class PettyCashServiceTests
         await stack.Service.CancelAsync(
             expense.Id,
             "Gasto duplicado",
-            actingUserId: 2,
-            actingRole: UserRole.Manager,
-            authorizedByUserId: 2);
+            actingUserId: 1,
+            actingRole: UserRole.Admin,
+            authorizedByUserId: 1);
 
         var persisted = await stack.Context.PettyCashExpenses.AsNoTracking().SingleAsync();
         Assert.Null(persisted.CancellationAuthorizedByUserId);

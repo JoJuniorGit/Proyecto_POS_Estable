@@ -72,14 +72,54 @@ public partial class SalesController
             return resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
+        // Lote 11 (S1): el consumo del token CreditOverLimit se decide dentro de la transaccion
+        // del cierre (solo si el unico bloqueo es el cupo); un fallo del token devuelve la senal
+        // de dominio y el rollback conserva la aprobacion.
+        var consumeCreditAuthorization = BuildCreditOverLimitConsumeDelegate(id);
         try
         {
-            return await CompleteCreditSaleCoreAsync(id, request, creditOverLimitAuthorized: false, resolved, requestPath, cancellationToken);
+            return await CompleteCreditSaleCoreAsync(id, request, creditOverLimitAuthorized: false, resolved, requestPath, consumeCreditAuthorization, cancellationToken);
         }
         catch (CreditOverLimitRequiresAuthorizationException signal)
         {
-            return await ResolveCreditOverLimitAsync(id, request, signal, resolved, requestPath, cancellationToken);
+            return BuildCreditOverLimitForbidden(signal);
         }
+    }
+
+    private System.Func<Sales.Module.DTOs.CreditOverLimitAuthorizationInput, CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? BuildCreditOverLimitConsumeDelegate(int saleId)
+    {
+        string? authorizationToken = Request.Headers.TryGetValue(AuthorizationTokenHeader, out var headerValues)
+            ? headerValues.ToString()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(authorizationToken) || _authorizationCoordinator is null)
+        {
+            return null;
+        }
+
+        return async (input, ct) =>
+        {
+            var operation = new CreditOverLimitContext
+            {
+                CustomerId = input.CustomerId,
+                SaleId = input.SaleId,
+                FinancedUSD = input.FinancedUSD,
+                AvailableCreditUSD = input.AvailableCreditUSD
+            };
+
+            var consume = await _authorizationCoordinator.ConsumeCreditOverLimitAsync(
+                authorizationToken,
+                saleId,
+                GetActorUserId(),
+                operation,
+                ct);
+            return consume.ToSalesModuleResult();
+        };
     }
 
     /// <summary>
@@ -93,6 +133,7 @@ public partial class SalesController
         bool creditOverLimitAuthorized,
         IdempotencyResolution idempotency,
         string requestPath,
+        System.Func<Sales.Module.DTOs.CreditOverLimitAuthorizationInput, CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeCreditAuthorization,
         CancellationToken cancellationToken)
     {
         try
@@ -102,19 +143,19 @@ public partial class SalesController
                 request,
                 GetActorUserId(),
                 creditOverLimitAuthorized,
-                cancellationToken);
+                cancellationToken,
+                idempotency.Key,
+                idempotency.PayloadHash,
+                requestPath,
+                consumeCreditAuthorization);
 
             if (Response?.Headers != null)
             {
                 Response.Headers["X-Cache-Lookup"] = "MISS";
             }
 
-            await _idempotencyResolver.RegisterSuccessAsync(
-                idempotency,
-                requestPath,
-                invoiceNumber.ToString(),
-                cancellationToken);
-
+            // Lote 11 (S1): el registro de idempotencia se persiste dentro de la transaccion del
+            // cierre; el controlador ya no escribe una segunda fila fuera de ella.
             return Ok(invoiceNumber);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
@@ -124,58 +165,13 @@ public partial class SalesController
     }
 
     /// <summary>
-    /// T3b1 (S4): traduce la señal de sobregiro al canal de autorizaciones. Sin token (o con token
-    /// inválido/ajeno/ya usado/contexto distinto) responde el 403 del contrato de acciones
-    /// protegidas con el contexto exacto —los mismos valores que el hash liga al token—; con token
-    /// vigente lo consume y reintenta el cierre con la única excepción habilitada. Los bloqueos no
-    /// autorizables no llegan aquí: el servicio no emite la señal para ellos.
+    /// T3b1 (S4): traduce la señal de sobregiro al 403 del contrato de acciones protegidas con el
+    /// contexto exacto que el hub debe reenviar (customerId, financedUSD, availableCreditUSD). El
+    /// consumo del token ya ocurrió dentro de la transacción del cierre o se rechazó allí; este
+    /// método ya no reintenta ni consume fuera de la transacción financiera.
     /// </summary>
-    private async Task<ActionResult> ResolveCreditOverLimitAsync(
-        int saleId,
-        CreditSaleRequest request,
-        CreditOverLimitRequiresAuthorizationException signal,
-        IdempotencyResolution idempotency,
-        string requestPath,
-        CancellationToken cancellationToken)
+    private ActionResult BuildCreditOverLimitForbidden(CreditOverLimitRequiresAuthorizationException signal)
     {
-        string? authorizationToken = Request.Headers.TryGetValue(AuthorizationTokenHeader, out var headerValues)
-            ? headerValues.ToString()
-            : null;
-
-        if (!string.IsNullOrWhiteSpace(authorizationToken) && _authorizationCoordinator is not null)
-        {
-            var operation = new CreditOverLimitContext
-            {
-                CustomerId = signal.CustomerId,
-                SaleId = signal.SaleId,
-                FinancedUSD = signal.FinancedUSD,
-                AvailableCreditUSD = signal.AvailableCreditUSD
-            };
-
-            var consume = await _authorizationCoordinator.ConsumeCreditOverLimitAsync(
-                authorizationToken,
-                saleId,
-                GetActorUserId(),
-                operation,
-                cancellationToken);
-
-            if (consume.Status == AuthorizationConsumeStatus.Consumed)
-            {
-                try
-                {
-                    return await CompleteCreditSaleCoreAsync(saleId, request, creditOverLimitAuthorized: true, idempotency, requestPath, cancellationToken);
-                }
-                catch (CreditOverLimitRequiresAuthorizationException)
-                {
-                    // El flag habilita únicamente el sobregiro: si el contexto cambió entre el
-                    // intento y el reintento, el cierre no se completa (token ya consumido) y la
-                    // cajera debe generar una solicitud nueva, igual que el gate de precio manual.
-                }
-            }
-        }
-
-        // Contexto exacto del 403: el hub debe reenviarlo (customerId, financedUSD,
-        // availableCreditUSD) para que la solicitud quede ligada al mismo hash del token.
         var extensions = new System.Collections.Generic.Dictionary<string, object?>
         {
             ["authorizationRequired"] = true,
@@ -263,12 +259,18 @@ public partial class SalesController
             return (ActionResult<CreditPaymentResultDto>)resolved.BlockingResult!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey) && !string.IsNullOrWhiteSpace(resolved.Key))
+        {
+            request.IdempotencyKey = resolved.Key;
+        }
+
         try
         {
-            var result = await _salesService.RegisterCreditPaymentAsync(
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? default);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? default;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditPaymentAsync(request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditPaymentAsync(request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -283,10 +285,58 @@ public partial class SalesController
 
             return Ok(result);
         }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
+        }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
             var collisionResult = await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, resolved.Key, resolved.PayloadHash, parseNumericBodyAsInvoice: false);
             return (ActionResult<CreditPaymentResultDto>)collisionResult;
+        }
+        catch (System.Collections.Generic.KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Fase 1: Anula un abono CxC vigente (y su lote si fue mixto), restaurando saldos de
+    /// facturas, caja en efectivo y débitos de Saldo a Favor de forma atómica.
+    /// </summary>
+    [RequireSecurityStampValidation]
+    [Authorize(Roles = "Admin,Manager")]
+    [HttpPost("credit-payments/{paymentId:int}/void")]
+    [ProducesResponseType(typeof(CreditPaymentResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreditPaymentResultDto>> VoidCreditPaymentAsync(
+        int paymentId,
+        [FromBody] CreditCancelRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length < 5)
+        {
+            return this.ApiBadRequest("El motivo de anulación es obligatorio (mínimo 5 caracteres).");
+        }
+
+        try
+        {
+            int? actingUserId = GetActorUserId();
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var result = await _salesService.VoidCreditPaymentAsync(
+                paymentId,
+                request.Reason.Trim(),
+                actingUserId,
+                claimContext,
+                HttpContext?.RequestAborted ?? cancellationToken);
+            return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (System.Collections.Generic.KeyNotFoundException ex)
         {
@@ -359,11 +409,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.CancelCreditSaleAsync(
-                id,
-                request?.Reason,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, claimContext, abortToken)
+                : await _salesService.CancelCreditSaleAsync(id, request?.Reason, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -377,6 +427,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -397,7 +451,7 @@ public partial class SalesController
     /// movimientos.
     /// </summary>
     [RequireSecurityStampValidation]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager")]
     [HttpPost("{id}/credit-return")]
     [ProducesResponseType(typeof(CreditReturnResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -409,6 +463,14 @@ public partial class SalesController
         [FromBody] CreditReturnRequest request,
         CancellationToken cancellationToken = default)
     {
+        bool isElevated = User?.IsInRole("Admin") == true
+            || User?.IsInRole("Manager") == true
+            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+        if (!isElevated)
+        {
+            return this.ApiForbidden("Acceso denegado: solo un Administrador o Supervisor puede registrar devoluciones sobre ventas a crédito.");
+        }
+
         if (request == null)
         {
             return this.ApiBadRequest("La solicitud de la devolución es requerida.");
@@ -439,11 +501,11 @@ public partial class SalesController
 
         try
         {
-            var result = await _salesService.RegisterCreditReturnAsync(
-                id,
-                request,
-                actingUserId,
-                HttpContext?.RequestAborted ?? cancellationToken);
+            var claimContext = ResolveClaimExecutionContext(actingUserId);
+            var abortToken = HttpContext?.RequestAborted ?? cancellationToken;
+            var result = claimContext != null
+                ? await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, claimContext, abortToken)
+                : await _salesService.RegisterCreditReturnAsync(id, request, actingUserId, abortToken);
 
             if (Response?.Headers != null)
             {
@@ -457,6 +519,10 @@ public partial class SalesController
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (Sales.Module.Exceptions.ResourceLockedException ex)
+        {
+            return BuildResourceLockedConflictResult(ex);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {
@@ -525,6 +591,29 @@ public partial class SalesController
             var receivables = await creditService.GetCreditReceivablesAsync(
                 filter ?? new CreditReceivablesFilterDto(),
                 cancellationToken);
+
+            if (_claimService != null && receivables.Items.Count > 0)
+            {
+                var customerIds = System.Linq.Enumerable.ToArray(
+                    System.Linq.Enumerable.Distinct(
+                        System.Linq.Enumerable.Select(receivables.Items, item => item.CustomerId)));
+
+                var claimsMap = await _claimService.GetActiveClaimsMapAsync(
+                    ClaimResourceTypes.CreditCustomer,
+                    customerIds,
+                    GetActorUserId(),
+                    ResolveClaimSessionId(),
+                    cancellationToken);
+
+                foreach (var item in receivables.Items)
+                {
+                    if (claimsMap.TryGetValue(item.CustomerId, out var claim))
+                    {
+                        item.ActiveClaim = claim;
+                    }
+                }
+            }
+
             return Ok(receivables);
         }
         catch (System.ArgumentException ex)

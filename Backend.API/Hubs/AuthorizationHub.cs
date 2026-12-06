@@ -18,8 +18,11 @@ public class AuthorizationHub : Hub
 {
     public const string ElevatedGroup = "role:elevated";
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, byte>> UserConnections = new();
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> ConnectionUsers = new();
+    private static readonly HubConnectionTracker Tracker = new();
+    // Lote 11 (S3): SignalR puede solapar invocaciones de conexiones distintas. En producción el
+    // DbContext es scoped por invocación, pero las composiciones de test comparten una instancia;
+    // el gate mantiene las lecturas/escrituras del coordinador serializadas sin cambiar contratos.
+    private static readonly System.Threading.SemaphoreSlim CoordinatorGate = new(1, 1);
 
     private readonly IAuthorizationCoordinator _coordinator;
     private readonly IAuthorizationHubRateLimiter? _rateLimiter;
@@ -36,33 +39,69 @@ public class AuthorizationHub : Hub
     public static string UserGroup(int userId) => $"user:{userId}";
 
     internal static System.Collections.Generic.IReadOnlyCollection<string> DrainUserConnections(int userId)
-    {
-        if (!UserConnections.TryRemove(userId, out var set))
-        {
-            return System.Array.Empty<string>();
-        }
-
-        foreach (var connectionId in set.Keys)
-        {
-            ConnectionUsers.TryRemove(connectionId, out _);
-        }
-
-        return set.Keys.ToArray();
-    }
+        => Tracker.DrainUser(userId);
 
     public override async Task OnConnectedAsync()
     {
         if (TryReadIdentity(Context.User, out var identity))
         {
-            var userSet = UserConnections.GetOrAdd(identity.UserId, _ => new System.Collections.Concurrent.ConcurrentDictionary<string, byte>());
-            userSet[Context.ConnectionId] = 0;
-            ConnectionUsers[Context.ConnectionId] = identity.UserId;
+            Tracker.Add(identity.UserId, Context.ConnectionId);
 
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(identity.UserId));
 
             if (AuthorizationService.IsElevatedRole(identity.Role))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, ElevatedGroup);
+
+                // Lote 11 (S3): un supervisor que se conecta tarde recibe las solicitudes que aun
+                // esperan resolucion; se envia solo a esta conexion para no duplicar el push al
+                // resto de elevados y se reutiliza el payload del notifier. El replay es best-effort:
+                // una lectura fallida nunca debe tumbar la conexion del supervisor.
+                System.Collections.Generic.IReadOnlyList<AuthorizationRequestDto>? pending = null;
+                try
+                {
+                    await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
+                    try
+                    {
+                        var pendingTask = _coordinator.GetPendingAsync(Context.ConnectionAborted);
+                        if (pendingTask is not null)
+                        {
+                            pending = await pendingTask;
+                        }
+                    }
+                    finally
+                    {
+                        CoordinatorGate.Release();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // Composiciones de test con coordinador mockeado sin replay: no-op.
+                }
+
+                if (pending is not null)
+                {
+                    try
+                    {
+                        foreach (var request in pending)
+                        {
+                            if (request.Status != AuthorizationStatus.Pending)
+                            {
+                                continue;
+                            }
+
+                            await Clients.Client(Context.ConnectionId).SendAsync(
+                                SignalRAuthorizationNotifier.RequestedEvent,
+                                SignalRAuthorizationNotifier.BuildRequestedPayload(request),
+                                Context.ConnectionAborted);
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Contexto compartido en composiciones de test: el replay no bloquea la
+                        // conexion; el endpoint GET /pending sigue disponible como fallback.
+                    }
+                }
             }
         }
 
@@ -71,12 +110,7 @@ public class AuthorizationHub : Hub
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        if (ConnectionUsers.TryRemove(Context.ConnectionId, out var userId)
-            && UserConnections.TryGetValue(userId, out var set))
-        {
-            set.TryRemove(Context.ConnectionId, out _);
-        }
-
+        Tracker.Remove(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }
 
@@ -102,12 +136,21 @@ public class AuthorizationHub : Hub
                 Message: $"Demasiadas solicitudes de autorización. Reintente en {requestRetryAfterSeconds} segundos.");
         }
 
-        var result = await _coordinator.CreateAsync(
-            request,
-            identity.UserId,
-            identity.Name,
-            identity.Role,
-            Context.ConnectionAborted);
+        CreateAuthorizationResult result;
+        await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            result = await _coordinator.CreateAsync(
+                request,
+                identity.UserId,
+                identity.Name,
+                identity.Role,
+                Context.ConnectionAborted);
+        }
+        finally
+        {
+            CoordinatorGate.Release();
+        }
 
         if (result.Request is not null
             && result.Outcome is CreateAuthorizationOutcome.Created or CreateAuthorizationOutcome.Deduplicated)
@@ -144,13 +187,22 @@ public class AuthorizationHub : Hub
                 Message: $"Demasiadas resoluciones de autorización. Reintente en {resolveRetryAfterSeconds} segundos.");
         }
 
-        var result = await _coordinator.ResolveAsync(
-            requestId,
-            identity.UserId,
-            identity.Name,
-            approved,
-            reason,
-            Context.ConnectionAborted);
+        ResolveAuthorizationResult result;
+        await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            result = await _coordinator.ResolveAsync(
+                requestId,
+                identity.UserId,
+                identity.Name,
+                approved,
+                reason,
+                Context.ConnectionAborted);
+        }
+        finally
+        {
+            CoordinatorGate.Release();
+        }
 
         if (result.Outcome == ResolveAuthorizationOutcome.Resolved && result.Request is not null)
         {

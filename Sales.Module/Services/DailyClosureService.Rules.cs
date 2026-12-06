@@ -12,10 +12,11 @@ public partial class DailyClosureService
         string currency,
         decimal declaredNative,
         decimal expectedBsS,
-        decimal rate)
+        decimal rate,
+        decimal? expectedUsd = null)
     {
         decimal systemAmount = currency == PaymentMethodCurrencyResolver.Usd
-            ? PricingCalculator.ToUSD(expectedBsS, rate)
+            ? (expectedUsd ?? PricingCalculator.ToUSD(expectedBsS, rate))
             : expectedBsS;
         decimal difference = declaredNative - systemAmount;
         string status = Math.Abs(difference) < 0.05m
@@ -80,10 +81,13 @@ public partial class DailyClosureService
                 ? PaymentMethodCurrencyResolver.Resolve(expected.PaymentMethodName)
                 : expected.PaymentMethodCurrency;
 
-            decimal actualAmountBsS = currency == PaymentMethodCurrencyResolver.Usd
+            bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
+            decimal actualAmountBsS = isUsdMethod
                 ? declared.Amount * exchangeRate
                 : declared.Amount;
-            decimal expectedAmountBsS = expected.ExpectedAmountBsS;
+            decimal expectedAmountBsS = isUsdMethod && expected.ExpectedAmountUsd.HasValue
+                ? expected.ExpectedAmountUsd.Value * exchangeRate
+                : expected.ExpectedAmountBsS;
 
             details.Add(new ClosureDetail
             {
@@ -100,7 +104,8 @@ public partial class DailyClosureService
                 currency,
                 declared.Amount,
                 expectedAmountBsS,
-                exchangeRate));
+                exchangeRate,
+                expected.ExpectedAmountUsd));
         }
     }
 
@@ -120,6 +125,22 @@ public partial class DailyClosureService
                 methodEntities.TryGetValue(exp.PaymentMethodId, out var methodEntity);
                 bool isCash = methodEntity?.IsCash ?? false;
 
+                // 8.211-T3b2 (S8): autoridad en cascada para métodos sin declaración explícita:
+                // moneda persistida del método cargado -> moneda del esperado -> nombre (legacy).
+                string currency = methodEntity is not null
+                    ? PaymentMethodCurrencyResolver.ResolveStoredOrName(methodEntity.Currency, methodEntity.Name)
+                    : (string.IsNullOrWhiteSpace(exp.PaymentMethodCurrency)
+                        ? PaymentMethodCurrencyResolver.Resolve(exp.PaymentMethodName)
+                        : exp.PaymentMethodCurrency);
+                bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
+
+                decimal expectedAmountBsS = isUsdMethod && exp.ExpectedAmountUsd.HasValue
+                    ? exp.ExpectedAmountUsd.Value * exchangeRate
+                    : exp.ExpectedAmountBsS;
+                bool hasExpectedBalance = isUsdMethod && exp.ExpectedAmountUsd.HasValue
+                    ? exp.ExpectedAmountUsd.Value > 0m
+                    : exp.ExpectedAmountBsS > 0m;
+
                 // SEC-12: un método electrónico ACTIVO con movimientos no se auto-aprueba. El
                 // cajero debe declarar su arqueo; de lo contrario el cierre mostraría una
                 // diferencia cero sobre un monto que nunca fue contado. Un método desactivado
@@ -127,11 +148,11 @@ public partial class DailyClosureService
                 // diferencia real sin bloquear el cierre.
                 bool requiresExplicitCount = methodEntity is { IsActive: true }
                     && !isCash
-                    && exp.ExpectedAmountBsS > 0m;
+                    && hasExpectedBalance;
                 if (requiresExplicitCount)
                 {
                     throw new ArgumentException(
-                        $"Debe declarar el monto del método electrónico '{exp.PaymentMethodName}' (esperado {exp.ExpectedAmountBsS:0.00} {exp.PaymentMethodCurrency ?? localCurrency}) antes de cerrar.",
+                        $"Debe declarar el monto del método electrónico '{exp.PaymentMethodName}' antes de cerrar.",
                         nameof(expectedTotals));
                 }
 
@@ -141,20 +162,12 @@ public partial class DailyClosureService
                 {
                     PaymentMethodId = exp.PaymentMethodId,
                     PaymentMethodName = exp.PaymentMethodName,
-                    ExpectedAmountBsS = exp.ExpectedAmountBsS,
+                    ExpectedAmountBsS = expectedAmountBsS,
                     ActualAmountBsS = actualAmount,
-                    DifferenceBsS = actualAmount - exp.ExpectedAmountBsS
+                    DifferenceBsS = actualAmount - expectedAmountBsS
                 });
 
-                // 8.211-T3b2 (S8): autoridad en cascada para métodos sin declaración explícita:
-                // moneda persistida del método cargado -> moneda del esperado -> nombre (legacy).
-                string currency = methodEntity is not null
-                    ? PaymentMethodCurrencyResolver.ResolveStoredOrName(methodEntity.Currency, methodEntity.Name)
-                    : (string.IsNullOrWhiteSpace(exp.PaymentMethodCurrency)
-                        ? PaymentMethodCurrencyResolver.Resolve(exp.PaymentMethodName)
-                        : exp.PaymentMethodCurrency);
-
-                decimal declaredNative = currency == PaymentMethodCurrencyResolver.Usd
+                decimal declaredNative = isUsdMethod
                     ? PricingCalculator.ToUSD(actualAmount, exchangeRate)
                     : actualAmount;
 
@@ -163,8 +176,9 @@ public partial class DailyClosureService
                     exp.PaymentMethodName,
                     currency,
                     declaredNative,
-                    exp.ExpectedAmountBsS,
-                    exchangeRate));
+                    expectedAmountBsS,
+                    exchangeRate,
+                    exp.ExpectedAmountUsd));
             }
         }
     }

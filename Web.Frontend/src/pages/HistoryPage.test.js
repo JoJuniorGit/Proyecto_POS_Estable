@@ -7,7 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import HistoryPage, { resolveHistoryCurrencyLabels } from './HistoryPage.jsx';
+import HistoryPage, {
+  buildHistoryDetailModel,
+  resolveHistoryCurrencyLabels,
+  resolveHistorySaleStatus,
+} from './HistoryPage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
 
@@ -87,7 +91,62 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.match(source, /formatPrimary/);
   });
 
-  it('5. mounts without throwing when the cached profile is Dual USD/COP', () => {
+  it('5. uses the shared order detail modal and removed the inline expansion', () => {
+    assert.match(source, /import OrderDetailModal from '\.\.\/components\/shared\/OrderDetailModal'/);
+    assert.match(source, /<OrderDetailModal/);
+    assert.doesNotMatch(source, /hist-detail-row|hist-detail-cell|toggleExpand|expandedSaleId/);
+  });
+
+  it('6. projects the history detail to the shared order detail contract', () => {
+    const sale = {
+      id: 1,
+      invoiceNumber: 290,
+      date: '2026-11-26T09:52:00.000Z',
+      totalBsS: 400,
+      totalUSD: 10,
+      appliedRate: 40,
+      status: 'Completed',
+      customerName: 'Ana Pérez',
+      customerCedula: 'V-12345678',
+      cashierName: 'Cajero Test',
+    };
+    const detail = {
+      ...sale,
+      items: [{ id: 7, productName: 'Harina PAN 1Kg', quantity: 2, unitPrice: 1.5, unitPriceBsS: 60, subtotalBsS: 120 }],
+      payments: [{ methodName: 'Efectivo', amountBsS: 400, reference: 'REF-1' }],
+    };
+
+    const model = buildHistoryDetailModel(sale, detail, { fallbackRate: 40 });
+
+    assert.equal(model.title, 'Factura N° 000290');
+    assert.equal(model.customerName, 'Ana Pérez');
+    assert.equal(model.customerDocument, 'V-12345678');
+    assert.equal(model.operatorName, 'Cajero Test');
+    assert.equal(model.items[0].unitPriceLocal, 60);
+    assert.equal(model.items[0].unitPricePrimary, 1.5);
+    assert.equal(model.items[0].subtotalPrimary, 3);
+    assert.equal(model.payments[0].methodName, 'Efectivo');
+    assert.equal(model.payments[0].amountPrimary, 10);
+    assert.equal(model.rateValue, 40);
+    assert.equal(model.primaryTotal, 10);
+    assert.equal(model.localTotal, 400);
+    assert.equal(model.statusLabel, 'Completada');
+    assert.equal(model.statusTone, 'success');
+    assert.equal(model.isLoading, false);
+  });
+
+  it('7. maps loading/error states and history statuses', () => {
+    const sale = { id: 1, invoiceNumber: 290, totalBsS: 0, appliedRate: 40 };
+
+    assert.equal(buildHistoryDetailModel(sale, null, { isLoading: true }).isLoading, true);
+    assert.equal(buildHistoryDetailModel(sale, null, { errorMessage: 'No se pudo' }).errorMessage, 'No se pudo');
+    assert.deepEqual(resolveHistorySaleStatus({ status: 'Cancelled' }), { code: 'cancelled', label: 'Anulada', tone: 'danger' });
+    assert.deepEqual(resolveHistorySaleStatus({ status: 'OnHold' }), { code: 'onhold', label: 'En Espera', tone: 'warning' });
+    assert.deepEqual(resolveHistorySaleStatus({ status: 'Pending' }), { code: 'pending', label: 'Pendiente', tone: 'warning' });
+    assert.deepEqual(resolveHistorySaleStatus({ status: 'Completed' }), { code: 'completed', label: 'Completada', tone: 'success' });
+  });
+
+  it('8. mounts without throwing when the cached profile is Dual USD/COP', () => {
     const storage = new Map([['monetary_profile_client', JSON.stringify(DUAL_USD_COP)]]);
     globalThis.localStorage = {
       getItem: (key) => (storage.has(key) ? storage.get(key) : null),

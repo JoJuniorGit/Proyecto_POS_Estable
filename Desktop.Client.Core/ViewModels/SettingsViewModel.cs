@@ -128,6 +128,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 LoadCashAdvanceCommissionAsync(),
                 // F4-WU1: reglas de comisi�n de medios de pago (Admin-only, misma pol�tica del endpoint F3).
                 LoadPaymentMethodFeeRulesAsync());
+            await LoadAdvanceExpirationDaysAsync();
+            await LoadReturnWindowDaysAsync();
             _hasLoaded = true;
             StartupTimeline.Mark("Wpf.Settings.Load.Done");
         }

@@ -41,8 +41,9 @@ describe('PartialDeliveryModal and delivery API', () => {
 
     assert.match(html, /role="dialog"/);
     assert.match(html, /aria-modal="true"/);
-    assert.match(html, /aria-label="Registrar Retiro Parcial"/);
-    assert.match(html, /Registrar Retiro Parcial/);
+    assert.match(html, /aria-label="Registrar Retiro"/);
+    assert.match(html, /<h2 class="ppd-title">Registrar Retiro<\/h2>/);
+    assert.doesNotMatch(html, /Registrar Retiro Parcial/);
     assert.match(html, /Indique las cantidades físicas que se entregan hoy al cliente\./);
     assert.match(html, /Factura N° 000123 · Cliente de prueba/);
     assert.match(html, /Producto en unidades/);

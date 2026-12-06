@@ -87,6 +87,7 @@ public class StockKardexRowDto
     public string? AuthorizedByUserId { get; set; }
     public int? SaleId { get; set; }
     public int? SupplierInvoiceId { get; set; }
+    public int? SalesReturnId { get; set; }
     public string? Observation { get; set; }
 }
 

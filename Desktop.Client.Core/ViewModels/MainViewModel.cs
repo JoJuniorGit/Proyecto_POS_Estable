@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Diagnostics;
 using Desktop.Client.Navigation;
@@ -25,8 +26,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         get => _currentViewModel;
         set
         {
+            var previous = _currentViewModel;
             if (SetProperty(ref _currentViewModel, value))
             {
+                if (ReferenceEquals(previous, _pendingPickupsViewModel) && !ReferenceEquals(value, _pendingPickupsViewModel))
+                {
+                    _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LeavePendingPickups");
+                }
+                else if (ReferenceEquals(previous, _creditReceivablesViewModel) && !ReferenceEquals(value, _creditReceivablesViewModel))
+                {
+                    _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LeaveCreditReceivables");
+                }
+
                 StartupTimeline.Mark($"Wpf.View.{value?.GetType().Name ?? "null"}");
             }
         }
@@ -152,6 +163,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             SyncAuthorizationNotificationSession();
         }
+
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.StartMerchandiseExchangeMessage>(this, (r, m) =>
+        {
+            var main = (MainViewModel)r;
+            if (!main.CanNavigate(WpfNavigationPolicy.Pos) || main._posViewModel == null) return;
+            main.NavigateToPos();
+            main._posViewModel.EnterExchangeModeAsync(m.Context).SafeFireAndForget("MainViewModel.StartExchange");
+        });
     }
 
     private T? ResolveViewModel<T>(ref T? field) where T : class
@@ -175,6 +194,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
 
         if (_healthPollingService != null)
         {
@@ -348,6 +368,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Logout()
     {
+        _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutPendingPickups");
+        _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutCreditReceivables");
         _posViewModel?.ResetSession();
         UserSession?.Logout();
     }

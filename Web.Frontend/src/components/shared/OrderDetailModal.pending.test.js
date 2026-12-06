@@ -91,9 +91,30 @@ describe('OrderDetailModal — Pedidos Guardados', () => {
     const model = buildPendingDetailModel(saleWithContact(), 847.44);
     const html = renderDetail(model);
 
-    assert.match(html, /Total estimado/);
+    assert.match(html, /Total/);
+    assert.doesNotMatch(html, /Total estimado/);
     assert.doesNotMatch(html, /Tasa vigente/);
     assert.doesNotMatch(html, /Total equivalente/);
     assert.doesNotMatch(html, /\$/);
+  });
+
+  it('3. lee el enum numérico de unidad de medida y muestra Kg junto a la cantidad', () => {
+    useProfile(DUAL_USD_VES);
+    const sale = buildPendingSale({
+      items: [{
+        id: 1,
+        productName: 'Harina PAN',
+        quantity: 1,
+        unitPrice: 15,
+        unitPriceBsS: 1500,
+        subtotal: 15,
+        subtotalBsS: 1500,
+        unitOfMeasure: 1,
+      }],
+    });
+    const model = buildPendingDetailModel(sale, 50);
+
+    assert.strictEqual(model.items[0].unitLabel, 'Kg');
+    assert.match(renderDetail(model), /odm-qty-unit">Kg/);
   });
 });

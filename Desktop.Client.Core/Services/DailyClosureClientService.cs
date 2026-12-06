@@ -22,16 +22,25 @@ public class DailyClosureClientService : IDailyClosureClientService
         return await response.Content.ReadFromJsonAsync<List<ExpectedTotalDto>>() ?? new();
     }
 
-    public async Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request)
+    public async Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null)
     {
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/dailyclosure")
         {
             Content = JsonContent.Create(request)
         };
-        // 8.149 (SRE-02): el backend exige Idempotency-Key; el retry del ResilienceHandler reenvia el
-        // MISMO request, por lo que la clave se mantiene estable dentro del intento logico.
-        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
-        var response = await _httpClient.SendAsync(httpRequest);
+        // The ViewModel freezes the key for the logical attempt; a retry replays the same closure.
+        string effectiveKey = string.IsNullOrWhiteSpace(idempotencyKey)
+            ? Guid.NewGuid().ToString("N")
+            : idempotencyKey.Trim();
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
+        using var response = await _httpClient.SendAsync(httpRequest);
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            var conflictBody = await response.Content.ReadAsStringAsync();
+            throw new DailyClosureConflictException(
+                $"El cierre ya está registrado: {conflictBody}");
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             var errorBody = await response.Content.ReadAsStringAsync();

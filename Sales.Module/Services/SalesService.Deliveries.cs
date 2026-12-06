@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -15,7 +16,7 @@ public partial class SalesService
 {
     private const string EmptyDeliveryItemsMessage = "Debe indicar al menos una cantidad a entregar.";
 
-    public async Task<DeliveryReceiptDto> DeliverPartialAsync(
+    public Task<DeliveryReceiptDto> DeliverPartialAsync(
         int saleId,
         IReadOnlyList<(int SaleItemId, decimal Quantity)> items,
         string? notes,
@@ -24,10 +25,32 @@ public partial class SalesService
         string? idempotencyKey = null,
         byte[]? idempotencyPayloadHash = null,
         string? requestPath = null)
+        => DeliverPartialAsync(
+            saleId,
+            items,
+            notes,
+            actingUserId,
+            claimContext: null,
+            cancellationToken,
+            idempotencyKey,
+            idempotencyPayloadHash,
+            requestPath);
+
+    public async Task<DeliveryReceiptDto> DeliverPartialAsync(
+        int saleId,
+        IReadOnlyList<(int SaleItemId, decimal Quantity)> items,
+        string? notes,
+        int? actingUserId,
+        ClaimExecutionContext? claimContext,
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null)
     {
+        var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
         var strategy = _context.Database.CreateExecutionStrategy();
         var isRetry = false;
-        return await strategy.ExecuteAsync(async () =>
+        var receipt = await strategy.ExecuteAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -49,6 +72,7 @@ public partial class SalesService
             if (_context.Database.IsNpgsql())
             {
                 await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 2, saleId }, cancellationToken);
+                await _context.Database.ExecuteSqlRawAsync("SELECT 1 FROM \"Sales\" WHERE \"Id\" = {0} FOR UPDATE", new object[] { saleId }, cancellationToken);
             }
 
             var sale = await _context.Sales
@@ -58,6 +82,14 @@ public partial class SalesService
                 .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
 
             if (sale == null) throw new KeyNotFoundException("Venta no encontrada.");
+
+            await ManagementClaimService.ValidateAndConsumeInContextAsync(
+                _context,
+                ClaimResourceTypes.PendingPickup,
+                saleId,
+                effectiveClaimContext,
+                consumeOnCommit: true,
+                cancellationToken: cancellationToken);
 
             if (sale.Status != SaleStatus.Completed
                 || (sale.DeliveryStatus != SaleDeliveryStatus.PendingPickup
@@ -88,7 +120,7 @@ public partial class SalesService
                     throw new ArgumentException($"El artículo {requestedItem.SaleItemId} no pertenece a la venta.");
                 }
 
-                var pendingQuantity = saleItem.Quantity - saleItem.DeliveredQuantity;
+                var pendingQuantity = saleItem.Quantity - saleItem.DeliveredQuantity - saleItem.ReturnedFromCustodyQuantity;
                 if (requestedItem.Quantity > pendingQuantity)
                 {
                     throw new ArgumentException($"La cantidad a entregar supera la cantidad pendiente del producto {saleItem.ProductName}.");
@@ -121,7 +153,7 @@ public partial class SalesService
             };
             _context.SaleDeliveries.Add(delivery);
 
-            bool fullyDelivered = sale.Items.All(item => item.DeliveredQuantity == item.Quantity);
+            bool fullyDelivered = sale.Items.All(item => (item.Quantity - item.DeliveredQuantity - item.ReturnedFromCustodyQuantity) <= 0m);
             if (fullyDelivered)
             {
                 sale.DeliveryStatus = SaleDeliveryStatus.Delivered;
@@ -135,7 +167,7 @@ public partial class SalesService
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            var totalUnits = sale.Items.Sum(item => item.Quantity);
+            var totalUnits = sale.Items.Sum(item => item.Quantity - item.ReturnedFromCustodyQuantity);
             var deliveredUnits = sale.Items.Sum(item => item.DeliveredQuantity);
             var receipt = new DeliveryReceiptDto
             {
@@ -183,6 +215,9 @@ public partial class SalesService
 
             return receipt;
         });
+
+        await NotifyPendingPickupsChangedAsync(cancellationToken);
+        return receipt;
     }
 
     public async Task<byte[]> GetDeliveryNotePdfAsync(int saleId, int deliveryId, CancellationToken cancellationToken = default)
@@ -212,7 +247,7 @@ public partial class SalesService
         var pendingItems = sale.Items
             .Select(item => new DeliveryNotePendingItem(
                 item.ProductName,
-                item.Quantity - deliveredQuantitiesAtEvent.GetValueOrDefault(item.Id)))
+                item.Quantity - deliveredQuantitiesAtEvent.GetValueOrDefault(item.Id) - item.ReturnedFromCustodyQuantity))
             .Where(item => item.Quantity > 0m)
             .ToList();
 

@@ -19,15 +19,18 @@ public class AuthController : ControllerBase
     private readonly IAuthService _authService;
     private readonly ITokenService _tokenService;
     private readonly ISecurityStampValidator? _stampValidator;
+    private readonly Sales.Module.Interfaces.IManagementClaimService? _claimService;
 
     public AuthController(
         IAuthService authService,
         ITokenService tokenService,
-        ISecurityStampValidator? stampValidator = null)
+        ISecurityStampValidator? stampValidator = null,
+        Sales.Module.Interfaces.IManagementClaimService? claimService = null)
     {
         _authService = authService;
         _tokenService = tokenService;
         _stampValidator = stampValidator;
+        _claimService = claimService;
     }
 
     [AllowAnonymous]
@@ -67,13 +70,14 @@ public class AuthController : ControllerBase
 
         if (isWeb && Response?.Cookies != null)
         {
+            // Session cookie: no Expires/MaxAge. Closing the browser drops the cookie, and the
+            // SPA clears residual cookies on login mount plus an inactivity timeout.
             var cookieOptions = new Microsoft.AspNetCore.Http.CookieOptions
             {
                 HttpOnly = true,
                 Secure = Request?.IsHttps ?? false,
                 SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict,
-                Path = "/",
-                Expires = DateTimeOffset.UtcNow.AddMinutes(_tokenService.ExpiryMinutes)
+                Path = "/"
             };
             Response.Cookies.Append("pos_jwt", token, cookieOptions);
         }
@@ -89,15 +93,31 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<IActionResult> LogoutAsync(CancellationToken cancellationToken = default)
     {
-        var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                   ?? User.FindFirst("sub")?.Value;
-        if (int.TryParse(idClaim, out int uid) && _stampValidator != null)
+        var idClaim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                   ?? User?.FindFirst("sub")?.Value;
+        if (int.TryParse(idClaim, out int uid))
         {
-            var stampClaim = User.FindFirst("security_stamp")?.Value;
-            if (string.IsNullOrEmpty(stampClaim)
-                || await _stampValidator.ValidateStampAsync(uid, stampClaim, forceImmediateCheck: true))
+            if (_stampValidator != null)
             {
-                await _stampValidator.RevokeUserStampAsync(uid);
+                var stampClaim = User?.FindFirst("security_stamp")?.Value;
+                if (string.IsNullOrEmpty(stampClaim)
+                    || await _stampValidator.ValidateStampAsync(uid, stampClaim, forceImmediateCheck: true))
+                {
+                    await _stampValidator.RevokeUserStampAsync(uid);
+                }
+            }
+
+            if (_claimService != null)
+            {
+                var sessionId = Request?.Headers["X-Claim-Session"].ToString();
+                try
+                {
+                    await _claimService.ReleaseAllForSessionAsync(uid, sessionId, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Ignorar cancelación durante cierre de sesión
+                }
             }
         }
 

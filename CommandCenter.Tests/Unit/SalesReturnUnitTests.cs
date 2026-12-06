@@ -1,0 +1,456 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using CommandCenter.Tests.Builders;
+using Core.Constants;
+using Core.DTOs;
+using Core.Entities;
+using Core.Helpers;
+using Core.Interfaces;
+using Inventory.Module.Data;
+using Inventory.Module.Services;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Sales.Module.Data;
+using Sales.Module.DTOs;
+using Sales.Module.DTOs.Profitability;
+using Sales.Module.Entities;
+using Sales.Module.Interfaces;
+using Sales.Module.Receipts;
+using Sales.Module.Services;
+using Xunit;
+
+namespace CommandCenter.Tests.Unit;
+
+/// <summary>
+/// Fase 2 (Devoluciones, Cambios y Notas de Crédito): pruebas unitarias de valoración histórica
+/// inmutable, Kardex asiento doble de merma con costo histórico, custodia, CLIENTE GENERAL, plazo
+/// ReturnWindowDays, notas obligatorias, comprobantes DEV-XXXXX, Rentabilidad y Cierre Diario.
+/// </summary>
+public sealed class SalesReturnUnitTests
+{
+    private const decimal Rate = 50m;
+    private const int BsCashMethodId = 2;
+
+    private sealed class ReturnHarness : IDisposable
+    {
+        private readonly SqliteConnection _salesConnection;
+        public SalesDbContext SalesDb { get; }
+        public InventoryDbContext InventoryDb { get; }
+        public InventoryService InventoryService { get; }
+        public StockKardexService KardexService { get; }
+        public CashDrawerService Drawer { get; }
+        public CustomerCreditService CreditService { get; }
+        public SalesReturnService ReturnService { get; }
+        public ProfitabilityService ProfitabilityService { get; }
+        public DailyClosureService DailyClosureService { get; }
+        public Mock<ISystemSettingsService> Settings { get; } = new();
+        public Mock<IMonetaryProfileService> MonetaryProfile { get; } = new();
+        private readonly Dictionary<string, string?> _settingsStore = new();
+
+        public ReturnHarness(int returnWindowDays = 0, bool dualMode = true, bool useInMemorySales = false)
+        {
+            if (useInMemorySales)
+            {
+                SalesDb = TestDatabaseFactory.CreateSalesDbContext("sales_" + Guid.NewGuid().ToString("N"));
+                SalesDb.Database.EnsureCreated();
+                _salesConnection = new SqliteConnection("Data Source=:memory:");
+            }
+            else
+            {
+                (SalesDb, _salesConnection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            }
+            InventoryDb = TestDatabaseFactory.CreateInventoryDbContext("inv_" + Guid.NewGuid().ToString("N"));
+            InventoryDb.Database.EnsureCreated();
+
+            _settingsStore[SettingKeys.Returns.ReturnWindowDays] = returnWindowDays.ToString();
+            _settingsStore[SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0";
+            _settingsStore[SettingKeys.AllowNegativeStock] = "False";
+            _settingsStore["CompanyLegalName"] = "FARMACIA PRUEBA CA";
+
+            Settings.Setup(s => s.GetSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync((string k) => _settingsStore.GetValueOrDefault(k));
+            Settings.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
+                    keys.Distinct().ToDictionary(k => k, k => _settingsStore.GetValueOrDefault(k)));
+            Settings.Setup(s => s.SetSettingAsync(It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string>((k, v) => _settingsStore[k] = v)
+                .Returns(Task.CompletedTask);
+
+            MonetaryProfile.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+                dualMode
+                    ? new MonetaryProfileDto { Mode = MonetaryMode.Dual, PrimaryCurrencyCode = "USD", PrimaryCurrencySymbol = "$", SecondaryCurrencyCode = "VES", SecondaryCurrencySymbol = "Bs.S" }
+                    : new MonetaryProfileDto { Mode = MonetaryMode.Single, PrimaryCurrencyCode = "VES", PrimaryCurrencySymbol = "Bs.S" });
+
+            var today = TimeZoneHelper.GetVenezuelaDate();
+            InventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory { Date = today, Rate = Rate, UpdatedAt = DateTime.UtcNow });
+            InventoryDb.SaveChanges();
+
+            InventoryService = new InventoryService(
+                InventoryDb,
+                cache: new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
+            KardexService = new StockKardexService(InventoryDb, Settings.Object);
+            Drawer = new CashDrawerService(SalesDb, MonetaryProfile.Object);
+            CreditService = new CustomerCreditService(SalesDb, Drawer, InventoryService, Settings.Object, MonetaryProfile.Object);
+
+            var rateProvider = new Mock<ITodayExchangeRateProvider>();
+            rateProvider.Setup(r => r.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Rate);
+
+            ReturnService = new SalesReturnService(
+                SalesDb,
+                InventoryService,
+                Drawer,
+                CreditService,
+                Settings.Object,
+                MonetaryProfile.Object,
+                todayRateProvider: rateProvider.Object);
+
+            var tzProvider = new Core.Services.TimeZoneProvider(Settings.Object);
+            ProfitabilityService = new ProfitabilityService(SalesDb, tzProvider, MonetaryProfile.Object, InventoryService);
+            DailyClosureService = new DailyClosureService(
+                SalesDb,
+                rateProvider.Object,
+                Drawer,
+                Settings.Object,
+                MonetaryProfile.Object);
+        }
+
+        public async Task<(Product Prod, Customer RegisteredCust, User AdminUser)> SeedCatalogAndCustomerAsync(
+            decimal stock = 10m,
+            decimal costUsd = 6m,
+            decimal priceUsd = 10m)
+        {
+            var prod = new Product
+            {
+                SKU = "SKU-" + Guid.NewGuid().ToString("N")[..5],
+                Name = "Producto Unit Test",
+                CostPriceUSD = costUsd,
+                PriceUSD = priceUsd,
+                PriceRetailUSD = priceUsd,
+                PriceBsS = priceUsd * Rate,
+                StockQuantity = stock,
+                IsActive = true
+            };
+            InventoryDb.Products.Add(prod);
+            await InventoryDb.SaveChangesAsync();
+
+            var customer = new Customer
+            {
+                CedulaOrRif = "V-" + Random.Shared.Next(10000000, 99999999),
+                Name = "Carlos Cliente",
+                Phone = "04141112233",
+                IsDefault = false,
+                IsActive = true,
+                IsCreditEnabled = true,
+                CreditLimitUSD = 500m
+            };
+            var admin = new User
+            {
+                Name = "Admin Unit",
+                FullName = "Admin Unit",
+                Cedula = "ADM-" + Random.Shared.Next(1000, 9999),
+                PasswordHash = "x",
+                Role = UserRole.Admin
+            };
+            SalesDb.Customers.Add(customer);
+            SalesDb.Users.Add(admin);
+            await SalesDb.SaveChangesAsync();
+            return (prod, customer, admin);
+        }
+
+        public async Task<Sale> SeedCompletedSaleAsync(
+            Customer customer,
+            User actor,
+            Product product,
+            decimal qty = 3m,
+            decimal deliveredQty = 3m,
+            bool isCustody = false,
+            DateTime? saleDateUtc = null)
+        {
+            decimal unitPrice = product.PriceUSD;
+            decimal unitBsS = PricingCalculator.ToBsS(unitPrice, Rate);
+            decimal subUsd = qty * unitPrice;
+            decimal subBsS = qty * unitBsS;
+            var sale = new Sale
+            {
+                InvoiceNumber = await SalesDb.Sales.CountAsync() + 100,
+                CustomerId = customer.Id,
+                CustomerName = customer.Name,
+                CustomerCedula = customer.CedulaOrRif,
+                CashierId = actor.Id,
+                Date = saleDateUtc ?? DateTime.UtcNow,
+                Status = SaleStatus.Completed,
+                SaleType = SaleType.Merchandise,
+                DeliveryStatus = isCustody
+                    ? (deliveredQty == 0m ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.PartiallyDelivered)
+                    : SaleDeliveryStatus.Delivered,
+                AppliedRate = Rate,
+                Subtotal = subUsd,
+                TotalUSD = subUsd,
+                SubtotalBsS = subBsS,
+                TotalBsS = subBsS,
+                FinalPaidAmountBsS = subBsS,
+                Items =
+                {
+                    new SaleItem
+                    {
+                        ProductId = product.Id,
+                        ProductName = product.Name,
+                        Quantity = qty,
+                        DeliveredQuantity = deliveredQty,
+                        UnitPrice = unitPrice,
+                        UnitPriceBsS = unitBsS,
+                        Subtotal = subUsd,
+                        SubtotalBsS = subBsS,
+                        UnitCostUSD = product.CostPriceUSD,
+                        UnitCostLocal = product.CostPriceUSD * Rate
+                    }
+                },
+                Payments =
+                {
+                    new SalePayment
+                    {
+                        PaymentMethodId = BsCashMethodId,
+                        Amount = subUsd,
+                        AmountBsS = subBsS,
+                        ExchangeRate = Rate,
+                        CurrencyCode = "Bs.S",
+                        CreatedAt = saleDateUtc ?? DateTime.UtcNow
+                    }
+                }
+            };
+            SalesDb.Sales.Add(sale);
+            await SalesDb.SaveChangesAsync();
+            return sale;
+        }
+
+        public void Dispose()
+        {
+            SalesDb.Dispose();
+            InventoryDb.Dispose();
+            _salesConnection.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_SplitGoodAndDamagedMerma_RecordsLinkedDoubleEntryAtHistoricalCost_AndFeedsKardexLosses()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+
+        // Cambiar precio y costo del catálogo DESPUÉS de la venta.
+        prod.CostPriceUSD = 9m;
+        prod.PriceUSD = 18m;
+        prod.PriceBsS = 18m * Rate;
+        await h.InventoryDb.SaveChangesAsync();
+
+        int itemId = sale.Items.Single().Id;
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "2 buenas y 1 rota",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = itemId,
+                    GoodConditionQty = 2m,
+                    DamagedMermaQty = 1m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        Assert.Equal("DEV-00001", res.ReturnNumber);
+        // Precio histórico ($10 -> 500 Bs.S c/u = 1500 Bs.S), NO el precio nuevo (18 * 50 * 3 = 2700 Bs.S).
+        Assert.Equal(1500m, res.TotalReturnedBsS);
+        Assert.Equal(1500m, res.CreditNoteGeneratedBsS);
+
+        // Stock vendible = 10 + 2 = 12 (la dañada netea 0 por asiento doble +1 / -1).
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(12m, updatedProd.StockQuantity);
+
+        var movements = await h.InventoryDb.StockMovements.AsNoTracking()
+            .Where(m => m.SalesReturnId == res.Id)
+            .OrderBy(m => m.Id)
+            .ToListAsync();
+        Assert.Equal(3, movements.Count); // +2 buen estado, +1 entrada merma, -1 salida merma
+        Assert.Equal(1, movements.Count(m => m.ReasonCode == StockMovementReason.Damage && m.QuantityChange == -1m));
+
+        // Kardex KPI MERMAS / SALIDAS suma 1 unidad al costo histórico ($6), no al actual ($9).
+        var kardexSummary = await h.KardexService.GetSummaryAsync(new StockKardexFilterDto());
+        Assert.Equal(6.00m, kardexSummary.LossesValueUsd);
+
+        // Rentabilidad: netSales = $30 - $30 = $0; COGS recupera 2*6=12 quedando 1*6=6 absorbido -> GrossProfit = -$6.
+        var summary = await h.ProfitabilityService.GetSummaryAsync(new ProfitabilityFilterDto { Preset = ProfitabilityPeriodPreset.Today });
+        Assert.Equal(0m, summary.Accrued.NetSales);
+        Assert.Equal(6.00m, summary.Accrued.Cogs);
+        Assert.Equal(-6.00m, summary.Accrued.GrossProfit);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_EnforcesReturnWindow_And_MandatoryNotesForMermaOrOther()
+    {
+        using var h = new ReturnHarness(returnWindowDays: 3);
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync();
+        var oldSale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 2m, saleDateUtc: DateTime.UtcNow.AddDays(-5));
+
+        var returnable = await h.ReturnService.GetReturnableSaleAsync(oldSale.Id);
+        Assert.False(returnable.IsEligible);
+        Assert.False(returnable.IsWithinReturnWindow);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            h.ReturnService.ExecuteReturnAsync(oldSale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items = { new SalesReturnLineRequest { OriginalOrderItemId = oldSale.Items.Single().Id, GoodConditionQty = 1m } }
+            }, admin.Id, admin.Id));
+
+        var recentSale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 2m);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(recentSale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.Other,
+                Notes = "   ",
+                Items = { new SalesReturnLineRequest { OriginalOrderItemId = recentSale.Items.Single().Id, GoodConditionQty = 1m } }
+            }, admin.Id, admin.Id));
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_ReceiptPdf_And_DailyClosure_IncludeDevVoucherAndCreditNoteLineWithoutDrawerOutflow()
+    {
+        using var h = new ReturnHarness(useInMemorySales: true);
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 5m, costUsd: 5m, priceUsd: 12m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 2m, deliveredQty: 2m);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items = { new SalesReturnLineRequest { OriginalOrderItemId = sale.Items.Single().Id, GoodConditionQty = 1m } }
+        }, admin.Id, admin.Id);
+
+        var ticket = await h.ReturnService.GetReturnTicketDataAsync(res.Id);
+        Assert.NotNull(ticket);
+        Assert.Equal("DEV-00001", ticket!.ReturnNumber);
+        Assert.Equal(600m, ticket.CreditNoteGeneratedBsS);
+
+        byte[] pdfBytes = SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan);
+        string pdfText = Encoding.ASCII.GetString(pdfBytes);
+        Assert.StartsWith("%PDF-1.4", pdfText, StringComparison.Ordinal);
+        Assert.Contains("DEV-00001", pdfText, StringComparison.Ordinal);
+
+        // Cero egresos físicos en CashTransactions por la devolución.
+        Assert.Empty(await h.SalesDb.CashTransactions.AsNoTracking().Where(t => t.Type == CashTransactionType.Expense).ToListAsync());
+
+        // Cierre Diario incluye la nota de crédito informativa.
+        await h.Drawer.OpenSessionAsync(0m, Rate);
+        var closure = await h.DailyClosureService.CreateClosureFromCommandAsync(
+            new CreateClosureCommand(
+                DateTime.UtcNow,
+                admin.Id.ToString(),
+                null,
+                new[] { new DeclaredPaymentAmount(BsCashMethodId, sale.TotalBsS) },
+                0m),
+            CancellationToken.None);
+        var loaded = await h.DailyClosureService.GetClosureAsync(closure.ClosureId);
+        Assert.NotNull(loaded?.CustomerCreditSummary);
+        Assert.Equal(600.00m, loaded!.CustomerCreditSummary!.ReturnCreditNotesLocal);
+        string thermal = DailyClosureService.GenerateReceiptContent(loaded);
+        Assert.Contains("Notas de Crédito Emitidas por Devolución", thermal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_EffectiveResolutionChangedByConcurrentCxcPayment_IsRejectedBeforeMutation()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+        int itemId = sale.Items.Single().Id;
+
+        var request = new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Devolucion aprobada antes del pago CxC",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = itemId,
+                    GoodConditionQty = 1m
+                }
+            }
+        };
+
+        // Lote 10 (S2): la resolucion autorizada fuera del lock era CxCDebtReductionOnly, pero al
+        // entrar el impacto real ofrece credito (StoreCredit) => TOCTOU, no se ejecuta.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            request,
+            admin.Id,
+            admin.Id,
+            effectiveResolution: (int)SalesReturnResolutionType.CxCDebtReductionOnly));
+
+        Assert.Contains("resolución autorizada", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_ExchangeCustomPricesIncoherentWithEffectiveRate_AreRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+        int itemId = sale.Items.Single().Id;
+
+        var request = new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.MerchandiseExchange,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Cambio con precio manual incoherente",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = itemId,
+                    GoodConditionQty = 1m
+                }
+            },
+            ExchangeOrder = new ReturnExchangeOrderRequest
+            {
+                PriceListType = "Retail",
+                Items =
+                {
+                    new ReturnExchangeCartItemRequest
+                    {
+                        ProductId = prod.Id,
+                        Quantity = 1m,
+                        IsCustomPrice = true,
+                        CustomUnitPriceUsd = 10m,
+                        // Con tasa 50 el contravalor correcto seria 500 Bs.S; 999 no es coherente.
+                        CustomUnitPriceLocal = 999m
+                    }
+                }
+            }
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            request,
+            admin.Id,
+            admin.Id,
+            isPriceOverrideAuthorized: true,
+            effectiveResolution: (int)SalesReturnResolutionType.MerchandiseExchange));
+
+        Assert.Contains("no coincide con la tasa", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+    }}

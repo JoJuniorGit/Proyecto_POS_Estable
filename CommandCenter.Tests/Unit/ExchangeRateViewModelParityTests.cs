@@ -328,6 +328,71 @@ public sealed class ExchangeRateViewModelParityTests
         }
     }
 
+    [Fact]
+    public async Task History_PaginatesAt25Rows_AndNavigatesTheStandardPager()
+    {
+        var previousFormat = CurrencyDisplay.Current;
+        var previousProfile = CaptureProfile();
+        try
+        {
+            CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
+            ApplyDualUsdVesProfile();
+
+            var history = Enumerable.Range(0, 30)
+                .Select(index => new ExchangeRateHistoryDto
+                {
+                    Date = new DateOnly(2026, 1, 1).AddDays(29 - index),
+                    Rate = 900m + index,
+                    UpdatedAt = new DateTime(2026, 1, 30, 12, 0, 0, DateTimeKind.Utc)
+                })
+                .ToList();
+
+            var service = new Mock<IExchangeRateService>();
+            service.Setup(s => s.GetCurrentRateAsync()).ReturnsAsync((924.36m, DateTime.UtcNow));
+            service.Setup(s => s.GetHistoryAsync()).ReturnsAsync(history);
+
+            using var vm = new ExchangeRateViewModel(service.Object);
+
+            await WaitForAsync(
+                () => !vm.IsLoading && !vm.IsHistoryLoading && vm.HistoryTotalCount == 30,
+                "el historial de 30 registros debía cargarse paginado");
+
+            Assert.Equal(30, vm.HistoryTotalCount);
+            Assert.Equal(2, vm.HistoryTotalPages);
+            Assert.Equal(25, vm.HistoryVisibleCount);
+            Assert.Equal(25, vm.HistoryRows.Count);
+            Assert.False(vm.CanGoHistoryPrevious);
+            Assert.True(vm.CanGoHistoryNext);
+            Assert.Equal("1", vm.HistoryTargetPageInput);
+            Assert.Equal(2, vm.HistoryPageNumbers.Count);
+            Assert.True(vm.HistoryPageNumbers.First(page => page.PageNumber == 1).IsActive);
+
+            vm.HistoryNextPageCommand.Execute(null);
+
+            Assert.Equal(2, vm.HistoryPage);
+            Assert.Equal(5, vm.HistoryVisibleCount);
+            Assert.Equal("05/01/2026", vm.HistoryRows.First().DateDisplay);
+            Assert.True(vm.CanGoHistoryPrevious);
+            Assert.False(vm.CanGoHistoryNext);
+            Assert.Equal("2", vm.HistoryTargetPageInput);
+
+            vm.HistoryLastPageCommand.Execute(null);
+            Assert.Equal(2, vm.HistoryPage);
+
+            vm.HistoryFirstPageCommand.Execute(null);
+            Assert.Equal(1, vm.HistoryPage);
+            Assert.Equal(25, vm.HistoryVisibleCount);
+
+            vm.HistoryTargetPageInput = "2";
+            vm.HistorySubmitGoToPageCommand.Execute(null);
+            Assert.Equal(2, vm.HistoryPage);
+        }
+        finally
+        {
+            RestoreProfile(previousProfile, previousFormat);
+        }
+    }
+
     private static void ApplyDualUsdVesProfile() => CurrencyDisplay.SetMonetaryProfile(new MonetaryProfileDto
     {
         Mode = MonetaryMode.Dual,

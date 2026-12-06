@@ -1,4 +1,5 @@
 import { api } from './api';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 /**
  * T5 (Paso 13 / 8.188, S1/S4/S5/S7): cliente HTTP de caja chica y cierre de sesión del POS web.
@@ -71,11 +72,9 @@ function trimOrEmpty(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// Alias retrocompatible: cashDrawerApi importa este nombre. Ya no duplica el generador.
 export function createIdempotencyKey() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `petty-cash-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  return generateIdempotencyKey('petty-cash');
 }
 
 /**
@@ -206,6 +205,10 @@ export function extractPettyCashAuthorizationContext(error) {
     amountBss: Number.isFinite(amountBss) ? amountBss : 0,
     amountUsd: Number.isFinite(amountUsd) ? amountUsd : 0,
     category: Number.isInteger(Number(raw.category)) ? Number(raw.category) : null,
+    expenseId: Number.isInteger(Number(raw.expenseId)) ? Number(raw.expenseId) : null,
+    beneficiary: typeof raw.beneficiary === 'string' ? raw.beneficiary : null,
+    concept: typeof raw.concept === 'string' ? raw.concept : null,
+    ...(raw.isCancellation === true ? { isCancellation: true } : {}),
   };
 }
 

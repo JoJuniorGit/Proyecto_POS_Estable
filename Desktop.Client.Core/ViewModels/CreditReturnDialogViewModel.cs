@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -20,16 +21,22 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
     private readonly CreditReceivableClientItemDto _receivable;
+    private readonly Guid? _claimToken;
+    private readonly IdempotentAttemptKey _attemptKey = new();
+
+    public ClaimConflictException? LostClaimConflict { get; private set; }
 
     public CreditReturnDialogViewModel(
         ISalesService salesService,
         IDialogService dialogService,
         CreditReceivableClientItemDto receivable,
-        SaleDto sale)
+        SaleDto sale,
+        Guid? claimToken = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _receivable = receivable ?? throw new ArgumentNullException(nameof(receivable));
+        _claimToken = claimToken;
 
         CustomerName = string.IsNullOrWhiteSpace(receivable.CustomerName) ? "Cliente" : receivable.CustomerName;
         InvoiceDisplay = receivable.InvoiceDisplay;
@@ -55,10 +62,18 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
 
     public string RequestedReturnDisplay => CurrencyDisplay.FormatPrimary(RequestedReturnUSD);
 
-    [RelayCommand]
+    public bool CanConfirm => !IsProcessing;
+
+    partial void OnIsProcessingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
-        if (IsProcessing) return;
+        if (!CanConfirm) return;
 
         var requested = Lines.Where(line => line.Quantity > 0m).ToList();
         if (requested.Count == 0)
@@ -85,19 +100,45 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
         IsProcessing = true;
         try
         {
+            var items = requested.Select(line => new CreditReturnItemClientRequestDto
+            {
+                SaleItemId = line.SaleItemId,
+                Quantity = line.Quantity
+            }).ToList();
+            string? reason = string.IsNullOrWhiteSpace(Reason) ? null : Reason.Trim();
+            string signature = IdempotentAttemptSignature.Build(new
+            {
+                SaleId = _receivable.SaleId,
+                Items = items,
+                Reason = reason
+            });
+
             var request = new CreditReturnRequestClientDto
             {
-                Items = requested.Select(line => new CreditReturnItemClientRequestDto
-                {
-                    SaleItemId = line.SaleItemId,
-                    Quantity = line.Quantity
-                }).ToList(),
-                Reason = string.IsNullOrWhiteSpace(Reason) ? null : Reason.Trim(),
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                Items = items,
+                Reason = reason,
+                IdempotencyKey = _attemptKey.GetOrCreate(signature)
             };
 
-            Result = await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request);
+            Result = _claimToken.HasValue
+                ? await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request, _claimToken)
+                : await _salesService.RegisterCreditReturnAsync(_receivable.SaleId, request);
+            _attemptKey.Reset();
             _dialogService.CloseCurrentModal(Result);
+        }
+        catch (ClaimConflictException ex)
+        {
+            LostClaimConflict = ex;
+            _dialogService.ShowError("Conflicto de gestión", ex.Message);
+            _dialogService.CloseCurrentModal(null);
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            _dialogService.ShowError("Devolución CxC", RecoverableOperationMessage.ConnectionInterrupted);
+        }
+        catch (System.Threading.Tasks.TaskCanceledException)
+        {
+            _dialogService.ShowError("Devolución CxC", RecoverableOperationMessage.ConnectionInterrupted);
         }
         catch (Exception ex)
         {
@@ -112,11 +153,13 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Close()
     {
+        _attemptKey.Reset();
         _dialogService.CloseCurrentModal(null);
     }
 
     public void Dispose()
     {
+        _attemptKey.Reset();
     }
 }
 

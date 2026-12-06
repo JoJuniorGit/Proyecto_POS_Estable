@@ -1,13 +1,14 @@
 import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
 
 import { bsToUsd } from '../../utils/money.js';
-import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { isUncertainRequestError } from '../../services/api';
 import Modal from '../ui/Modal';
 import ConfirmModal from '../ui/ConfirmModal';
 import PaymentForm from './PaymentForm';
 import PaymentList from './PaymentList';
 import { getActivePaymentMethods } from '../../services/paymentApi';
-import { completeSale, updateSaleCustomer, getCheckoutPreview } from '../../services/salesApi';
+import { completeSale, updateSaleCustomer, getCheckoutPreview, getSale } from '../../services/salesApi';
 import {
   completeCreditSale,
   extractCreditOverLimitContext,
@@ -15,6 +16,7 @@ import {
   getCreditSaleReceipt,
   isCreditOverLimitError,
 } from '../../services/creditApi';
+import { getCustomerBalances } from '../../services/customerCreditApi';
 import {
   computeCreditCheckoutState,
   creditDueDate,
@@ -27,24 +29,47 @@ import { useCart } from '../../context/CartContext';
 import { useExchangeRate } from '../../context/ExchangeRateContext';
 import { useAuth } from '../../context/AuthContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { useExchangeReturn } from '../../context/ExchangeReturnContext';
+import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
+import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
+import {
+  RETURN_RESOLUTION_TYPES,
+  findReturnConfirmedAfterAttempt,
+  getReturnsForSale,
+} from '../../services/salesReturnApi';
 
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
-import { AlertTriangle, Check, Download, Loader2, PackageCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Check, Download, Loader2, PackageCheck, Wallet } from 'lucide-react';
 import './CheckoutModal.css';
 import '../credit/credit.css';
+import '../credit/credit-advances.css';
+import '../returns/salesReturns.css';
+
+export function buildCheckoutAttemptSignature({ kind, saleId, exchangeRate, payments, roundingAdjustment = 0, isPendingPickup = false }) {
+  return JSON.stringify({
+    kind,
+    saleId: saleId ?? null,
+    exchangeRate: Number(exchangeRate) || 0,
+    roundingAdjustment: Number(roundingAdjustment) || 0,
+    isPendingPickup: Boolean(isPendingPickup),
+    payments: payments || [],
+  });
+}
 
 export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, overrideSale }) {
   const previousPayments = overrideSale
     ? (overrideSale.payments || []).map((p) => ({
-        paymentMethodId: p.paymentMethodId,
+        paymentMethodId: p.paymentMethodId ?? 0,
+        ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
         amount: p.amount || 0,
         amountBsS: p.amountBsS || 0,
       }))
     : [];
 
   const currentPayments = (payments || []).map((p) => ({
-    paymentMethodId: p.methodId,
+    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
+    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
     amount: p.amountUsd,
     amountBsS: p.amountBsS,
     amountLocal: p.amountBsS,
@@ -89,6 +114,65 @@ export function computeCheckoutGate({
  */
 export function shouldSwitchCreditToCash({ isCreditMode = false, isFullLiquidation = false } = {}) {
   return Boolean(isCreditMode) && Boolean(isFullLiquidation);
+}
+
+/**
+ * Fase 2 (Cambio por Mercancía): calcula neto aplicado desde la devolución,
+ * diferencia a cobrar al cliente o excedente a acreditar en Saldo a Favor Bs.S,
+ * y compuerta estricta de CLIENTE GENERAL cuando hay excedente sin cliente real.
+ */
+export function computeCheckoutExchangeState({
+  isExchangeMode = false,
+  cartTotalBsS = 0,
+  availableCreditBsS = 0,
+  paidBsS = 0,
+  isDefaultCust = true,
+  isPendingPickup = false,
+  hasValidPayments = false,
+  itemCount = 0,
+} = {}) {
+  if (!isExchangeMode) {
+    return {
+      isExchangeMode: false,
+      creditAvailableBsS: 0,
+      appliedCreditBsS: 0,
+      differenceBsS: 0,
+      surplusBsS: 0,
+      remainingBsS: 0,
+      changeBsS: 0,
+      needsPayment: false,
+      surplusBlockedByGeneral: false,
+      canFinalize: false,
+    };
+  }
+
+  const total = Math.max(0, Math.round((Number(cartTotalBsS) || 0) * 100) / 100);
+  const credit = Math.max(0, Math.round((Number(availableCreditBsS) || 0) * 100) / 100);
+  const paid = Math.max(0, Math.round((Number(paidBsS) || 0) * 100) / 100);
+  const appliedCreditBsS = Math.min(total, credit);
+  const differenceBsS = Math.max(0, Math.round((total - appliedCreditBsS) * 100) / 100);
+  const surplusBsS = Math.max(0, Math.round((credit - total) * 100) / 100);
+  const remainingBsS = Math.max(0, Math.round((differenceBsS - paid) * 100) / 100);
+  const changeBsS = Math.max(0, Math.round((paid - differenceBsS) * 100) / 100);
+  const needsPayment = differenceBsS > 0.009;
+  const surplusBlockedByGeneral = surplusBsS > 0.009 && Boolean(isDefaultCust);
+  const isCovered = remainingBsS <= 0.009;
+  const hasRequiredPayments = !needsPayment || hasValidPayments;
+  const custodyValid = !isPendingPickup || !isDefaultCust;
+  const canFinalize = itemCount > 0 && !surplusBlockedByGeneral && isCovered && hasRequiredPayments && custodyValid;
+
+  return {
+    isExchangeMode: true,
+    creditAvailableBsS: credit,
+    appliedCreditBsS,
+    differenceBsS,
+    surplusBsS,
+    remainingBsS,
+    changeBsS,
+    needsPayment,
+    surplusBlockedByGeneral,
+    canFinalize,
+  };
 }
 
 /**
@@ -276,6 +360,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const { currentSale, totalBsS: cartTotalBsS, totalUSD: cartTotalUSD, effectiveTotalUSD: cartEffectiveTotalUSD, resetCart, updateCustomer } = useCart();
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
+  const exchangeCtx = useExchangeReturn();
+  const authCtx = useOptionalAuthorization();
   // 8.211-T4b2b1 (S9): los totales grandes usan la moneda local del perfil; la referencia
   // primaria (USD en Dual) solo se muestra cuando el régimen es bimonetario.
   const { mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
@@ -298,10 +384,15 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const [isCreditProfileLoading, setIsCreditProfileLoading] = useState(false);
   const [creditSuccess, setCreditSuccess] = useState(null);
   const [isDownloadingReceipt, setIsDownloadingReceipt] = useState(false);
+  const [customerBalances, setCustomerBalances] = useState(null);
+  const [creditUsdText, setCreditUsdText] = useState('');
+  const [creditLocalText, setCreditLocalText] = useState('');
   const checkoutKeyHolderRef = useRef(null);
+  const checkoutSaleIdRef = useRef(null);
+  const submitLockRef = useRef(false);
   const customerSelectorRef = useRef(null);
   if (!checkoutKeyHolderRef.current) {
-    checkoutKeyHolderRef.current = createCheckoutKeyHolder();
+    checkoutKeyHolderRef.current = createIdempotentAttemptHolder();
   }
 
   const handleRequestClose = useCallback(() => {
@@ -328,6 +419,23 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // Determinar la venta a procesar (priorizando actualización local en la sesión de cobro)
   const activeSale = selectedSaleCustomer || overrideSale || currentSale;
+
+  // 13A.4 / S14: la clave no sobrevive al cierre del modal ni al cambio de venta.
+  useEffect(() => {
+    if (!isOpen) {
+      checkoutKeyHolderRef.current.reset();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    const saleId = activeSale?.id ?? null;
+    if (checkoutSaleIdRef.current !== saleId) {
+      checkoutSaleIdRef.current = saleId;
+      checkoutKeyHolderRef.current.reset();
+    }
+  }, [activeSale?.id]);
+  const pendingExchange = !overrideSale ? (exchangeCtx?.pendingExchange ?? null) : null;
+  const isExchangeMode = Boolean(pendingExchange);
   
   // Saldo base a cobrar (en USD)
   const targetTotalUSD = overrideSale 
@@ -358,6 +466,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setIsCreditProfileLoading(false);
     setCreditSuccess(null);
     setIsDownloadingReceipt(false);
+    setCustomerBalances(null);
+    setCreditUsdText('');
+    setCreditLocalText('');
 
     // 8.5-WEB3: reintento único ante fallo transitorio de payment-methods; error visible si persiste.
     const loadMethods = (attempt) => {
@@ -393,27 +504,12 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // 8.168 (CLEAN-05-RES): priorizar saldos restantes canónicos de checkout-preview cuando está sincronizado.
   const hasFreshPreview = preview != null && !previewFailed && previewSignature === previewRequestSignature;
-  const remainingBsS = hasFreshPreview && typeof preview.remainingBalanceBsS === 'number'
+  const baseRemainingBsS = hasFreshPreview && typeof preview.remainingBalanceBsS === 'number'
     ? Math.max(0, preview.remainingBalanceBsS)
     : Math.max(0, targetTotalBsS - paidBsS);
-  const remainingUsd = hasFreshPreview && typeof preview.remainingBalanceUSD === 'number'
+  const baseRemainingUsd = hasFreshPreview && typeof preview.remainingBalanceUSD === 'number'
     ? Math.max(0, preview.remainingBalanceUSD)
     : Math.max(0, targetTotalUSD - paidUsd);
-
-  // Sincronización USD efectivo (ANEXO XII / 8.186-T4): el $ de referencia del TOTAL es el
-  // inverso del Bs.S EFECTIVO que se cobra (no la suma canónica de precios base), tomado del
-  // servidor (preview fresco → SaleDto del carrito) con inversa local solo como fallback de
-  // display. Gates y saldos canónicos intactos.
-  const effectiveTotalUsd = resolveTotalEffectiveUsd({
-    preview,
-    isPreviewFresh: hasFreshPreview,
-    cartEffectiveTotalUSD,
-    overrideSale,
-    targetTotalBsS,
-    targetTotalUSD,
-    rateToUse,
-  });
-  const effectiveRemainingUsd = rateToUse > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
 
   useEffect(() => {
     if (!isOpen || !previewRequest.saleId || creditSuccess) {
@@ -475,12 +571,40 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     isPendingPickup,
   });
 
+  const exchangeView = computeCheckoutExchangeState({
+    isExchangeMode,
+    cartTotalBsS: targetTotalBsS,
+    availableCreditBsS: pendingExchange?.availableCreditBsS || 0,
+    paidBsS,
+    isDefaultCust,
+    isPendingPickup,
+    hasValidPayments,
+    itemCount: activeSale?.items?.length || 0,
+  });
+
+  const remainingBsS = isExchangeMode ? exchangeView.remainingBsS : baseRemainingBsS;
+  const remainingUsd = isExchangeMode
+    ? (rateToUse > 0 ? bsToUsd(exchangeView.remainingBsS, rateToUse) : 0)
+    : baseRemainingUsd;
+
+  const effectiveTotalUsd = resolveTotalEffectiveUsd({
+    preview,
+    isPreviewFresh: hasFreshPreview,
+    cartEffectiveTotalUSD,
+    overrideSale,
+    targetTotalBsS,
+    targetTotalUSD,
+    rateToUse,
+  });
+  const effectiveRemainingUsd = rateToUse > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
+  const effectiveIsFullLiquidation = isExchangeMode ? (exchangeView.remainingBsS <= 0.009 && (activeSale?.items?.length || 0) > 0) : isFullLiquidation;
+
   // T5 (S2/S4): el crédito también aplica al cierre de pedidos guardados; el backend acepta
   // OnHold en CompleteCreditSaleAsync y financia el remanente del pedido.
   const isCreditMode = paymentMode === 'credit';
   // Un pago completo convierte la operación a Contado de inmediato, incluso antes de que el
-  // efecto sincronice el segmented control.
-  const effectiveCreditMode = isCreditMode && !isFullLiquidation;
+  // efecto sincronice el segmented control. En modo Cambio por Mercancía no aplica crédito CxC.
+  const effectiveCreditMode = !isExchangeMode && isCreditMode && !effectiveIsFullLiquidation;
 
   useEffect(() => {
     if (shouldSwitchCreditToCash({ isCreditMode, isFullLiquidation })) {
@@ -532,10 +656,28 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     return () => { cancelled = true; };
   }, [isOpen, effectiveCreditMode, creditSuccess, activeSale?.customerId, isDefaultCust]);
 
+  useEffect(() => {
+    if (!isOpen || creditSuccess || !activeSale?.customerId || isDefaultCust) {
+      setCustomerBalances(null);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    getCustomerBalances(activeSale.customerId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setCustomerBalances(res || null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCustomerBalances(null);
+      });
+    return () => controller.abort();
+  }, [isOpen, creditSuccess, activeSale?.customerId, isDefaultCust]);
+
   const effectiveIsPendingPickup = effectiveCreditMode ? false : (isPendingPickup && isCustodyAllowed);
 
   const handleSelectCustomer = async (cust) => {
     if (!cust?.id) return;
+    setPayments((prev) => prev.filter((p) => !p.isCustomerCredit));
     if (overrideSale) {
       const updated = await updateSaleCustomer(overrideSale.id, cust.id);
       setSelectedSaleCustomer(updated);
@@ -544,21 +686,97 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
   };
 
+  const isDualCredit = customerBalances ? Boolean(customerBalances.isDual) : isDual;
+  const appliedCreditUsd = payments
+    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'USD')
+    .reduce((acc, p) => acc + p.amountUsd, 0);
+  const appliedCreditLocal = payments
+    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'VES')
+    .reduce((acc, p) => acc + p.amountBsS, 0);
+  const availableCreditUsd = Math.max(0, Number(customerBalances?.balanceUsd || 0) - appliedCreditUsd);
+  const availableCreditLocal = Math.max(0, Number(customerBalances?.balanceLocal || 0) - appliedCreditLocal);
+  const showCustomerCreditBanner = hasRegisteredCustomer
+    && customerBalances?.isEligible !== false
+    && (Number(customerBalances?.balanceUsd || 0) > 0 || (isDualCredit && Number(customerBalances?.balanceLocal || 0) > 0));
+
+  const handleApplyCreditPocket = (currency) => {
+    setError(null);
+    if (currency === 'USD') {
+      if (availableCreditUsd <= 0 || rateToUse <= 0) return;
+      const typed = Number(String(creditUsdText || '').replace(',', '.')) || 0;
+      const maxCoverUsd = remainingBsS > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
+      const applyUsd = typed > 0
+        ? Math.round(typed * 100) / 100
+        : Math.min(availableCreditUsd, Math.round(maxCoverUsd * 100) / 100);
+      if (applyUsd <= 0) return;
+      if (applyUsd > availableCreditUsd + 0.0001) {
+        setError(`El cliente solo dispone de $ ${availableCreditUsd.toFixed(2)} en el bolsillo USD.`);
+        return;
+      }
+      const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, Math.round(applyUsd * rateToUse * 100) / 100);
+      setPayments((prev) => [...prev, {
+        uid: `cred-usd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        methodId: 0,
+        isCustomerCredit: true,
+        customerCreditCurrency: 'USD',
+        methodName: 'Saldo a Favor ($)',
+        isCash: false,
+        amountUsd: applyUsd,
+        amountBsS: applyBsS > 0 ? applyBsS : Math.round(applyUsd * rateToUse * 100) / 100,
+        reference: null,
+      }]);
+      setCreditUsdText('');
+      return;
+    }
+
+    if (!isDualCredit || availableCreditLocal <= 0 || rateToUse <= 0) return;
+    const typed = Number(String(creditLocalText || '').replace(',', '.')) || 0;
+    const applyBsS = typed > 0
+      ? Math.round(typed * 100) / 100
+      : Math.min(availableCreditLocal, Math.round(remainingBsS * 100) / 100);
+    if (applyBsS <= 0) return;
+    if (applyBsS > availableCreditLocal + 0.01) {
+      setError(`El cliente solo dispone de Bs.S ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
+      return;
+    }
+    const applyUsd = Math.round(bsToUsd(applyBsS, rateToUse) * 10000) / 10000;
+    setPayments((prev) => [...prev, {
+      uid: `cred-ves-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      methodId: 0,
+      isCustomerCredit: true,
+      customerCreditCurrency: 'VES',
+      methodName: 'Saldo a Favor (Bs.S)',
+      isCash: false,
+      amountUsd: applyUsd,
+      amountBsS: applyBsS,
+      reference: null,
+    }]);
+    setCreditLocalText('');
+  };
+
   // T5 (S1/S4): escritura administrativa del perfil desde la búsqueda de clientes del POS no
   // aplica acá: el modo Crédito solo lee el perfil y bloquea la venta si no es elegible.
   const pendingPickupError = (!effectiveCreditMode && isPendingPickup && isDefaultCust)
     ? 'Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Use el selector de la parte superior.'
     : null;
 
-  const noPaymentsNotice = effectiveCreditMode
-    ? (previewFailed
-        ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
-        : null)
-    : (!hasValidPayments
-        ? 'Agregue al menos un método de pago presionando "+ Agregar Pago" para procesar el cobro.'
-        : (previewFailed
-            ? 'No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
-            : (!overrideSale && !isFullLiquidation ? 'El monto acumulado aún no cubre el 100% del total de la venta.' : null)));
+  const noPaymentsNotice = isExchangeMode
+    ? (exchangeView.surplusBlockedByGeneral
+        ? null
+        : ((activeSale?.items?.length || 0) <= 0
+            ? 'Agregue al menos un producto al carrito para completar el cambio por mercancía.'
+            : (exchangeView.needsPayment && exchangeView.remainingBsS > 0.009
+                ? 'Agregue el pago de la diferencia restante para completar el cambio.'
+                : null)))
+    : (effectiveCreditMode
+        ? (previewFailed
+            ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
+            : null)
+        : (!hasValidPayments
+            ? 'Agregue al menos un método de pago presionando "+ Agregar Pago" para procesar el cobro.'
+            : (previewFailed
+                ? 'No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
+                : (!overrideSale && !isFullLiquidation ? 'El monto acumulado aún no cubre el 100% del total de la venta.' : null))));
 
   const displayError = error || pendingPickupError;
 
@@ -576,7 +794,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const buildRawPayments = () => payments.map((p) => ({
-    paymentMethodId: p.methodId,
+    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
+    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
     amount: p.amountUsd,
     amountBsS: p.amountBsS,
     amountLocal: p.amountBsS,
@@ -598,19 +817,21 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setError(null);
 
     const saleId = activeSale.id;
+    const rawPayments = buildRawPayments();
+    const attemptSignature = buildCheckoutAttemptSignature({
+      kind: 'complete-credit',
+      saleId,
+      exchangeRate: rateToUse,
+      payments: rawPayments,
+    });
+    const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
     const financed = {
       financedUSD: creditView.financedUSD,
       financedBsS: creditView.financedBsS,
       dueDate: creditView.dueDate,
     };
 
-    try {
-      const invoiceNumber = await completeCreditSale(saleId, {
-        exchangeRate: rateToUse,
-        payments: buildRawPayments(),
-        cashierId: user?.id,
-      });
-
+    const completeCreditSuccess = async (invoiceNumber) => {
       checkoutKeyHolderRef.current.reset();
 
       // Limpiar carrito e iniciar nueva venta (mismo contrato del cierre de contado).
@@ -630,14 +851,40 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         paidNowBsS: paidBsS,
         ...financed,
       });
+    };
+
+    try {
+      const invoiceNumber = await completeCreditSale(saleId, {
+        exchangeRate: rateToUse,
+        payments: rawPayments,
+        cashierId: user?.id,
+        idempotencyKey,
+      });
+
+      await completeCreditSuccess(invoiceNumber);
     } catch (err) {
       console.error('[CheckoutModal] Error al registrar la venta a crédito:', err);
       if (isCreditOverLimitError(err)) {
+        // La clave fingerprinted queda pendiente en el holder: el reintento autorizado tras el
+        // 403 CreditOverLimit reutiliza exactamente el mismo intento (evita AlreadyConsumed).
         const context = extractCreditOverLimitContext(err);
         setError(creditOverLimitMessage({
           financedUSD: context?.financedUSD ?? creditView.financedUSD,
           availableCreditUSD: context?.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
         }));
+      } else if (isUncertainRequestError(err)) {
+        // 13A.5 / S15: timeout o 422 con resultado incierto: reconciliar contra el servidor antes
+        // de mostrar error. Si la venta ya se confirmó, se completa el flujo de éxito.
+        try {
+          const fresh = await getSale(saleId);
+          if (fresh && String(fresh.status).toLowerCase() === 'completed') {
+            await completeCreditSuccess(fresh.invoiceNumber);
+            return;
+          }
+        } catch (reconcileErr) {
+          console.warn('[CheckoutModal] No se pudo reconciliar la venta a crédito:', reconcileErr);
+        }
+        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
       } else {
         setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
       }
@@ -646,71 +893,233 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
   };
 
-  const handleFinalizeSale = async () => {
-    if (effectiveCreditMode) {
-      await handleFinalizeCreditSale();
-      return;
-    }
-
-    // Si el preview ya confirmó el 100% del pedido, la venta se cierra por el camino de contado
-    // aunque el segmented control todavía marque Crédito en este render.
-    if (isCreditMode) {
-      setPaymentMode('cash');
-    }
-
-    if (!activeSale?.id || !canFinalize || !hasValidPayments) {
-      setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
-      return;
-    }
-
-    // Validación de Cliente para Mercancía en Custodia (Pendiente por Retirar)
-    if (isPendingPickup && isDefaultCust) {
-      setError('Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Asigne un cliente a la venta antes de continuar.');
+  const handleFinalizeExchange = async () => {
+    if (!pendingExchange || !exchangeView.canFinalize) {
+      setError('Verifique el cliente y el monto de diferencia antes de confirmar el cambio.');
       return;
     }
 
     setIsProcessing(true);
     setError(null);
-
     try {
-      const rawPayments = buildRawPayments();
+      const reassignCustomerId = (!isDefaultCust && activeSale?.customerId)
+        ? activeSale.customerId
+        : (pendingExchange.reassignCustomerId ?? null);
 
-      if (onCompleteSale) {
-        await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, checkoutKeyHolderRef.current.getOrCreateKey(), isFullLiquidation);
-        checkoutKeyHolderRef.current.reset();
-      } else {
-        const invoiceNumber = await completeSale(
-          activeSale.id,
-          rateToUse,
-          rawPayments,
-          roundingAdjustment,
-          user?.id,
-          effectiveIsPendingPickup,
-          checkoutKeyHolderRef.current.getOrCreateKey()
-        );
+      const exchangeOrder = {
+        priceListType: activeSale?.priceListType || 'Retail',
+        isPendingPickup: effectiveIsPendingPickup,
+        items: (activeSale?.items || []).map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          isCustomPrice: Boolean(item.isCustomPrice),
+          customUnitPriceUsd: item.isCustomPrice ? (item.unitPrice ?? item.unitPriceUSD ?? null) : null,
+          customUnitPriceLocal: item.isCustomPrice ? (item.unitPriceBsS ?? null) : null,
+        })),
+        payments: payments.map((p) => ({
+          paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
+          customerCreditCurrency: p.customerCreditCurrency || null,
+          amount: p.amountUsd,
+          amountLocal: p.amountBsS,
+          reference: p.reference || null,
+        })),
+      };
 
-        checkoutKeyHolderRef.current.reset();
+      const attemptSignature = JSON.stringify({
+        kind: 'sales-return-exchange',
+        saleId: pendingExchange.originalSaleId,
+        resolutionType: RETURN_RESOLUTION_TYPES.MerchandiseExchange,
+        reasonCategory: Number(pendingExchange.reasonCategory ?? 1),
+        notes: pendingExchange.notes ?? null,
+        reassignCustomerId,
+        items: pendingExchange.returnItems || [],
+        exchangeOrder,
+      });
+      const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
+      const attemptStartedAt = Date.now();
 
-        // Limpiar carrito e iniciar nueva venta (solo en venta normal del POS)
-        let cartResetOk = true;
-        if (!overrideSale) {
-          // 8.5-WEB5: se honra el booleano de resetCart(); si la nueva venta no pudo iniciarse,
-          // se notifica al caller para que no anuncie éxito con un currentSale obsoleto.
-          cartResetOk = await resetCart();
-          if (!cartResetOk) {
-            console.warn('[CheckoutModal] Venta liquidada, pero el carrito no pudo iniciar una nueva venta.');
+      const outcome = await executeSalesReturnWithAuthorization({
+        saleId: pendingExchange.originalSaleId,
+        payload: {
+          resolutionType: RETURN_RESOLUTION_TYPES.MerchandiseExchange,
+          reasonCategory: Number(pendingExchange.reasonCategory ?? 1),
+          notes: pendingExchange.notes ?? null,
+          reassignCustomerId,
+          items: pendingExchange.returnItems || [],
+          exchangeOrder,
+        },
+        requestOptions: {
+          idempotencyKey,
+          claimToken: pendingExchange.claimContext?.claimToken ?? null,
+          claimSession: pendingExchange.claimContext?.sessionId ?? null,
+          requireActiveClaim: Boolean(pendingExchange.claimContext?.requireActiveClaim),
+        },
+        customerName: activeSale?.customerName || pendingExchange.customerName,
+        fallbackTotalBsS: pendingExchange.totalReturnedBsS ?? pendingExchange.availableCreditBsS ?? 0,
+        startWait: authCtx?.startWait,
+      });
+
+      if (!outcome.ok) {
+        // 13A.5 / S15: si el cambio quedó incierto (timeout/422), reconciliar contra las
+        // devoluciones ya registradas antes de empujar al cajero a repetirlo.
+        if (isUncertainRequestError(outcome.error)) {
+          try {
+            const returns = await getReturnsForSale(pendingExchange.originalSaleId);
+            const confirmed = findReturnConfirmedAfterAttempt(returns, attemptStartedAt);
+            if (confirmed) {
+              checkoutKeyHolderRef.current.reset();
+              const cartResetOk = await resetCart();
+              if (onSuccess) {
+                onSuccess({
+                  exchangeReturn: confirmed,
+                  invoiceNumber: confirmed.exchangeInvoiceNumber || confirmed.returnNumber,
+                }, cartResetOk);
+              }
+              return;
+            }
+          } catch (reconcileErr) {
+            console.warn('[CheckoutModal] No se pudo reconciliar el cambio por mercancía:', reconcileErr);
           }
         }
+        setError(outcome.message || 'No se pudo completar el cambio por mercancía.');
+        return;
+      }
 
-        if (onSuccess) {
-          onSuccess(invoiceNumber, cartResetOk);
-        }
+      checkoutKeyHolderRef.current.reset();
+      const cartResetOk = await resetCart();
+      if (!cartResetOk) {
+        console.warn('[CheckoutModal] Cambio registrado, pero el carrito no pudo iniciar una nueva venta.');
+      }
+      if (onSuccess) {
+        onSuccess(
+          {
+            exchangeReturn: outcome.result,
+            invoiceNumber: outcome.result.exchangeInvoiceNumber || outcome.result.returnNumber,
+          },
+          cartResetOk
+        );
       }
     } catch (err) {
-      console.error('[CheckoutModal] Error al completar venta:', err);
-      setError(err.message || 'Ocurrió un error al procesar la transacción.');
+      console.error('[CheckoutModal] Error al procesar cambio por mercancía:', err);
+      setError(err?.message || 'Ocurrió un error al procesar el cambio por mercancía.');
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  const handleFinalizeSale = async () => {
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    try {
+      if (isExchangeMode) {
+        await handleFinalizeExchange();
+        return;
+      }
+      if (effectiveCreditMode) {
+        await handleFinalizeCreditSale();
+        return;
+      }
+
+      // Si el preview ya confirmó el 100% del pedido, la venta se cierra por el camino de contado
+      // aunque el segmented control todavía marque Crédito en este render.
+      if (isCreditMode) {
+        setPaymentMode('cash');
+      }
+
+      if (!activeSale?.id || !canFinalize || !hasValidPayments) {
+        setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
+        return;
+      }
+
+      // Validación de Cliente para Mercancía en Custodia (Pendiente por Retirar)
+      if (isPendingPickup && isDefaultCust) {
+        setError('Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Asigne un cliente a la venta antes de continuar.');
+        return;
+      }
+
+      setIsProcessing(true);
+      setError(null);
+
+      const rawPayments = buildRawPayments();
+      const attemptSignature = buildCheckoutAttemptSignature({
+        kind: 'complete-sale',
+        saleId: activeSale.id,
+        exchangeRate: rateToUse,
+        roundingAdjustment,
+        isPendingPickup: effectiveIsPendingPickup,
+        payments: rawPayments,
+      });
+      const idempotencyKey = checkoutKeyHolderRef.current.getKey(attemptSignature);
+
+      try {
+        if (onCompleteSale) {
+          await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, idempotencyKey, isFullLiquidation);
+          checkoutKeyHolderRef.current.reset();
+        } else {
+          const invoiceNumber = await completeSale(
+            activeSale.id,
+            rateToUse,
+            rawPayments,
+            roundingAdjustment,
+            user?.id,
+            effectiveIsPendingPickup,
+            idempotencyKey
+          );
+
+          checkoutKeyHolderRef.current.reset();
+
+          // Limpiar carrito e iniciar nueva venta (solo en venta normal del POS)
+          let cartResetOk = true;
+          if (!overrideSale) {
+            // 8.5-WEB5: se honra el booleano de resetCart(); si la nueva venta no pudo iniciarse,
+            // se notifica al caller para que no anuncie éxito con un currentSale obsoleto.
+            cartResetOk = await resetCart();
+            if (!cartResetOk) {
+              console.warn('[CheckoutModal] Venta liquidada, pero el carrito no pudo iniciar una nueva venta.');
+            }
+          }
+
+          if (onSuccess) {
+            onSuccess(invoiceNumber, cartResetOk);
+          }
+        }
+      } catch (err) {
+        console.error('[CheckoutModal] Error al completar venta:', err);
+        if (isUncertainRequestError(err)) {
+          // 13A.5 / S15: reconciliación post-timeout / 422 contra el estado real del servidor.
+          try {
+            const fresh = await getSale(activeSale.id);
+            if (fresh && String(fresh.status).toLowerCase() === 'completed') {
+              if (onCompleteSale) {
+                // El replay con la MISMA clave devuelve el mismo resultado y permite al caller
+                // mostrar su pantalla de éxito (pedido liquidado / abono registrado).
+                try {
+                  await onCompleteSale(rawPayments, roundingAdjustment, effectiveIsPendingPickup, idempotencyKey, isFullLiquidation);
+                  checkoutKeyHolderRef.current.reset();
+                  return;
+                } catch (replayErr) {
+                  console.warn('[CheckoutModal] La venta está confirmada; el replay del caller falló:', replayErr);
+                }
+              }
+              checkoutKeyHolderRef.current.reset();
+              if (!onCompleteSale && !overrideSale) {
+                await resetCart();
+              }
+              if (onSuccess) {
+                onSuccess(fresh.invoiceNumber, true);
+              }
+              return;
+            }
+          } catch (reconcileErr) {
+            console.warn('[CheckoutModal] No se pudo reconciliar la venta:', reconcileErr);
+          }
+        }
+        setError(err.message || 'Ocurrió un error al procesar la transacción.');
+      } finally {
+        setIsProcessing(false);
+      }
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -731,9 +1140,11 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const finalizeDisabled = isProcessing
-    || (effectiveCreditMode
-      ? !creditView.canFinalize
-      : (!canFinalize || (isPendingPickup && isDefaultCust)));
+    || (isExchangeMode
+      ? !exchangeView.canFinalize
+      : (effectiveCreditMode
+          ? !creditView.canFinalize
+          : (!canFinalize || (isPendingPickup && isDefaultCust))));
 
   // T5 (S5): el comprobante de venta a crédito se ofrece apenas la venta queda registrada, antes
   // de cerrar el modal (mismo texto de factura que el resto del POS).
@@ -805,7 +1216,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       <Modal 
         isOpen={isOpen} 
         onClose={handleRequestClose} 
-        title={overrideSale ? (isFullLiquidation ? "Liquidar Pedido Completo" : "Liquidar / Registrar Abono al Pedido") : "Cobranza"} 
+        title={isExchangeMode ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}` : (overrideSale ? (isFullLiquidation ? "Liquidar Pedido Completo" : "Liquidar / Registrar Abono al Pedido") : "Cobranza")} 
         maxWidth="560px"
       >
       <CustomerSelectorCard
@@ -817,7 +1228,54 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         readOnly={!!overrideSale}
       />
 
+      {isExchangeMode && (
+        <div className="sr-card" style={{ marginBottom: '12px' }}>
+          <p className="sr-card-label">Crédito por Devolución Aplicado (Bs.S)</p>
+          <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
+            <span>Total Nuevo Carrito:</span>
+            <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
+          </div>
+          <div className="checkout-summary-row" style={{ marginBottom: '6px', color: 'var(--color-primary)' }}>
+            <span>Crédito Devolución Aplicado:</span>
+            <strong>- {formatSecondary(exchangeView.appliedCreditBsS)}</strong>
+          </div>
+          {exchangeView.surplusBsS > 0.009 ? (
+            <div className="checkout-summary-row" style={{ color: '#059669' }}>
+              <span>Excedente a Saldo a Favor (Bolsillo Bs.S):</span>
+              <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
+            </div>
+          ) : (
+            <div className="checkout-summary-row">
+              <span>Diferencia Neta a Cobrar:</span>
+              <strong>{formatSecondary(exchangeView.differenceBsS)}</strong>
+            </div>
+          )}
+          {exchangeView.changeBsS > 0.009 && (
+            <div className="checkout-summary-row" style={{ marginTop: '6px', color: '#0284c7' }}>
+              <span>Vuelto sobre diferencia pagada:</span>
+              <strong>{formatSecondary(exchangeView.changeBsS)}</strong>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isExchangeMode && exchangeView.surplusBlockedByGeneral && (
+        <div className="sr-banner sr-banner--warn" style={{ marginBottom: '12px' }}>
+          <span>
+            El nuevo carrito es menor al crédito devuelto y <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Agregue mercancía o asigne un cliente registrado.
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => customerSelectorRef.current?.openPicker?.()}
+          >
+            Seleccionar / Registrar Cliente
+          </button>
+        </div>
+      )}
+
       {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
+      {!isExchangeMode && (
       <div className="checkout-section">
         <div className="checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
           <button
@@ -840,6 +1298,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           </button>
         </div>
       </div>
+      )}
 
       <div className="checkout-summary-box">
         <div className="checkout-summary-row">
@@ -888,14 +1347,85 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         />
       )}
 
-      <div className="checkout-section">
-        <PaymentForm
-          methods={methods}
-          remainingBsS={remainingBsS}
-          exchangeRate={rateToUse}
-          onAddPayment={handleAddPayment}
-        />
-      </div>
+      {showCustomerCreditBanner && (
+        <div className="adv-banner adv-banner--credit">
+          <div className="adv-banner-head">
+            <span className="adv-banner-title">
+              <Wallet size={16} /> Saldo a Favor Disponible
+            </span>
+          </div>
+          <div className="adv-pocket-grid">
+            <div className="adv-pocket-box">
+              <div className="adv-pocket-meta">
+                <span className="adv-pocket-label">Bolsillo USD</span>
+                <span className="adv-pocket-val">{formatPrimary(availableCreditUsd)}</span>
+              </div>
+              <div className="adv-pocket-actions">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="adv-mini-input"
+                  placeholder="Máx"
+                  value={creditUsdText}
+                  onChange={(e) => setCreditUsdText(e.target.value)}
+                  disabled={isProcessing}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
+                  onClick={() => handleApplyCreditPocket('USD')}
+                >
+                  Aplicar $
+                </button>
+              </div>
+            </div>
+
+            {isDualCredit && (
+              <div className="adv-pocket-box">
+                <div className="adv-pocket-meta">
+                  <span className="adv-pocket-label">Bolsillo Bs.S</span>
+                  <span className="adv-pocket-val">{formatSecondary(availableCreditLocal)}</span>
+                </div>
+                <div className="adv-pocket-actions">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className="adv-mini-input"
+                    placeholder="Máx"
+                    value={creditLocalText}
+                    onChange={(e) => setCreditLocalText(e.target.value)}
+                    disabled={isProcessing}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
+                    onClick={() => handleApplyCreditPocket('VES')}
+                  >
+                    Aplicar Bs.S
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(!isExchangeMode || exchangeView.needsPayment) ? (
+        <div className="checkout-section">
+          <PaymentForm
+            methods={methods}
+            remainingBsS={remainingBsS}
+            exchangeRate={rateToUse}
+            onAddPayment={handleAddPayment}
+          />
+        </div>
+      ) : (
+        <div className="sr-banner sr-banner--info" style={{ marginBottom: '12px' }}>
+          <span>El crédito de la devolución cubre el 100% del carrito de cambio. No se requiere cobro adicional en caja.</span>
+        </div>
+      )}
 
       <div className="checkout-section">
         <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
@@ -903,20 +1433,20 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
       {!effectiveCreditMode && (
       <div className="checkout-section mt-3">
-        <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${(!isFullLiquidation || isDefaultCust) ? ' chk-pickup-box--disabled' : ''}`}
+        <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-box--disabled' : ''}`}
         >
           <label className={`flex-align-center gap-2 cursor-pointer font-bold chk-pickup-label${isPendingPickup ? ' chk-pickup-label--pending' : ''}`}>
             <input
               type="checkbox"
               checked={isPendingPickup}
-              disabled={!isFullLiquidation || isDefaultCust}
+              disabled={!effectiveIsFullLiquidation || isDefaultCust}
               onChange={(e) => setIsPendingPickup(e.target.checked)}
-              className={`chk-pickup-checkbox${(!isFullLiquidation || isDefaultCust) ? ' chk-pickup-checkbox--disabled' : ''}`}
+              className={`chk-pickup-checkbox${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-checkbox--disabled' : ''}`}
             />
             <span>📦 Mercancía en Custodia (Pendiente por Retirar)</span>
           </label>
 
-          {!isFullLiquidation ? (
+          {!effectiveIsFullLiquidation ? (
             <div className="text-xs text-warning mt-2 pl-6 chk-warning-note">
               ⚠️ Requiere pagar el 100% de la venta para poder enviar a Retiros Pendientes.
             </div>
@@ -956,7 +1486,11 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             </>
           ) : (
             <>
-              {effectiveCreditMode ? (
+              {isExchangeMode ? (
+                <>
+                  <ArrowLeftRight size={20} /> Confirmar Cambio por Mercancía
+                </>
+              ) : effectiveCreditMode ? (
                 <>
                   <Wallet size={20} /> Registrar Venta a Crédito
                 </>

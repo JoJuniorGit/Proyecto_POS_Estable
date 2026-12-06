@@ -93,6 +93,7 @@ public class PerformanceTests
         await context.SaveChangesAsync();
 
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -254,6 +255,7 @@ public class PerformanceTests
         var cache = CreateMemoryCache();
 
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -314,6 +316,7 @@ public class PerformanceTests
         var cache = CreateMemoryCache();
 
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();

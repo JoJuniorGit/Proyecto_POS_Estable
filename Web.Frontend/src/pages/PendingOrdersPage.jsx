@@ -12,6 +12,7 @@ import PendingOrderDesktopRow from '../components/pending/PendingOrderDesktopRow
 import PendingOrderMobileCard from '../components/pending/PendingOrderMobileCard';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
 import { effectiveTotalUsd } from '../utils/formatters';
+import { resolveUnitOfMeasureLabel } from '../utils/unitOfMeasure';
 import { useTopbarConfig } from '../context/TopbarContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -20,6 +21,7 @@ import useDebounce from '../hooks/useDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle, X, Pencil, CheckCircle2 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import './PendingOrdersPage.css';
@@ -55,18 +57,19 @@ export function buildPendingDetailModel(sale, exchangeRate) {
     customerPhone: sale.customer?.phone || sale.customerPhone || null,
     operatorLabel: 'Atendido por',
     operatorName: sale.cashierName || 'Usuario Desconocido',
-    items: (sale.items || []).map((item, idx) => ({
-      id: item.id ?? idx,
-      productName: item.productName,
-      quantity: item.quantity,
-      unitPriceLocal: item.unitPriceBsS,
-      unitPricePrimary: item.unitPrice,
-      subtotalLocal: item.subtotalBsS,
-      subtotalPrimary: item.subtotal,
-      unitLabel: item.unitOfMeasure && item.unitOfMeasure !== 'Und' && item.unitOfMeasure !== 0
-        ? item.unitOfMeasure
-        : null,
-    })),
+    items: (sale.items || []).map((item, idx) => {
+      const unitLabel = resolveUnitOfMeasureLabel(item.unitOfMeasure);
+      return {
+        id: item.id ?? idx,
+        productName: item.productName,
+        quantity: item.quantity,
+        unitPriceLocal: item.unitPriceBsS,
+        unitPricePrimary: item.unitPrice,
+        subtotalLocal: item.subtotalBsS,
+        subtotalPrimary: item.subtotal,
+        unitLabel: unitLabel === 'Und' ? null : unitLabel,
+      };
+    }),
     payments: (sale.payments || []).map((payment, idx) => ({
       id: payment.id ?? idx,
       methodName: payment.paymentMethodName || 'Método de pago',
@@ -79,7 +82,7 @@ export function buildPendingDetailModel(sale, exchangeRate) {
     rateValue: sale.appliedRate || exchangeRate,
     primaryTotal: effectiveTotalUsd(sale),
     localTotal: sale.totalBsS || 0,
-    primaryTotalLabel: 'Total estimado',
+    primaryTotalLabel: 'Total',
   };
 }
 
@@ -251,6 +254,9 @@ function PendingOrdersPageContent() {
   }, []);
 
   const handleCloseCheckout = async () => {
+    if (selectedSaleForCheckout?.id != null) {
+      abonoBatchKeysRef.current.delete(selectedSaleForCheckout.id);
+    }
     setSelectedSaleForCheckout(null);
     await releaseActiveLock();
     await loadPendingData();
@@ -595,22 +601,26 @@ function PendingOrdersPageContent() {
                   });
                 }
               } else {
-                let batchId = abonoBatchKeysRef.current.get(targetSaleId);
-                if (!batchId) {
-                  batchId = (typeof crypto !== 'undefined' && crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : `abono-${targetSaleId}-${Date.now()}`);
-                  abonoBatchKeysRef.current.set(targetSaleId, batchId);
+                const normalizedPayments = paymentList.map((p) => ({
+                  paymentMethodId: p.paymentMethodId,
+                  amountBsS: p.amountBsS || p.amountLocal,
+                  exchangeRate: exchangeRate,
+                  referenceNumber: p.referenceNumber || null,
+                }));
+                const abonoSignature = JSON.stringify({
+                  saleId: targetSaleId,
+                  exchangeRate,
+                  payments: normalizedPayments,
+                });
+                let batch = abonoBatchKeysRef.current.get(targetSaleId);
+                if (!batch || batch.signature !== abonoSignature) {
+                  batch = { signature: abonoSignature, key: generateIdempotencyKey('abono-batch') };
+                  abonoBatchKeysRef.current.set(targetSaleId, batch);
                 }
                 await addPaymentsBatchToHoldSale(
                   targetSaleId,
-                  paymentList.map((p) => ({
-                    paymentMethodId: p.paymentMethodId,
-                    amountBsS: p.amountBsS || p.amountLocal,
-                    exchangeRate: exchangeRate,
-                    referenceNumber: p.referenceNumber || null,
-                  })),
-                  batchId
+                  normalizedPayments,
+                  batch.key
                 );
                 setSelectedSaleForCheckout(null);
                 await releaseActiveLock();
@@ -628,6 +638,7 @@ function PendingOrdersPageContent() {
               }
             } catch (err) {
               setError(err.message || 'Error al procesar la operación.');
+              throw err;
             }
           }}
         />

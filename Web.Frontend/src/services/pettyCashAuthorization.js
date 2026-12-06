@@ -53,12 +53,25 @@ export function buildPettyCashExpenseAuthorizationContext(authorizationContext, 
   const category = Number(authorizationContext.category);
   const amountBss = Number(authorizationContext.amountBss ?? authorizationContext.amountBsS);
   const amountUsd = Number(authorizationContext.amountUsd);
+  const isCancellation = authorizationContext.isCancellation === true;
+  const expenseId = Number.isInteger(Number(authorizationContext.expenseId))
+    ? Number(authorizationContext.expenseId)
+    : null;
+  const beneficiary = typeof authorizationContext.beneficiary === 'string' && authorizationContext.beneficiary.trim().length > 0
+    ? authorizationContext.beneficiary
+    : null;
+  const concept = typeof authorizationContext.concept === 'string' && authorizationContext.concept.trim().length > 0
+    ? authorizationContext.concept
+    : null;
 
   if (!Number.isInteger(sessionId) || sessionId <= 0) return null;
   if (!isKnownCurrency(currency)) return null;
   if (!isKnownCategory(category)) return null;
   if (!Number.isFinite(amountBss) || amountBss <= 0) return null;
   if (!Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+  // Lote 10 (S7): la anulacion exige gasto exacto y el hash incluye beneficiario/concepto.
+  if (isCancellation && (!Number.isInteger(expenseId) || expenseId <= 0)) return null;
+  if (!beneficiary || !concept) return null;
 
   return {
     actionType: AUTHORIZATION_ACTION_TYPES.PettyCashExpense,
@@ -67,6 +80,10 @@ export function buildPettyCashExpenseAuthorizationContext(authorizationContext, 
     pettyCashAmountBsS: amountBss,
     pettyCashAmountUsd: amountUsd,
     pettyCashCategory: category,
+    pettyCashExpenseId: isCancellation ? expenseId : null,
+    pettyCashBeneficiary: beneficiary,
+    pettyCashConcept: concept,
+    ...(isCancellation ? { pettyCashIsCancellation: true } : {}),
     terminal,
   };
 }

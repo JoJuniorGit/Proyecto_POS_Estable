@@ -20,6 +20,9 @@ public partial class SalesController : ControllerBase
 {
     private const string PriceOverrideForbiddenMessage = "Modificación de precios no autorizada. Se requiere rol de Administrador o Supervisor.";
     private const string AuthorizationTokenHeader = "X-Authorization-Token";
+    private const string ClaimTokenHeader = "X-Claim-Token";
+    private const string ClaimSessionHeader = "X-Claim-Session";
+    private const string ClaimTerminalHeader = "X-Claim-Terminal";
 
     // 8.150 (T5, design D5): extensiones exactas del contrato 403 del gate de precio manual.
     private static readonly System.Collections.Generic.IReadOnlyDictionary<string, object?> ManualPriceOverrideExtensions =
@@ -41,19 +44,22 @@ public partial class SalesController : ControllerBase
     private readonly ICheckoutCalculationService? _checkoutCalculator;
     // 8.149 (SRE-02): resolutor compartido extraído del método privado histórico.
     private readonly IdempotencyRequestResolver _idempotencyResolver;
+    private readonly IManagementClaimService? _claimService;
 
     public SalesController(
         ISalesService salesService, 
         Core.Interfaces.ICurrentUserService currentUserService,
         Core.Interfaces.IIdempotencyService? idempotencyService = null,
         IAuthorizationCoordinator? authorizationCoordinator = null,
-        ICheckoutCalculationService? checkoutCalculationService = null)
+        ICheckoutCalculationService? checkoutCalculationService = null,
+        IManagementClaimService? claimService = null)
     {
         _salesService = salesService;
         _currentUserService = currentUserService;
         _idempotencyService = idempotencyService;
         _authorizationCoordinator = authorizationCoordinator;
         _checkoutCalculator = checkoutCalculationService;
+        _claimService = claimService;
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -164,15 +170,42 @@ public partial class SalesController : ControllerBase
             return this.ApiForbidden("Acceso denegado: no tiene permisos para modificar esta venta.");
         }
 
+        string requestPath = $"/api/sales/{id}/items";
+        string bodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
+        var preResolved = await _idempotencyResolver.ResolveIfPresentAsync(this, requestPath, bodyJson);
+        if (preResolved.ShouldStop)
+        {
+            return preResolved.BlockingResult!;
+        }
+
         bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
         bool hasCustomPrice = request.CustomUnitPriceUsd.HasValue || request.CustomUnitPriceLocal.HasValue;
 
+        // Lote 10 (S6): la cantidad se valida ANTES de consumir el token del precio manual, de
+        // modo que una aprobacion para 0.5/0.001 jamas se cobre como 1 unidad.
+        try
+        {
+            await _salesService.ValidateAddItemQuantityAsync(request.ProductId, request.Quantity, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
+
         // 8.150 (T5, design D5): el precio manual de un usuario no elevado exige un token
-        // efimero single-use. El gate corre ANTES de la idempotencia para todos los rechazos:
-        // sin token, token invalido/reusado/expirado o contexto distinto no hay mutacion ni
-        // efecto de idempotencia. Un token ausente y sin precio custom se ignora.
+        // efimero single-use. El replay idempotente ya se resolvio arriba (HIT devuelve la
+        // respuesta guardada sin tocar el token). Lote 11 (S1): el consumo se delega al servicio
+        // para que ocurra dentro de la misma transaccion que la mutacion financiera.
+        System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
         if (hasCustomPrice && !isAuthorized)
         {
+            // Lote 10 residual: el token manual liga ambos precios; sin el local explícito el
+            // monto aprobado se derivaría con la tasa vigente al ejecutar.
+            if (request.CustomUnitPriceUsd is null or <= 0m || request.CustomUnitPriceLocal is null or <= 0m)
+            {
+                return this.ApiBadRequest("El precio manual requiere monto en USD y en moneda local.");
+            }
+
             string? authorizationToken = Request.Headers.TryGetValue(AuthorizationTokenHeader, out var headerValues)
                 ? headerValues.ToString()
                 : null;
@@ -190,34 +223,17 @@ public partial class SalesController : ControllerBase
                 CustomUnitPriceLocal = request.CustomUnitPriceLocal
             };
 
-            var consume = await _authorizationCoordinator.ConsumeAsync(authorizationToken, id, GetActorUserId(), operation, cancellationToken);
-
-            if (consume.Status == AuthorizationConsumeStatus.Consumed)
+            consumeAuthorization = async ct =>
             {
-                isAuthorized = true;
-            }
-            else if (consume.Status == AuthorizationConsumeStatus.AlreadyConsumed)
-            {
-                // D5: con el token ya consumido, un reintento con la misma clave debe replicar
-                // la respuesta almacenada (HIT) en vez de fallar; un MISS devuelve el 403 sin
-                // ejecutar. La idempotencia se resuelve una sola vez por peticion.
-                string replayPath = $"/api/sales/{id}/items";
-                string replayBodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
-                var replay = await _idempotencyResolver.ResolveAsync(this, replayPath, replayBodyJson);
-                if (replay.ShouldStop) return replay.BlockingResult!;
-
-                return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
-            }
-            else
-            {
-                return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
-            }
+                var consume = await _authorizationCoordinator.ConsumeAsync(authorizationToken, id, GetActorUserId(), operation, ct);
+                return consume.ToSalesModuleResult();
+            };
         }
 
         // 8.149 (SRE-02): clave obligatoria + replay/422 antes de tocar la venta.
-        string requestPath = $"/api/sales/{id}/items";
-        string bodyJson = GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
-        var resolved = await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
+        var resolved = !string.IsNullOrWhiteSpace(preResolved.Key)
+            ? preResolved
+            : await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
         if (resolved.ShouldStop) return resolved.BlockingResult!;
 
         try
@@ -234,7 +250,8 @@ public partial class SalesController : ControllerBase
                 cancellationToken,
                 resolved.Key,
                 resolved.PayloadHash,
-                requestPath);
+                requestPath,
+                consumeAuthorization);
 
             if (Response?.Headers != null)
             {
@@ -242,6 +259,12 @@ public partial class SalesController : ControllerBase
             }
 
             return Ok(sale);
+        }
+        catch (Sales.Module.DTOs.AuthorizationConsumeFailedException)
+        {
+            // El token no se pudo reclamar (ajeno, vencido, de otro contexto o ya consumido sin
+            // replay HIT): el servicio ya revirtio la transaccion y la aprobacion sigue intacta.
+            return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {

@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Extensions;
@@ -26,13 +27,8 @@ public partial class InventoryService : IProductManagementService, IReservationS
         // 8.179-T1 (S3): validar las categorías ANTES de crear para no dejar un producto a medias.
         var categoryIds = await ValidateCategoryIdsAsync(request.CategoryIds, cancellationToken);
 
-        decimal retailUsd = request.PriceRetailUSD > 0 ? request.PriceRetailUSD : request.PriceUSD;
-        decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
-        decimal canonicalPriceBsS = todayRate > 0
-            ? Core.Helpers.PricingCalculator.ToBsSCeiling(retailUsd, todayRate)
-            : Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
-
-        var product = request.ToEntity(canonicalPriceBsS);
+        decimal initialPriceBsS = Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
+        var product = request.ToEntity(initialPriceBsS);
         var created = await CreateProductAsync(product, cancellationToken);
 
         if (categoryIds.Count > 0)
@@ -56,12 +52,11 @@ public partial class InventoryService : IProductManagementService, IReservationS
             ? await ValidateCategoryIdsAsync(request.CategoryIds, cancellationToken)
             : null;
 
-        decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
-        decimal canonicalPriceBsS = (request.PriceRetailUSD > 0 && todayRate > 0)
-            ? Core.Helpers.PricingCalculator.ToBsSCeiling(request.PriceRetailUSD, todayRate)
-            : (request.PriceBsS > 0 ? Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS) : existing.PriceBsS);
+        decimal initialPriceBsS = request.PriceBsS > 0
+            ? Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS)
+            : existing.PriceBsS;
 
-        existing.UpdateFromDto(request, canonicalPriceBsS);
+        existing.UpdateFromDto(request, initialPriceBsS);
         await UpdateProductAsync(existing, cancellationToken);
 
         if (categoryIds != null)
@@ -178,6 +173,7 @@ public partial class InventoryService : IProductManagementService, IReservationS
             ApplyStandaloneProductRules(product);
         }
 
+        product.SKU = SkuNormalizer.Normalize(product.SKU);
         ValidateProductSku(product.SKU, product.IsGroupHeader);
 
         if (await _context.Products.AnyAsync(p => p.SKU == product.SKU && !p.IsDeleted, cancellationToken))
@@ -186,6 +182,15 @@ public partial class InventoryService : IProductManagementService, IReservationS
         }
 
         ValidateAndCalculateProductPrices(product);
+
+        if (product.PriceRetailUSD > 0m)
+        {
+            decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
+            if (todayRate > 0m)
+            {
+                product.PriceBsS = Core.Helpers.PricingCalculator.ToBsSCeiling(product.PriceRetailUSD, todayRate);
+            }
+        }
 
         _context.Products.Add(product);
         AddInitialStockMovement(product);
@@ -293,6 +298,7 @@ public partial class InventoryService : IProductManagementService, IReservationS
         product.UnitOfMeasure = parent.UnitOfMeasure;
         product.MinWholesaleQuantity = parent.MinWholesaleQuantity;
         product.PriceUSD = parent.PriceRetailUSD;
+        product.PriceBsS = parent.PriceBsS;
         product.Cost = parent.CostPriceUSD;
         product.ProfitPercentage = parent.ProfitMarginRetail;
     }

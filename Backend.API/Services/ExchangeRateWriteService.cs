@@ -7,76 +7,209 @@ using Core.Logging;
 using Inventory.Module.Data;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Sales.Module.Interfaces;
 
 namespace Backend.API.Services;
 
 public class ExchangeRateWriteService : IExchangeRateWriteService
 {
+    /// <summary>Lote 12 (S5): guardia relativa contra saltos automáticos de tasa.</summary>
+    public const decimal MaxAutomaticRelativeJump = 0.25m;
+
     private readonly InventoryDbContext _context;
     private readonly Core.Interfaces.IInventoryService _inventoryService;
     private readonly ISalesService? _salesService;
     private readonly IHubContext<ExchangeRateHub>? _hubContext;
+    private readonly ILogger<ExchangeRateWriteService>? _logger;
 
     public ExchangeRateWriteService(
         InventoryDbContext context,
         Core.Interfaces.IInventoryService inventoryService,
         ISalesService? salesService = null,
-        IHubContext<ExchangeRateHub>? hubContext = null)
+        IHubContext<ExchangeRateHub>? hubContext = null,
+        ILogger<ExchangeRateWriteService>? logger = null)
     {
         _context = context;
         _inventoryService = inventoryService;
         _salesService = salesService;
         _hubContext = hubContext;
+        _logger = logger;
     }
 
     public async Task<bool> UpsertTodayRateAsync(decimal roundedRate, CancellationToken cancellationToken = default)
     {
+        var result = await UpsertRateAsync(
+            roundedRate,
+            Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            isManualOverride: true,
+            allowSpike: true,
+            cancellationToken);
+
+        return result.Changed;
+    }
+
+    public async Task<ExchangeRateWriteResult> UpsertRateAsync(
+        decimal roundedRate,
+        DateOnly effectiveDate,
+        bool isManualOverride,
+        bool allowSpike = false,
+        CancellationToken cancellationToken = default)
+    {
         roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(roundedRate);
+
+        if (roundedRate <= 0m || roundedRate >= 1_000_000m)
+        {
+            _logger?.LogWarning(
+                "[BCV Rate] Tasa {Rate} rechazada por fuera del rango válido (0, 1000000). Fecha efectiva {Date}.",
+                roundedRate,
+                effectiveDate);
+            return new ExchangeRateWriteResult(ExchangeRateWriteOutcome.InvalidRate, effectiveDate, roundedRate);
+        }
 
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
         var existing = await _context.ExchangeRateHistory
-            .FirstOrDefaultAsync(r => r.Date == today, cancellationToken);
+            .FirstOrDefaultAsync(r => r.Date == effectiveDate, cancellationToken);
 
+        bool existingIsManual = existing != null && existing.IsManualOverride;
+
+        if (existingIsManual && !isManualOverride)
+        {
+            _logger?.LogInformation(
+                "[BCV Rate] La fecha {Date} está protegida por una tasa manual del Admin ({Rate}). La sincronización automática se omite.",
+                effectiveDate,
+                existing!.Rate);
+            return new ExchangeRateWriteResult(
+                ExchangeRateWriteOutcome.ManualOverrideProtected,
+                effectiveDate,
+                existing!.Rate);
+        }
+
+        decimal? previousRate = null;
+        if (!isManualOverride && !allowSpike)
+        {
+            previousRate = existing?.Rate;
+
+            if (!previousRate.HasValue)
+            {
+                previousRate = await _context.ExchangeRateHistory
+                    .AsNoTracking()
+                    .Where(r => r.Date < effectiveDate)
+                    .OrderByDescending(r => r.Date)
+                    .Select(r => (decimal?)r.Rate)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            if (previousRate is > 0m)
+            {
+                decimal relativeJump = Math.Abs(roundedRate - previousRate.Value) / previousRate.Value;
+                if (relativeJump > MaxAutomaticRelativeJump)
+                {
+                    _logger?.LogError(
+                        "[BCV Rate ALERT] Salto automático rechazado: {NewRate} vs última tasa {PreviousRate} ({Jump:P2} > {Limit:P0}) para la fecha {Date}. Se requiere confirmación explícita de un Admin.",
+                        roundedRate,
+                        previousRate.Value,
+                        relativeJump,
+                        MaxAutomaticRelativeJump,
+                        effectiveDate);
+                    return new ExchangeRateWriteResult(
+                        ExchangeRateWriteOutcome.SpikeRejected,
+                        effectiveDate,
+                        previousRate.Value,
+                        previousRate);
+                }
+            }
+        }
+
+        bool wasManual = existingIsManual;
         bool changed;
         if (existing != null)
         {
-            changed = existing.Rate != roundedRate;
+            changed = existing.Rate != roundedRate || (isManualOverride && !existingIsManual);
             existing.Rate = roundedRate;
             existing.UpdatedAt = DateTime.UtcNow;
+            existing.IsManualOverride = isManualOverride || existingIsManual;
         }
         else
         {
-            _context.ExchangeRateHistory.Add(new ExchangeRateHistory
+            var entry = new ExchangeRateHistory
             {
-                Date = today,
+                Date = effectiveDate,
                 Rate = roundedRate,
+                IsManualOverride = isManualOverride,
                 UpdatedAt = DateTime.UtcNow
-            });
+            };
+            _context.ExchangeRateHistory.Add(entry);
             changed = true;
         }
 
         if (!changed)
         {
-            return false;
+            return new ExchangeRateWriteResult(
+                ExchangeRateWriteOutcome.Unchanged,
+                effectiveDate,
+                roundedRate,
+                previousRate);
         }
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        _inventoryService.InvalidateTodayExchangeRateCache();
-
-        if (_salesService != null)
+        if (await ContributesToActiveRateAsync(effectiveDate, today, cancellationToken))
         {
-            await _salesService.RecalculateOnHoldSalesAsync(roundedRate, cancellationToken);
+            _inventoryService.InvalidateTodayExchangeRateCache();
+
+            if (_salesService != null)
+            {
+                await _salesService.RecalculateOnHoldSalesAsync(roundedRate, cancellationToken);
+            }
+
+            if (_hubContext != null)
+            {
+                await _hubContext.Clients.All.SendAsync("ReceiveRateUpdate", roundedRate, cancellationToken);
+
+                // Lote 11 (S3): la actualización de pedidos en espera es un broadcast de ventas y no
+                // debe llegar al rol Driver; la tasa sí es información general del hub. El guard
+                // mantiene compatibles los mocks históricos que solo configuran Clients.All.
+                var nonDriverGroup = _hubContext.Clients.Group(ExchangeRateHub.NonDriverGroup);
+                if (nonDriverGroup != null)
+                {
+                    await nonDriverGroup.SendAsync("OnHoldSalesUpdated", cancellationToken);
+                }
+            }
         }
 
-        if (_hubContext != null)
+        _logger?.LogInformation(
+            "[BCV Rate] Tasa {Rate} persistida para {Date} (manual={Manual}, antes manual={WasManual}).",
+            roundedRate,
+            effectiveDate,
+            isManualOverride,
+            wasManual);
+
+        return new ExchangeRateWriteResult(
+            ExchangeRateWriteOutcome.Updated,
+            effectiveDate,
+            roundedRate,
+            previousRate);
+    }
+
+    private async Task<bool> ContributesToActiveRateAsync(
+        DateOnly effectiveDate,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        if (effectiveDate > today)
         {
-            await _hubContext.Clients.All.SendAsync("ReceiveRateUpdate", roundedRate, cancellationToken);
-            await _hubContext.Clients.All.SendAsync("OnHoldSalesUpdated", cancellationToken);
+            return false;
         }
 
-        return true;
+        if (effectiveDate == today)
+        {
+            return true;
+        }
+
+        return !await _context.ExchangeRateHistory
+            .AsNoTracking()
+            .AnyAsync(r => r.Date > effectiveDate && r.Date <= today, cancellationToken);
     }
 }
 
@@ -88,18 +221,14 @@ public static class ExchangeRateResolver
         CancellationToken cancellationToken)
     {
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+
+        // Lote 12 (S5): la tasa activa es siempre la última con fecha efectiva <= hoy.
+        // Las filas futuras (Fecha Valor de fin de semana/publicación vespertina) no participan.
         var record = await inventoryContext.ExchangeRateHistory
             .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Date == today, cancellationToken);
-
-        if (record == null)
-        {
-            record = await inventoryContext.ExchangeRateHistory
-                .AsNoTracking()
-                .Where(r => r.Date <= today)
-                .OrderByDescending(r => r.Date)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
+            .Where(r => r.Date <= today)
+            .OrderByDescending(r => r.Date)
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (record != null && record.Rate > 0)
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate);

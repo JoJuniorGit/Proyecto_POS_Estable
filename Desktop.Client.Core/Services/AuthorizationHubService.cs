@@ -162,7 +162,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         // el 403 del backend) para que el token quede ligado al mismo hash.
         if (context is PettyCashExpenseAuthorizationRequestContext pettyCash)
         {
-            return new Dictionary<string, object?>
+            var dict = new Dictionary<string, object?>
             {
                 ["actionType"] = (int)AuthorizationActionType.PettyCashExpense,
                 ["pettyCashSessionId"] = pettyCash.SessionId,
@@ -170,7 +170,45 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                 ["pettyCashAmountBsS"] = pettyCash.AmountBsS,
                 ["pettyCashAmountUsd"] = pettyCash.AmountUsd,
                 ["pettyCashCategory"] = (int)pettyCash.Category,
+                ["pettyCashExpenseId"] = pettyCash.ExpenseId,
+                ["pettyCashBeneficiary"] = pettyCash.Beneficiary,
+                ["pettyCashConcept"] = pettyCash.Concept,
                 ["terminal"] = pettyCash.Terminal
+            };
+            if (pettyCash.IsCancellation)
+            {
+                dict["pettyCashIsCancellation"] = true;
+            }
+            return dict;
+        }
+
+        if (context is CustomerAdvanceRefundAuthorizationRequestContext refund)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["actionType"] = (int)AuthorizationActionType.CustomerAdvanceRefund,
+                ["customerId"] = refund.CustomerId,
+                ["customerName"] = refund.CustomerName,
+                ["customerCreditCurrency"] = refund.Currency,
+                ["customerCreditAmount"] = refund.Amount,
+                ["terminal"] = refund.Terminal
+            };
+        }
+
+        if (context is SalesReturnAuthorizationRequestContext salesReturn)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["actionType"] = (int)AuthorizationActionType.SalesReturn,
+                ["saleId"] = salesReturn.SaleId,
+                ["returnResolutionType"] = salesReturn.ResolutionType,
+                ["returnTotalBsS"] = salesReturn.TotalReturnedBsS,
+                ["customerId"] = salesReturn.CustomerId,
+                ["customerName"] = salesReturn.CustomerName,
+                ["returnLines"] = salesReturn.ReturnLines,
+                ["exchangePriceListType"] = salesReturn.ExchangePriceListType,
+                ["exchangeCustomPrices"] = salesReturn.ExchangeCustomPrices,
+                ["terminal"] = salesReturn.Terminal
             };
         }
 

@@ -84,6 +84,9 @@ public class CashDrawerController : ControllerBase
             mapped = mapped with
             {
                 ClosingBalanceLocal = null,
+                ClosingBalanceUsd = null,
+                CurrencySummaries = null,
+                PhysicalMethodBalances = null,
                 Transactions = Array.Empty<CashTransactionResponseDto>()
             };
         }
@@ -240,11 +243,19 @@ public class CashDrawerController : ControllerBase
     /// <c>/physical-balances</c> permanece disponible.
     /// </summary>
     [HttpGet("physical-method-balances")]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<IReadOnlyList<PhysicalMethodBalanceDto>>> GetPhysicalMethodBalancesAsync(
         [FromQuery] int sessionId,
         CancellationToken cancellationToken)
     {
+        bool isElevated = User?.IsInRole("Admin") == true
+            || User?.IsInRole("Manager") == true
+            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+        if (!isElevated)
+        {
+            return Forbid();
+        }
+
         if (sessionId <= 0)
         {
             return this.ApiBadRequest("La sesión de caja es requerida para consultar los saldos físicos por método.");

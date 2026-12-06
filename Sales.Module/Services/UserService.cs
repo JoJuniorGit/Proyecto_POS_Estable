@@ -136,6 +136,25 @@ public class UserService : IUserService
 
     public async Task<(UserDto User, bool CredentialsOrRoleChanged)> UpdateUserAsync(int id, UpdateUserDto dto, int? currentUserId, CancellationToken cancellationToken = default)
     {
+        // Lote 10 residual: un intento de login fallido concurrente cambia xmin. Se reintenta una
+        // sola vez con el usuario recargado; si el conflicto persiste, se propaga.
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                return await UpdateUserAsyncCoreAsync(id, dto, currentUserId, cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt == 0)
+            {
+                _db.ChangeTracker.Clear();
+            }
+        }
+
+        throw new DbUpdateConcurrencyException("El usuario fue modificado por otra operación. Reintente.");
+    }
+
+    private async Task<(UserDto User, bool CredentialsOrRoleChanged)> UpdateUserAsyncCoreAsync(int id, UpdateUserDto dto, int? currentUserId, CancellationToken cancellationToken)
+    {
         var user = await _db.Users.FindAsync(new object[] { id }, cancellationToken);
         if (user == null) throw new KeyNotFoundException("Usuario no encontrado.");
 
@@ -241,9 +260,23 @@ public class UserService : IUserService
             throw new InvalidOperationException("No puede desactivar su propia cuenta de usuario en sesión.");
         }
 
-        user.IsActive = false;
-        user.SecurityStamp = Guid.NewGuid().ToString("N");
-        await _db.SaveChangesAsync(cancellationToken);
+        string newStamp = Guid.NewGuid().ToString("N");
+        if (_db.Database.IsRelational())
+        {
+            await _db.Users
+                .Where(candidate => candidate.Id == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(candidate => candidate.IsActive, false)
+                    .SetProperty(candidate => candidate.SecurityStamp, newStamp),
+                    cancellationToken);
+            _db.ChangeTracker.Clear();
+        }
+        else
+        {
+            user.IsActive = false;
+            user.SecurityStamp = newStamp;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
     }
 
     public async Task ReactivateUserAsync(int id, CancellationToken cancellationToken = default)
@@ -251,9 +284,23 @@ public class UserService : IUserService
         var user = await _db.Users.FindAsync(new object[] { id }, cancellationToken);
         if (user == null) throw new KeyNotFoundException("Usuario no encontrado.");
 
-        user.IsActive = true;
-        user.SecurityStamp = Guid.NewGuid().ToString("N");
-        await _db.SaveChangesAsync(cancellationToken);
+        string newStamp = Guid.NewGuid().ToString("N");
+        if (_db.Database.IsRelational())
+        {
+            await _db.Users
+                .Where(candidate => candidate.Id == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(candidate => candidate.IsActive, true)
+                    .SetProperty(candidate => candidate.SecurityStamp, newStamp),
+                    cancellationToken);
+            _db.ChangeTracker.Clear();
+        }
+        else
+        {
+            user.IsActive = true;
+            user.SecurityStamp = newStamp;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
     }
 
     public async Task HardDeleteUserAsync(int id, int? currentUserId, CancellationToken cancellationToken = default)
@@ -289,9 +336,24 @@ public class UserService : IUserService
             throw new InvalidOperationException("No se puede desbloquear una cuenta de usuario inactiva o deshabilitada.");
         }
 
-        user.AccessFailedCount = 0;
-        user.LockoutEndUtc = null;
-        await _db.SaveChangesAsync(cancellationToken);
+        // Lote 10 residual: un intento de login fallido concurrente cambia xmin; un UPDATE
+        // atómico evita un DbUpdateConcurrencyException espurio al desbloquear.
+        if (_db.Database.IsRelational())
+        {
+            await _db.Users
+                .Where(candidate => candidate.Id == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(candidate => candidate.AccessFailedCount, 0)
+                    .SetProperty(candidate => candidate.LockoutEndUtc, (DateTime?)null),
+                    cancellationToken);
+            _db.ChangeTracker.Clear();
+        }
+        else
+        {
+            user.AccessFailedCount = 0;
+            user.LockoutEndUtc = null;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
 
         return user.Username;
     }
@@ -308,16 +370,35 @@ public class UserService : IUserService
 
         var temporaryPassword = _passwordPolicyService.GenerateSecureTemporaryPassword(12);
         var temporaryPasswordHash = PasswordHasher.HashPassword(temporaryPassword);
+        string newSecurityStamp = Guid.NewGuid().ToString("N");
 
         await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
-            user.PasswordHash = temporaryPasswordHash;
-            user.MustChangePassword = true;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.AccessFailedCount = 0;
-            user.LockoutEndUtc = null;
-            await _db.SaveChangesAsync(cancellationToken);
+            if (_db.Database.IsRelational())
+            {
+                // Lote 10 residual: reset autoritativo con UPDATE atómico; no compite con el
+                // contador de intentos que un login fallido concurrente pueda estar tocando.
+                await _db.Users
+                    .Where(candidate => candidate.Id == id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(candidate => candidate.PasswordHash, temporaryPasswordHash)
+                        .SetProperty(candidate => candidate.MustChangePassword, true)
+                        .SetProperty(candidate => candidate.SecurityStamp, newSecurityStamp)
+                        .SetProperty(candidate => candidate.AccessFailedCount, 0)
+                        .SetProperty(candidate => candidate.LockoutEndUtc, (DateTime?)null),
+                        cancellationToken);
+                _db.ChangeTracker.Clear();
+            }
+            else
+            {
+                user.PasswordHash = temporaryPasswordHash;
+                user.MustChangePassword = true;
+                user.SecurityStamp = newSecurityStamp;
+                user.AccessFailedCount = 0;
+                user.LockoutEndUtc = null;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
             if (tx != null)
             {
                 await tx.CommitAsync(cancellationToken);

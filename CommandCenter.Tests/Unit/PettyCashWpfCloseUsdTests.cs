@@ -44,7 +44,7 @@ public class PettyCashWpfCloseUsdTests
         settings.Setup(s => s.GetSettingAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
 
         var inventory = new Mock<IInventoryService>();
-        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(60m);
 
         var controller = new CashDrawerController(
             drawer.Object,

@@ -168,6 +168,7 @@ public class InventoryServiceUnitTests
             Name = "Grupo sin Stock Compartido",
             IsGroupHeader = true,
             IsStockShared = false,
+            PriceRetailUSD = 5m,
             StockQuantity = 500m
         });
 

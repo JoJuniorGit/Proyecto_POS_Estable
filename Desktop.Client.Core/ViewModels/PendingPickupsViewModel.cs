@@ -1,6 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
+using Core.Helpers;
+using Core.Logging;
+using Desktop.Client.Messages;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 using System;
@@ -20,6 +24,9 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
     private readonly Action<DeliveryReceiptClientDto, byte[]>? _openDeliveryNote;
+    private readonly UserSession? _userSession;
+    private readonly ISalesReturnClientService? _salesReturnService;
+    private readonly ClaimLeaseController _claimLease;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -43,13 +50,26 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private bool _isDetailOpen;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReturnDetailPickup))]
     private PendingPickupClientDto? _detailPickup;
 
     [ObservableProperty]
     private OrderDetailDrawerModel? _detailModel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReturnDetailPickup))]
+    private bool _isDetailReadOnlyByLock;
+
+    [ObservableProperty]
+    private string? _detailLockBannerText;
+
+    [ObservableProperty]
+    private bool _canForceReleaseDetail;
+
+    [ObservableProperty]
     private bool _isPhoneCopied;
+
+    public bool CanForceRelease => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
 
     public event Action<string>? RequestClipboardCopy;
 
@@ -82,12 +102,39 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     public PendingPickupsViewModel(
         ISalesService salesService,
         IDialogService dialogService,
-        Action<DeliveryReceiptClientDto, byte[]>? openDeliveryNote = null)
+        Action<DeliveryReceiptClientDto, byte[]>? openDeliveryNote = null,
+        UserSession? userSession = null,
+        ISalesReturnClientService? salesReturnService = null)
         : base(PaginationSupport.DefaultPageSize, "retiro", "retiros")
     {
         _salesService = salesService;
         _dialogService = dialogService;
         _openDeliveryNote = openDeliveryNote;
+        _userSession = userSession;
+        _salesReturnService = salesReturnService;
+        _claimLease = new ClaimLeaseController(
+            acquireAsync: (saleId, ct) => _salesService.ClaimPendingPickupAsync(saleId, "Management", false, ct),
+            heartbeatAsync: (saleId, token, ct) => _salesService.HeartbeatPendingPickupAsync(saleId, token, ct),
+            releaseAsync: (saleId, token, force, ct) => _salesService.ReleasePendingPickupAsync(saleId, token, force, ct));
+        _claimLease.LeaseLost += OnClaimLeaseLost;
+
+        WeakReferenceMessenger.Default.Register<PendingPickupsRefreshMessage>(this, async (r, _) =>
+        {
+            var vm = (PendingPickupsViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
+
+        WeakReferenceMessenger.Default.Register<SalesReturnCompletedMessage>(this, async (r, _) =>
+        {
+            var vm = (PendingPickupsViewModel)r;
+            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            {
+                await vm.EnsureLoadedAsync();
+            }
+        });
 
         SortOptions = new[]
         {
@@ -271,7 +318,10 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
 
     public bool CanGoNextDetail => ResolveDetailNeighbors().Next is not null;
 
-    private bool CanActOnDetail => DetailPickup is not null && !IsLoading;
+    private bool CanActOnDetail => DetailPickup is not null
+        && !IsLoading
+        && !IsDetailReadOnlyByLock
+        && !(DetailPickup?.IsLockedByOther ?? false);
 
     private bool CanCopyDetailPhone => DetailPickup?.HasCustomerPhone == true;
 
@@ -279,10 +329,13 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     {
         OnPropertyChanged(nameof(CanGoPreviousDetail));
         OnPropertyChanged(nameof(CanGoNextDetail));
+        OnPropertyChanged(nameof(CanForceRelease));
         PreviousDetailCommand.NotifyCanExecuteChanged();
         NextDetailCommand.NotifyCanExecuteChanged();
         DetailPartialDeliveryCommand.NotifyCanExecuteChanged();
         DetailDeliverAllCommand.NotifyCanExecuteChanged();
+        ForceReleaseDetailClaimCommand.NotifyCanExecuteChanged();
+        ForceReleasePickupClaimCommand.NotifyCanExecuteChanged();
         CopyDetailPhoneCommand.NotifyCanExecuteChanged();
     }
 
@@ -302,15 +355,25 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
 
         SelectedCustody = refreshed;
         DetailPickup = refreshed;
+        if (refreshed.IsLockedByOther)
+        {
+            SetDetailLockedByOther(refreshed.ActiveClaim?.LockTooltipText
+                ?? $"Este retiro está siendo gestionado por {refreshed.ActiveClaim?.ClaimedByUser ?? "otra caja"}.");
+        }
+        else if (_claimLease.ActiveResourceId == refreshed.SaleId || !refreshed.IsLockedByOther)
+        {
+            ClearDetailLockState();
+        }
     }
 
     [RelayCommand]
-    private void OpenDetail(PendingPickupClientDto? pickup)
+    private async Task OpenDetailAsync(PendingPickupClientDto? pickup)
     {
         if (pickup is null) return;
         SelectedCustody = pickup;
         DetailPickup = pickup;
         IsDetailOpen = true;
+        await AcquireDetailClaimAsync(pickup);
     }
 
     [RelayCommand]
@@ -318,27 +381,147 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     {
         IsDetailOpen = false;
         DetailPickup = null;
+        ClearDetailLockState();
+        ReleaseActiveClaimAsync().SafeFireAndForget("PendingPickupsViewModel.CloseDetail");
     }
 
+    public Task ReleaseActiveClaimAsync() => _claimLease.ReleaseAsync();
+
     [RelayCommand(CanExecute = nameof(CanGoPreviousDetail))]
-    private void PreviousDetail()
+    private async Task PreviousDetailAsync()
     {
         var (_, previous, _) = ResolveDetailNeighbors();
         if (previous is not null)
         {
             SelectedCustody = previous;
             DetailPickup = previous;
+            await AcquireDetailClaimAsync(previous);
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanGoNextDetail))]
-    private void NextDetail()
+    private async Task NextDetailAsync()
     {
         var (_, _, next) = ResolveDetailNeighbors();
         if (next is not null)
         {
             SelectedCustody = next;
             DetailPickup = next;
+            await AcquireDetailClaimAsync(next);
+        }
+    }
+
+    private async Task AcquireDetailClaimAsync(PendingPickupClientDto pickup)
+    {
+        ClearDetailLockState();
+        if (pickup.IsLockedByOther)
+        {
+            await _claimLease.ReleaseAsync();
+            SetDetailLockedByOther(pickup.LockTooltipText);
+            return;
+        }
+
+        try
+        {
+            var claim = await _claimLease.AcquireAsync(pickup.SaleId);
+            if (DetailPickup?.SaleId != pickup.SaleId)
+            {
+                return;
+            }
+
+            if (claim != null)
+            {
+                pickup.ActiveClaim = claim;
+            }
+
+            ClearDetailLockState();
+        }
+        catch (ClaimConflictException ex)
+        {
+            if (ex.ActiveClaim != null)
+            {
+                pickup.ActiveClaim = ex.ActiveClaim;
+            }
+
+            if (DetailPickup?.SaleId == pickup.SaleId)
+            {
+                SetDetailLockedByOther(ex.Message);
+            }
+
+            await EnsureLoadedAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ClientStateLogger.LogWarning($"[LOCK] Error reclamando retiro #{pickup.SaleId}: {ex.Message}", nameof(PendingPickupsViewModel));
+        }
+    }
+
+    private void SetDetailLockedByOther(string message)
+    {
+        IsDetailReadOnlyByLock = true;
+        DetailLockBannerText = message;
+        CanForceReleaseDetail = CanForceRelease;
+        NotifyDetailNavigation();
+    }
+
+    private void ClearDetailLockState()
+    {
+        IsDetailReadOnlyByLock = false;
+        DetailLockBannerText = null;
+        CanForceReleaseDetail = false;
+        NotifyDetailNavigation();
+    }
+
+    private void OnClaimLeaseLost(int saleId, ClaimConflictException ex)
+    {
+        if (DetailPickup?.SaleId == saleId)
+        {
+            SetDetailLockedByOther(ex.Message);
+        }
+
+        _dialogService.ShowError("Control perdido", ex.Message);
+        EnsureLoadedAsync().SafeFireAndForget("PendingPickupsViewModel.OnClaimLeaseLost");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanForceRelease))]
+    private async Task ForceReleaseDetailClaimAsync()
+    {
+        if (DetailPickup is null) return;
+        await ForceReleasePickupClaimAsync(DetailPickup);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanForceRelease))]
+    private async Task ForceReleasePickupClaimAsync(PendingPickupClientDto? pickup)
+    {
+        if (pickup == null || !CanForceRelease) return;
+
+        string invoiceLabel = pickup.InvoiceNumber.HasValue
+            ? $"Factura N° {pickup.InvoiceNumber:D5}"
+            : $"Pedido #{pickup.SaleId}";
+
+        if (!_dialogService.ShowConfirm(
+                "Forzar liberación",
+                $"¿Desea liberar el reclamo activo sobre {invoiceLabel}? El cajero actual perderá el control del retiro."))
+        {
+            return;
+        }
+
+        try
+        {
+            await _claimLease.ForceReleaseAsync(pickup.SaleId);
+            await EnsureLoadedAsync();
+            SuccessMessage = $"Bloqueo de {invoiceLabel} liberado.";
+
+            if (IsDetailOpen && DetailPickup?.SaleId == pickup.SaleId)
+            {
+                var updated = FilteredPickups.FirstOrDefault(p => p.SaleId == pickup.SaleId) ?? pickup;
+                await AcquireDetailClaimAsync(updated);
+            }
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("Error", $"No se pudo liberar el bloqueo: {ex.Message}");
+            await EnsureLoadedAsync();
         }
     }
 
@@ -608,11 +791,39 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     {
         if (pickup == null) return;
 
+        if (pickup.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Retiro en gestión", pickup.LockTooltipText);
+            return;
+        }
+
+        bool ownsBeforeDialog = _claimLease.ActiveResourceId == pickup.SaleId;
+        if (!ownsBeforeDialog)
+        {
+            try
+            {
+                await _claimLease.AcquireAsync(pickup.SaleId);
+            }
+            catch (ClaimConflictException ex)
+            {
+                _dialogService.ShowError("Retiro bloqueado", ex.Message);
+                await EnsureLoadedAsync();
+                return;
+            }
+        }
+
         var dialogResult = await _dialogService.ShowPartialDeliveryDialogAsync(pickup);
         var requestedItems = dialogResult?.Items?
             .Where(item => item is not null && item.Quantity > 0m)
             .ToList();
-        if (requestedItems is not { Count: > 0 }) return;
+        if (requestedItems is not { Count: > 0 })
+        {
+            if (!ownsBeforeDialog)
+            {
+                await _claimLease.ReleaseAsync();
+            }
+            return;
+        }
 
         string invoiceLabel = pickup.InvoiceNumber.HasValue
             ? $"Factura N° {pickup.InvoiceNumber:D5}"
@@ -621,16 +832,29 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         IsLoading = true;
         try
         {
-            var receipt = await _salesService.DeliverPartialAsync(
-                pickup.SaleId,
-                requestedItems,
-                dialogResult!.Notes,
-                Guid.NewGuid().ToString("N"));
+            var claimToken = _claimLease.ActiveClaimToken;
+            var idempotencyKey = Guid.NewGuid().ToString("N");
+            var receipt = claimToken.HasValue
+                ? await _salesService.DeliverPartialAsync(
+                    pickup.SaleId,
+                    requestedItems,
+                    dialogResult!.Notes,
+                    idempotencyKey,
+                    claimToken)
+                : await _salesService.DeliverPartialAsync(
+                    pickup.SaleId,
+                    requestedItems,
+                    dialogResult!.Notes,
+                    idempotencyKey);
 
-            // Full and partial deliveries both change the filtered totals and chip counts; reload the
-            // current server page so the tray, headers and KPIs stay authoritative.
+            _claimLease.ClearAfterServerCompletion(pickup.SaleId);
             IsLoading = false;
             await EnsureLoadedAsync();
+
+            if (IsDetailOpen && DetailPickup?.SaleId == pickup.SaleId)
+            {
+                await AcquireDetailClaimAsync(DetailPickup);
+            }
 
             SuccessMessage = $"Retiro registrado para {invoiceLabel} de {pickup.CustomerName}.";
 
@@ -641,14 +865,25 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
                 await PrintDeliveryNoteAsync(receipt);
             }
         }
+        catch (ClaimConflictException ex)
+        {
+            _claimLease.ClearAfterServerCompletion(pickup.SaleId);
+            _dialogService.ShowError("Conflicto de gestión", ex.Message);
+            IsLoading = false;
+            await EnsureLoadedAsync();
+        }
         catch (Exception ex)
         {
             _dialogService.ShowError("Error", ex.Message);
             IsLoading = false;
+            if (!ownsBeforeDialog)
+            {
+                await _claimLease.ReleaseAsync();
+            }
             await EnsureLoadedAsync();
 
             var refreshedPickup = Pickups.FirstOrDefault(x => x != null && x.SaleId == pickup.SaleId);
-            if (refreshedPickup != null)
+            if (refreshedPickup != null && !refreshedPickup.IsLockedByOther)
             {
                 refreshedPickup.PendingDraft = new PartialDeliveryDialogResult
                 {
@@ -663,6 +898,48 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             IsLoading = false;
         }
     }
+
+    [RelayCommand]
+    private async Task ReturnDetailPickupAsync()
+    {
+        if (DetailPickup == null || _salesReturnService == null) return;
+        if (_userSession?.IsDriver == true)
+        {
+            _dialogService.ShowWarning("Acceso denegado", "Los conductores no tienen permiso para procesar devoluciones.");
+            return;
+        }
+        if (DetailPickup.IsLockedByOther)
+        {
+            _dialogService.ShowWarning("Retiro en gestión", DetailPickup.LockTooltipText);
+            return;
+        }
+
+        int saleId = DetailPickup.SaleId;
+        var claimContext = new SalesReturnClaimClientContext(
+            ClaimToken: _claimLease.ActiveClaimToken,
+            SessionId: null,
+            RequireActiveClaim: _claimLease.ActiveClaimToken.HasValue);
+
+        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+            saleId,
+            _salesReturnService,
+            _dialogService,
+            _userSession,
+            claimContext,
+            onCompletedAsync: async () =>
+            {
+                _claimLease.ClearAfterServerCompletion(saleId);
+                IsDetailOpen = false;
+                DetailPickup = null;
+                await EnsureLoadedAsync();
+            });
+    }
+
+    public bool CanReturnDetailPickup =>
+        DetailPickup != null
+        && !IsDetailReadOnlyByLock
+        && _salesReturnService != null
+        && _userSession?.IsDriver != true;
 
     private async Task PrintDeliveryNoteAsync(DeliveryReceiptClientDto receipt)
     {
@@ -725,6 +1002,9 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             }
 
             CancelCopyFeedback();
+            _claimLease.LeaseLost -= OnClaimLeaseLost;
+            _claimLease.Dispose();
+            WeakReferenceMessenger.Default.UnregisterAll(this);
             Pickups.Clear();
             FilteredPickups.Clear();
         }

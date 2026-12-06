@@ -49,6 +49,7 @@ public class CashAdvanceTests
     private ServerCashService.CashAdvanceCoordinator CreateCoordinatorWithSalesService(SalesDbContext context, ISystemSettingsService? settingsService = null)
     {
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 
@@ -68,6 +69,7 @@ public class CashAdvanceTests
     private ServerCashService.CashAdvanceCoordinator CreateCoordinatorWithSettings(SalesDbContext context, ISystemSettingsService settingsService)
     {
         var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.0m);
         inventoryMock.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 
@@ -551,6 +553,13 @@ public class CashAdvanceTests
     {
         using var salesContext = GetInMemoryDbContext();
         using var inventoryContext = GetInMemoryInventoryDbContext();
+        inventoryContext.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await inventoryContext.SaveChangesAsync();
 
         var cashier = new MockCurrentUserService { UserRole = UserRole.Cashier };
         var inventoryService = new InventoryService(inventoryContext, cashier);

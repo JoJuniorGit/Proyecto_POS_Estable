@@ -53,6 +53,7 @@ public class CashAdvanceDispensedMethodTests
         ISystemSettingsService settings)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         inventory.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
         var drawer = new CashDrawerService(context, profile);

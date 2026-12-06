@@ -13,7 +13,9 @@ using Backend.API.Controllers;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +26,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Moq;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -556,6 +559,98 @@ public class AuthorizationsControllerTests
         Assert.Equal(AuthorizationMessages.RequestNotFound, problem.Detail);
     }
 
+    // ---------------------------------------------------------------- Lote 11: pendientes
+
+    [Fact]
+    public async Task Lote11_Pending_AdminAndManagerSeeOnlyLiveRequests_CashierIsForbidden()
+    {
+        await using var app = await ControllerTestApplication.CreateAsync();
+        var now = DateTime.UtcNow;
+        var livePending = new AuthorizationRequest
+        {
+            ActionType = AuthorizationActionType.ManualPriceOverride,
+            SaleId = 901,
+            RequestedByUserId = 70,
+            RequestedByName = "Cajero 70",
+            Status = AuthorizationStatus.Pending,
+            ContextJson = "{}",
+            ContextHash = new string('a', 64),
+            CreatedAt = now,
+            ExpiresAt = now.AddSeconds(60)
+        };
+        var liveApproved = new AuthorizationRequest
+        {
+            ActionType = AuthorizationActionType.ManualPriceOverride,
+            SaleId = 902,
+            RequestedByUserId = 70,
+            RequestedByName = "Cajero 70",
+            Status = AuthorizationStatus.Approved,
+            ResolvedAt = now.AddSeconds(-5),
+            ResolvedByUserId = 2,
+            ResolvedByName = "Admin Dos",
+            ResolutionMode = AuthorizationResolutionMode.Remote,
+            ContextJson = "{}",
+            ContextHash = new string('b', 64),
+            CreatedAt = now.AddSeconds(-10),
+            ExpiresAt = now.AddSeconds(50)
+        };
+        var consumedApproved = new AuthorizationRequest
+        {
+            ActionType = AuthorizationActionType.ManualPriceOverride,
+            SaleId = 903,
+            RequestedByUserId = 70,
+            RequestedByName = "Cajero 70",
+            Status = AuthorizationStatus.Approved,
+            ResolvedAt = now.AddSeconds(-5),
+            ConsumedAt = now.AddSeconds(-4),
+            ResolvedByUserId = 2,
+            ResolvedByName = "Admin Dos",
+            ResolutionMode = AuthorizationResolutionMode.Remote,
+            ContextJson = "{}",
+            ContextHash = new string('c', 64),
+            CreatedAt = now.AddSeconds(-10),
+            ExpiresAt = now.AddSeconds(50)
+        };
+        var expiredPending = new AuthorizationRequest
+        {
+            ActionType = AuthorizationActionType.ManualPriceOverride,
+            SaleId = 904,
+            RequestedByUserId = 70,
+            RequestedByName = "Cajero 70",
+            Status = AuthorizationStatus.Pending,
+            ContextJson = "{}",
+            ContextHash = new string('d', 64),
+            CreatedAt = now.AddSeconds(-10),
+            ExpiresAt = now.AddSeconds(-1)
+        };
+        app.Db.AuthorizationRequests.AddRange(livePending, liveApproved, consumedApproved, expiredPending);
+        await app.Db.SaveChangesAsync();
+
+        using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
+        using var manager = app.CreateClient(3, UserRole.Manager, "Manager Tres");
+        using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
+
+        using var adminResponse = await admin.GetAsync("/api/authorizations/pending");
+        Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+        var adminBody = await adminResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var adminIds = adminBody.EnumerateArray().Select(row => row.GetProperty("id").GetInt32()).ToList();
+
+        using var managerResponse = await manager.GetAsync("/api/authorizations/pending");
+        Assert.Equal(HttpStatusCode.OK, managerResponse.StatusCode);
+        var managerBody = await managerResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var managerIds = managerBody.EnumerateArray().Select(row => row.GetProperty("id").GetInt32()).ToList();
+
+        Assert.Equal(2, adminIds.Count);
+        Assert.Contains(livePending.Id, adminIds);
+        Assert.Contains(liveApproved.Id, adminIds);
+        Assert.DoesNotContain(consumedApproved.Id, adminIds);
+        Assert.DoesNotContain(expiredPending.Id, adminIds);
+        Assert.Equal(adminIds.OrderBy(id => id), managerIds.OrderBy(id => id));
+
+        using var cashierResponse = await cashier.GetAsync("/api/authorizations/pending");
+        Assert.Equal(HttpStatusCode.Forbidden, cashierResponse.StatusCode);
+    }
+
     // ---------------------------------------------------------------- infraestructura
 
     private sealed class ControllerTestApplication : IAsyncDisposable
@@ -582,6 +677,13 @@ public class AuthorizationsControllerTests
         public static async Task<ControllerTestApplication> CreateAsync()
         {
             var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S11): ResolveAsync re-valida el resolutor en BD.
+            db.Users.AddRange(
+                new User { Id = 2, Cedula = "V-00000002", Name = "Admin Dos", Username = "admin2", FullName = "Admin Dos", Role = UserRole.Admin, IsActive = true },
+                new User { Id = 3, Cedula = "V-00000003", Name = "Manager Tres", Username = "manager3", FullName = "Manager Tres", Role = UserRole.Manager, IsActive = true },
+                new User { Id = 70, Cedula = "V-00000070", Name = "Cajero 70", Username = "usuario70", FullName = "Cajero 70", Role = UserRole.Cashier, IsActive = true },
+                new User { Id = 71, Cedula = "V-00000071", Name = "Cajero 71", Username = "usuario71", FullName = "Cajero 71", Role = UserRole.Cashier, IsActive = true });
+            await db.SaveChangesAsync();
             var tokenService = new AuthorizationTokenService(
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -603,13 +705,23 @@ public class AuthorizationsControllerTests
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
             builder.Services.AddScoped<IAuthorizationNotifier, SignalRAuthorizationNotifier>();
+            var authorizationInventory = new Mock<IInventoryService>();
+            authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+                {
+                    Id = id,
+                    Name = id == 10 ? "Cafe molido" : $"Producto {id}",
+                    IsActive = true,
+                    IsFractional = true
+                });
             builder.Services.AddScoped<IAuthorizationCoordinator>(provider =>
                 new AuthorizationCoordinator(
                     provider.GetRequiredService<IAuthorizationService>(),
                     provider.GetRequiredService<IAuthorizationTokenService>(),
                     provider.GetRequiredService<IAuthorizationNotifier>(),
                     provider.GetRequiredService<SalesDbContext>(),
-                    TimeSpan.FromSeconds(60)));
+                    TimeSpan.FromSeconds(60),
+                    inventoryService: authorizationInventory.Object));
 
             var application = builder.Build();
             application.UseAuthentication();

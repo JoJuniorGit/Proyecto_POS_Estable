@@ -123,6 +123,22 @@ public sealed class ExchangeRateViewParityTests
     }
 
     [Fact]
+    public void History_DeclaresTheStandardPaginationFooter()
+    {
+        var source = ReadExchangeRateView();
+
+        Assert.Contains("AutomationProperties.AutomationId=\"ExchangeRate_HistoryPagination\"", source, StringComparison.Ordinal);
+        Assert.Contains("Style=\"{StaticResource EnterprisePaginationFooterStyle}\"", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryVisibleCount", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryTotalCount", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryTotalPages", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryPageNumbers", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryNextPageCommand", source, StringComparison.Ordinal);
+        Assert.Contains("HistoryTargetPageInput", source, StringComparison.Ordinal);
+        Assert.Contains("HistorySubmitGoToPageCommand", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SyncAction_IsDeclaredExactlyOnce()
     {
         var source = ReadExchangeRateView();

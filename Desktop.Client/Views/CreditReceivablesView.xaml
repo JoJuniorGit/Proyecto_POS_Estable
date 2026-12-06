@@ -296,6 +296,21 @@
                                 <Run Text=")"/>
                             </TextBlock>
                         </Button>
+                        <Button Command="{Binding SelectAdvancesCommand}"
+                                AutomationProperties.AutomationId="CreditReceivables_AdvancesTab"
+                                Margin="2,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource CxcSectionButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAdvancesSelected}" Value="True">
+                                            <Setter Property="Background" Value="#6D28D9"/>
+                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <TextBlock Text="Anticipos / Saldo" VerticalAlignment="Center"/>
+                        </Button>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -310,13 +325,9 @@
                         <TextBlock FontSize="12.5" FontWeight="Bold" Foreground="#064E3B"
                                    VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
                                    AutomationProperties.AutomationId="CreditReceivables_TodayRate">
-                            <Run Text="Tasa:"/>
-                            <Run Text=" "/>
                             <Run Text="{Binding TodayRateShortDisplay, Mode=OneWay}"/>
                             <Run Text=" "/>
                             <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
-                            <Run Text="/"/>
-                            <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/>
                         </TextBlock>
                     </StackPanel>
                 </Border>
@@ -575,6 +586,66 @@
                         </Grid>
                     </Grid>
                 </Grid>
+                <!-- Anticipos / Saldo a Favor: 4 celdas -->
+                <Grid Visibility="{Binding IsAdvancesSelected, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" Margin="14,0,10,0" Visibility="{Binding IsAdvancesDualMode, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#059669" CornerRadius="2" Margin="0,3"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="SALDO Bs.S" FontSize="11" FontWeight="Bold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AdvancesTotalLocalDisplay}" FontSize="15.5" FontWeight="Bold" Foreground="#065F46" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Grid.Column="1" Background="#E2E8F0" Visibility="{Binding IsAdvancesDualMode, Converter={StaticResource BoolToVis}}"/>
+                    <Grid Grid.Column="2" Margin="14,0,10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#6D28D9" CornerRadius="2" Margin="0,3"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="SALDO USD" FontSize="11" FontWeight="Bold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AdvancesTotalUsdDisplay}" FontSize="15.5" FontWeight="Bold" Foreground="#5B21B6" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Grid.Column="3" Background="#E2E8F0"/>
+                    <Grid Grid.Column="4" Margin="14,0,10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#0284C7" CornerRadius="2" Margin="0,3"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="CLIENTES" FontSize="11" FontWeight="Bold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AdvancesCustomersCountDisplay}" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Grid.Column="5" Background="#E2E8F0"/>
+                    <Grid Grid.Column="6" Margin="14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#D97706" CornerRadius="2" Margin="0,3"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="POR VENCER:" FontSize="11" FontWeight="Bold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AdvancesExpiringSoonDisplay}" FontSize="15" FontWeight="Bold" Foreground="#B45309" Margin="6,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AdvancesExpirationPolicyLabel}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
             </Grid>
         </Border>
 
@@ -803,6 +874,26 @@
                                             <TextBlock Text="{Binding CustomerCedulaOrRif}" FontSize="11.5"
                                                        Foreground="#475569" Margin="0,2,0,0"
                                                        TextTrimming="CharacterEllipsis"/>
+                                            <Border Margin="0,4,0,0" Padding="7,2" CornerRadius="999"
+                                                    HorizontalAlignment="Left"
+                                                    Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1"
+                                                    Visibility="{Binding IsLockedByMe, Converter={StaticResource BoolToVis}}"
+                                                    ToolTip="{Binding LockTooltipText}">
+                                                <TextBlock Text="En gestión (tú)" FontSize="10" FontWeight="SemiBold" Foreground="#6D28D9"/>
+                                            </Border>
+                                            <Border Margin="0,4,0,0" Padding="7,2" CornerRadius="999"
+                                                    HorizontalAlignment="Left"
+                                                    Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                                                    Visibility="{Binding IsLockedByOther, Converter={StaticResource BoolToVis}}"
+                                                    ToolTip="{Binding LockTooltipText}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <materialDesign:PackIcon Kind="LockOutline" Width="11" Height="11"
+                                                                             Foreground="#B45309" VerticalAlignment="Center"
+                                                                             Margin="0,0,4,0"/>
+                                                    <TextBlock Text="{Binding LockBadgeText}" FontSize="10" FontWeight="SemiBold"
+                                                               Foreground="#92400E" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Border>
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
@@ -953,9 +1044,25 @@
                                                 Command="{Binding Data.RegisterPaymentCommand, Source={StaticResource Proxy}}"
                                                 CommandParameter="{Binding}"
                                                 AutomationProperties.AutomationId="CreditReceivables_RegisterPayment"
-                                                Style="{StaticResource CxcPrimaryCompactButtonStyle}"
-                                                IsEnabled="{Binding IsOpen}"
-                                                Margin="0,0,4,0"/>
+                                                Margin="0,0,4,0">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource CxcPrimaryCompactButtonStyle}">
+                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsOpen}" Value="True"/>
+                                                                <Condition Binding="{Binding IsLockedByOther}" Value="False"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="IsEnabled" Value="True"/>
+                                                        </MultiDataTrigger>
+                                                        <DataTrigger Binding="{Binding IsLockedByOther}" Value="True">
+                                                            <Setter Property="ToolTip" Value="{Binding LockTooltipText}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
                                         <Button x:Name="MoreActionsButton"
                                                 Content="⋯"
                                                 AutomationProperties.AutomationId="CreditReceivables_MoreActions"
@@ -1018,6 +1125,23 @@
                                                             </StackPanel>
                                                         </MenuItem.Header>
                                                     </MenuItem>
+                                                    <MenuItem Command="{Binding PlacementTarget.Tag.ReturnReceivableSaleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                              CommandParameter="{Binding}"
+                                                              AutomationProperties.AutomationId="CreditReceivables_ReturnSale">
+                                                        <MenuItem.Style>
+                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuItemStyle}"/>
+                                                        </MenuItem.Style>
+                                                        <MenuItem.Header>
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <materialDesign:PackIcon Kind="KeyboardReturn" Width="16" Height="16"
+                                                                                         VerticalAlignment="Center"
+                                                                                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                                <TextBlock Text="Devolver mercancía" Margin="9,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                            </StackPanel>
+                                                        </MenuItem.Header>
+                                                    </MenuItem>
                                                     <Separator/>
                                                     <MenuItem Command="{Binding PlacementTarget.Tag.ReturnCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                               CommandParameter="{Binding}"
@@ -1030,6 +1154,7 @@
                                                                         <MultiDataTrigger.Conditions>
                                                                             <Condition Binding="{Binding PlacementTarget.Tag.CanManageCreditReturns, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Value="True"/>
                                                                             <Condition Binding="{Binding CanReturn}" Value="True"/>
+                                                                            <Condition Binding="{Binding IsLockedByOther}" Value="False"/>
                                                                         </MultiDataTrigger.Conditions>
                                                                         <Setter Property="IsEnabled" Value="True"/>
                                                                     </MultiDataTrigger>
@@ -1050,10 +1175,20 @@
                                                     <Separator/>
                                                     <MenuItem Command="{Binding PlacementTarget.Tag.CancelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                               CommandParameter="{Binding}"
-                                                              IsEnabled="{Binding IsCancelable}"
                                                               AutomationProperties.AutomationId="CreditReceivables_Cancel">
                                                         <MenuItem.Style>
-                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuDangerItemStyle}"/>
+                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuDangerItemStyle}">
+                                                                <Setter Property="IsEnabled" Value="False"/>
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsCancelable}" Value="True"/>
+                                                                            <Condition Binding="{Binding IsLockedByOther}" Value="False"/>
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="IsEnabled" Value="True"/>
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
                                                         </MenuItem.Style>
                                                         <MenuItem.Header>
                                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1063,6 +1198,34 @@
                                                                 <TextBlock Text="Anular" Margin="9,0,0,0"
                                                                            VerticalAlignment="Center"
                                                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
+                                                            </StackPanel>
+                                                        </MenuItem.Header>
+                                                    </MenuItem>
+                                                    <MenuItem Command="{Binding PlacementTarget.Tag.ForceReleaseCreditClaimCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                              CommandParameter="{Binding}"
+                                                              AutomationProperties.AutomationId="CreditReceivables_ForceRelease">
+                                                        <MenuItem.Style>
+                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuItemStyle}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsLockedByOther}" Value="True"/>
+                                                                            <Condition Binding="{Binding PlacementTarget.Tag.CanForceRelease, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Value="True"/>
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </MenuItem.Style>
+                                                        <MenuItem.Header>
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <materialDesign:PackIcon Kind="LockOpenVariantOutline" Width="16" Height="16"
+                                                                                         VerticalAlignment="Center"
+                                                                                         Foreground="#B45309"/>
+                                                                <TextBlock Text="Forzar liberación" Margin="9,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           Foreground="#92400E"/>
                                                             </StackPanel>
                                                         </MenuItem.Header>
                                                     </MenuItem>
@@ -1178,6 +1341,220 @@
         <!-- DEUDAS PAGADAS -->
         <views:CreditReceivablesPaidView x:Name="PaidView" Grid.Row="2"
                                          Visibility="{Binding IsPaidSelected, Converter={StaticResource BoolToVis}}"/>
+
+        <!-- ANTICIPOS Y SALDO A FAVOR -->
+        <views:CreditReceivablesAdvancesView x:Name="AdvancesView" Grid.Row="2"
+                                             Visibility="{Binding IsAdvancesSelected, Converter={StaticResource BoolToVis}}"/>
+
+        <!-- SLIDE-OVER: BILLETERA DE ANTICIPOS Y KARDEX -->
+        <Grid Grid.RowSpan="3" Panel.ZIndex="55"
+              Visibility="{Binding IsAdvanceDrawerOpen, Converter={StaticResource BoolToVis}}">
+            <Border Background="#4D0F172A">
+                <Border.InputBindings>
+                    <MouseBinding Gesture="LeftClick" Command="{Binding CloseAdvanceDrawerCommand}"/>
+                </Border.InputBindings>
+            </Border>
+
+            <Border Width="640" HorizontalAlignment="Right" Background="#FFFFFF"
+                    BorderBrush="#E2E8F0" BorderThickness="1,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header + Pockets -->
+                    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,16">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="BILLETERA DE ANTICIPOS Y SALDO A FAVOR" FontSize="10.5" FontWeight="Bold" Foreground="#6D28D9"/>
+                                    <TextBlock Text="{Binding AdvanceDrawerDetail.CustomerName}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                    <TextBlock FontSize="12" Foreground="#64748B">
+                                        <Run Text="{Binding AdvanceDrawerDetail.CedulaOrRif, Mode=OneWay}"/>
+                                        <Run Text=" · "/>
+                                        <Run Text="{Binding AdvanceDrawerDetail.Phone, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="✕" Command="{Binding CloseAdvanceDrawerCommand}"
+                                        Style="{StaticResource EnterpriseSecondaryButtonStyle}" Width="34" Height="34" Padding="0"/>
+                            </Grid>
+
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="12,10"
+                                        Visibility="{Binding AdvanceDrawerDetail.IsDual, Converter={StaticResource BoolToVis}}">
+                                    <Grid>
+                                        <StackPanel>
+                                            <TextBlock Text="BOLSILLO Bs.S (LOCAL)" FontSize="10" FontWeight="Bold" Foreground="#065F46"/>
+                                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="#047857" Margin="0,2,0,0">
+                                                <Run Text="{Binding AdvanceDrawerDetail.LocalCurrencySymbol, Mode=OneWay}"/>
+                                                <Run Text=" "/>
+                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceLocal, StringFormat=N2, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Button Content="Devolver Efec." Command="{Binding OpenCashRefundModalCommand}" CommandParameter="VES"
+                                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="28" Padding="8,0" FontSize="11"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Grid.Column="2" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                    <Grid>
+                                        <StackPanel>
+                                            <TextBlock Text="BOLSILLO DIVISAS (USD)" FontSize="10" FontWeight="Bold" Foreground="#5B21B6"/>
+                                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="#6D28D9" Margin="0,2,0,0">
+                                                <Run Text="{Binding AdvanceDrawerDetail.PrimaryCurrencySymbol, Mode=OneWay}"/>
+                                                <Run Text=" "/>
+                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceUsd, StringFormat=N2, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Button Content="Devolver Efec." Command="{Binding OpenCashRefundModalCommand}" CommandParameter="USD"
+                                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="28" Padding="8,0" FontSize="11"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Tab Switcher + New Advance Action -->
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,10">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Lotes de Anticipo" Command="{Binding SelectAdvanceLotsTabCommand}"
+                                        Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="30" Padding="12,0" Margin="0,0,6,0"/>
+                                <Button Content="Kardex / Movimientos" Command="{Binding SelectAdvanceKardexTabCommand}"
+                                        Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="30" Padding="12,0"/>
+                            </StackPanel>
+                            <Button Content="+ Registrar Anticipo"
+                                    Command="{Binding OpenRegisterAdvanceCommand}"
+                                    CommandParameter="{Binding SelectedCustomerAdvance}"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource EnterprisePrimaryButtonStyle}" Height="30" Padding="12,0" FontSize="11.5"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Lots & Kardex Body -->
+                    <Grid Grid.Row="2" Margin="20,12">
+                        <ScrollViewer Visibility="{Binding IsAdvanceLotsTab, Converter={StaticResource BoolToVis}}"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding AdvanceDrawerLots}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding ReceiptNumber}" FontWeight="Bold" FontSize="13" Foreground="#0F172A"/>
+                                                        <Border Background="#E2E8F0" CornerRadius="4" Padding="6,2" Margin="8,0,0,0">
+                                                            <TextBlock Text="{Binding StatusLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="12" Foreground="#334155" Margin="0,4,0,0">
+                                                        <Run Text="Original: "/>
+                                                        <Run Text="{Binding CurrencyDisplay, Mode=OneWay}"/>
+                                                        <Run Text=" "/>
+                                                        <Run Text="{Binding OriginalAmount, StringFormat=N2, Mode=OneWay}"/>
+                                                        <Run Text="  ·  Disponible: "/>
+                                                        <Run Text="{Binding CurrencyDisplay, Mode=OneWay}" FontWeight="Bold"/>
+                                                        <Run Text=" " FontWeight="Bold"/>
+                                                        <Run Text="{Binding RemainingAmount, StringFormat=N2, Mode=OneWay}" FontWeight="Bold"/>
+                                                    </TextBlock>
+                                                    <TextBlock FontSize="11" Foreground="#64748B" Margin="0,2,0,0">
+                                                        <Run Text="{Binding PaymentMethodName, TargetNullValue='Saldo acreditado', Mode=OneWay}"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding CreatedAtUtc, StringFormat=dd/MM/yyyy HH:mm, Mode=OneWay}"/>
+                                                        <Run Text=" · Vence: "/>
+                                                        <Run Text="{Binding ExpiresAtUtc, StringFormat=dd/MM/yyyy, TargetNullValue='Sin venc.', Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="Ticket"
+                                                            Command="{Binding Data.ShowAdvanceTicketCommand, Source={StaticResource Proxy}}"
+                                                            CommandParameter="{Binding Id}"
+                                                            Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"/>
+                                                    <Button Content="PDF"
+                                                            Command="{Binding Data.PrintAdvanceReceiptPdfCommand, Source={StaticResource Proxy}}"
+                                                            CommandParameter="{Binding Id}"
+                                                            Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"/>
+                                                    <Button Content="Anular"
+                                                            Visibility="{Binding CanVoid, Converter={StaticResource BoolToVis}}"
+                                                            IsEnabled="{Binding Data.CanVoidAdvances, Source={StaticResource Proxy}}"
+                                                            Command="{Binding Data.VoidAdvanceLotCommand, Source={StaticResource Proxy}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="28" Padding="8,0" FontSize="11" Foreground="#DC2626"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <ScrollViewer Visibility="{Binding IsAdvanceKardexTab, Converter={StaticResource BoolToVis}}"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding AdvanceDrawerMovements}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock FontWeight="SemiBold" Foreground="#0F172A">
+                                                        <Run Text="{Binding MovementLabel, Mode=OneWay}"/>
+                                                        <Run Text=" · "/>
+                                                        <Run Text="{Binding ReceiptNumber, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                    <TextBlock FontSize="11" Foreground="#64748B" Margin="0,2,0,0">
+                                                        <Run Text="{Binding CreatedAtUtc, StringFormat=dd/MM/yyyy HH:mm, Mode=OneWay}"/>
+                                                        <Run Text=" · Operador: "/>
+                                                        <Run Text="{Binding UserName, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Reason}" FontSize="11" Foreground="#475569"
+                                                               Visibility="{Binding Reason, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock FontWeight="Bold" FontSize="13.5" HorizontalAlignment="Right" Foreground="#0F172A">
+                                                        <Run Text="{Binding CurrencyDisplay, Mode=OneWay}"/>
+                                                        <Run Text=" "/>
+                                                        <Run Text="{Binding AmountSigned, StringFormat='+0.00;-0.00;0.00', Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                    <TextBlock FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Right">
+                                                        <Run Text="Saldo: "/>
+                                                        <Run Text="{Binding BalanceBefore, StringFormat=N2, Mode=OneWay}"/>
+                                                        <Run Text=" → "/>
+                                                        <Run Text="{Binding BalanceAfter, StringFormat=N2, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
 
         <!-- SLIDE-OVER: HISTORIAL DE ABONOS -->
         <Grid Grid.RowSpan="3" Panel.ZIndex="50"
@@ -1431,13 +1808,59 @@
             PreviousCommand="{Binding PreviousOrderDetailCommand}"
             NextCommand="{Binding NextOrderDetailCommand}"
             CanGoPrevious="{Binding CanGoPreviousOrderDetail}"
-            CanGoNext="{Binding CanGoNextOrderDetail}">
+            CanGoNext="{Binding CanGoNextOrderDetail}"
+            OpenReturnReceiptCommand="{Binding OpenReturnReceiptCommand}">
+            <shared:OrderDetailSlideOverControl.BannerContent>
+                <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                        CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
+                        Visibility="{Binding IsOrderDetailReadOnlyByLock, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.AutomationId="CreditReceivables_DetailLockBanner">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Grid.Column="0" Kind="LockAlertOutline" Width="18" Height="18"
+                                                 Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Cartera en gestión por otra caja · Solo lectura"
+                                       FontSize="12" FontWeight="Bold" Foreground="#92400E"/>
+                            <TextBlock Text="{Binding OrderDetailLockBannerText}"
+                                       FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="Forzar liberación"
+                                Command="{Binding ForceReleaseOrderDetailClaimCommand}"
+                                Visibility="{Binding CanForceReleaseOrderDetail, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="30" Padding="10,0" Margin="10,0,0,0"
+                                Foreground="#92400E" BorderBrush="#D97706"
+                                AutomationProperties.AutomationId="CreditReceivables_DetailForceReleaseButton"/>
+                    </Grid>
+                </Border>
+            </shared:OrderDetailSlideOverControl.BannerContent>
+
             <shared:OrderDetailSlideOverControl.FooterActions>
-                <Button Content="Cerrar (Esc)"
-                        Command="{Binding CloseOrderDetailCommand}"
-                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                        Height="32" Padding="14,0"
-                        HorizontalAlignment="Right"/>
+                <Grid HorizontalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            Content="Devolver"
+                            Command="{Binding ReturnOrderDetailCommand}"
+                            Visibility="{Binding CanReturnOrderDetail, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                            Height="34" Padding="14,0"
+                            Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                            AutomationProperties.AutomationId="CreditReceivables_DetailReturnButton"/>
+                    <Button Grid.Column="2" Content="Cerrar (Esc)"
+                            Command="{Binding CloseOrderDetailCommand}"
+                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                            Height="32" Padding="14,0"
+                            HorizontalAlignment="Right"/>
+                </Grid>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>
     </Grid>

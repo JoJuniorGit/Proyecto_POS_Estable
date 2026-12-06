@@ -33,6 +33,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -66,6 +67,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -148,6 +150,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -183,6 +186,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -214,6 +218,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -242,6 +247,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -279,6 +285,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(60.00m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -514,6 +521,7 @@ public partial class OnHoldSalesTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();

@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { addItemToSale } from './salesApi.js';
+import { addItemToSale, completeSale } from './salesApi.js';
 
 /**
  * 8.149 (SRE-02/D4): POST /api/sales/{id}/items exige Idempotency-Key en el backend.
@@ -79,5 +79,40 @@ describe('salesApi addItemToSale stable Idempotency-Key per add attempt', () => 
     await addItemToSale(42, 5, 2, 36.5, 'add-attempt-stable-key');
 
     assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'add-attempt-stable-key');
+  });
+
+  it('5. completeSale treats a replayed 200 with X-Cache-Lookup: HIT as success', async () => {
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (name) => {
+            const key = name.toLowerCase();
+            if (key === 'content-type') return 'application/json';
+            if (key === 'x-cache-lookup') return 'HIT';
+            return null;
+          },
+        },
+        text: async () => '123',
+        json: async () => 123,
+      };
+    };
+
+    const invoiceNumber = await completeSale(
+      42,
+      36.5,
+      [{ paymentMethodId: 1, amount: 10 }],
+      0,
+      4,
+      false,
+      'checkout-attempt-1'
+    );
+
+    assert.strictEqual(invoiceNumber, 123);
+    assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'checkout-attempt-1');
+    assert.match(fetchCalls[0].url, /\/api\/sales\/42\/complete$/);
   });
 });

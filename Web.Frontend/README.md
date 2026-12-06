@@ -61,6 +61,11 @@ npm run preview   # Preview del build de producción
 - SignalR para actualizaciones de tasa de cambio y eventos de venta.
 - El build de producción (`npm run build`) se copia a `Backend.API/wwwroot/` para servirse como SPA estática.
 
+### Sesión web
+- La cookie `pos_jwt` es de sesión (sin `Expires`/`MaxAge`): cerrar el navegador la descarta.
+- Al abrir el login sin perfil en `sessionStorage`, el cliente limpia una cookie residual con `/api/auth/logout`; si otra pestaña tiene la sesión activa (marca compartida), la restaura vía `/api/auth/me` en lugar de cerrarla.
+- Cierre por inactividad configurable con `VITE_WEB_IDLE_TIMEOUT_MINUTES` (default 30 minutos).
+
 ### Convenciones
 - **Cero estilos inline** — Usar design tokens CSS (`var(--bg-surface)`, `var(--text-primary)`, etc.).
 - **DTOs en camelCase** — Alineados con el contrato JSON del Backend.

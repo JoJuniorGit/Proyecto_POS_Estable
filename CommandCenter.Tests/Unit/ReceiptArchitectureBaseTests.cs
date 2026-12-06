@@ -1,6 +1,3 @@
-using System;
-using System.Linq;
-using Core.Helpers;
 using Sales.Module.Entities;
 using Sales.Module.Receipts;
 using Xunit;
@@ -10,14 +7,9 @@ namespace CommandCenter.Tests.Unit;
 public class ReceiptArchitectureBaseTests
 {
     [Fact]
-    public void StubReceiptRenderer_WhenInvoked_ThrowsNotImplementedException()
+    public void SaleReceiptRenderer_ImplementsContract()
     {
-        var renderer = new StubReceiptRenderer();
-        var context = new SaleReceiptContext { SaleId = 1 };
-
-        var ex = Assert.Throws<NotImplementedException>(() => renderer.Render(context, MoneyDisplayFormat.Venezuelan));
-
-        Assert.Contains("siguiente fase", ex.Message);
+        Assert.IsAssignableFrom<IReceiptDocumentRenderer>(new SaleReceiptRenderer());
     }
 
     [Fact]
@@ -69,6 +61,7 @@ public class ReceiptArchitectureBaseTests
         var payment = Assert.Single(context.Payments);
         Assert.Equal("Efectivo", payment.MethodName);
     }
+
     [Fact]
     public void SaleReceiptContext_WithoutProfile_KeepsLegacyCurrencyDefaults()
     {
@@ -92,23 +85,5 @@ public class ReceiptArchitectureBaseTests
         Assert.Equal("Bs.S", context.SecondaryCurrencySymbol);
         Assert.Equal("Dual", context.MonetaryMode);
         Assert.False(context.IsSingleCurrency);
-    }
-
-    [Fact]
-    public void NullReceiptPrintQueue_Enqueue_DoesNotThrow()
-    {
-        var queue = new NullReceiptPrintQueue();
-        var context = new SaleReceiptContext { SaleId = 1 };
-
-        var ex = Record.Exception(() => queue.Enqueue(context));
-
-        Assert.Null(ex);
-    }
-
-    [Fact]
-    public void StubRendererAndQueue_ImplementTheirRespectiveContracts()
-    {
-        Assert.IsAssignableFrom<IReceiptDocumentRenderer>(new StubReceiptRenderer());
-        Assert.IsAssignableFrom<IReceiptPrintQueue>(new NullReceiptPrintQueue());
     }
 }

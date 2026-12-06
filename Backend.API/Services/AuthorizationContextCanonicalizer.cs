@@ -88,15 +88,60 @@ public static class AuthorizationContextCanonicalizer
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        // Lote 10 (S7): mismo algoritmo compartido con Sales.Module para que la verificacion del
+        // ContextHash en ResolveAuthorizerAsync use exactamente los valores finales.
+        return Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
+            context.SessionId,
+            (int)context.Currency,
+            context.AmountBsS,
+            context.AmountUsd,
+            (int)context.Category,
+            context.IsCancellation,
+            context.ExpenseId,
+            context.Beneficiary,
+            context.Concept);
+    }
+
+    public static AuthorizationContextPayload BuildCustomerAdvanceRefundPayload(
+        CustomerAdvanceRefundAuthorizationContext context,
+        string? customerName)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return new AuthorizationContextPayload(
+            ComputeCustomerAdvanceRefundHash(context),
+            BuildCustomerAdvanceRefundDisplayJson(context, customerName));
+    }
+
+    public static string ComputeCustomerAdvanceRefundHash(CustomerAdvanceRefundAuthorizationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        string currency = (context.Currency ?? string.Empty).Trim().ToUpperInvariant();
         var canonicalJson = string.Concat(
-            "{\"sessionId\":", context.SessionId.ToString(CultureInfo.InvariantCulture),
-            ",\"currency\":", ((int)context.Currency).ToString(CultureInfo.InvariantCulture),
-            ",\"amountBsS\":", FormatDecimal(context.AmountBsS),
-            ",\"amountUsd\":", FormatDecimal(context.AmountUsd),
-            ",\"category\":", ((int)context.Category).ToString(CultureInfo.InvariantCulture),
+            "{\"customerId\":", context.CustomerId.ToString(CultureInfo.InvariantCulture),
+            ",\"currency\":", JsonSerializer.Serialize(currency),
+            ",\"amount\":", FormatDecimal(context.Amount),
             "}");
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
+    }
+
+    private static string BuildCustomerAdvanceRefundDisplayJson(
+        CustomerAdvanceRefundAuthorizationContext context,
+        string? customerName)
+    {
+        var boundedName = customerName is { Length: > MaxCustomerNameLength }
+            ? customerName[..MaxCustomerNameLength]
+            : customerName;
+
+        return JsonSerializer.Serialize(new
+        {
+            customerId = context.CustomerId,
+            customerName = boundedName,
+            currency = context.Currency,
+            amount = context.Amount
+        });
     }
 
     private static string BuildDisplayJson(ManualPriceOverrideContext context, string? productName)
@@ -133,14 +178,16 @@ public static class AuthorizationContextCanonicalizer
 
     private static string BuildPettyCashExpenseDisplayJson(PettyCashExpenseAuthorizationContext context)
     {
-        return JsonSerializer.Serialize(new
-        {
-            sessionId = context.SessionId,
-            currency = (int)context.Currency,
-            amountBsS = context.AmountBsS,
-            amountUsd = context.AmountUsd,
-            category = (int)context.Category
-        });
+        return Core.Security.PettyCashExpenseCanonicalizer.BuildDisplayJson(
+            context.SessionId,
+            (int)context.Currency,
+            context.AmountBsS,
+            context.AmountUsd,
+            (int)context.Category,
+            context.IsCancellation,
+            context.ExpenseId,
+            context.Beneficiary,
+            context.Concept);
     }
 
     private static string FormatDecimal(decimal value)
@@ -148,6 +195,121 @@ public static class AuthorizationContextCanonicalizer
 
     private static string FormatNullableDecimal(decimal? value)
         => value.HasValue ? FormatDecimal(value.Value) : "null";
+
+    public static AuthorizationContextPayload BuildSalesReturnPayload(
+        SalesReturnAuthorizationContext context,
+        string? customerName)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return new AuthorizationContextPayload(
+            ComputeSalesReturnHash(context),
+            BuildSalesReturnDisplayJson(context, customerName));
+    }
+
+    public static string ComputeSalesReturnHash(SalesReturnAuthorizationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var sb = new StringBuilder();
+        sb.Append("{\"saleId\":").Append(context.SaleId.ToString(CultureInfo.InvariantCulture))
+          .Append(",\"resolutionType\":").Append(context.ResolutionType.ToString(CultureInfo.InvariantCulture))
+          .Append(",\"totalReturnedBsS\":").Append(FormatDecimal(context.TotalReturnedBsS))
+          .Append(",\"customerId\":").Append(context.CustomerId?.ToString(CultureInfo.InvariantCulture) ?? "null")
+          .Append(",\"exchangePriceListType\":").Append(JsonSerializer.Serialize(NormalizePriceListType(context.ExchangePriceListType)));
+
+        // Lote 10 (S1): las cantidades devueltas viajan ordenadas por linea para que el token
+        // ligue exactamente que mercaderia entra (buena, merma y custodia), no solo el total.
+        var lines = (context.ReturnLines ?? Array.Empty<SalesReturnLineContext>())
+            .OrderBy(line => line.OriginalOrderItemId)
+            .ThenBy(line => line.GoodConditionQty)
+            .ThenBy(line => line.DamagedMermaQty)
+            .ThenBy(line => line.CustodyReleasedQty)
+            .ToList();
+
+        sb.Append(",\"returnLines\":[");
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            var line = lines[i];
+            sb.Append("{\"originalOrderItemId\":").Append(line.OriginalOrderItemId.ToString(CultureInfo.InvariantCulture))
+              .Append(",\"goodConditionQty\":").Append(FormatDecimal(line.GoodConditionQty))
+              .Append(",\"damagedMermaQty\":").Append(FormatDecimal(line.DamagedMermaQty))
+              .Append(",\"custodyReleasedQty\":").Append(FormatDecimal(line.CustodyReleasedQty))
+              .Append('}');
+        }
+        sb.Append(']');
+
+        if (context.ExchangeCustomPrices is { Count: > 0 })
+        {
+            sb.Append(",\"exchangeCustomPrices\":[");
+            var ordered = context.ExchangeCustomPrices
+                .OrderBy(i => i.ProductId)
+                .ThenBy(i => i.Quantity)
+                .ThenBy(i => i.CustomUnitPriceUsd)
+                .ThenBy(i => i.CustomUnitPriceLocal)
+                .ToList();
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var item = ordered[i];
+                sb.Append("{\"productId\":").Append(item.ProductId.ToString(CultureInfo.InvariantCulture))
+                  .Append(",\"quantity\":").Append(FormatDecimal(item.Quantity))
+                  .Append(",\"customUnitPriceUsd\":").Append(FormatNullableDecimal(item.CustomUnitPriceUsd))
+                  .Append(",\"customUnitPriceLocal\":").Append(FormatNullableDecimal(item.CustomUnitPriceLocal))
+                  .Append('}');
+            }
+            sb.Append(']');
+        }
+
+        sb.Append('}');
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    public static string? NormalizePriceListType(string? priceListType)
+        => string.IsNullOrWhiteSpace(priceListType)
+            ? null
+            : string.Equals(priceListType, "Wholesale", StringComparison.OrdinalIgnoreCase)
+                ? "Wholesale"
+                : "Retail";
+
+    private static string BuildSalesReturnDisplayJson(
+        SalesReturnAuthorizationContext context,
+        string? customerName)
+    {
+        var boundedName = customerName is { Length: > MaxCustomerNameLength }
+            ? customerName[..MaxCustomerNameLength]
+            : customerName;
+
+        var returnLines = (context.ReturnLines ?? Array.Empty<SalesReturnLineContext>())
+            .OrderBy(line => line.OriginalOrderItemId)
+            .Select(line => new
+            {
+                originalOrderItemId = line.OriginalOrderItemId,
+                goodConditionQty = line.GoodConditionQty,
+                damagedMermaQty = line.DamagedMermaQty,
+                custodyReleasedQty = line.CustodyReleasedQty
+            })
+            .ToList();
+
+        var exchangeCustomPrices = context.ExchangeCustomPrices is { Count: > 0 }
+            ? context.ExchangeCustomPrices
+            : null;
+
+        return JsonSerializer.Serialize(new
+        {
+            saleId = context.SaleId,
+            resolutionType = context.ResolutionType,
+            totalReturnedBsS = context.TotalReturnedBsS,
+            customerId = context.CustomerId,
+            customerName = boundedName,
+            exchangePriceListType = NormalizePriceListType(context.ExchangePriceListType),
+            returnLines,
+            exchangeCustomPrices
+        });
+    }
 }
 
 public sealed record ManualPriceOverrideContext
@@ -195,6 +357,66 @@ public sealed record PettyCashExpenseAuthorizationContext
     public decimal AmountUsd { get; init; }
 
     public Sales.Module.Entities.PettyCashCategory Category { get; init; }
+
+    public bool IsCancellation { get; init; }
+
+    /// <summary>Lote 10 (S7): obligatorio en anulaciones; liga el token al gasto exacto.</summary>
+    public int? ExpenseId { get; init; }
+
+    /// <summary>Lote 10 (S7): beneficiario normalizado y visible (no editable por el cliente).</summary>
+    public string? Beneficiary { get; init; }
+
+    /// <summary>Lote 10 (S7): concepto normalizado y visible (no editable por el cliente).</summary>
+    public string? Concept { get; init; }
+}
+
+public sealed record CustomerAdvanceRefundAuthorizationContext
+{
+    public int CustomerId { get; init; }
+
+    public string Currency { get; init; } = string.Empty;
+
+    public decimal Amount { get; init; }
+}
+
+public sealed record SalesReturnExchangeCustomPriceContext
+{
+    public int ProductId { get; init; }
+
+    public decimal Quantity { get; init; }
+
+    public decimal? CustomUnitPriceUsd { get; init; }
+
+    public decimal? CustomUnitPriceLocal { get; init; }
+}
+
+public sealed record SalesReturnAuthorizationContext
+{
+    public int SaleId { get; init; }
+
+    public int ResolutionType { get; init; }
+
+    public decimal TotalReturnedBsS { get; init; }
+
+    public int? CustomerId { get; init; }
+
+    public string? ExchangePriceListType { get; init; }
+
+    public IReadOnlyList<SalesReturnLineContext>? ReturnLines { get; init; }
+
+    public IReadOnlyList<SalesReturnExchangeCustomPriceContext>? ExchangeCustomPrices { get; init; }
+}
+
+/// <summary>Lote 10 (S1): linea devuelta ligada al hash (incluye merma y custodia liberada).</summary>
+public sealed record SalesReturnLineContext
+{
+    public int OriginalOrderItemId { get; init; }
+
+    public decimal GoodConditionQty { get; init; }
+
+    public decimal DamagedMermaQty { get; init; }
+
+    public decimal CustodyReleasedQty { get; init; }
 }
 
 public sealed record AuthorizationContextPayload(string ContextHash, string ContextJson);

@@ -50,6 +50,10 @@ public partial class UserSession : ObservableObject
     public bool CanMutateExchangeRate => CurrentUser != null && CurrentUser.Role == UserRole.Admin;
 
     public string UserName => CurrentUser != null ? CurrentUser.Name : "Sin sesión";
+    public string ClaimSessionId { get; private set; } = Guid.NewGuid().ToString("N");
+    public string ClaimTerminalName => string.IsNullOrWhiteSpace(Environment.MachineName)
+        ? "Caja Desktop"
+        : $"Caja {Environment.MachineName}";
     public string UserRoleDisplay => CurrentUser != null ? (CurrentUser.Role switch
     {
         UserRole.Admin => "Administrador",
@@ -64,6 +68,7 @@ public partial class UserSession : ObservableObject
     {
         CurrentUser = user;
         Token = token;
+        ClaimSessionId = Guid.NewGuid().ToString("N");
         if (!string.IsNullOrWhiteSpace(token))
         {
             _secureTokenStorage?.SaveToken(token);
@@ -75,6 +80,7 @@ public partial class UserSession : ObservableObject
     {
         CurrentUser = null;
         Token = null;
+        ClaimSessionId = Guid.NewGuid().ToString("N");
         _secureTokenStorage?.ClearToken();
         SessionChanged?.Invoke();
     }

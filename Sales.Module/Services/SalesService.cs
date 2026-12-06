@@ -28,8 +28,8 @@ public partial class SalesService : ISalesService
     private readonly ICashDrawerService _cashDrawerService;
     private readonly ISystemSettingsService _settingsService;
     private readonly Microsoft.Extensions.Logging.ILogger<SalesService>? _logger;
-    private readonly Sales.Module.Receipts.IReceiptPrintQueue? _receiptPrintQueue;
     private readonly Sales.Module.Interfaces.IHoldOrderNotifier? _holdOrderNotifier;
+    private readonly Sales.Module.Interfaces.ISalesClaimNotifier? _salesClaimNotifier;
     // 8.205: vertical de consultas de historial/entregas extraída para reducir la fachada.
     private readonly SalesHistoryService _history;
     // 8.205 (C-01): política de anclaje de tasa compartida con CashDrawerController.
@@ -46,6 +46,9 @@ public partial class SalesService : ISalesService
     // 8.211-T3c3c1 (S4): manual per-pair rates for the anchor and CxC payment rate. Null keeps
     // the historical BCV behavior and fails closed when a manual pair is actually requested.
     private readonly ICurrencyRateService? _currencyRateService;
+    private readonly ICustomerCreditService? _customerCreditService;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly TimeSpan _idempotencyTtl;
     // 8.149 (SEC-02): mensaje único para ambos puntos de mutación de ítems de venta
     // (AddItemAsync y UpdateSaleItemsAsync). El adelanto de efectivo solo entra por CreateCashAdvanceSaleAsync.
     private const string CashAdvanceSaleItemRejectionMessage = "Los productos de adelanto de efectivo no pueden agregarse ni modificarse en una venta; use el flujo de adelanto de efectivo.";
@@ -59,10 +62,12 @@ public partial class SalesService : ISalesService
         Sales.Module.Interfaces.IHoldOrderNotifier? holdOrderNotifier = null,
         Microsoft.Extensions.Logging.ILogger<SalesService>? logger = null,
         IMemoryCache? cache = null,
-        Sales.Module.Receipts.IReceiptPrintQueue? receiptPrintQueue = null,
         ICreditService? creditService = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null,
+        ICustomerCreditService? customerCreditService = null,
+        Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context;
         _history = new SalesHistoryService(context);
@@ -83,8 +88,36 @@ public partial class SalesService : ISalesService
         _settingsService = settingsService;
         _holdOrderNotifier = holdOrderNotifier;
         _logger = logger;
-        _receiptPrintQueue = receiptPrintQueue;
         _creditService = creditService;
+        _salesClaimNotifier = salesClaimNotifier;
+        _customerCreditService = customerCreditService;
+        _idempotencyTtl = idempotencyTtl?.Value ?? Sales.Module.Services.IdempotencyTtl.Default;
+    }
+
+    private async Task NotifyPendingPickupsChangedAsync(System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (_salesClaimNotifier == null) return;
+        try
+        {
+            await _salesClaimNotifier.NotifyPendingPickupsChangedAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Notificación de retiros pendientes falló.");
+        }
+    }
+
+    private async Task NotifyCreditReceivablesChangedAsync(System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (_salesClaimNotifier == null) return;
+        try
+        {
+            await _salesClaimNotifier.NotifyCreditReceivablesChangedAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Notificación de cuentas por cobrar falló.");
+        }
     }
 
     private async Task NotifyHoldOrdersChangedAsync()
@@ -149,24 +182,6 @@ public partial class SalesService : ISalesService
         rule is RoundingRuleType.VesCashFriendlyInteger
             or RoundingRuleType.VesCashFriendlyStep5
             or RoundingRuleType.VesCashFriendlyStep10;
-
-    private async Task<int> GenerateNextInvoiceNumberAsync()
-    {
-        if (_context.Database.IsNpgsql())
-        {
-            var nextVal = await _context.Database
-                .SqlQueryRaw<long>("SELECT nextval('factura_number_seq') AS \"Value\"")
-                .FirstOrDefaultAsync();
-            return (int)nextVal;
-        }
-        else
-        {
-            var lastInvoice = await _context.Sales
-                .Where(s => s.InvoiceNumber.HasValue)
-                .MaxAsync(s => (int?)s.InvoiceNumber);
-            return (lastInvoice ?? 0) + 1;
-        }
-    }
 
     public async Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default)
     {
@@ -243,10 +258,42 @@ public partial class SalesService : ISalesService
 
         if (product != null && !product.IsFractional)
         {
-            return Math.Max(1m, Math.Truncate(quantity));
+            // Lote 10 (S6): nunca redondear 0.5/0.001 a 1 en silencio; la cantidad aprobada por el
+            // supervisor debe ser exactamente la cantidad cobrada.
+            if (quantity % 1m != 0m)
+            {
+                throw new ArgumentException(
+                    $"La cantidad del producto '{product.Name}' debe ser un número entero.",
+                    nameof(quantity));
+            }
+
+            return quantity;
         }
 
-        return Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
+        decimal adjusted = Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
+        if (adjusted <= 0m)
+        {
+            throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(quantity));
+        }
+
+        return adjusted;
+    }
+
+    public async Task ValidateAddItemQuantityAsync(
+        int productId,
+        decimal quantity,
+        System.Threading.CancellationToken cancellationToken = default)
+    {
+        if (quantity <= 0m)
+        {
+            throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(quantity));
+        }
+
+        SaleProductInfoDto? product = _inventoryService != null
+            ? await _inventoryService.GetSaleProductByIdAsync(productId, cancellationToken)
+            : null;
+
+        ValidateAndAdjustQuantity(product, quantity);
     }
 
     private async Task<decimal> ValidateAndAdjustQuantityForProductAsync(int productId, decimal quantity)
@@ -260,9 +307,9 @@ public partial class SalesService : ISalesService
         return ValidateAndAdjustQuantity(product, quantity);
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
-        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null)
+        if (consumeAuthorization is null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null))
         {
             return await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken);
         }
@@ -281,21 +328,45 @@ public partial class SalesService : ISalesService
                 ? await _context.Database.BeginTransactionAsync(cancellationToken)
                 : null;
 
-            var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken);
-            RegisterIdempotencyRecord(
-                idempotencyKey,
-                idempotencyPayloadHash,
-                requestPath ?? $"/api/sales/{saleId}/items",
-                JsonSerializer.Serialize(dto),
-                actingUserId);
-            await _context.SaveChangesAsync(cancellationToken);
-
-            if (transaction != null)
+            try
             {
-                await transaction.CommitAsync(cancellationToken);
-            }
+                // Lote 11 (S1): el token se reclama dentro de la transaccion financiera; si la
+                // validacion o el guardado fallan, el rollback deja la aprobacion sin quemar.
+                if (consumeAuthorization is not null)
+                {
+                    var consumed = await consumeAuthorization(cancellationToken);
+                    if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                    {
+                        throw new AuthorizationConsumeFailedException(consumed.Outcome, consumed.Message);
+                    }
+                }
 
-            return dto;
+                var authorized = isPriceOverrideAuthorized || consumeAuthorization is not null;
+                var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, authorized, actingUserId, cancellationToken);
+                RegisterIdempotencyRecord(
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    requestPath ?? $"/api/sales/{saleId}/items",
+                    JsonSerializer.Serialize(dto),
+                    actingUserId);
+                await _context.SaveChangesAsync(cancellationToken);
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return dto;
+            }
+            catch
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+
+                throw;
+            }
         });
     }
 
@@ -331,6 +402,11 @@ public partial class SalesService : ISalesService
         }
 
         sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "AddItem", referenceId: sale.Id);
+
+        if (customUnitPriceLocal.HasValue && !customUnitPriceUsd.HasValue && sale.AppliedRate > 0m)
+        {
+            customUnitPriceUsd = PricingCalculator.ToUSD(customUnitPriceLocal.Value, sale.AppliedRate, 4);
+        }
 
         // 8.185-T2 (S5/S8): regla efectiva (override ?? default global) resuelta UNA vez al agregar
         // y persistida como snapshot de la línea nueva/mergeada. Sin consultas extra de producto.
@@ -414,7 +490,8 @@ public partial class SalesService : ISalesService
     {
         existingItem.Quantity += quantity;
         decimal grossPrice = customUnitPriceUsd ?? productInfo?.PriceUSD ?? existingItem.UnitPrice;
-        decimal grossPriceBsS = customUnitPriceLocal ?? productInfo?.PriceBsS ?? existingItem.UnitPriceBsS;
+        decimal grossPriceBsS = customUnitPriceLocal
+            ?? (customUnitPriceUsd.HasValue ? 0m : productInfo?.PriceBsS ?? existingItem.UnitPriceBsS);
 
         existingItem.UnitPrice = Math.Round(grossPrice, 4);
         existingItem.UnitPriceBsS = Math.Round(grossPriceBsS, 4);
@@ -434,7 +511,8 @@ public partial class SalesService : ISalesService
         }
 
         decimal grossPrice = customUnitPriceUsd ?? fetchedProduct.PriceUSD;
-        decimal grossPriceBsS = customUnitPriceLocal ?? fetchedProduct.PriceBsS;
+        decimal grossPriceBsS = customUnitPriceLocal
+            ?? (customUnitPriceUsd.HasValue ? 0m : fetchedProduct.PriceBsS);
 
         return new SaleItem
         {
@@ -560,8 +638,24 @@ public partial class SalesService : ISalesService
             // precondiciones (abonos, entrega) se conservan para ventas no anuladas.
             if (sale.Status == SaleStatus.Cancelled) 
                 return false;
-            if (sale.Payments != null && sale.Payments.Any()) 
-                throw new InvalidOperationException("No se puede anular un pedido que posee abonos acumulados. Reembolse o reversa los abonos antes de anular.");
+            if (sale.Payments != null && sale.Payments.Any())
+            {
+                bool allCustomerCredit = sale.Payments.All(p => p.CustomerCreditMovementId.HasValue && !p.PaymentMethodId.HasValue);
+                if (!allCustomerCredit || _customerCreditService == null)
+                {
+                    throw new InvalidOperationException("No se puede anular un pedido que posee abonos acumulados. Reembolse o reversa los abonos antes de anular.");
+                }
+
+                var movementIds = sale.Payments
+                    .Where(p => p.CustomerCreditMovementId.HasValue)
+                    .Select(p => p.CustomerCreditMovementId!.Value)
+                    .ToList();
+                await _customerCreditService.ReverseConsumptionInTransactionAsync(
+                    movementIds,
+                    actingUserId ?? sale.CashierId ?? 1,
+                    $"Anulación de pedido #{sale.Id}",
+                    cancellationToken);
+            }
             if (sale.DeliveryStatus == SaleDeliveryStatus.Delivered && sale.PickupDate.HasValue) 
                 throw new InvalidOperationException("No se puede anular un pedido que ya ha sido entregado al cliente.");
 

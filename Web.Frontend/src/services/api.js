@@ -1,3 +1,5 @@
+import { getClaimSessionId, getClaimTerminalLabel } from '../utils/claimSession';
+
 /**
  * Resuelve la URL base del Backend dinámicamente con la siguiente precedencia:
  * 1. Modo Kestrel integrado en puerto 5000 o 5001 -> window.location.origin.
@@ -263,25 +265,91 @@ export function setCustomBaseUrl(url) {
 
 
 const API_TIMEOUT_MS = 15000;
+const LONG_RUNNING_TIMEOUT_MS = 45000;
 const RETRYABLE_STATUS = new Set([503, 504]);
 const MAX_RETRIES = 1;
+const NETWORK_RETRY_DELAY_MS = 1000;
+const STATUS_RETRY_DELAY_MS = 300;
 
-function createRequestSignal(signal) {
+export const CONNECTION_INTERRUPTED_MESSAGE =
+  'Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación.';
+
+const LONG_RUNNING_PATTERNS = Object.freeze([
+  /\/api\/sales\/\d+\/complete(?:\?|$)/,
+  /\/api\/sales\/\d+\/complete-credit(?:\?|$)/,
+  /\/api\/sales\/\d+\/payments\/batch(?:\?|$)/,
+  /\/api\/shifts\/close(?:\?|$)/,
+]);
+
+/**
+ * 13A.5 / S15: timeout por llamada. Los cierres financieros pesados usan 45s; el resto de
+ * lecturas conservan 15s. Las devoluciones solo son largas en su POST de ejecución.
+ */
+export function resolveRequestTimeoutMs(endpoint, explicitTimeoutMs, method = 'GET') {
+  if (Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) return explicitTimeoutMs;
+  const isPost = String(method || 'GET').toUpperCase() === 'POST';
+  if (isPost && /\/api\/sales-returns\/sales\/\d+(?:\?|$)/.test(endpoint)) {
+    return LONG_RUNNING_TIMEOUT_MS;
+  }
+  return LONG_RUNNING_PATTERNS.some((pattern) => pattern.test(endpoint))
+    ? LONG_RUNNING_TIMEOUT_MS
+    : API_TIMEOUT_MS;
+}
+
+function createRequestSignal(signal, timeoutMs) {
   if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
     return signal;
   }
-  const timeoutSignal = AbortSignal.timeout(API_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   if (signal && typeof AbortSignal.any === 'function') {
     return AbortSignal.any([signal, timeoutSignal]);
   }
   return signal || timeoutSignal;
 }
 
-function shouldRetry(config, response) {
-  if (!RETRYABLE_STATUS.has(response.status)) return false;
+function isRetryableMethod(config) {
   const method = (config.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'DELETE') return true;
-  return Boolean(config.headers && config.headers['Idempotency-Key']);
+  if (method !== 'POST') return false;
+  const headers = config.headers || {};
+  return Object.keys(headers).some(
+    (name) => name.toLowerCase() === 'idempotency-key' && Boolean(headers[name])
+  );
+}
+
+function shouldRetry(config, response) {
+  if (!RETRYABLE_STATUS.has(response.status)) return false;
+  return isRetryableMethod(config);
+}
+
+function isTransientFetchTypeError(error) {
+  return error?.name === 'TypeError' || error instanceof TypeError;
+}
+
+/**
+ * Mapea TimeoutError/AbortError/TypeError del transporte al mensaje operativo exacto. Conserva
+ * `name: AbortError` para que los flujos existentes que ignoran cancelaciones sigan funcionando.
+ */
+export function mapNetworkError(error) {
+  const name = error?.name;
+  if (name !== 'TimeoutError' && name !== 'AbortError' && !isTransientFetchTypeError(error)) {
+    return error;
+  }
+  const mapped = new ApiError(CONNECTION_INTERRUPTED_MESSAGE, 0, null);
+  mapped.name = name === 'AbortError' ? 'AbortError' : (name === 'TimeoutError' ? 'TimeoutError' : 'NetworkError');
+  mapped.isNetworkError = true;
+  mapped.cause = error;
+  return mapped;
+}
+
+/** true cuando el resultado de la mutación es incierto y conviene reconciliar contra el servidor. */
+export function isUncertainRequestError(error) {
+  if (!error) return false;
+  return error.isNetworkError === true
+    || error.name === 'TimeoutError'
+    || error.name === 'AbortError'
+    || error.status === 0
+    || error.status === 422;
 }
 
 export class ApiError extends Error {
@@ -315,6 +383,7 @@ export async function apiFetch(endpoint, options = {}) {
     signal: callerSignal,
     _includeMeta,
     responseType = 'auto',
+    timeoutMs: explicitTimeoutMs,
     ...restOptions
   } = options;
   const config = {
@@ -325,6 +394,8 @@ export async function apiFetch(endpoint, options = {}) {
       'Accept': 'application/json',
       'X-Client-Platform': 'Web',
       'X-Client-Version': '1.0.0',
+      'X-Claim-Session': getClaimSessionId(),
+      'X-Claim-Terminal': getClaimTerminalLabel(),
       ...customHeaders,
     },
   };
@@ -334,11 +405,22 @@ export async function apiFetch(endpoint, options = {}) {
     delete config.headers['Content-Type'];
   }
 
+  const timeoutMs = resolveRequestTimeoutMs(endpoint, explicitTimeoutMs, config.method);
+
   let response;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    response = await fetch(url, { ...config, signal: createRequestSignal(callerSignal) });
+    try {
+      response = await fetch(url, { ...config, signal: createRequestSignal(callerSignal, timeoutMs) });
+    } catch (err) {
+      // 13A.5 / S15: una caída transitoria de red reintenta UNA vez con la MISMA Idempotency-Key.
+      if (isTransientFetchTypeError(err) && attempt < MAX_RETRIES && isRetryableMethod(config)) {
+        await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
+        continue;
+      }
+      throw mapNetworkError(err);
+    }
     if (attempt === MAX_RETRIES || !shouldRetry(config, response)) break;
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, STATUS_RETRY_DELAY_MS));
   }
 
   // 204 No Content — no hay body que parsear

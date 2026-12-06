@@ -182,6 +182,22 @@ export default function AuthorizationWaitModal({
                 </span>
               </div>
             )}
+            {context.customerCreditCurrency && context.customerCreditAmount != null && (
+              <>
+                {context.customerName && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Cliente</span>
+                    <span className="awm-context-value">{context.customerName}</span>
+                  </div>
+                )}
+                <div className="awm-context-row">
+                  <span className="awm-context-label">Retiro ({context.customerCreditCurrency})</span>
+                  <span className="awm-context-value">
+                    {`${context.customerCreditCurrency === 'USD' ? primaryCurrencySymbol : localSymbol} ${Number(context.customerCreditAmount).toFixed(2)}`}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         )}
 

@@ -115,6 +115,22 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
                 });
             });
 
+            _hubConnection.On("PendingPickupsUpdated", () =>
+            {
+                _dispatcherInvoker.Invoke(() =>
+                {
+                    WeakReferenceMessenger.Default.Send(new PendingPickupsRefreshMessage());
+                });
+            });
+
+            _hubConnection.On("CreditReceivablesUpdated", () =>
+            {
+                _dispatcherInvoker.Invoke(() =>
+                {
+                    WeakReferenceMessenger.Default.Send(new CreditReceivablesRefreshMessage());
+                });
+            });
+
             _hubConnection.On("OnPaymentMethodsUpdated", () =>
             {
                 _dispatcherInvoker.Invoke(() =>

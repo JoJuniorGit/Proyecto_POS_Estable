@@ -1,0 +1,1 @@
+import{E as e,n as t,t as n,z as r}from"./AccessDenied-BKX_SsZx.js";var i=r();function a({view:r,message:a,children:o}){let{user:s}=e();return t(s?.role,r)?o:(0,i.jsx)(n,{message:a})}export{a as t};

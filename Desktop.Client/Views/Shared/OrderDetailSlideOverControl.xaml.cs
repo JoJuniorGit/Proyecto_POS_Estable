@@ -78,6 +78,18 @@ public partial class OrderDetailSlideOverControl : UserControl
         typeof(OrderDetailSlideOverControl),
         new FrameworkPropertyMetadata(null));
 
+    public static readonly DependencyProperty BannerContentProperty = DependencyProperty.Register(
+        nameof(BannerContent),
+        typeof(object),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(null));
+
+    public static readonly DependencyProperty OpenReturnReceiptCommandProperty = DependencyProperty.Register(
+        nameof(OpenReturnReceiptCommand),
+        typeof(ICommand),
+        typeof(OrderDetailSlideOverControl),
+        new FrameworkPropertyMetadata(null));
+
     private Window? _hostWindow;
 
     public OrderDetailSlideOverControl()
@@ -151,6 +163,18 @@ public partial class OrderDetailSlideOverControl : UserControl
     {
         get => GetValue(OperatorActionContentProperty);
         set => SetValue(OperatorActionContentProperty, value);
+    }
+
+    public object? BannerContent
+    {
+        get => GetValue(BannerContentProperty);
+        set => SetValue(BannerContentProperty, value);
+    }
+
+    public ICommand? OpenReturnReceiptCommand
+    {
+        get => (ICommand?)GetValue(OpenReturnReceiptCommandProperty);
+        set => SetValue(OpenReturnReceiptCommandProperty, value);
     }
 
     private static void OnIsOpenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

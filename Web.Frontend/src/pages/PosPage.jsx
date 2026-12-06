@@ -20,6 +20,8 @@ import { getCategories, toCategoryOptions } from '../services/categoriesApi';
 import { isValidBarcode } from '../utils/barcodeValidator';
 import { Edit2, ScanLine } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import { useExchangeReturn } from '../context/ExchangeReturnContext';
+import '../components/returns/salesReturns.css';
 
 const PRODUCT_REF_CACHE_TTL_MS = 1200;
 const productRefCache = new Map();
@@ -70,10 +72,12 @@ function PosPageContent({
   const {
     currentSale,
     items,
+    totalBsS,
     selectedItemId,
     setSelectedItemId,
     error,
   } = useCartState();
+  const { pendingExchange, clearExchange } = useExchangeReturn() || {};
 
   const {
     addItem,
@@ -242,6 +246,22 @@ function PosPageContent({
 
 return (
     <div className="pos-page">
+      {pendingExchange && (
+        <div className="sr-pos-exchange-banner">
+          <div>
+            <strong>Modo Cambio por Mercancía · Factura origen N° {String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}</strong>
+            <div style={{ fontSize: '12.5px', opacity: 0.9 }}>
+              Crédito devuelto: Bs.S {Number(pendingExchange.availableCreditBsS || 0).toFixed(2)} · Carrito: Bs.S {Number(totalBsS || 0).toFixed(2)} ·{' '}
+              {Number(totalBsS || 0) >= Number(pendingExchange.availableCreditBsS || 0)
+                ? `Diferencia a pagar: Bs.S ${Math.max(0, Number(totalBsS || 0) - Number(pendingExchange.availableCreditBsS || 0)).toFixed(2)}`
+                : `Saldo a Favor restante: Bs.S ${Math.max(0, Number(pendingExchange.availableCreditBsS || 0) - Number(totalBsS || 0)).toFixed(2)}`}
+            </div>
+          </div>
+          <button type="button" className="btn btn-outline btn-sm" onClick={clearExchange}>
+            Cancelar Cambio
+          </button>
+        </div>
+      )}
       {error && (
         <div className="alert alert-danger mb-4">
           {error}

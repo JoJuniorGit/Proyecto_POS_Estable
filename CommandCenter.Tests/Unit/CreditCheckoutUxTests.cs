@@ -282,11 +282,17 @@ public class CreditCheckoutUxTests
             Terminal = "CAJA-1"
         };
 
+        string? firstKey = null;
+        string? retryKey = null;
         sales.Setup(s => s.CompleteCreditSaleAsync(
-                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()))
+            .Callback<int, decimal, IEnumerable<SalePaymentDto>, int?, string?, string?, CancellationToken>((_, _, _, _, _, key, _) => firstKey = key)
             .ThrowsAsync(new CreditOverLimitAuthorizationException("Se requiere autorización.", context));
         sales.Setup(s => s.CompleteCreditSaleAsync(
-                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, "tok-1", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, "tok-1",
+                It.Is<string?>(key => !string.IsNullOrWhiteSpace(key) && key == firstKey),
+                It.IsAny<CancellationToken>()))
+            .Callback<int, decimal, IEnumerable<SalePaymentDto>, int?, string?, string?, CancellationToken>((_, _, _, _, _, key, _) => retryKey = key)
             .ReturnsAsync(321);
 
         CreditOverLimitAuthorizationRequestContext? captured = null;
@@ -304,7 +310,9 @@ public class CreditCheckoutUxTests
         Assert.Equal(7, captured!.CustomerId);
         Assert.Equal(200m, captured.FinancedUSD);
         Assert.Equal(50m, captured.AvailableCreditUSD);
-        sales.Verify(s => s.CompleteCreditSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, "tok-1", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.False(string.IsNullOrWhiteSpace(firstKey));
+        Assert.Equal(firstKey, retryKey);
+        sales.Verify(s => s.CompleteCreditSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, "tok-1", firstKey, It.IsAny<CancellationToken>()), Times.Once);
         dialog.Verify(d => d.CloseCurrentModal(321), Times.Once);
         dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
@@ -324,7 +332,7 @@ public class CreditCheckoutUxTests
             AvailableCreditUSD = 50m
         };
         sales.Setup(s => s.CompleteCreditSaleAsync(
-                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CreditOverLimitAuthorizationException("Se requiere autorización.", context));
         dialog.Setup(d => d.ShowAuthorizationWaitAsync(It.IsAny<IAuthorizationRequestContext>(), It.IsAny<Func<string, Task>>()))
             .ReturnsAsync(new AuthorizationWaitResult(AuthorizationWaitOutcome.Rejected, null, "Límite excedido."));
@@ -361,7 +369,7 @@ public class CreditCheckoutUxTests
             });
         sales.Setup(s => s.GetCreditProfileAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(Profile());
         sales.Setup(s => s.CompleteCreditSaleAsync(
-                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), 9, null, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()))
             .ReturnsAsync(321);
         dialog.Setup(d => d.ShowModalAsync(It.IsAny<object>(), "RootDialog"))
             .Returns<object, string?>(async (content, _) =>
@@ -412,13 +420,13 @@ public class CreditCheckoutUxTests
 
         sales.Setup(s => s.CompleteSaleAsync(
                 9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9,
-                false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()))
             .ReturnsAsync(77);
 
         await vm.FinalizeSaleCommand.ExecuteAsync(null);
 
-        sales.Verify(s => s.CompleteSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9, false, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
-        sales.Verify(s => s.CompleteCreditSaleAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        sales.Verify(s => s.CompleteSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9, false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()), Times.Once);
+        sales.Verify(s => s.CompleteCreditSaleAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<int?>(), It.IsAny<string?>(), It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()), Times.Never);
         vm.Dispose();
     }
 }

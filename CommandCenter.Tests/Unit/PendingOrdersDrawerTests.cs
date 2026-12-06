@@ -66,7 +66,7 @@ public class PendingOrdersDrawerTests : IDisposable
         Assert.Equal("Pedido #10", vm.DetailModel!.Title);
         Assert.Equal("En espera", vm.DetailModel.StatusLabel);
         Assert.Equal(OrderDetailStatusTone.Info, vm.DetailModel.StatusTone);
-        Assert.Equal("Total estimado", vm.DetailModel.PrimaryTotalLabel);
+        Assert.Equal("Total", vm.DetailModel.PrimaryTotalLabel);
         Assert.Equal("Tasa vigente", vm.DetailModel.RateLabel);
         Assert.True(vm.CanGoNextDetail);
         Assert.False(vm.CanGoPreviousDetail);

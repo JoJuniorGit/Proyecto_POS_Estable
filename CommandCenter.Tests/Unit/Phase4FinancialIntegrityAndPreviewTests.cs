@@ -117,6 +117,8 @@ public class Phase4FinancialIntegrityAndPreviewTests
     private static SalesService CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(50m);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -476,9 +478,12 @@ public class Phase4FinancialIntegrityAndPreviewTests
 
     private static (SalesService Service, Mock<ICashDrawerService> CashDrawer) CreateSalesServiceWithCashPolicy(
         SalesDbContext context,
-        string? neverRoundDownSetting)
+        string? neverRoundDownSetting,
+        decimal officialRate = 10m)
     {
         var mockInventory = new Mock<IInventoryService>();
+        mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(officialRate);
         var mockMediator = new Mock<IMediator>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -764,7 +769,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
     public async Task CompleteSale_ExactMathDefault_KeepsLegacyToleranceBoundary(decimal paidUsd, bool completes)
     {
         using var context = CreateInMemoryContext();
-        var (service, cashDrawer) = CreateSalesServiceWithCashPolicy(context, neverRoundDownSetting: null);
+        var (service, cashDrawer) = CreateSalesServiceWithCashPolicy(context, neverRoundDownSetting: null, officialRate: 842.21m);
         SeedCheckoutPaymentMethods(context);
 
         // Línea sin regla cash: techo canónico 8.104. 0.81 * 842.21 = 682.1901 -> 682.20.

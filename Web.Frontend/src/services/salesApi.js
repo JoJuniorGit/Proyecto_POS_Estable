@@ -1,4 +1,5 @@
 import { api } from './api';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 /**
  * Inicia una nueva venta pendiente en el backend.
@@ -32,7 +33,7 @@ export async function getSale(saleId) {
  * @param {string} [authorizationToken]
  */
 export async function addItemToSale(saleId, productId, quantity, exchangeRate, idempotencyKey = null, authorizationToken = null) {
-  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `add-item-${saleId}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`);
+  const key = idempotencyKey || generateIdempotencyKey('sale-item');
   const headers = {
     'Idempotency-Key': key,
   };
@@ -92,7 +93,7 @@ export async function updateSaleExchangeRate(saleId, exchangeRate) {
  * Pone una venta en espera asignando un cliente y opcionalmente un abono inicial.
  */
 export async function holdSale(saleId, requestData, exchangeRate = 0, initialPayment = null, idempotencyKey = null) {
-  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `hold-${saleId}-${Date.now()}`);
+  const key = idempotencyKey || generateIdempotencyKey('hold');
   const payload = typeof requestData === 'object' && requestData !== null
     ? requestData
     : {
@@ -111,7 +112,7 @@ export async function holdSale(saleId, requestData, exchangeRate = 0, initialPay
  * Registra un abono parcial en una venta en espera.
  */
 export async function addPaymentToHoldSale(saleId, paymentReq, idempotencyKey = null) {
-  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pay-${saleId}-${Date.now()}`);
+  const key = idempotencyKey || generateIdempotencyKey('hold-pay');
   return await api.post(`/api/sales/${saleId}/payments`, paymentReq, {
     headers: {
       'Idempotency-Key': key,
@@ -128,7 +129,7 @@ export async function addPaymentToHoldSale(saleId, paymentReq, idempotencyKey = 
  * @param {string} [idempotencyKey]
  */
 export async function addPaymentsBatchToHoldSale(saleId, paymentRequests, idempotencyKey = null) {
-  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pay-batch-${saleId}-${Date.now()}`);
+  const key = idempotencyKey || generateIdempotencyKey('hold-pay-batch');
   return await api.post(`/api/sales/${saleId}/payments/batch`, paymentRequests, {
     headers: {
       'Idempotency-Key': key,
@@ -174,7 +175,7 @@ export async function getPendingSalesPage({ limit = 200, offset = 0, search = ''
  * @returns {Promise<number>} Número de factura
  */
 export async function completeSale(saleId, exchangeRate, payments, roundingAdjustment = 0, cashierId = null, isPendingPickup = false, idempotencyKey = null) {
-  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `web-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`);
+  const key = idempotencyKey || generateIdempotencyKey('sale-complete');
   return await api.post(`/api/sales/${saleId}/complete`, {
     exchangeRate,
     roundingAdjustment,

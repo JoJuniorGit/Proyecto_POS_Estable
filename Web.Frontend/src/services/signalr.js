@@ -81,6 +81,20 @@ const rewireHandlers = (onRateUpdate, onHoldSalesUpdated, onPaymentMethodsUpdate
     }
   });
 
+  connection.off('PendingPickupsUpdated');
+  connection.on('PendingPickupsUpdated', () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('onPendingPickupsUpdated'));
+    }
+  });
+
+  connection.off('CreditReceivablesUpdated');
+  connection.on('CreditReceivablesUpdated', () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('onCreditReceivablesUpdated'));
+    }
+  });
+
   // 8.157 (SEC-07, REQ-HFC-02): la revocación del servidor detiene este hub.
   handleForceDisconnect(connection);
 };

@@ -21,6 +21,9 @@ public partial class StockKardexService : IStockKardexService
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 200;
+    public const int MaxExportDateRangeDays = 366;
+    public const int MaxExportRows = 50_000;
+    public const int MaxPostClassificationRows = 25_000;
 
     internal const string CompanyLegalNameKey = "CompanyLegalName";
     internal const string DefaultCompanyLegalName = "COMMANDCENTER POS";
@@ -92,11 +95,14 @@ public partial class StockKardexService : IStockKardexService
         CancellationToken cancellationToken = default)
     {
         filter ??= new StockKardexFilterDto();
-        var query = ApplySqlFilters(BuildUnionQuery(), filter);
 
-        var rows = RequiresPostClassification(filter)
-            ? await LoadClassifiedRowsAsync(query, filter, cancellationToken)
-            : await LoadAllFinalizedAsync(query, cancellationToken);
+        if (!RequiresPostClassification(filter))
+        {
+            return await ComputeSqlSummaryAsync(filter, cancellationToken);
+        }
+
+        var query = ApplySqlFilters(BuildUnionQuery(), filter);
+        var rows = await LoadClassifiedRowsAsync(query, filter, cancellationToken);
 
         long unvalued = 0;
         decimal netVolume = 0m;
@@ -140,6 +146,102 @@ public partial class StockKardexService : IStockKardexService
         };
     }
 
+    internal static void ValidateDateWindow(StockKardexFilterDto filter)
+    {
+        if (filter.DateFromUtc.HasValue && filter.DateToUtc.HasValue)
+        {
+            if (filter.DateToUtc.Value < filter.DateFromUtc.Value)
+            {
+                throw new ArgumentException("La fecha final no puede ser anterior a la fecha inicial.", nameof(filter));
+            }
+
+            if ((filter.DateToUtc.Value - filter.DateFromUtc.Value).TotalDays > MaxExportDateRangeDays)
+            {
+                throw new ArgumentException($"El rango de fechas no puede exceder {MaxExportDateRangeDays} días.", nameof(filter));
+            }
+        }
+    }
+
+    private async Task<StockKardexSummaryDto> ComputeSqlSummaryAsync(
+        StockKardexFilterDto filter,
+        CancellationToken cancellationToken)
+    {
+        var query = ApplySqlFilters(BuildUnionQuery(), filter);
+        long totalMovements = 0;
+        long unvalued = 0;
+        decimal netVolume = 0m;
+        decimal entries = 0m;
+        decimal losses = 0m;
+
+        if (_context.Database.IsNpgsql())
+        {
+            var agg = await query
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    TotalMovements = g.LongCount(),
+                    NetVolume = g.Sum(r => r.QuantityChange),
+                    Unvalued = g.LongCount(r => r.UnitCostUSD == null),
+                    Entries = g.Sum(r => r.UnitCostUSD != null && r.QuantityChange > 0m
+                        ? Math.Round(r.QuantityChange * r.UnitCostUSD.Value, 2)
+                        : 0m),
+                    Losses = g.Sum(r => r.UnitCostUSD != null && r.QuantityChange < 0m
+                        ? Math.Round(-r.QuantityChange * r.UnitCostUSD.Value, 2)
+                        : 0m)
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (agg is not null)
+            {
+                totalMovements = agg.TotalMovements;
+                netVolume = agg.NetVolume;
+                unvalued = agg.Unvalued;
+                entries = Math.Round(agg.Entries, 2, MidpointRounding.AwayFromZero);
+                losses = Math.Round(agg.Losses, 2, MidpointRounding.AwayFromZero);
+            }
+        }
+        else
+        {
+            await foreach (var item in query
+                .Select(r => new { r.QuantityChange, r.UnitCostUSD })
+                .AsAsyncEnumerable()
+                .WithCancellation(cancellationToken))
+            {
+                totalMovements++;
+                netVolume += item.QuantityChange;
+
+                if (!item.UnitCostUSD.HasValue)
+                {
+                    unvalued++;
+                    continue;
+                }
+
+                var value = Math.Round(item.QuantityChange * item.UnitCostUSD.Value, 2, MidpointRounding.AwayFromZero);
+                if (item.QuantityChange > 0m)
+                {
+                    entries += value;
+                }
+                else if (item.QuantityChange < 0m)
+                {
+                    losses += Math.Abs(value);
+                }
+            }
+
+            entries = Math.Round(entries, 2, MidpointRounding.AwayFromZero);
+            losses = Math.Round(losses, 2, MidpointRounding.AwayFromZero);
+        }
+
+        return new StockKardexSummaryDto
+        {
+            TotalMovements = totalMovements,
+            NetVolume = netVolume,
+            EntriesValueUsd = entries,
+            LossesValueUsd = losses,
+            NetValueUsd = entries - losses,
+            UnvaluedMovements = unvalued
+        };
+    }
+
     /// <summary>
     /// 8.177-T2: proyección unificada activa + archivo. EF traduce <c>Concat</c> a UNION ALL en
     /// Npgsql y a una concatenación LINQ en InMemory. El archivo no tiene navegación a Product:
@@ -168,6 +270,7 @@ public partial class StockKardexService : IStockKardexService
                 AuthorizedByUserId = m.AuthorizedByUserId,
                 SaleId = m.SaleId,
                 SupplierInvoiceId = m.SupplierInvoiceId,
+                SalesReturnId = m.SalesReturnId,
                 Observation = m.Observation
             });
 
@@ -192,6 +295,7 @@ public partial class StockKardexService : IStockKardexService
                 AuthorizedByUserId = m.AuthorizedByUserId,
                 SaleId = m.SaleId,
                 SupplierInvoiceId = m.SupplierInvoiceId,
+                SalesReturnId = m.SalesReturnId,
                 Observation = m.Observation
             });
 
@@ -264,6 +368,15 @@ public partial class StockKardexService : IStockKardexService
         StockKardexFilterDto filter,
         CancellationToken cancellationToken)
     {
+        ValidateDateWindow(filter);
+        var count = await query.CountAsync(cancellationToken);
+        if (count > MaxPostClassificationRows)
+        {
+            throw new ArgumentException(
+                $"La consulta filtrada por motivo/origen excede el máximo permitido ({MaxPostClassificationRows:N0} movimientos). Acote el rango de fechas.",
+                nameof(filter));
+        }
+
         var rows = await query.ToListAsync(cancellationToken);
         await PopulateProductInfoAsync(rows, cancellationToken);
 

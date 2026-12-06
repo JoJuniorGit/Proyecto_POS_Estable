@@ -39,7 +39,8 @@ public partial class ProductVariantsTests
         {
             Name = "Zapato Deportivo",
             IsGroupHeader = true,
-            IsStockShared = false
+            IsStockShared = false,
+            PriceRetailUSD = 10m
         };
         var savedParent = await service.CreateProductFromDtoAsync(parent);
 
@@ -70,6 +71,7 @@ public partial class ProductVariantsTests
         {
             Name = "Arroz 1Kg",
             SKU = "7591234567890",
+            PriceRetailUSD = 10m,
             StockQuantity = 50m
         };
         var saved = await service.CreateProductFromDtoAsync(prod);
@@ -113,6 +115,7 @@ public partial class ProductVariantsTests
         {
             Name = "Producto Descontinuado",
             SKU = "7593334445556",
+            PriceRetailUSD = 10m,
             StockQuantity = 20m
         };
         var saved = await service.CreateProductFromDtoAsync(prod);
@@ -138,7 +141,8 @@ public partial class ProductVariantsTests
         {
             Name = "Huevos Pool",
             IsGroupHeader = true,
-            IsStockShared = true
+            IsStockShared = true,
+            PriceRetailUSD = 10m
         };
         var savedParent = await service.CreateProductFromDtoAsync(parent);
 
@@ -170,6 +174,7 @@ public partial class ProductVariantsTests
             Name = "Harina Trigo Saco",
             IsGroupHeader = true,
             IsStockShared = true,
+            PriceRetailUSD = 10m,
             StockQuantity = 1000m
         };
         var savedParent = await setupService.CreateProductFromDtoAsync(parent);

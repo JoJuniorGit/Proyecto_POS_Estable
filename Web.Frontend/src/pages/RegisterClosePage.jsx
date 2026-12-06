@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getActivePaymentMethods } from '../services/paymentApi';
 import { api } from '../services/api';
 import {
@@ -15,7 +15,8 @@ import {
   profileIncludesCurrency,
   resolveLocalCurrencyProfile,
 } from '../components/register/registerFormLogic';
-import { shouldRecoverClosedShift } from '../utils/shiftRecovery';
+import { shouldRecoverClosedShift, isRecoveredShiftReport } from '../utils/shiftRecovery';
+import { createIdempotentAttemptHolder } from '../utils/idempotency.js';
 import './RegisterClosePage.css';
 import AtmAmountInput from '../components/ui/AtmAmountInput';
 import Modal from '../components/ui/Modal';
@@ -70,6 +71,12 @@ function RegisterClosePageContent() {
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const keyHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  const baselineShiftIdRef = useRef(null);
+  if (!keyHolderRef.current) {
+    keyHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   // Modal states
   const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
@@ -109,6 +116,16 @@ function RegisterClosePageContent() {
         initialMap[m.id] = 0;
       });
       setDeclaredAmounts(initialMap);
+
+      // 13A.3 / S13: baseline del último cierre conocido para rechazar Z de turnos viejos.
+      getCurrentShiftReport()
+        .then((report) => {
+          const shiftId = Number(report?.shiftId ?? report?.id);
+          baselineShiftIdRef.current = Number.isInteger(shiftId) && shiftId > 0 ? shiftId : null;
+        })
+        .catch(() => {
+          baselineShiftIdRef.current = null;
+        });
     } catch (err) {
       console.error('[RegisterClosePage] Error cargando datos iniciales:', err);
       setError('No se pudieron cargar los métodos de pago o la tasa del día.');
@@ -130,10 +147,16 @@ function RegisterClosePageContent() {
   }, []);
 
   const handleAmountChange = (methodId, numericValue) => {
+    keyHolderRef.current.reset();
     setDeclaredAmounts((prev) => ({
       ...prev,
       [methodId]: numericValue,
     }));
+  };
+
+  const handleUsdAmountChange = (numericValue) => {
+    keyHolderRef.current.reset();
+    setActualClosingBalanceUsd(numericValue);
   };
 
   // Check if all declared amounts are zero
@@ -170,40 +193,60 @@ function RegisterClosePageContent() {
 
   // Step 2: Final Submit to Backend
   const handleFinalSubmit = async () => {
-    setIsPreSendModalOpen(false);
-    setIsSubmitting(true);
-    setError(null);
-
-    // Build payload in native currency per method (no currency field — server classifies via resolver)
-    const payloadAmounts = methods.map((m) => ({
-      paymentMethodId: m.id,
-      paymentMethodName: m.name,
-      amount: declaredAmounts[m.id] || 0,
-    }));
-
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     try {
-      const report = await closeShift(payloadAmounts, actualClosingBalanceUsd);
-      setZReport(report);
-    } catch (err) {
-      console.error('[RegisterClosePage] Error enviando cierre:', err);
-      const msg = err.message || '';
-      
-      // Idempotency / Recovery: If shift is already closed, try to recover existing Z Report
-      if (shouldRecoverClosedShift(msg, err.status)) {
-        try {
-          const recovered = await getCurrentShiftReport();
-          setZReport(recovered);
-          setRecoveryNotice('El turno actual ya había sido cerrado. Se ha recuperado el Reporte Z oficial.');
-          return;
-        } catch (recErr) {
-          console.error('[RegisterClosePage] Error recuperando reporte:', recErr);
-        }
-      }
+      setIsPreSendModalOpen(false);
+      setIsSubmitting(true);
+      setError(null);
 
-      // Network / Timeout error: keep form intact for retry
-      setError(msg || 'Ocurrió un error al enviar el cierre de caja. Los montos ingresados se mantienen para reintentar.');
+      // Build payload in native currency per method (no currency field — server classifies via resolver)
+      const payloadAmounts = methods.map((m) => ({
+        paymentMethodId: m.id,
+        paymentMethodName: m.name,
+        amount: declaredAmounts[m.id] || 0,
+      }));
+      const attemptSignature = JSON.stringify({
+        declaredAmounts: payloadAmounts,
+        actualClosingBalanceUsd: actualClosingBalanceUsd === '' ? null : actualClosingBalanceUsd,
+      });
+      const idempotencyKey = keyHolderRef.current.getKey(attemptSignature);
+
+      try {
+        const report = await closeShift(payloadAmounts, actualClosingBalanceUsd, idempotencyKey);
+        keyHolderRef.current.reset();
+        setZReport(report);
+      } catch (err) {
+        console.error('[RegisterClosePage] Error enviando cierre:', err);
+        const msg = err.message || '';
+
+        // 13A.3 / S13: recuperar SOLO ante un cierre duplicado inequívoco y validando que el
+        // reporte corresponda a hoy, al usuario en sesión y a un cierre posterior al baseline.
+        if (shouldRecoverClosedShift(msg, err.status, err.code)) {
+          try {
+            const recovered = await getCurrentShiftReport();
+            if (isRecoveredShiftReport(recovered, {
+              user,
+              now: new Date(),
+              baselineShiftId: baselineShiftIdRef.current,
+            })) {
+              keyHolderRef.current.reset();
+              setZReport(recovered);
+              setRecoveryNotice('El turno actual ya había sido cerrado. Se ha recuperado el Reporte Z oficial.');
+              return;
+            }
+          } catch (recErr) {
+            console.error('[RegisterClosePage] Error recuperando reporte:', recErr);
+          }
+        }
+
+        // Network / Timeout error: keep form intact for retry
+        setError(msg || 'Ocurrió un error al enviar el cierre de caja. Los montos ingresados se mantienen para reintentar.');
+      } finally {
+        setIsSubmitting(false);
+      }
     } finally {
-      setIsSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -537,7 +580,7 @@ function RegisterClosePageContent() {
                 <div className="register-close-method-input-wrapper">
                   <AtmAmountInput
                     value={actualClosingBalanceUsd}
-                    onChange={(numericVal) => setActualClosingBalanceUsd(numericVal)}
+                    onChange={(numericVal) => handleUsdAmountChange(numericVal)}
                     placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
                     prefix={symbolFor('USD') || usdCurrencyLabel}
                   />

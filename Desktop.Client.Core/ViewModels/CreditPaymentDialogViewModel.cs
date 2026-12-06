@@ -26,9 +26,13 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
+    private readonly Guid? _claimToken;
+    private readonly IdempotentAttemptKey _attemptKey = new();
     private string _inputCurrencyCode;
     private CancellationTokenSource? _orderDetailCts;
     private CreditPaymentAllocationOption? _orderDetailOption;
+
+    public ClaimConflictException? LostClaimConflict { get; private set; }
 
     public CreditPaymentDialogViewModel(
         ISalesService salesService,
@@ -38,10 +42,14 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         IEnumerable<CreditReceivableClientItemDto> openReceivables,
         IEnumerable<PaymentMethodDto> methods,
         decimal todayRate,
-        string? customerCedulaOrRif = null)
+        string? customerCedulaOrRif = null,
+        Guid? claimToken = null,
+        ICustomerCreditClientService? customerCreditService = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+        _claimToken = claimToken;
+        _customerCreditService = customerCreditService;
         CustomerId = customerId;
         CustomerName = string.IsNullOrWhiteSpace(customerName) ? "Cliente" : customerName;
         CustomerCedulaOrRif = string.IsNullOrWhiteSpace(customerCedulaOrRif) ? string.Empty : customerCedulaOrRif.Trim();
@@ -55,6 +63,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         _inputCurrencyCode = DefaultInputCurrencyCode;
         _amountText = FormatInputAmount(0m);
         _reference = string.Empty;
+
+        TriggerCreditBalancesFetch();
     }
 
     public int CustomerId { get; }
@@ -151,35 +161,34 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     public decimal DueUSD => IsExplicitAllocation ? SelectedTotalUSD : TotalOpenUSD;
 
     /// <summary>Valor USD que viaja al servicio; el monto local exacto se liquida sin residuo.</summary>
-    public decimal AmountUSD
+    public decimal AmountUSD => HasMixedPaymentLines ? MixedTotalUsd : ComputeSingleAmountUsd();
+
+    private decimal ComputeSingleAmountUsd()
     {
-        get
+        decimal typed = ParseAmount(AmountText);
+        if (typed <= 0m)
         {
-            decimal typed = ParseAmount(AmountText);
-            if (typed <= 0m)
-            {
-                return 0m;
-            }
-
-            decimal due = DueUSD;
-            if (IsInputUsd)
-            {
-                return due > 0m && Math.Abs(typed - due) <= AmountTolerance ? due : typed;
-            }
-
-            if (TodayRate <= 0m)
-            {
-                return 0m;
-            }
-
-            decimal dueLocal = PricingHelper.ToBsS(due, TodayRate);
-            if (due > 0m && Math.Abs(typed - dueLocal) <= AmountTolerance)
-            {
-                return due;
-            }
-
-            return PricingHelper.ToUSD(typed, TodayRate);
+            return 0m;
         }
+
+        decimal due = DueUSD;
+        if (IsInputUsd)
+        {
+            return due > 0m && Math.Abs(typed - due) <= AmountTolerance ? due : typed;
+        }
+
+        if (TodayRate <= 0m)
+        {
+            return 0m;
+        }
+
+        decimal dueLocal = PricingHelper.ToBsS(due, TodayRate);
+        if (due > 0m && Math.Abs(typed - dueLocal) <= AmountTolerance)
+        {
+            return due;
+        }
+
+        return PricingHelper.ToUSD(typed, TodayRate);
     }
 
     /// <summary>Equivalente local del abono a la tasa del día (proyección informativa).</summary>
@@ -217,6 +226,11 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     {
         get
         {
+            if (HasMixedPaymentLines)
+            {
+                return ValidateMixedLines();
+            }
+
             if (AmountUSD <= 0m) return "Ingrese un monto de abono mayor a cero.";
             if (SelectedMethod == null) return "Seleccione el método de pago del abono.";
             if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
@@ -257,7 +271,11 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     partial void OnIsExplicitAllocationChanged(bool value) => NotifyDerived();
 
-    partial void OnIsProcessingChanged(bool value) => NotifyDerived();
+    partial void OnIsProcessingChanged(bool value)
+    {
+        NotifyDerived();
+        ConfirmCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand]
     private void SelectFifoMode()
@@ -275,28 +293,10 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         IsExplicitAllocation = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
         if (IsProcessing) return;
-
-        if (AmountUSD <= 0m)
-        {
-            _dialogService.ShowWarning("Abono CxC", "Ingrese un monto de abono mayor a cero.");
-            return;
-        }
-
-        if (SelectedMethod == null)
-        {
-            _dialogService.ShowWarning("Abono CxC", "Seleccione el método de pago del abono.");
-            return;
-        }
-
-        if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
-        {
-            _dialogService.ShowWarning("Abono CxC", "El método de pago seleccionado exige número de referencia.");
-            return;
-        }
 
         List<int>? receivableIds = null;
         if (IsExplicitAllocation)
@@ -307,39 +307,111 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 return;
             }
 
-            if (ExceedsInputBalance(SelectedTotalUSD))
-            {
-                _dialogService.ShowWarning("Abono CxC", "El monto excede el saldo de las facturas seleccionadas.");
-                return;
-            }
-
             receivableIds = OpenReceivables
                 .Where(option => option.IsSelected)
                 .Select(option => option.Receivable.ReceivableId)
                 .ToList();
         }
-        else if (ExceedsInputBalance(TotalOpenUSD))
-        {
-            _dialogService.ShowWarning("Abono CxC", "El monto excede el saldo pendiente del cliente.");
-            return;
-        }
 
-        IsProcessing = true;
-        try
+        CreditPaymentRequestClientDto request;
+        if (HasMixedPaymentLines)
         {
-            var request = new CreditPaymentRequestClientDto
+            var mixedError = ValidateMixedLines();
+            if (!string.IsNullOrWhiteSpace(mixedError))
+            {
+                _dialogService.ShowWarning("Abono CxC", mixedError);
+                return;
+            }
+
+            request = new CreditPaymentRequestClientDto
+            {
+                CustomerId = CustomerId,
+                AmountUSD = AmountUSD,
+                PaymentMethodId = 0,
+                Payments = MixedPaymentLines.Select(l => l.ToRequestDto()).ToList(),
+                ReceivableIds = receivableIds
+            };
+        }
+        else
+        {
+            if (AmountUSD <= 0m)
+            {
+                _dialogService.ShowWarning("Abono CxC", "Ingrese un monto de abono mayor a cero.");
+                return;
+            }
+
+            if (SelectedMethod == null)
+            {
+                _dialogService.ShowWarning("Abono CxC", "Seleccione el método de pago del abono.");
+                return;
+            }
+
+            if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
+            {
+                _dialogService.ShowWarning("Abono CxC", "El método de pago seleccionado exige número de referencia.");
+                return;
+            }
+
+            if (IsExplicitAllocation)
+            {
+                if (ExceedsInputBalance(SelectedTotalUSD))
+                {
+                    _dialogService.ShowWarning("Abono CxC", "El monto excede el saldo de las facturas seleccionadas.");
+                    return;
+                }
+            }
+            else if (ExceedsInputBalance(TotalOpenUSD))
+            {
+                _dialogService.ShowWarning("Abono CxC", "El monto excede el saldo pendiente del cliente.");
+                return;
+            }
+
+            request = new CreditPaymentRequestClientDto
             {
                 CustomerId = CustomerId,
                 AmountUSD = AmountUSD,
                 PaymentMethodId = SelectedMethod.Id,
                 ReferenceNumber = string.IsNullOrWhiteSpace(Reference) ? null : Reference.Trim(),
-                ReceivableIds = receivableIds,
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                ReceivableIds = receivableIds
             };
+        }
 
-            Result = await _salesService.RegisterCreditPaymentAsync(request);
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            request.CustomerId,
+            request.AmountUSD,
+            request.PaymentMethodId,
+            request.ReferenceNumber,
+            request.ReceivableIds,
+            request.Payments
+        });
+        request.IdempotencyKey = _attemptKey.GetOrCreate(signature);
+
+        IsProcessing = true;
+        try
+        {
+
+            Result = _claimToken.HasValue
+                ? await _salesService.RegisterCreditPaymentAsync(request, _claimToken)
+                : await _salesService.RegisterCreditPaymentAsync(request);
+            _attemptKey.Reset();
             DialogResult = true;
             _dialogService.CloseCurrentModal(Result);
+        }
+        catch (ClaimConflictException ex)
+        {
+            LostClaimConflict = ex;
+            _dialogService.ShowError("Conflicto de gestión", ex.Message);
+            DialogResult = false;
+            _dialogService.CloseCurrentModal(null);
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+            _dialogService.ShowError("Abono CxC", RecoverableOperationMessage.ConnectionInterrupted);
+        }
+        catch (System.Threading.Tasks.TaskCanceledException)
+        {
+            _dialogService.ShowError("Abono CxC", RecoverableOperationMessage.ConnectionInterrupted);
         }
         catch (Exception ex)
         {
@@ -354,6 +426,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private void Close()
     {
+        _attemptKey.Reset();
         _dialogService.CloseCurrentModal(null);
     }
 
@@ -527,6 +600,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(IsInputUsd));
         OnPropertyChanged(nameof(InputCurrencyLabel));
         OnPropertyChanged(nameof(ReferencePlaceholder));
+        OnPropertyChanged(nameof(IsFifoAllocation));
         OnPropertyChanged(nameof(AllocationHint));
         OnPropertyChanged(nameof(DueUSD));
         OnPropertyChanged(nameof(AmountUSD));
@@ -544,6 +618,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(LiveConversionDisplay));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
+        NotifyCustomerCreditDerived();
     }
 
     private static string NormalizeCurrencyCode(string? value)
@@ -591,6 +667,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        _attemptKey.Reset();
         _orderDetailCts?.Cancel();
         _orderDetailCts?.Dispose();
     }

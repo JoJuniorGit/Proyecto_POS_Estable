@@ -166,7 +166,7 @@ if (-not $existingService) {
 }
 
 # ACL granular (idempotente; repara instalaciones con el Modify heredado): la cuenta del
-# servicio solo escribe donde el backend realmente escribe (logs\ y Receipts\); sobre el
+# servicio solo escribe donde el backend realmente escribe (logs\); sobre el
 # resto de BackendAPI solo lee/ejecuta, sin FILE_DELETE_CHILD, de modo que no puede borrar
 # ni reemplazar secrets.json.
 $virtualAccount = "NT SERVICE\$ServiceName"
@@ -176,7 +176,7 @@ try {
     $dirAcl.PurgeAccessRules($serviceSid)
     $dirAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($serviceSid, "ReadAndExecute", "ContainerInherit,ObjectInherit", "None", "Allow")))
     Set-Acl -Path $BackendDir -AclObject $dirAcl
-    foreach ($writeDir in @("logs", "Receipts")) {
+    foreach ($writeDir in @("logs")) {
         $fullWriteDir = Join-Path $BackendDir $writeDir
         if (-not (Test-Path -LiteralPath $fullWriteDir)) {
             New-Item -ItemType Directory -Force -Path $fullWriteDir | Out-Null
@@ -186,7 +186,7 @@ try {
         $writeAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($serviceSid, "Modify", "ContainerInherit,ObjectInherit", "None", "Allow")))
         Set-Acl -Path $fullWriteDir -AclObject $writeAcl
     }
-    Log "ACL del servicio aplicada ($virtualAccount): Read&Execute en BackendAPI; Modify solo en logs y Receipts."
+    Log "ACL del servicio aplicada ($virtualAccount): Read&Execute en BackendAPI; Modify solo en logs."
 } catch {
     Log "Aviso al aplicar la ACL de la cuenta del servicio: $($_.Exception.Message)" "WARN"
 }

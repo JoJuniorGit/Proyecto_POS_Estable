@@ -65,6 +65,24 @@ public class PricingCalculatorTests
     }
 
     [Fact]
+    public void CalculateInvoiceUnitCostUsd_BsSCheapUnit_KeepsFourDecimals()
+    {
+        // Lote 7: 2.20 Bs.S @ 500 = $0.0044; el redondeo a 2 decimales lo convertiría en $0.00.
+        var result = PricingCalculator.CalculateInvoiceUnitCostUsd(2.20m, 1m, CurrencyCodes.BsS, 500m);
+
+        Assert.Equal(0.0044m, result);
+    }
+
+    [Fact]
+    public void CalculateInvoiceUnitCostUsd_DualUsdSecondary_DividesByAppliedRate()
+    {
+        // Lote 7: perfil Dual EUR/USD; un documento en USD es la moneda secundaria.
+        var result = PricingCalculator.CalculateInvoiceUnitCostUsd(100m, 1m, CurrencyCodes.Usd, 1.08m);
+
+        Assert.Equal(92.5926m, result);
+    }
+
+    [Fact]
     public void CalculateInvoiceUnitCostUsd_ConversionFactor_IsAppliedBeforeCurrencyConversion()
     {
         // 1200 Bs.S per box / 3 units = 400 Bs.S per unit -> 8 USD at rate 50.

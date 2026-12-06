@@ -13,8 +13,20 @@ public partial class InventoryService
 {
     public static decimal ApplyConversion(decimal quantity, decimal factor, bool isDeduction)
     {
-        decimal raw = quantity * (factor > 0 ? factor : 1.0000m);
-        return Math.Round(raw, 4, MidpointRounding.AwayFromZero);
+        if (quantity == 0m)
+        {
+            return 0m;
+        }
+
+        decimal effectiveFactor = factor > 0m ? factor : 1.0000m;
+        decimal rounded = Math.Round(quantity * effectiveFactor, 4, MidpointRounding.AwayFromZero);
+        if (rounded == 0m)
+        {
+            throw new InvalidOperationException(
+                $"La cantidad convertida ({quantity:G29} × {effectiveFactor:G29}) se redondea a 0 con precisión de 4 decimales.");
+        }
+
+        return rounded;
     }
 
     /// <summary>
@@ -32,6 +44,7 @@ public partial class InventoryService
             ConversionFactor = p.ConversionFactor,
             ParentId = p.ParentProductId,
             ParentIsStockShared = p.ParentProduct != null && p.ParentProduct.IsStockShared,
+            ParentHasIndependentPricing = p.ParentProduct != null && p.ParentProduct.HasIndependentPricing,
             ParentName = p.ParentProduct != null ? p.ParentProduct.Name : null,
             ParentSKU = p.ParentProduct != null ? p.ParentProduct.SKU : null,
             // 8.177-T1: costo del producto destino para el snapshot histórico del Kardex.
@@ -133,9 +146,12 @@ public partial class InventoryService
                     var targetProd = await _context.Products.FindAsync(new object[] { deduction.TargetProductId }, cancellationToken);
                     if (targetProd == null) throw new KeyNotFoundException($"Producto {deduction.TargetProductId} no encontrado");
 
-                    if (deduction.QuantityChange < 0 && !allowNegativeStock && (targetProd.StockQuantity + deduction.QuantityChange) < 0)
+                    if (deduction.QuantityChange < 0 && !allowNegativeStock && (targetProd.StockQuantity - targetProd.ReservedQuantity + deduction.QuantityChange) < 0)
                     {
-                        throw new InvalidOperationException($"Stock insuficiente para el producto '{targetProd.Name}' (SKU: {targetProd.SKU}). Stock actual: {targetProd.StockQuantity}, deducción requerida: {Math.Abs(deduction.QuantityChange)}.");
+                        var reservedSuffix = targetProd.ReservedQuantity > 0m
+                            ? $" (reservado: {targetProd.ReservedQuantity})"
+                            : string.Empty;
+                        throw new InvalidOperationException($"Stock insuficiente para el producto '{targetProd.Name}' (SKU: {targetProd.SKU}). Stock actual: {targetProd.StockQuantity}{reservedSuffix}, deducción requerida: {Math.Abs(deduction.QuantityChange)}.");
                     }
 
                     targetProd.StockQuantity += deduction.QuantityChange;
@@ -143,9 +159,10 @@ public partial class InventoryService
                 }
             }
 
-            // 8I-M4: NewStockLevel se resuelve con UNA relectura batch (WHERE Id IN ...) en lugar
-            // de una consulta por producto. En memoria se lee directamente de la entidad trackeada.
-            var stockByProductId = new Dictionary<int, decimal>();
+            // 8I-M4 + Lote 9: NewStockLevel se resuelve con UNA relectura batch del nivel FINAL por
+            // producto destino y se reconstruye hacia atrás para líneas del mismo lote/padre
+            // (ej. 100 -> 94 -> 82 en lugar de repetir 82 en ambos movimientos).
+            var runningAfterByTarget = new Dictionary<int, decimal>();
             if (_context.Database.IsRelational() && updatedTargetIds.Count > 0)
             {
                 var updatedStocks = await _context.Products
@@ -156,8 +173,27 @@ public partial class InventoryService
 
                 foreach (var s in updatedStocks)
                 {
-                    stockByProductId[s.Id] = s.StockQuantity;
+                    runningAfterByTarget[s.Id] = s.StockQuantity;
                 }
+            }
+            else if (!_context.Database.IsRelational())
+            {
+                foreach (var targetId in plan.Deductions.Select(d => d.TargetProductId).Distinct())
+                {
+                    var inMemoryTarget = await _context.Products.FindAsync(new object[] { targetId }, cancellationToken);
+                    runningAfterByTarget[targetId] = inMemoryTarget?.StockQuantity ?? 0m;
+                }
+            }
+
+            var stockAfterByIndex = new decimal[plan.Deductions.Count];
+            for (int i = plan.Deductions.Count - 1; i >= 0; i--)
+            {
+                var deduction = plan.Deductions[i];
+                decimal levelAfter = runningAfterByTarget.TryGetValue(deduction.TargetProductId, out var current)
+                    ? current
+                    : 0m;
+                stockAfterByIndex[i] = levelAfter;
+                runningAfterByTarget[deduction.TargetProductId] = levelAfter - deduction.QuantityChange;
             }
 
             // 8.180-T1: el plan consolidado no transporta el vínculo con la sesión de conteo físico
@@ -175,19 +211,12 @@ public partial class InventoryService
                 stockCountSessionByTarget.TryAdd(targetProductId, stockCountSessionId);
             }
 
-            var movements = new List<StockMovement>();
-            foreach (var deduction in plan.Deductions)
+            var movementDateUtc = DateTime.UtcNow;
+            var movements = new List<StockMovement>(plan.Deductions.Count);
+            for (int i = 0; i < plan.Deductions.Count; i++)
             {
-                decimal stockAfter;
-                if (_context.Database.IsRelational())
-                {
-                    stockAfter = stockByProductId.TryGetValue(deduction.TargetProductId, out var s) ? s : 0m;
-                }
-                else
-                {
-                    var inMemoryTarget = await _context.Products.FindAsync(new object[] { deduction.TargetProductId }, cancellationToken);
-                    stockAfter = inMemoryTarget?.StockQuantity ?? 0m;
-                }
+                var deduction = plan.Deductions[i];
+                decimal stockAfter = stockAfterByIndex[i];
 
                 movements.Add(new StockMovement
                 {
@@ -197,7 +226,7 @@ public partial class InventoryService
                     Reason = deduction.Reason,
                     // 8.16-H03: idempotencia estructurada por SaleId (si el caller lo provee).
                     SaleId = deduction.SaleId,
-                    MovementDate = DateTime.UtcNow,
+                    MovementDate = movementDateUtc,
                     UserId = _currentUserService?.UserId ?? userId,
                     // 8.177-T1: defaults centrales de auditoría. Una deducción con SaleId sin
                     // clasificación explícita es Sistema/Venta: así los productores cuyo archivo
@@ -212,9 +241,10 @@ public partial class InventoryService
                     StockCountSessionId = stockCountSessionByTarget.TryGetValue(deduction.TargetProductId, out var movementStockCountSessionId)
                         ? movementStockCountSessionId
                         : (int?)null,
-                    // 8.177-T1: snapshot del costo del producto DESTINO del movimiento (para una
-                    // variante con stock compartido, el destino es el padre).
+                    // 8.177-T1 + Micro-Lote 9.5: snapshot del costo del producto DESTINO del
+                    // movimiento; costo <= 0 queda null para que Kardex lo cuente sin valorizar.
                     UnitCostUSD = productsData.TryGetValue(deduction.TargetProductId, out var targetInfo)
+                        && targetInfo.CostPriceUSD > 0m
                         ? targetInfo.CostPriceUSD
                         : null
                 });
@@ -262,6 +292,7 @@ public partial class InventoryService
                 p.IsCashAdvance,
                 p.IsGroupHeader,
                 p.IsStockShared,
+                p.IsFractional,
                 ParentId = p.ParentProductId,
                 ParentIsStockShared = p.ParentProduct != null && p.ParentProduct.IsStockShared,
                 ParentName = p.ParentProduct != null ? p.ParentProduct.Name : null
@@ -288,6 +319,11 @@ public partial class InventoryService
         if (product.ParentId.HasValue && product.ParentIsStockShared)
         {
             throw new InvalidOperationException(Core.Constants.InventoryMessages.VariantSharedStockAdjustmentBlocked);
+        }
+
+        if (!product.IsFractional && quantityChange % 1m != 0m)
+        {
+            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(quantityChange));
         }
 
         // 8.177-T1: cuando llegan datos de auditoría, el movimiento se clasifica Manual; sin ellos
@@ -355,12 +391,32 @@ public partial class InventoryService
 
     public async Task<int> ReserveStockAsync(int productId, decimal quantity, TimeSpan duration, string? referenceId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        if (quantity <= 0m)
+        {
+            throw new ArgumentException("La cantidad a reservar debe ser mayor a cero.", nameof(quantity));
+        }
+
         var product = await _context.Products.FindAsync(new object[] { productId }, cancellationToken);
         if (product == null) throw new KeyNotFoundException($"Product {productId} not found");
+
+        if (product.IsDeleted)
+        {
+            throw new InvalidOperationException(Core.Constants.InventoryMessages.DeletedProductStockAdjustmentBlocked);
+        }
 
         if (product.IsCashAdvance)
         {
             return 0; // Bypass reservation for Cash Advance / services
+        }
+
+        if (product.IsGroupHeader && !product.IsStockShared)
+        {
+            throw new InvalidOperationException(Core.Constants.InventoryMessages.GroupIndividualStockAdjustmentBlocked);
+        }
+
+        if (!product.IsFractional && quantity % 1m != 0m)
+        {
+            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(quantity));
         }
 
         var targetProduct = product;
@@ -370,6 +426,11 @@ public partial class InventoryService
         if (product.ParentProductId.HasValue)
         {
             var parent = await _context.Products.FindAsync(new object[] { product.ParentProductId.Value }, cancellationToken);
+            if (parent != null && parent.IsDeleted)
+            {
+                throw new InvalidOperationException(Core.Constants.InventoryMessages.DeletedProductStockAdjustmentBlocked);
+            }
+
             if (parent != null && parent.IsStockShared)
             {
                 targetProduct = parent;
@@ -477,6 +538,12 @@ public partial class InventoryService
 
         if (reservation == null) throw new KeyNotFoundException("Reserva no encontrada.");
         if (reservation.IsConfirmed) return; // Already confirmed
+        if (reservation.ExpiryDate <= DateTime.UtcNow)
+        {
+            throw new InvalidOperationException("La reserva ha expirado y no puede confirmarse.");
+        }
+
+        var actorUserId = _currentUserService?.UserId;
 
         // 8.7-L3: confirmación atómica y condicional. Dos ejecuciones concurrentes no pueden
         // descontar el stock dos veces ni dejar ReservedQuantity negativo.
@@ -487,15 +554,26 @@ public partial class InventoryService
             await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
             {
                 await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+                var nowUtc = DateTime.UtcNow;
 
-                // 1) Reclamación atómica: solo la primera confirmación gana.
+                // 1) Reclamación atómica: solo una confirmación activa y vigente gana.
                 int claimed = await _context.StockReservations
-                    .Where(r => r.Id == reservationId && !r.IsConfirmed)
+                    .Where(r => r.Id == reservationId && !r.IsConfirmed && r.ExpiryDate > nowUtc)
                     .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsConfirmed, true), cancellationToken);
 
                 if (claimed == 0)
                 {
                     await transaction.RollbackAsync(cancellationToken);
+                    var currentState = await _context.StockReservations
+                        .AsNoTracking()
+                        .Where(r => r.Id == reservationId)
+                        .Select(r => new { r.IsConfirmed, r.ExpiryDate })
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (currentState != null && !currentState.IsConfirmed && currentState.ExpiryDate <= nowUtc)
+                    {
+                        throw new InvalidOperationException("La reserva ha expirado y no puede confirmarse.");
+                    }
+
                     return; // Confirmación concurrente: otra request ya la confirmó.
                 }
 
@@ -512,11 +590,16 @@ public partial class InventoryService
                     throw new InvalidOperationException("El stock fue modificado concurrentemente. Por favor intente nuevamente.");
                 }
 
-                // Re-read the actual stock level after ExecuteUpdate to get the authoritative value.
-                var actualStock = await _context.Products
+                // Re-read the actual stock and cost snapshot after ExecuteUpdate.
+                var targetSnapshot = await _context.Products
+                    .AsNoTracking()
                     .Where(p => p.Id == reservation.ProductId)
-                    .Select(p => p.StockQuantity)
+                    .Select(p => new { p.StockQuantity, p.CostPriceUSD })
                     .FirstOrDefaultAsync(cancellationToken);
+                var actualStock = targetSnapshot?.StockQuantity ?? 0m;
+                decimal? unitCostUsd = targetSnapshot is { CostPriceUSD: > 0m }
+                    ? targetSnapshot.CostPriceUSD
+                    : null;
 
                 // 3) Movimiento de inventario y eliminación de la reserva.
                 var movement = new StockMovement
@@ -525,7 +608,11 @@ public partial class InventoryService
                     QuantityChange = -reservation.Quantity,
                     NewStockLevel = actualStock,
                     Reason = $"Confirmed Reservation {reservationId}: {reason}",
-                    MovementDate = DateTime.UtcNow
+                    MovementDate = nowUtc,
+                    UserId = actorUserId,
+                    OriginType = StockMovementOriginType.System,
+                    ReasonCode = StockMovementReason.Sale,
+                    UnitCostUSD = unitCostUsd
                 };
                 _context.StockMovements.Add(movement);
                 await _context.StockReservations.Where(r => r.Id == reservationId).ExecuteDeleteAsync(cancellationToken);
@@ -542,6 +629,11 @@ public partial class InventoryService
                 .FirstOrDefaultAsync(r => r.Id == reservationId, cancellationToken);
 
             if (trackedReservation == null || trackedReservation.IsConfirmed) return;
+            var nowUtc = DateTime.UtcNow;
+            if (trackedReservation.ExpiryDate <= nowUtc)
+            {
+                throw new InvalidOperationException("La reserva ha expirado y no puede confirmarse.");
+            }
 
             trackedReservation.Product.StockQuantity -= trackedReservation.Quantity;
             trackedReservation.Product.ReservedQuantity = Math.Max(0, trackedReservation.Product.ReservedQuantity - trackedReservation.Quantity);
@@ -553,7 +645,13 @@ public partial class InventoryService
                 QuantityChange = -trackedReservation.Quantity,
                 NewStockLevel = trackedReservation.Product.StockQuantity,
                 Reason = $"Confirmed Reservation {reservationId}: {reason}",
-                MovementDate = DateTime.UtcNow
+                MovementDate = nowUtc,
+                UserId = actorUserId,
+                OriginType = StockMovementOriginType.System,
+                ReasonCode = StockMovementReason.Sale,
+                UnitCostUSD = trackedReservation.Product.CostPriceUSD > 0m
+                    ? trackedReservation.Product.CostPriceUSD
+                    : null
             };
             _context.StockMovements.Add(movement);
             _context.StockReservations.Remove(trackedReservation);

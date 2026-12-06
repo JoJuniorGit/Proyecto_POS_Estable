@@ -113,12 +113,14 @@ public partial class SupplierInvoiceService
             var hasRememberedFactor = match.Product is not null
                 && conversionFactorsByProductId.TryGetValue(match.Product.Id, out rememberedFactor)
                 && rememberedFactor > 0m;
-            var inputFactor = !hasRememberedFactor && line.ConversionFactor is > 1m
-                ? line.ConversionFactor.Value
-                : 1m;
+            // Lote 7: el borrador debe mostrar el costo unitario real; si hay factor recordado,
+            // ese factor divide el costo documental (antes se usaba 1m y el costo salía 12x).
+            var effectiveFactor = hasRememberedFactor
+                ? rememberedFactor
+                : (line.ConversionFactor is > 1m ? line.ConversionFactor.Value : 1m);
             var unitCostUsd = Core.Helpers.PricingCalculator.CalculateInvoiceUnitCostUsd(
                 line.UnitCostDocument,
-                inputFactor,
+                effectiveFactor,
                 currency,
                 appliedRate);
 

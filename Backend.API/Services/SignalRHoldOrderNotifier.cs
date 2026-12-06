@@ -17,6 +17,9 @@ public class SignalRHoldOrderNotifier : IHoldOrderNotifier
 
     public async Task NotifyHoldOrdersChangedAsync(CancellationToken cancellationToken = default)
     {
-        await _hubContext.Clients.All.SendAsync("OnHoldSalesUpdated", cancellationToken);
+        // Lote 11 (S3): el rol Driver no opera ventas/pedidos; el broadcast de ventas en espera
+        // viaja solo al grupo no-Driver del hub de tasa.
+        await _hubContext.Clients.Group(ExchangeRateHub.NonDriverGroup)
+            .SendAsync("OnHoldSalesUpdated", cancellationToken);
     }
 }

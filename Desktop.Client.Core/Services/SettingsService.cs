@@ -121,6 +121,52 @@ public class SettingsService : ISettingsService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<int> GetAdvanceExpirationDaysAsync()
+    {
+        try
+        {
+            var result = await _httpClient.GetFromJsonAsync<AdvanceExpirationSettingDto>("api/settings/advance-expiration-days");
+            return Math.Max(0, result?.Days ?? 0);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public async Task<int> SetAdvanceExpirationDaysAsync(int days)
+    {
+        using var response = await _httpClient.PostAsJsonAsync(
+            "api/settings/advance-expiration-days",
+            new AdvanceExpirationSettingDto { Days = days });
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<AdvanceExpirationSettingDto>();
+        return saved?.Days ?? days;
+    }
+
+    public async Task<int> GetReturnWindowDaysAsync()
+    {
+        try
+        {
+            var result = await _httpClient.GetFromJsonAsync<ReturnWindowSettingDto>("api/settings/return-window-days");
+            return Math.Max(0, result?.Days ?? 0);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public async Task<int> SetReturnWindowDaysAsync(int days)
+    {
+        using var response = await _httpClient.PostAsJsonAsync(
+            "api/settings/return-window-days",
+            new ReturnWindowSettingDto { Days = days });
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<ReturnWindowSettingDto>();
+        return saved?.Days ?? days;
+    }
+
     public async Task RestartSystemAsync()
     {
         using var response = await _httpClient.PostAsync("api/administration/restart", null);

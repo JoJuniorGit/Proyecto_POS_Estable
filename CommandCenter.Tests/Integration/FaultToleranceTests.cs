@@ -1,12 +1,16 @@
 using System;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
+using Backend.API.Hubs;
 using Backend.API.Jobs;
 using Core.Entities;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Npgsql;
 using Sales.Module.Data;
 using Sales.Module.Services;
@@ -44,7 +48,19 @@ public class FaultToleranceTests
 
     private static async Task<IServiceScopeFactory> CreateScopeFactoryAsync(string connString)
     {
+        var clientProxy = new Mock<IClientProxy>();
+        clientProxy
+            .Setup(proxy => proxy.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var hubClients = new Mock<IHubClients>();
+        hubClients.Setup(clients => clients.Group(It.IsAny<string>())).Returns(clientProxy.Object);
+        hubClients.SetupGet(clients => clients.All).Returns(clientProxy.Object);
+        var hubContext = new Mock<IHubContext<ExchangeRateHub>>();
+        hubContext.SetupGet(context => context.Clients).Returns(hubClients.Object);
+        hubContext.SetupGet(context => context.Groups).Returns(Mock.Of<IGroupManager>());
+
         var services = new ServiceCollection();
+        services.AddSingleton(hubContext.Object);
         services.AddDbContext<SalesDbContext>(o => o.UseNpgsql(connString, npgsql => npgsql.EnableRetryOnFailure(3)));
         var provider = services.BuildServiceProvider();
         using (var scope = provider.CreateScope())

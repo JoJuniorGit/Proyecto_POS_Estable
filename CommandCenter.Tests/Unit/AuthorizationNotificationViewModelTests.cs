@@ -640,4 +640,63 @@ public class AuthorizationNotificationViewModelTests
         Assert.All(noticesSeenAtDrain, notice =>
             Assert.Equal(AuthorizationNotificationViewModel.ExpiredNoticeMessage, notice));
     }
-}
+
+    [Fact]
+    public void BuildContextDetail_CreditOverLimit_ShowsFinancedAndAvailable()
+    {
+        using var doc = JsonDocument.Parse("""{"customerName":"Ana Perez","financedUSD":120.5,"availableCreditUSD":20}""");
+
+        var detail = AuthorizationNotificationViewModel.BuildContextDetail(doc.RootElement);
+
+        Assert.Equal("Cliente: Ana Perez. Financiado: $ 120.50. Disponible: $ 20.00", detail);
+        Assert.Equal(
+            AuthorizationNotificationViewModel.CreditOverLimitActionLabel,
+            AuthorizationNotificationViewModel.BuildActionLabel("CreditOverLimit"));
+    }
+
+    [Fact]
+    public void BuildContextDetail_PettyCash_ShowsBeneficiaryConceptAmountsAndCancellation()
+    {
+        using var doc = JsonDocument.Parse(
+            """{"sessionId":42,"category":2,"beneficiary":"Proveedor X","concept":"Compra de insumos","isCancellation":true,"amountBsS":1825,"amountUsd":50}""");
+
+        var detail = AuthorizationNotificationViewModel.BuildContextDetail(doc.RootElement);
+
+        Assert.Equal(
+            "Sesión #42. Mantenimiento y Reparaciones. Beneficiario: Proveedor X. Concepto: Compra de insumos. Anulación de gasto. Bs.S 1825.00 / $ 50.00",
+            detail);
+    }
+
+    [Fact]
+    public void BuildContextDetail_SalesReturn_ShowsResolutionLinesAndManualPrices()
+    {
+        using var doc = JsonDocument.Parse(
+            """{"customerName":"Pedro Diaz","totalReturnedBsS":320.5,"resolutionType":1,"exchangePriceListType":"Wholesale","returnLines":[{"originalOrderItemId":7,"goodConditionQty":1,"damagedMermaQty":2,"custodyReleasedQty":0}],"exchangeCustomPrices":[{"productId":9,"quantity":1}]}""");
+
+        var detail = AuthorizationNotificationViewModel.BuildContextDetail(doc.RootElement);
+
+        Assert.Equal(
+            "Cliente: Pedro Diaz. Devolución (Cambio por Mercancía): Bs.S 320.50. Lista: Mayorista. Línea #7: 1 buena(s), 2 merma. Precios manuales del cambio: 1",
+            detail);
+    }
+
+    [Fact]
+    public void ApplyRequested_CapsPendingQueueInMemory()
+    {
+        var harness = new Harness();
+        using var contextDoc = JsonDocument.Parse("""{"productName":"Producto","quantity":1}""");
+
+        for (var i = 1; i <= AuthorizationNotificationViewModel.MaxPendingRequests + 5; i++)
+        {
+            harness.RaiseRequested(new AuthorizationRequestedPayload
+            {
+                RequestId = i,
+                ActionType = "ManualPriceOverride",
+                RequestedByName = "Cajero 70",
+                Context = contextDoc.RootElement.Clone(),
+                ExpiresAt = Start.AddSeconds(60)
+            });
+        }
+
+        Assert.Equal(AuthorizationNotificationViewModel.MaxPendingRequests, harness.Vm.QueuedCount);
+    }}

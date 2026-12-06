@@ -1,16 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getSalesHistory, getSaleHistoryDetail } from '../services/historyApi';
-import { Search, Filter, Loader2, Calendar, ChevronRight, ChevronDown, RefreshCw, CheckCircle, Clock, XCircle, ReceiptText, Eye, X } from 'lucide-react';
+import { Search, Filter, Loader2, RefreshCw, CheckCircle, Clock, RotateCcw, XCircle, ReceiptText, Eye, X } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
-import { formatNumberEs, formatDate, formatTime, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
+import { formatNumberEs, formatDate, formatTime, effectiveTotalUsd } from '../utils/formatters';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { useTopbarConfig } from '../context/TopbarContext';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import OrderDetailModal from '../components/shared/OrderDetailModal';
 import RoleGuard from '../navigation/RoleGuard';
+import { useAuth } from '../context/AuthContext';
+import { normalizeRole } from '../navigation/roleViews';
+import { useExchangeReturn } from '../context/ExchangeReturnContext';
+import { getReturnTicket, resolveReturnTicket } from '../services/salesReturnApi';
+import RegisterReturnModal from '../components/returns/RegisterReturnModal';
+import ReturnTicketModal from '../components/returns/ReturnTicketModal';
 import './HistoryPage.css';
 
 const PAGE_SIZE = 25;
@@ -34,6 +41,109 @@ export function resolveHistoryCurrencyLabels(profile = {}) {
   };
 }
 
+/**
+ * Resuelve el estado de una venta del historial a la etiqueta y tono del detalle compartido.
+ * @param {object} sale
+ */
+export function resolveHistorySaleStatus(sale) {
+  const raw = (sale?.status ?? '').toString().trim().toLowerCase();
+  if (raw === 'cancelled' || raw === 'anulada' || raw === '2') {
+    return { code: 'cancelled', label: 'Anulada', tone: 'danger' };
+  }
+  if (raw === 'onhold' || raw === '3') {
+    return { code: 'onhold', label: 'En Espera', tone: 'warning' };
+  }
+  if (raw === 'pending' || raw === '0') {
+    return { code: 'pending', label: 'Pendiente', tone: 'warning' };
+  }
+  return { code: 'completed', label: 'Completada', tone: 'success' };
+}
+
+function historyInvoiceNumber(value, fallback) {
+  const numeric = Number(value);
+  if (Number.isFinite(numeric) && numeric > 0) {
+    return String(Math.trunc(numeric)).padStart(6, '0');
+  }
+  return String(fallback ?? '');
+}
+
+/**
+ * Proyecta `SaleHistoryDto`/`SaleHistoryDetailDto` al contrato de `OrderDetailModal`.
+ * @param {object|null} sale
+ * @param {object|null} detail
+ * @param {{ isLoading?: boolean, errorMessage?: string|null, fallbackRate?: number }} [options]
+ */
+export function buildHistoryDetailModel(sale, detail, { isLoading = false, errorMessage = null, fallbackRate = 0 } = {}) {
+  const source = detail || sale || {};
+  const status = resolveHistorySaleStatus(source);
+  const rate = Number(source.appliedRate ?? sale?.appliedRate ?? fallbackRate) || 0;
+  const invoice = historyInvoiceNumber(
+    source.invoiceNumber ?? sale?.invoiceNumber,
+    source.id ?? sale?.id,
+  );
+  const date = source.date || source.dateLocal || source.createdAt
+    || sale?.date || sale?.dateLocal || sale?.createdAt;
+
+  const items = (detail?.items || []).map((item, index) => {
+    const quantity = Number(item.quantity) || 0;
+    const unitPricePrimary = Number(item.unitPrice) || 0;
+
+    return {
+      id: item.id ?? index,
+      productName: item.productName,
+      quantity: item.quantity,
+      unitPriceLocal: item.unitPriceBsS,
+      unitPricePrimary,
+      subtotalLocal: item.subtotalBsS,
+      subtotalPrimary: unitPricePrimary * quantity,
+    };
+  });
+
+  const payments = (detail?.payments || []).map((payment, index) => {
+    const amountLocal = Number(payment.amountBsS) || 0;
+
+    return {
+      id: index,
+      methodName: payment.methodName || 'Método de pago',
+      reference: payment.reference || null,
+      amountLocal,
+      amountPrimary: rate > 0 ? amountLocal / rate : 0,
+      date: detail?.date || sale?.date,
+    };
+  });
+
+  const returns = Array.isArray(detail?.salesReturns) ? detail.salesReturns : [];
+  const salesReturnsCount = Number(source.salesReturnsCount ?? sale?.salesReturnsCount ?? returns.length) || 0;
+  const isFullyReturned = Boolean(source.isFullyReturned ?? sale?.isFullyReturned);
+  const returnBadgeLabel = salesReturnsCount > 0
+    ? (isFullyReturned ? 'Devuelta 100%' : `Dev. parcial (${salesReturnsCount})`)
+    : null;
+
+  return {
+    title: `Factura N° ${invoice}`,
+    subtitle: date ? `Emitida: ${formatDate(date)} · ${formatTime(date)}` : null,
+    statusLabel: status.label,
+    statusTone: status.tone,
+    returnBadgeLabel,
+    customerName: detail?.customerName || sale?.customerName || 'Consumidor Final',
+    customerDocument: detail?.customerCedula || sale?.customerCedula || null,
+    operatorLabel: 'Cajero',
+    operatorName: detail?.cashierName || sale?.cashierName || 'Usuario Desconocido',
+    items,
+    payments,
+    returns,
+    rateLabel: 'Tasa aplicada',
+    rateValue: rate,
+    primaryTotal: effectiveTotalUsd(source),
+    localTotal: Number(source.totalBsS) || Number(source.finalPaidAmountBsS) || 0,
+    primaryTotalLabel: 'Total Factura',
+    secondaryTotalLabel: 'Total equivalente',
+    isLoading: Boolean(isLoading),
+    loadingMessage: 'Cargando detalles de la factura...',
+    errorMessage: errorMessage || null,
+  };
+}
+
 export default function HistoryPage() {
   return (
     <RoleGuard view="history">
@@ -43,6 +153,9 @@ export default function HistoryPage() {
 }
 
 function HistoryPageContent() {
+  const { user } = useAuth();
+  const isDriver = normalizeRole(user?.role) === 'Driver';
+  const exchangeCtx = useExchangeReturn();
   const { exchangeRate } = useExchangeRate();
   const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
   const { isDual, primaryCurrencyLabel, localCurrencyLabel } = resolveHistoryCurrencyLabels(profile);
@@ -62,8 +175,10 @@ function HistoryPageContent() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
-  const [expandedSaleId, setExpandedSaleId] = useState(null);
+  const [detailSaleId, setDetailSaleId] = useState(null);
   const [saleDetails, setSaleDetails] = useState({});
+  const [returnSaleId, setReturnSaleId] = useState(null);
+  const [returnTicket, setReturnTicket] = useState(null);
   const [error, setError] = useState(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [cashierFilter, setCashierFilter] = useState('');
@@ -226,32 +341,29 @@ const handlePageChange = (newPage) => {
     setCurrentPage(newPage);
   };
 
-  const toggleExpand = async (id) => {
-    if (expandedSaleId === id) {
-      setExpandedSaleId(null);
-      return;
-    }
+  const openDetail = async (id) => {
+    if (id == null) return;
+    setDetailSaleId(id);
 
-    setExpandedSaleId(id);
+    const cached = saleDetails[id];
+    if (cached?.data || cached?.loading) return;
 
-    if (!saleDetails[id]) {
-      setSaleDetails(prev => ({ ...prev, [id]: { loading: true, data: null, error: null } }));
-      try {
-        const detail = await getSaleHistoryDetail(id);
-        setSaleDetails(prev => ({ ...prev, [id]: { loading: false, data: detail, error: null } }));
-      } catch {
-        setSaleDetails(prev => ({ ...prev, [id]: { loading: false, data: null, error: 'No se pudieron cargar los detalles.' } }));
-      }
+    setSaleDetails(prev => ({ ...prev, [id]: { loading: true, data: null, error: null } }));
+    try {
+      const detail = await getSaleHistoryDetail(id);
+      setSaleDetails(prev => ({ ...prev, [id]: { loading: false, data: detail, error: null } }));
+    } catch {
+      setSaleDetails(prev => ({ ...prev, [id]: { loading: false, data: null, error: 'No se pudieron cargar los detalles.' } }));
     }
   };
 
-  const handleToggleKeyDown = (e, id) => {
+  const handleDetailKeyDown = (e, id) => {
     // Con el botón "Ver" dentro de la fila, Enter/Espacio sobre controles interactivos
     // debe activar solo el control y no la fila contenedora.
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      toggleExpand(id);
+      openDetail(id);
     }
   };
 
@@ -268,6 +380,45 @@ const handlePageChange = (newPage) => {
     }),
     { local: 0, primary: 0 },
   );
+
+  const detailSaleIndex = detailSaleId == null
+    ? -1
+    : visibleSales.findIndex((sale) => sale.id === detailSaleId);
+  const detailSale = detailSaleIndex >= 0
+    ? visibleSales[detailSaleIndex]
+    : sales.find((sale) => sale.id === detailSaleId) || null;
+  const detailState = detailSaleId != null ? saleDetails[detailSaleId] : null;
+  const detailModalModel = detailSale
+    ? buildHistoryDetailModel(detailSale, detailState?.data, {
+        isLoading: detailState?.loading,
+        errorMessage: detailState?.error,
+        fallbackRate: exchangeRate,
+      })
+    : null;
+
+  const handleOpenReturnTicket = async (returnId) => {
+    try {
+      const ticket = await getReturnTicket(returnId);
+      if (ticket) setReturnTicket(ticket);
+    } catch (err) {
+      setError(err?.message || 'No se pudo cargar el comprobante de devolución.');
+    }
+  };
+
+  const handleReturnCompleted = async (result) => {
+    const targetId = returnSaleId;
+    setReturnSaleId(null);
+    if (targetId) {
+      setSaleDetails((prev) => {
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+    }
+    setReloadToken((t) => t + 1);
+    const ticket = await resolveReturnTicket(result);
+    if (ticket) setReturnTicket(ticket);
+  };
 
   useTopbarConfig(() => ({
     icon: ReceiptText,
@@ -484,12 +635,10 @@ const handlePageChange = (newPage) => {
             {isMobile && (
             <div className="history-mobile-cards-view p-3">
               {visibleSales.map((sale) => {
-                const isExpanded = expandedSaleId === sale.id;
                 const dateOnlyStr = sale.date ? new Date(sale.date).toLocaleDateString('es-VE') : '-';
                 const totalBsS = sale.totalBsS > 0
                   ? sale.totalBsS
                   : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
-                const detailState = saleDetails[sale.id];
                 const customerName = sale.customerName || 'Consumidor Final';
                 const cashierName = sale.cashierName || 'Usuario Desconocido';
                 const invoiceNum = sale.invoiceNumber ? sale.invoiceNumber.toString().padStart(6, '0') : sale.id;
@@ -510,13 +659,13 @@ const handlePageChange = (newPage) => {
                     <div
                       role="button"
                       tabIndex={0}
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleExpand(sale.id)}
-                      onKeyDown={(e) => handleToggleKeyDown(e, sale.id)}
+                      aria-haspopup="dialog"
+                      onClick={() => openDetail(sale.id)}
+                      onKeyDown={(e) => handleDetailKeyDown(e, sale.id)}
                       className="d-flex flex-between flex-align-center pb-2 border-bottom cursor-pointer"
                     >
                       <div className="d-flex flex-align-center font-bold hist-sale-id-row">
-                        {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                        <Eye size={16} aria-hidden="true" />
                         <span className="text-primary">N° {invoiceNum}</span>
                       </div>
 
@@ -532,6 +681,11 @@ const handlePageChange = (newPage) => {
                         ) : (
                           <span className="history-status-badge badge-warning-subtle">
                             <Clock size={13} /> {isOnHold ? 'En Espera' : 'Pendiente'}
+                          </span>
+                        )}
+                        {Number(sale.salesReturnsCount) > 0 && (
+                          <span className="ent-pill is-info hist-status-pill" style={{ marginLeft: '6px' }}>
+                            {sale.isFullyReturned ? 'Devuelta' : `Dev. (${sale.salesReturnsCount})`}
                           </span>
                         )}
                       </div>
@@ -583,73 +737,6 @@ const handlePageChange = (newPage) => {
                       </div>
                     </div>
 
-                    {/* Fila Desplegable de Detalle en Móvil */}
-                    {isExpanded && (
-                      <div className="border-top-dashed pt-3 hist-fs-08">
-                        {detailState?.loading ? (
-                          <div className="flex-center p-3 text-muted">
-                            <Loader2 className="animate-spin mr-2" size={18} /> Cargando detalles...
-                          </div>
-                        ) : detailState?.error ? (
-                          <div className="alert alert-danger text-xs p-2">{detailState.error}</div>
-                        ) : detailState?.data ? (
-                          <div className="d-flex flex-column hist-gap-12">
-
-                            <div className="hist-invoice-box">
-                              <div className="font-bold text-xs mb-1">
-                                Factura N° {detailState.data.invoiceNumber || sale.id}
-                              </div>
-                              <div className="text-label font-mono hist-fs-07">
-                                Hora de Emisión: <strong className="text-primary font-semibold">{new Date(detailState.data.date || sale.date).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}</strong>
-                              </div>
-                            </div>
-
-                            <div>
-                              <h4 className="font-bold text-xs hist-h4-sm">📦 Artículos Vendidos ({detailState.data.items?.length || 0})</h4>
-                              <div className="border hist-radius-8 overflow-hidden">
-                                <table className="cart-table w-full hist-fs-07 hist-cell-pad">
-                                  <thead>
-                                    <tr>
-                                      <th className="text-secondary">Producto</th>
-                                      <th className="text-right text-secondary">Cant.</th>
-                                      <th className="text-right text-secondary">Subtotal {localCurrencyLabel}</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {(detailState.data.items || []).map((item) => (
-                                      <tr key={item.id}>
-                                        <td className="font-medium">{item.productName}</td>
-                                        <td className="text-right font-mono">{formatQuantity(item.quantity)}</td>
-                                        <td className="text-right font-mono font-bold">{formatSecondary(item.subtotalBsS)}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            </div>
-
-                            {detailState.data.payments?.length > 0 && (
-                              <div>
-                                <h4 className="font-bold text-xs hist-h4-sm">💳 Métodos de Pago</h4>
-                                <div className="d-flex flex-column gap-1">
-                                  {detailState.data.payments.map((pay, idx) => (
-                                    <div
-                                      key={idx}
-                                      className="d-flex flex-between flex-align-center border hist-pay-item"
-                                    >
-                                      <span>{pay.methodName} {pay.reference ? `(Ref: ${pay.reference})` : ''}</span>
-                                      <span className="font-bold font-mono">{formatSecondary(pay.amountBsS || 0)}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                          </div>
-                        ) : null}
-                      </div>
-                    )}
-
                   </div>
                 );
               })}
@@ -673,7 +760,6 @@ const handlePageChange = (newPage) => {
                 </thead>
                 <tbody>
                   {visibleSales.map((sale) => {
-                    const isExpanded = expandedSaleId === sale.id;
                     // `dateLocal` es la hora Venezuela que envía el DTO; `date`/`createdAt`
                     // quedan como respaldo para payloads de legado.
                     const saleDate = sale.dateLocal || sale.date || sale.createdAt;
@@ -682,7 +768,6 @@ const handlePageChange = (newPage) => {
                       ? sale.totalBsS
                       : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
 
-                    const detailState = saleDetails[sale.id];
                     const customerName = sale.customerName || 'Consumidor Final';
 
                     const rawStatus = (sale.status ?? '').toString().trim().toLowerCase();
@@ -694,11 +779,11 @@ const handlePageChange = (newPage) => {
                     return (
                       <React.Fragment key={sale.id}>
                         <tr
-                          className={`is-clickable${isExpanded ? ' is-selected' : ''}`}
+                          className="is-clickable"
                           tabIndex={0}
-                          aria-expanded={isExpanded}
-                          onClick={() => toggleExpand(sale.id)}
-                          onKeyDown={(e) => handleToggleKeyDown(e, sale.id)}
+                          aria-haspopup="dialog"
+                          onClick={() => openDetail(sale.id)}
+                          onKeyDown={(e) => handleDetailKeyDown(e, sale.id)}
                         >
                           <td>
                             <span className="hist-invoice">
@@ -743,6 +828,13 @@ const handlePageChange = (newPage) => {
                                 <Clock size={12} aria-hidden="true" /> {isOnHold ? 'En Espera' : 'Pendiente'}
                               </span>
                             )}
+                            {Number(sale.salesReturnsCount) > 0 && (
+                              <div style={{ marginTop: '4px' }}>
+                                <span className="ent-pill is-info hist-status-pill">
+                                  {sale.isFullyReturned ? 'Devuelta' : `Dev. (${sale.salesReturnsCount})`}
+                                </span>
+                              </div>
+                            )}
                           </td>
 
                           <td className="is-right">
@@ -751,117 +843,15 @@ const handlePageChange = (newPage) => {
                               className="ent-btn ent-btn-secondary hist-row-action"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                toggleExpand(sale.id);
+                                openDetail(sale.id);
                               }}
-                              aria-expanded={isExpanded}
-                              title={isExpanded ? 'Cerrar detalle de factura' : 'Abrir detalle de factura'}
+                              title="Abrir detalle de factura"
                             >
                               <Eye size={14} aria-hidden="true" /> Ver
                             </button>
                           </td>
                         </tr>
 
-                        {/* Fila Desplegable de Detalle Escritorio */}
-                        {isExpanded && (
-                          <tr className="hist-detail-row">
-                            <td colSpan={7} className="hist-detail-cell">
-                              {detailState?.loading ? (
-                                <div className="flex-center p-3 text-muted">
-                                  <Loader2 className="animate-spin mr-2" size={18} /> Cargando detalles de la factura...
-                                </div>
-                              ) : detailState?.error ? (
-                                <div className="alert alert-danger text-sm">{detailState.error}</div>
-                              ) : detailState?.data ? (
-                                <>
-                                  <div className="d-flex flex-align-center hist-detail-date-row">
-                                    <Calendar size={16} className="flex-shrink-0" />
-                                    <span className="font-semibold">
-                                      {formatDate(detailState.data.date)} — {formatTime(detailState.data.date)}
-                                    </span>
-                                  </div>
-                                  <div className="grid hist-detail-grid gap-4">
-
-                                  <div>
-                                    <h4 className="font-bold mb-2 hist-h4-lg">Artículos Vendidos ({detailState.data.items?.length || 0})</h4>
-                                    <div className="border hist-scroll-x">
-                                      <table className="cart-table w-full hist-fs-08">
-                                        <thead>
-                                          <tr>
-                                            <th className="text-left text-secondary font-semibold text-nowrap">Producto</th>
-                                            <th className="text-right text-secondary font-semibold text-nowrap">Cant.</th>
-                                            <th className="text-right text-secondary font-semibold text-nowrap">P. Unidad</th>
-                                            <th className="text-right text-secondary font-semibold text-nowrap">Subtotal {localCurrencyLabel}</th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {(detailState.data.items || []).map((item) => (
-                                            <tr key={item.id}>
-                                              <td className="font-medium">{item.productName}</td>
-                                               <td className="text-right font-mono">{formatQuantity(item.quantity)}</td>
-                                              <td className="text-right font-mono">{formatSecondary(item.unitPriceBsS)}</td>
-                                              <td className="text-right font-mono font-bold">{formatSecondary(item.subtotalBsS)}</td>
-                                            </tr>
-                                          ))}
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <h4 className="font-bold mb-2 hist-h4-lg">Resumen Financiero</h4>
-                                    <div className="border text-sm p-3 hist-summary-box">
-                                      <div className="d-flex flex-between mb-1">
-                                        <span className="text-muted">Cliente:</span>
-                                        <span className="font-bold">{detailState.data.customerName || 'Consumidor Final'}</span>
-                                      </div>
-                                      <div className="d-flex flex-between mb-1">
-                                        <span className="text-muted">Cédula / RIF:</span>
-                                        <span className="font-bold">{detailState.data.customerCedula || 'V-00000000'}</span>
-                                      </div>
-                                      {isDual && (
-                                        <div className="d-flex flex-between mb-1">
-                                          <span className="text-muted">Tasa de Cambio:</span>
-                                          <span className="font-bold">{`${localCurrencyLabel} ${formatNumberEs(detailState.data.appliedRate)} / ${primaryCurrencyLabel}`}</span>
-                                        </div>
-                                      )}
-                                      {isDual && (
-                                        <div className="d-flex flex-between mb-1">
-                                          <span className="text-muted">Total {primaryCurrencyLabel}:</span>
-                                          <span className="font-bold">{formatPrimary(effectiveTotalUsd(detailState.data))}</span>
-                                        </div>
-                                      )}
-                                      <div className="d-flex flex-between">
-                                        <span className="text-muted">Total {localCurrencyLabel}:</span>
-                                        <span className="font-bold text-primary">{formatSecondary(detailState.data.totalBsS || 0)}</span>
-                                      </div>
-                                    </div>
-
-                                    <h4 className="font-bold mb-2 hist-h4-lg">Métodos de Pago</h4>
-                                    {detailState.data.payments?.length > 0 ? (
-                                      <div className="d-flex flex-column gap-2">
-                                        {detailState.data.payments.map((pay, idx) => (
-                                          <div key={idx} className="history-payment-item">
-                                            <div>
-                                              <div className="font-medium">{pay.methodName}</div>
-                                              {pay.reference && <div className="text-xs text-muted">Ref: {pay.reference}</div>}
-                                            </div>
-                                            <div className="font-bold">
-                                              {formatSecondary(pay.amountBsS || 0)}
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    ) : (
-                                      <div className="text-muted text-sm">No hay registros de pago.</div>
-                                    )}
-                                  </div>
-
-                                  </div>
-                                </>
-                              ) : null}
-                            </td>
-                          </tr>
-                        )}
                       </React.Fragment>
                     );
                   })}
@@ -904,6 +894,56 @@ const handlePageChange = (newPage) => {
         )}
       </section>
       )}
+
+      <OrderDetailModal
+        isOpen={Boolean(detailModalModel)}
+        onClose={() => setDetailSaleId(null)}
+        detail={detailModalModel}
+        ariaLabel="Detalle de la venta"
+        canGoPrevious={detailSaleIndex > 0}
+        canGoNext={detailSaleIndex >= 0 && detailSaleIndex < visibleSales.length - 1}
+        onPrevious={() => {
+          if (detailSaleIndex > 0) {
+            openDetail(visibleSales[detailSaleIndex - 1].id);
+          }
+        }}
+        onNext={() => {
+          if (detailSaleIndex >= 0 && detailSaleIndex < visibleSales.length - 1) {
+            openDetail(visibleSales[detailSaleIndex + 1].id);
+          }
+        }}
+        onOpenReturnTicket={handleOpenReturnTicket}
+        footerActions={detailSale && !isDriver && detailSale.status === 'Completed' && !detailSale.isFullyReturned ? (
+          <button
+            type="button"
+            className="ent-btn ent-btn-secondary"
+            onClick={() => {
+              const id = detailSale.id;
+              setDetailSaleId(null);
+              setReturnSaleId(id);
+            }}
+          >
+            <RotateCcw size={15} aria-hidden="true" /> Devolver
+          </button>
+        ) : null}
+      />
+
+      <RegisterReturnModal
+        isOpen={Boolean(returnSaleId)}
+        onClose={() => setReturnSaleId(null)}
+        saleId={returnSaleId}
+        onCompleted={handleReturnCompleted}
+        onStartExchange={(ctx) => {
+          setReturnSaleId(null);
+          exchangeCtx?.startExchange?.(ctx);
+        }}
+      />
+
+      <ReturnTicketModal
+        isOpen={Boolean(returnTicket)}
+        onClose={() => setReturnTicket(null)}
+        ticket={returnTicket}
+      />
     </div>
   );
 }

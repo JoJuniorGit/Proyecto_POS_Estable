@@ -16,6 +16,7 @@
              d:DesignHeight="600" d:DesignWidth="900"
              PreviewKeyDown="UserControl_PreviewKeyDown">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="PosExchangeBoolToVis"/>
         <helpers:BindingProxy x:Key="Proxy" Data="{Binding}"/>
 
         <Style x:Key="SegmentedRetailButtonStyle" TargetType="Button">
@@ -175,7 +176,33 @@
     </UserControl.InputBindings>
 
     
-    <Grid Background="#F8FAFC">
+    <DockPanel LastChildFill="True" Background="#F8FAFC">
+        <!-- BANNER MODO CAMBIO POR MERCANCIA (FASE 2 DEVOLUCIONES) -->
+        <Border DockPanel.Dock="Top" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="0,0,0,1" Padding="16,8"
+                Visibility="{Binding IsExchangeMode, Converter={StaticResource PosExchangeBoolToVis}}"
+                AutomationProperties.AutomationId="Pos_ExchangeModeBanner">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="SwapHorizontalBold" Width="17" Height="17" Foreground="#6D28D9" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="{Binding ExchangeBannerHeadline}" FontSize="12.5" FontWeight="Bold" Foreground="#5B21B6"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding ExchangeBannerDetail}" FontSize="11.5" Foreground="#4C1D95" Margin="23,1,0,0"/>
+                </StackPanel>
+                <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#C4B5FD" BorderThickness="1" CornerRadius="8" Padding="10,4" Margin="12,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ExchangeCreditRemainingDisplay}" FontSize="12" FontWeight="Bold" Foreground="#6D28D9"/>
+                </Border>
+                <Button Grid.Column="2" Content="Cancelar Cambio" Command="{Binding CancelExchangeModeCommand}"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}" Height="30" Padding="12,0" FontSize="11.5"/>
+            </Grid>
+        </Border>
+
+        <Grid Background="#F8FAFC">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -882,12 +909,9 @@
                             <TextBlock AutomationProperties.AutomationId="Pos_ExchangeRateText"
                                        FontWeight="Bold" FontSize="12" Foreground="#166534" VerticalAlignment="Center"
                                        Typography.NumeralAlignment="Tabular">
-                                <Run Text="Tasa: "/>
                                 <Run Text="{Binding CurrentExchangeRate, Mode=OneWay, StringFormat='{}{0:N2}'}"/>
                                 <Run Text=" "/>
                                 <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
-                                <Run Text="/"/>
-                                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/>
                             </TextBlock>
                         </StackPanel>
                     </Border>
@@ -962,5 +986,6 @@
             </DockPanel>
         </Border>
     </Grid>
+    </DockPanel>
 </UserControl>
 

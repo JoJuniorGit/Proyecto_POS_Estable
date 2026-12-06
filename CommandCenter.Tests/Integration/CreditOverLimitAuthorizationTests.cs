@@ -321,7 +321,10 @@ public class CreditOverLimitAuthorizationTests
 
         var persisted = await stack.Db.AuthorizationRequests.AsNoTracking().SingleAsync(request => request.Id == requestId);
         Assert.NotNull(persisted.ConsumedAt);
-        Assert.Equal(1, await stack.Db.AuthorizationAudits.CountAsync(audit => audit.RequestId == requestId));
+        // Lote 11 (S2): resolucion + consumo append-only.
+        Assert.Equal(2, await stack.Db.AuthorizationAudits.CountAsync(audit => audit.RequestId == requestId));
+        Assert.Equal(1, await stack.Db.AuthorizationAudits.CountAsync(audit =>
+            audit.RequestId == requestId && audit.Reason == AuthorizationService.ConsumptionAuditReason));
         Assert.Equal(AuthorizationStatus.Approved, persisted.Status);
     }
 
@@ -385,7 +388,10 @@ public class CreditOverLimitAuthorizationTests
         var (controller, service) = CreateController(coordinator: null);
         var signal = BuildSignal(saleId: 501);
         service
-            .Setup(instance => instance.CompleteCreditSaleAsync(It.IsAny<int>(), It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(instance => instance.CompleteCreditSaleAsync(
+                It.IsAny<int>(), It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
             .ThrowsAsync(signal);
 
         var result = await controller.CompleteCreditSaleAsync(501, new CreditSaleRequest { ExchangeRate = 50m }, CancellationToken.None);
@@ -404,7 +410,10 @@ public class CreditOverLimitAuthorizationTests
         Assert.Equal(AvailableCreditUSD, (decimal)context["availableCreditUSD"]!);
 
         service.Verify(
-            instance => instance.CompleteCreditSaleAsync(It.IsAny<int>(), It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true, It.IsAny<CancellationToken>()),
+            instance => instance.CompleteCreditSaleAsync(
+                It.IsAny<int>(), It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true,
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()),
             Times.Never);
     }
 
@@ -418,31 +427,51 @@ public class CreditOverLimitAuthorizationTests
 
         var (controller, service) = CreateController(stack.Coordinator);
         service
-            .Setup(instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), false, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(BuildSignal(sale.Id));
-        service
-            .Setup(instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(4242);
+            .Setup(instance => instance.CompleteCreditSaleAsync(
+                sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
+            .Returns(async (
+                int _,
+                CreditSaleRequest _,
+                int? _,
+                bool _,
+                CancellationToken _,
+                string? _,
+                byte[]? _,
+                string? _,
+                Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consume) =>
+            {
+                if (consume is null)
+                {
+                    throw BuildSignal(sale.Id);
+                }
+
+                var consumed = await consume(
+                    new CreditOverLimitAuthorizationInput(CustomerId, sale.Id, FinancedUSD, AvailableCreditUSD, "Maria Sobregiro", "x"),
+                    CancellationToken.None);
+                if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                {
+                    throw BuildSignal(sale.Id);
+                }
+
+                return 4242;
+            });
         controller.Request.Headers["X-Authorization-Token"] = token;
 
         var result = await controller.CompleteCreditSaleAsync(sale.Id, new CreditSaleRequest { ExchangeRate = 50m }, CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result);
         Assert.Equal(4242, ok.Value);
-        service.Verify(
-            instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true, It.IsAny<CancellationToken>()),
-            Times.Once);
 
         var persisted = await stack.Db.AuthorizationRequests.AsNoTracking().SingleAsync(request => request.Id == requestId);
         Assert.NotNull(persisted.ConsumedAt);
 
-        // Single-use: el reintento con el mismo token cae al contrato 403 sin volver a habilitar.
+        // Single-use: el servicio real vuelve a intentar el consumo dentro de su transacción y el
+        // coordinador responde AlreadyConsumed; el reintento cae al contrato 403 sin habilitar.
         var second = await controller.CompleteCreditSaleAsync(sale.Id, new CreditSaleRequest { ExchangeRate = 50m }, CancellationToken.None);
         var forbidden = Assert.IsType<ObjectResult>(second);
         Assert.Equal(403, forbidden.StatusCode);
-        service.Verify(
-            instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true, It.IsAny<CancellationToken>()),
-            Times.Once);
     }
 
     [Fact]
@@ -456,8 +485,37 @@ public class CreditOverLimitAuthorizationTests
         var (controller, service) = CreateController(stack.Coordinator);
         // El contexto real del reintento cambió (p. ej. la venta se editó): 120 ≠ 100 aprobado.
         service
-            .Setup(instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(BuildSignal(sale.Id, financedUsd: 120m, availableUsd: 50m));
+            .Setup(instance => instance.CompleteCreditSaleAsync(
+                sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
+            .Returns(async (
+                int _,
+                CreditSaleRequest _,
+                int? _,
+                bool _,
+                CancellationToken _,
+                string? _,
+                byte[]? _,
+                string? _,
+                Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consume) =>
+            {
+                var signal = BuildSignal(sale.Id, financedUsd: 120m, availableUsd: 50m);
+                if (consume is null)
+                {
+                    throw signal;
+                }
+
+                var consumed = await consume(
+                    new CreditOverLimitAuthorizationInput(CustomerId, sale.Id, 120m, 50m, "Maria Sobregiro", "x"),
+                    CancellationToken.None);
+                if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                {
+                    throw signal;
+                }
+
+                return 1;
+            });
         controller.Request.Headers["X-Authorization-Token"] = token;
 
         var result = await controller.CompleteCreditSaleAsync(sale.Id, new CreditSaleRequest { ExchangeRate = 50m }, CancellationToken.None);
@@ -477,7 +535,10 @@ public class CreditOverLimitAuthorizationTests
 
         var (controller, service) = CreateController(stack.Coordinator);
         service
-            .Setup(instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(instance => instance.CompleteCreditSaleAsync(
+                sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
             .ThrowsAsync(new InvalidOperationException("El crédito del cliente está bloqueado manualmente por la administración."));
         controller.Request.Headers["X-Authorization-Token"] = token;
 
@@ -487,7 +548,10 @@ public class CreditOverLimitAuthorizationTests
         Assert.Contains("bloqueado manualmente", ex.Message);
         Assert.Null((await stack.Db.AuthorizationRequests.AsNoTracking().SingleAsync()).ConsumedAt);
         service.Verify(
-            instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true, It.IsAny<CancellationToken>()),
+            instance => instance.CompleteCreditSaleAsync(
+                sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), true,
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()),
             Times.Never);
     }
 
@@ -505,8 +569,37 @@ public class CreditOverLimitAuthorizationTests
 
         var (controller, service) = CreateController(stack.Coordinator);
         service
-            .Setup(instance => instance.CompleteCreditSaleAsync(sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(BuildSignal(sale.Id));
+            .Setup(instance => instance.CompleteCreditSaleAsync(
+                sale.Id, It.IsAny<CreditSaleRequest>(), It.IsAny<int?>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(),
+                It.IsAny<Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>?>()))
+            .Returns(async (
+                int _,
+                CreditSaleRequest _,
+                int? _,
+                bool _,
+                CancellationToken _,
+                string? _,
+                byte[]? _,
+                string? _,
+                Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consume) =>
+            {
+                var signal = BuildSignal(sale.Id);
+                if (consume is null)
+                {
+                    throw signal;
+                }
+
+                var consumed = await consume(
+                    new CreditOverLimitAuthorizationInput(CustomerId, sale.Id, FinancedUSD, AvailableCreditUSD, "Maria Sobregiro", "x"),
+                    CancellationToken.None);
+                if (consumed.Outcome != ConsumeAuthorizationOutcome.Consumed)
+                {
+                    throw signal;
+                }
+
+                return 1;
+            });
         controller.Request.Headers["X-Authorization-Token"] = token;
 
         var result = await controller.CompleteCreditSaleAsync(sale.Id, new CreditSaleRequest { ExchangeRate = 50m }, CancellationToken.None);
@@ -579,7 +672,10 @@ public class CreditOverLimitAuthorizationTests
         var request = await stack.Db.AuthorizationRequests.AsNoTracking().SingleAsync(candidate => candidate.Id == requestId);
         Assert.NotNull(request.ConsumedAt);
         Assert.Equal(AuthorizationStatus.Approved, request.Status);
-        Assert.Equal(1, await stack.Db.AuthorizationAudits.CountAsync(audit => audit.RequestId == requestId));
+        // Lote 11 (S2): resolucion + consumo append-only.
+        Assert.Equal(2, await stack.Db.AuthorizationAudits.CountAsync(audit => audit.RequestId == requestId));
+        Assert.Equal(1, await stack.Db.AuthorizationAudits.CountAsync(audit =>
+            audit.RequestId == requestId && audit.Reason == AuthorizationService.ConsumptionAuditReason));
     }
 
     // ---------------------------------------------------------------- comprobante de venta a crédito
@@ -777,6 +873,9 @@ public class CreditOverLimitAuthorizationTests
     private static SalesService CreateSalesHarness(SalesDbContext context)
     {
         var inventory = new Mock<IInventoryService>();
+        inventory
+            .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
@@ -796,7 +895,7 @@ public class CreditOverLimitAuthorizationTests
         var inventory = new Mock<IInventoryService>();
         inventory
             .Setup(instance => instance.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0m);
+            .ReturnsAsync(50m);
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
@@ -851,9 +950,43 @@ public class CreditOverLimitAuthorizationTests
         public CoordinatorStack()
         {
             (Db, _connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S6/S11): nombre real desde BD y resolutor Admin re-validado.
+            Db.Customers.Add(new Customer
+            {
+                Id = CustomerId,
+                CedulaOrRif = "V-00000055",
+                Name = "Maria Sobregiro",
+                IsActive = true,
+                IsCreditEnabled = true,
+                CreditLimitUSD = 1000m,
+                PaymentTermDays = 30,
+                CreditGraceDays = 3,
+                CreditStatus = CreditStatus.Active
+            });
+            Db.Users.Add(new User
+            {
+                Id = AdminId,
+                Cedula = "V-00000002",
+                Name = "Admin Dos",
+                Username = "admin2",
+                FullName = "Admin Dos",
+                Role = UserRole.Admin,
+                IsActive = true
+            });
+            Db.SaveChanges();
             Service = new AuthorizationService(Db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
             TokenService = CreateTokenService();
-            Coordinator = new AuthorizationCoordinator(Service, TokenService, Notifier, Db);
+            var authorizationInventory = new Mock<IInventoryService>();
+        authorizationInventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+            {
+                Id = id,
+                Name = id == 10 ? "Cafe molido" : $"Producto {id}",
+                IsActive = true,
+                IsFractional = true
+            });
+        Coordinator = new AuthorizationCoordinator(
+            Service, TokenService, Notifier, Db, inventoryService: authorizationInventory.Object);
         }
 
         public async Task<Sale> SeedPendingSaleAsync(int cashierId, decimal unitPriceUsd = 100m, int? customerId = null)
@@ -935,8 +1068,22 @@ public class CreditOverLimitAuthorizationTests
         bool isCreditEnabled = true,
         CreditStatus creditStatus = CreditStatus.Active)
     {
+        var existing = await context.Customers.FirstOrDefaultAsync(candidate => candidate.Id == CustomerId);
+        if (existing is not null)
+        {
+            existing.CreditLimitUSD = creditLimitUsd;
+            existing.PaymentTermDays = paymentTermDays;
+            existing.CreditGraceDays = creditGraceDays;
+            existing.IsCreditEnabled = isCreditEnabled;
+            existing.CreditStatus = creditStatus;
+            existing.IsActive = true;
+            await context.SaveChangesAsync();
+            return existing;
+        }
+
         var customer = new Customer
         {
+            Id = CustomerId,
             CedulaOrRif = "V-" + Guid.NewGuid().ToString("N")[..8],
             Name = "Cliente Credito POS",
             IsCreditEnabled = isCreditEnabled,

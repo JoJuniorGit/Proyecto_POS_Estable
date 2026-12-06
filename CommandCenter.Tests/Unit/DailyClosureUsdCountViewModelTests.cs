@@ -61,7 +61,7 @@ public class DailyClosureUsdCountViewModelTests
     public async Task ConfirmClosure_WithUsdCount_SendsOptionalFieldAndCapturesReconciliation()
     {
         _closureService
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(CreateUsdResult());
 
         var vm = CreateViewModel(UserRole.Admin);
@@ -72,7 +72,7 @@ public class DailyClosureUsdCountViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
-            request.ActualClosingBalanceUsd == 13.25m)), Times.Once);
+            request.ActualClosingBalanceUsd == 13.25m), It.IsAny<string?>()), Times.Once);
         Assert.Equal(13.25m, vm.LastCreatedClosure?.ActualClosingBalanceUsd);
         Assert.Equal(12.5m, vm.LastCreatedClosure?.ExpectedClosingBalanceUsd);
         Assert.Equal(0.75m, vm.LastCreatedClosure?.DifferenceUsd);
@@ -88,7 +88,7 @@ public class DailyClosureUsdCountViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("conteo"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
         Assert.True(vm.HasUsdActivity);
         Assert.True(vm.ShowUsdCount);
     }
@@ -97,7 +97,7 @@ public class DailyClosureUsdCountViewModelTests
     public async Task ConfirmClosure_WithoutUsdActivity_SendsNullAndKeepsLegacyBehavior()
     {
         _closureService
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(new DailyClosureDto { Id = 6 });
 
         var vm = CreateViewModel(UserRole.Admin);
@@ -114,7 +114,7 @@ public class DailyClosureUsdCountViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
-            request.ActualClosingBalanceUsd == null)), Times.Once);
+            request.ActualClosingBalanceUsd == null), It.IsAny<string?>()), Times.Once);
         Assert.False(vm.HasUsdActivity);
         Assert.False(vm.ShowUsdCount);
     }
@@ -130,7 +130,7 @@ public class DailyClosureUsdCountViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("USD"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class DailyClosureUsdCountViewModelTests
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("negativo"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()), Times.Never);
+        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class DailyClosureUsdCountViewModelTests
             CurrencyDisplay.SetMonetaryProfile(null);
 
             _closureService
-                .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+                .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
                 .ReturnsAsync(CreateUsdResult());
 
             var vm = CreateViewModel(UserRole.Admin);
@@ -184,7 +184,7 @@ public class DailyClosureUsdCountViewModelTests
     public async Task UsdReconciliation_Manager_ShowsExpectedAndDifference()
     {
         _closureService
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(CreateUsdResult());
 
         var vm = CreateViewModel(UserRole.Manager);
@@ -202,7 +202,7 @@ public class DailyClosureUsdCountViewModelTests
     public async Task UsdReconciliation_Cashier_StaysBlindEvenIfServerReturnsValues()
     {
         _closureService
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(CreateUsdResult());
 
         var vm = CreateViewModel(UserRole.Cashier);
@@ -223,7 +223,7 @@ public class DailyClosureUsdCountViewModelTests
     public async Task UsdReconciliation_AdminCanHideItWithBlindToggle()
     {
         _closureService
-            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>()))
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(CreateUsdResult());
 
         var vm = CreateViewModel(UserRole.Admin);

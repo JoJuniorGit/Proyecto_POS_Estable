@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditReceivables, registerCreditPayment } from '../../services/creditApi';
+import { getCustomerBalances } from '../../services/customerCreditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
+import { isClaimConflictError } from '../../utils/resourceLock';
+import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
@@ -18,7 +21,8 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { formatNumberEs } from '../../utils/formatters';
-import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, X } from 'lucide-react';
+import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
+import './credit-advances.css';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el abono CxC. La deuda se
@@ -50,7 +54,9 @@ export default function CreditPaymentModal({
   customerName,
   customerDocument = '',
   todayRate = 0,
+  claimToken = null,
   onSuccess,
+  onClaimConflict = null,
   onViewOrderDetail: _onViewOrderDetail,
 }) {
   const uid = useId();
@@ -67,18 +73,29 @@ export default function CreditPaymentModal({
   const [selectedIds, setSelectedIds] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const [customerBalances, setCustomerBalances] = useState(null);
+  const [mixedLines, setMixedLines] = useState([]);
+  const [creditUsdText, setCreditUsdText] = useState('');
+  const [creditLocalText, setCreditLocalText] = useState('');
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder();
+  }
 
   const loadData = useCallback(async (id) => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [book, activeMethods] = await Promise.all([
+      const [book, activeMethods, balances] = await Promise.all([
         getCreditReceivables({ customerId: id }),
         getActivePaymentMethods(),
+        getCustomerBalances(id).catch(() => null),
       ]);
       const openInvoices = (book?.items || []).filter((item) => isReceivableOpen(item));
       setInvoices(openInvoices);
       setMethods(activeMethods || []);
+      setCustomerBalances(balances || null);
     } catch (err) {
       setInvoices([]);
       setMethods([]);
@@ -89,12 +106,18 @@ export default function CreditPaymentModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return;
+    }
     setAmountText(formatNumberEs(0));
     setMethodId('');
     setReference('');
     setAllocationMode('fifo');
     setSelectedIds([]);
+    setMixedLines([]);
+    setCreditUsdText('');
+    setCreditLocalText('');
     setSubmitError(null);
     setIsProcessing(false);
     if (customerId) loadData(customerId);
@@ -123,24 +146,46 @@ export default function CreditPaymentModal({
     [selectedMethod, monetaryProfile, todayRate]
   );
   const isUsdInput = inputCurrencyCode === 'USD';
-  const amountUSD = creditPaymentAmountToUsd(
+  const singleAmountUSD = creditPaymentAmountToUsd(
     parseCreditAmount(amountText),
     inputCurrencyCode,
     todayRate,
     dueUSD
   );
+  const hasMixedLines = mixedLines.length > 0;
+  const mixedTotalUSD = Math.round(mixedLines.reduce((acc, l) => acc + l.amountUSD, 0) * 10000) / 10000;
+  const mixedRemainingDueUSD = Math.max(0, Math.round((dueUSD - mixedTotalUSD) * 10000) / 10000);
+  const amountUSD = hasMixedLines ? mixedTotalUSD : singleAmountUSD;
+
+  const isDualCredit = customerBalances ? Boolean(customerBalances.isDual) : isDual;
+  const appliedPocketUsd = mixedLines
+    .filter((l) => l.customerCreditCurrency === 'USD')
+    .reduce((acc, l) => acc + l.pocketDebit, 0);
+  const appliedPocketLocal = mixedLines
+    .filter((l) => l.customerCreditCurrency === 'VES')
+    .reduce((acc, l) => acc + l.pocketDebit, 0);
+  const availablePocketUsd = Math.max(0, Number(customerBalances?.balanceUsd || 0) - appliedPocketUsd);
+  const availablePocketLocal = Math.max(0, Number(customerBalances?.balanceLocal || 0) - appliedPocketLocal);
+  const showCustomerCreditPanel = (customerBalances?.balanceUsd > 0 || (isDualCredit && customerBalances?.balanceLocal > 0) || hasMixedLines);
+
   const inputLabel = isUsdInput ? primaryLabel : localLabel;
   const inputSymbol = isUsdInput ? (primarySymbol || primaryLabel) : (localSymbol || localLabel);
   const referenceRequired = requiresCreditPaymentReference(selectedMethod);
-  const validationMessage = validateCreditPaymentInput({
-    amountUSD,
-    method: selectedMethod,
-    reference,
-    isExplicitAllocation,
-    selectedIds,
-    selectedTotalUSD,
-    totalOpenUSD,
-  });
+  const validationMessage = hasMixedLines
+    ? (mixedTotalUSD <= 0
+        ? 'Agregue al menos una línea de abono.'
+        : (isExplicitAllocation && selectedIds.length === 0
+            ? 'Seleccione al menos una factura para imputar.'
+            : (mixedTotalUSD > dueUSD + 0.01 ? 'El total combinado excede la deuda pendiente.' : null)))
+    : validateCreditPaymentInput({
+        amountUSD,
+        method: selectedMethod,
+        reference,
+        isExplicitAllocation,
+        selectedIds,
+        selectedTotalUSD,
+        totalOpenUSD,
+      });
 
   const remainingUSD = creditPaymentRemaining(totalOpenUSD, amountUSD);
   const exceedsBalance = amountUSD > dueUSD + 0.01 && dueUSD > 0;
@@ -180,29 +225,142 @@ export default function CreditPaymentModal({
     setSubmitError(null);
   };
 
-  const handleSubmit = async () => {
-    if (isProcessing) return;
-
-    if (validationMessage) {
-      setSubmitError(validationMessage);
+  const handleAddCreditMixLine = (currency) => {
+    setSubmitError(null);
+    if (currency === 'USD') {
+      if (availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0) return;
+      const typed = parseCreditAmount(creditUsdText);
+      const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketUsd, Math.round(mixedRemainingDueUSD * 100) / 100);
+      if (debit <= 0 || debit > availablePocketUsd + 0.0001) return;
+      const appliedUsd = Math.abs(debit - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : debit;
+      if (appliedUsd > mixedRemainingDueUSD + 0.005) {
+        setSubmitError('El monto supera la deuda pendiente.');
+        return;
+      }
+      setMixedLines((prev) => [...prev, {
+        uid: `c-usd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        paymentMethodId: null,
+        customerCreditCurrency: 'USD',
+        methodName: 'Saldo a Favor ($)',
+        pocketDebit: debit,
+        amountUSD: appliedUsd,
+        amountLocal: 0,
+        displayAmount: `${primarySymbol || '$'} ${debit.toFixed(2)}`,
+        referenceNumber: null,
+      }]);
+      setCreditUsdText('');
       return;
     }
 
-    setIsProcessing(true);
+    if (!isDualCredit || availablePocketLocal <= 0 || todayRate <= 0 || mixedRemainingDueUSD <= 0) return;
+    const typed = parseCreditAmount(creditLocalText);
+    const remLocal = receivableBsSProyeccion(mixedRemainingDueUSD, todayRate);
+    const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketLocal, remLocal);
+    if (debit <= 0 || debit > availablePocketLocal + 0.01) return;
+    const appliedUsd = Math.abs(debit - remLocal) <= 0.005
+      ? mixedRemainingDueUSD
+      : Math.round((debit / todayRate) * 10000) / 10000;
+    if (appliedUsd > mixedRemainingDueUSD + 0.005) {
+      setSubmitError('El monto supera la deuda pendiente.');
+      return;
+    }
+    setMixedLines((prev) => [...prev, {
+      uid: `c-ves-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      paymentMethodId: null,
+      customerCreditCurrency: 'VES',
+      methodName: 'Saldo a Favor (Bs.S)',
+      pocketDebit: debit,
+      amountUSD: appliedUsd,
+      amountLocal: debit,
+      displayAmount: `${localSymbol || 'Bs.S'} ${debit.toFixed(2)}`,
+      referenceNumber: null,
+    }]);
+    setCreditLocalText('');
+  };
+
+  const handleAddMethodMixLine = () => {
     setSubmitError(null);
+    if (!selectedMethod || singleAmountUSD <= 0) return;
+    if (referenceRequired && !reference.trim()) {
+      setSubmitError('El método seleccionado exige número de referencia.');
+      return;
+    }
+    const lineLocal = isUsdInput ? 0 : parseCreditAmount(amountText);
+    if (singleAmountUSD > mixedRemainingDueUSD + 0.005) {
+      setSubmitError('La línea agregada supera el saldo restante.');
+      return;
+    }
+    setMixedLines((prev) => [...prev, {
+      uid: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      paymentMethodId: selectedMethod.id,
+      customerCreditCurrency: null,
+      methodName: selectedMethod.name,
+      pocketDebit: 0,
+      amountUSD: Math.abs(singleAmountUSD - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : singleAmountUSD,
+      amountLocal: lineLocal,
+      displayAmount: isUsdInput
+        ? `${primarySymbol || '$'} ${parseCreditAmount(amountText).toFixed(2)}`
+        : `${localSymbol || 'Bs.S'} ${lineLocal.toFixed(2)}`,
+      referenceNumber: reference.trim() || null,
+    }]);
+    setAmountText(formatNumberEs(0));
+    setReference('');
+  };
+
+  const handleSubmit = async () => {
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+
     try {
-      const result = await registerCreditPayment({
-        customerId,
-        amountUSD,
-        paymentMethodId: selectedMethod.id,
-        referenceNumber: reference.trim() || null,
-        receivableIds: isExplicitAllocation ? selectedIds : [],
-      });
-      onSuccess?.(result);
-    } catch (err) {
-      setSubmitError(err?.message || 'No se pudo registrar el abono.');
+      if (isProcessing) return;
+
+      if (validationMessage) {
+        setSubmitError(validationMessage);
+        return;
+      }
+
+      setIsProcessing(true);
+      setSubmitError(null);
+      try {
+        const payload = hasMixedLines
+          ? {
+              customerId,
+              amountUSD,
+              paymentMethodId: 0,
+              payments: mixedLines.map((l) => ({
+                paymentMethodId: l.paymentMethodId,
+                customerCreditCurrency: l.customerCreditCurrency,
+                amountUSD: l.amountUSD,
+                amountLocal: l.amountLocal,
+                referenceNumber: l.referenceNumber,
+              })),
+              receivableIds: isExplicitAllocation ? selectedIds : [],
+            }
+          : {
+              customerId,
+              amountUSD,
+              paymentMethodId: selectedMethod.id,
+              referenceNumber: reference.trim() || null,
+              receivableIds: isExplicitAllocation ? selectedIds : [],
+            };
+        const idempotencyKey = attemptHolderRef.current.getKey(JSON.stringify({
+          kind: 'credit-payment',
+          ...payload,
+        }));
+        const result = await registerCreditPayment(payload, idempotencyKey, { claimToken });
+        attemptHolderRef.current.reset();
+        onSuccess?.(result);
+      } catch (err) {
+        if (isClaimConflictError(err) && onClaimConflict) {
+          onClaimConflict(err);
+          return;
+        }
+        setSubmitError(err?.message || 'No se pudo registrar el abono.');
+      } finally {
+        setIsProcessing(false);
+      }
     } finally {
-      setIsProcessing(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -345,6 +503,91 @@ export default function CreditPaymentModal({
               </div>
             </div>
 
+            {/* SALDO A FAVOR DEL CLIENTE Y PAGOS MIXTOS */}
+            {showCustomerCreditPanel && (
+              <div className="adv-banner adv-banner--credit">
+                <div className="adv-banner-head">
+                  <span className="adv-banner-title">
+                    <Wallet size={15} /> Saldo a Favor del Cliente (Bolsillos)
+                  </span>
+                </div>
+                <div className="adv-pocket-grid">
+                  <div className="adv-pocket-box">
+                    <div className="adv-pocket-meta">
+                      <span className="adv-pocket-label">Bolsillo USD</span>
+                      <span className="adv-pocket-val">{formatPrimary(availablePocketUsd)}</span>
+                    </div>
+                    <div className="adv-pocket-actions">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="adv-mini-input"
+                        placeholder="Máx"
+                        value={creditUsdText}
+                        onChange={(e) => setCreditUsdText(e.target.value)}
+                        disabled={isProcessing}
+                      />
+                      <button
+                        type="button"
+                        className="ent-btn ent-btn-primary ent-btn-sm"
+                        disabled={isProcessing || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0}
+                        onClick={() => handleAddCreditMixLine('USD')}
+                      >
+                        <Plus size={13} /> $
+                      </button>
+                    </div>
+                  </div>
+                  {isDualCredit && (
+                    <div className="adv-pocket-box">
+                      <div className="adv-pocket-meta">
+                        <span className="adv-pocket-label">Bolsillo Bs.S</span>
+                        <span className="adv-pocket-val">{formatSecondary(availablePocketLocal)}</span>
+                      </div>
+                      <div className="adv-pocket-actions">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="adv-mini-input"
+                          placeholder="Máx"
+                          value={creditLocalText}
+                          onChange={(e) => setCreditLocalText(e.target.value)}
+                          disabled={isProcessing}
+                        />
+                        <button
+                          type="button"
+                          className="ent-btn ent-btn-primary ent-btn-sm"
+                          disabled={isProcessing || availablePocketLocal <= 0 || mixedRemainingDueUSD <= 0}
+                          onClick={() => handleAddCreditMixLine('VES')}
+                        >
+                          <Plus size={13} /> Bs.S
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {hasMixedLines && (
+                  <div className="adv-mixed-list">
+                    {mixedLines.map((line) => (
+                      <div key={line.uid} className="adv-mixed-row">
+                        <span><strong>{line.methodName}</strong> {line.referenceNumber ? `· ${line.referenceNumber}` : ''}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          <strong>{line.displayAmount}</strong> ({formatPrimary(line.amountUSD)})
+                          <button
+                            type="button"
+                            className="ent-btn ent-btn-secondary ent-btn-sm"
+                            onClick={() => setMixedLines((prev) => prev.filter((x) => x.uid !== line.uid))}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* BANDA 2C: TARJETA DATOS DEL ABONO */}
             <section className="cxc-pay-card">
               <div className="cxc-pay-card-head">
@@ -420,6 +663,17 @@ export default function CreditPaymentModal({
                   }}
                   disabled={isProcessing}
                 />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className="ent-btn ent-btn-secondary ent-btn-sm"
+                  disabled={isProcessing || !selectedMethod || singleAmountUSD <= 0 || (referenceRequired && !reference.trim())}
+                  onClick={handleAddMethodMixLine}
+                >
+                  <Plus size={14} /> Agregar método a pago mixto
+                </button>
               </div>
             </section>
 

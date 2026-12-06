@@ -38,6 +38,12 @@ public class ReceivablePayment
     public int? PaymentMethodId { get; set; }
     public PaymentMethod? PaymentMethod { get; set; }
 
+    // Fase 1 (Anticipos): vínculo al débito del saldo a favor y agrupador de abonos mixtos.
+    public int? CustomerCreditMovementId { get; set; }
+    public CustomerCreditMovement? CustomerCreditMovement { get; set; }
+
+    public Guid? BatchId { get; set; }
+
     [MaxLength(100)]
     public string? ReferenceNumber { get; set; }
 

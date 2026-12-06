@@ -232,7 +232,7 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
       maxWidth="740px"
       hideHeader
       className="ppd-modal"
-      ariaLabel="Registrar Retiro Parcial"
+      ariaLabel="Registrar Retiro"
     >
       <form className="ppd-form" onSubmit={handleSubmit}>
         <header className="ppd-header">
@@ -241,7 +241,7 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
               <PackageCheck size={20} />
             </span>
             <div className="ppd-heading-text">
-              <h2 className="ppd-title">Registrar Retiro Parcial</h2>
+              <h2 className="ppd-title">Registrar Retiro</h2>
               <p className="ppd-subtitle">Indique las cantidades físicas que se entregan hoy al cliente.</p>
               <span className="ppd-invoice-pill" title={getInvoiceContextLabel(pickup)}>
                 {getInvoiceContextLabel(pickup)}

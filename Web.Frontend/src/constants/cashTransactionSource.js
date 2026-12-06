@@ -11,6 +11,10 @@ export const CashTransactionSource = Object.freeze({
   // Paso 13 / 8.188-T1 (S6): egreso de caja chica y su reversa compensatoria.
   PettyCashExpense: 9,
   PettyCashReversal: 10,
+  // Fase 1 (Anticipos): ingreso por anticipo, egreso por anulación y retiro Admin.
+  CustomerAdvance: 11,
+  CustomerAdvanceVoid: 12,
+  CustomerAdvanceRefund: 13,
 });
 
 export const SOURCE_DEFINITIONS = Object.freeze([
@@ -26,6 +30,10 @@ export const SOURCE_DEFINITIONS = Object.freeze([
   // Paso 13 / 8.188-T1 (S6): mismas etiquetas que el SourceDisplay del cliente WPF.
   Object.freeze({ id: CashTransactionSource.PettyCashExpense, key: 'pettycashexpense', label: 'Caja Chica' }),
   Object.freeze({ id: CashTransactionSource.PettyCashReversal, key: 'pettycashreversal', label: 'Reversa Caja Chica' }),
+  // Fase 1 (Anticipos): mismas etiquetas que el SourceDisplay del cliente WPF.
+  Object.freeze({ id: CashTransactionSource.CustomerAdvance, key: 'customeradvance', label: 'Anticipo Cliente' }),
+  Object.freeze({ id: CashTransactionSource.CustomerAdvanceVoid, key: 'customeradvancevoid', label: 'Anulación Anticipo' }),
+  Object.freeze({ id: CashTransactionSource.CustomerAdvanceRefund, key: 'customeradvancerefund', label: 'Devolución Anticipo' }),
 ]);
 
 const SOURCE_NAME_ALIASES = Object.freeze({ Sale: 'SalePayment' });

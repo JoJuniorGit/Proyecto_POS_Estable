@@ -130,7 +130,7 @@ public sealed class SupplierInvoiceCurrencyReactivityTests
         Assert.False(viewModel.CanConfirmInvoice);
 
         viewModel.AppliedRateText = "40";
-        Assert.Equal(9.13m, line.UnitCostUSD);
+        Assert.Equal(9.125m, line.UnitCostUSD);
         Assert.False(viewModel.ShowRateValidationHint);
         Assert.True(viewModel.CanConfirmInvoice);
     }
@@ -238,7 +238,7 @@ public sealed class SupplierInvoiceCurrencyReactivityTests
         Assert.Equal(730m, Assert.Single(confirmed.Lines).UnitCostUSD);
         var updatedProduct = await context.Products.FindAsync(product.Id);
         Assert.NotNull(updatedProduct);
-        Assert.Equal(730m, updatedProduct!.CostPriceUSD);
+        Assert.Equal(214.2857m, updatedProduct!.CostPriceUSD);
     }
 
     [Fact]
@@ -285,10 +285,10 @@ public sealed class SupplierInvoiceCurrencyReactivityTests
 
         Assert.Equal(CurrencyCodes.BsS, confirmed.Currency);
         Assert.Equal(36.5m, confirmed.AppliedRate);
-        Assert.Equal(0.27m, Assert.Single(confirmed.Lines).UnitCostUSD);
+        Assert.Equal(0.2740m, Assert.Single(confirmed.Lines).UnitCostUSD);
         var updatedProduct = await context.Products.FindAsync(product.Id);
         Assert.NotNull(updatedProduct);
-        Assert.Equal(0.27m, updatedProduct!.CostPriceUSD);
+        Assert.Equal(5.7926m, updatedProduct!.CostPriceUSD);
     }
 
     [Fact]

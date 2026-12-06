@@ -123,7 +123,7 @@ public partial class ProfitabilityService
             var items = returnItemsByReturn.GetValueOrDefault(creditReturn.CreditReturnId);
             var netSales = HasProductFilter(filter)
                 ? items?.Sum(item => ReturnedItemRevenue(item, isSingle)) ?? 0m
-                : ReturnedSaleAmount(creditReturn.ReturnedUSD, creditReturn.AppliedRate, isSingle);
+                : ReturnedSaleAmount(creditReturn.ReturnedUSD, creditReturn.ReturnedBsS, creditReturn.AppliedRate, isSingle);
             var grossProfit = items?.Sum(item => ReturnedItemGrossProfit(item, isSingle)) ?? 0m;
             AddSeriesAmounts(buckets, creditReturn.CreatedAtUtc, timeZone, filter.GroupBy,
                 accruedNetSales: -netSales, accruedNetProfit: -grossProfit);

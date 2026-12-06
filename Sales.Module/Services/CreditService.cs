@@ -359,9 +359,11 @@ public partial class CreditService : ICreditService
                     && receivable.Sale.InvoiceNumber == invoiceNumber));
         }
 
-        // Mora dinámica: dueDate (fecha UTC) + gracia < hoy Venezuela equivale a
-        // dueDate + gracia < hoy a las 00:00 UTC. La gracia es una columna por cliente.
-        DateTime overdueCutoffUtc = venezuelaToday.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        // Mora dinámica: dueDate (convertido a fecha Venezuela UTC-4) + gracia < hoy Venezuela
+        // equivale en UTC a dueDate + gracia < 00:00 VET (04:00 UTC) de hoy en Venezuela.
+        DateTime overdueCutoffUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(venezuelaToday.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            TimeZoneHelper.GetVenezuelaTimeZone());
         if (filter.OverdueOnly)
         {
             query = query.Where(receivable =>
@@ -726,7 +728,7 @@ public partial class CreditService : ICreditService
     /// </summary>
     public static bool IsOverdueBeyondGrace(DateTime dueDateUtc, int graceDays, DateOnly venezuelaToday)
     {
-        var dueDate = DateOnly.FromDateTime(dueDateUtc);
+        var dueDate = TimeZoneHelper.GetVenezuelaDate(dueDateUtc);
         return dueDate.AddDays(graceDays) < venezuelaToday;
     }
 

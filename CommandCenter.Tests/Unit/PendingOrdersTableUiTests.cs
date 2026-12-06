@@ -18,7 +18,8 @@ public class PendingOrdersTableUiTests
         Assert.Contains("AutomationProperties.AutomationId=\"PendingOrders_ViewButton\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Kind=\"EyeOutline\"", xaml, StringComparison.Ordinal);
         Assert.Contains("ToolTip=\"Ver detalle del pedido\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Header=\"ACCIONES\" Width=\"92\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("Margin=\"0,0,14,0\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header=\"ACCIONES\"", xaml, StringComparison.Ordinal);
         Assert.Contains("SelectedItem=\"{Binding DetailSale, Mode=OneWay}\"", xaml, StringComparison.Ordinal);
 
         Assert.DoesNotContain("PendingOrders_CheckoutButton", xaml, StringComparison.Ordinal);

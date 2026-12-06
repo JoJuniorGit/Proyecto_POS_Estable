@@ -155,13 +155,17 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal total = 0m;
         foreach (var item in items)
         {
-            decimal unitPriceBsS = SalesService.ApplyCashRoundingPolicy(
-                item.UnitPrice,
-                item.IsCustomPrice,
-                item.RoundingRuleCashBs,
-                rate,
-                neverRoundDown,
-                useVesCashRules);
+            // Lote 10 (S6): espeja RecalculateTotalAsync; una línea con precio manual conserva el
+            // monto local aprobado y un cambio posterior de tasa no altera el preview.
+            decimal unitPriceBsS = item.IsCustomPrice && item.UnitPriceBsS > 0m
+                ? PricingCalculator.RoundToDigital(item.UnitPriceBsS)
+                : SalesService.ApplyCashRoundingPolicy(
+                    item.UnitPrice,
+                    item.IsCustomPrice,
+                    item.RoundingRuleCashBs,
+                    rate,
+                    neverRoundDown,
+                    useVesCashRules);
 
             total += PricingCalculator.RoundToDigital(item.Quantity * unitPriceBsS);
         }

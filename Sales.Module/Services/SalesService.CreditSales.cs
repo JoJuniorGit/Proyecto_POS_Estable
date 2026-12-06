@@ -28,7 +28,11 @@ public partial class SalesService
         CreditSaleRequest request,
         int? actingUserId = null,
         bool creditOverLimitAuthorized = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? idempotentRequestPath = null,
+        Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -39,13 +43,14 @@ public partial class SalesService
             roundingAdjustment: 0m,
             cashierId: request.CashierId,
             isPendingPickup: false,
-            idempotencyKey: null,
-            idempotencyPayloadHash: null,
+            idempotencyKey,
+            idempotencyPayloadHash,
             cancellationToken,
             actingUserId,
             allowFinancedRemainder: true,
-            idempotentRequestPath: null,
-            creditOverLimitAuthorized: creditOverLimitAuthorized);
+            idempotentRequestPath,
+            creditOverLimitAuthorized,
+            consumeCreditAuthorization);
     }
 
     /// <summary>
@@ -61,7 +66,10 @@ public partial class SalesService
                 payment.PaymentMethodId,
                 payment.Amount,
                 payment.AmountBsS > 0m ? payment.AmountBsS : payment.AmountLocal,
-                payment.ReferenceNumber))
+                payment.ReferenceNumber)
+            {
+                CustomerCreditCurrency = string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency) ? null : payment.CustomerCreditCurrency.Trim()
+            })
             ?? Enumerable.Empty<PaymentInfo>();
     }
 
@@ -77,6 +85,7 @@ public partial class SalesService
         decimal financedBsS,
         decimal financedUsd,
         bool creditOverLimitAuthorized,
+        Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization,
         CancellationToken cancellationToken)
     {
         // Fail-closed: sin el servicio de crédito no hay evaluación de solvencia posible.
@@ -99,13 +108,42 @@ public partial class SalesService
 
             if (isOverLimitOnlyBlocker && !creditOverLimitAuthorized)
             {
-                throw new CreditOverLimitRequiresAuthorizationException(
+                var signal = new CreditOverLimitRequiresAuthorizationException(
                     saleId: sale.Id,
                     customerId: customerId,
                     customerName: eligibility.CustomerName,
                     financedUSD: financedUsd,
                     availableCreditUSD: eligibility.AvailableCreditUSD,
                     message: string.Join(" ", eligibility.Blockers));
+
+                // Lote 11 (S1): el consumo del token CreditOverLimit ocurre aqui, dentro de la
+                // transaccion del cierre, antes de constituir la obligacion. Si el token no es
+                // consumible se propaga la señal de dominio (403) y el rollback no lo quema.
+                if (consumeCreditAuthorization is not null)
+                {
+                    var consumed = await consumeCreditAuthorization(
+                        new CreditOverLimitAuthorizationInput(
+                            customerId,
+                            sale.Id,
+                            financedUsd,
+                            eligibility.AvailableCreditUSD,
+                            eligibility.CustomerName,
+                            signal.Message),
+                        cancellationToken);
+
+                    if (consumed.Outcome == ConsumeAuthorizationOutcome.Consumed)
+                    {
+                        creditOverLimitAuthorized = true;
+                    }
+                    else
+                    {
+                        throw signal;
+                    }
+                }
+                else
+                {
+                    throw signal;
+                }
             }
 
             if (!isOverLimitOnlyBlocker)

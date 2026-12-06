@@ -1,5 +1,6 @@
 using Core.Entities;
 using Sales.Module.DTOs;
+using System.Collections.Generic;
 
 namespace Sales.Module.Interfaces;
 
@@ -47,6 +48,12 @@ public interface IAuthorizationService
         int viewerUserId,
         bool viewerIsElevated,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lote 11 (S3): solicitudes vigentes (Pending dentro de ventana y Approved sin consumir
+    /// dentro del TTL del token) para el replay de supervisores y el endpoint REST de pendientes.
+    /// </summary>
+    Task<IReadOnlyList<AuthorizationRequestDto>> GetPendingAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 8.151 (W1, design D4): cancelacion exclusiva del solicitante. La transicion

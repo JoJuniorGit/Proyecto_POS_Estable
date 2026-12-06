@@ -44,6 +44,12 @@ public class BatchPaymentTests
             PriceRetailUSD = totalUSD,
             StockQuantity = 50m
         });
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
         await invDb.SaveChangesAsync();
 
         salesDb.Customers.Add(new Customer { Id = 1, Name = "Consumidor Final", CedulaOrRif = "V-00000000", IsDefault = true });
@@ -186,6 +192,12 @@ public class BatchPaymentTests
             PriceUSD = 1.44m,
             StockQuantity = 50m
         });
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 10m,
+            UpdatedAt = DateTime.UtcNow
+        });
         await invDb.SaveChangesAsync();
 
         salesDb.Customers.Add(new Customer { Id = 1, Name = "Consumidor Final", CedulaOrRif = "V-00000000", IsDefault = true });
@@ -261,6 +273,12 @@ public class BatchPaymentTests
             PriceRetailUSD = 1.04m,
             PriceUSD = 1.04m,
             StockQuantity = 50m
+        });
+        invDb.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 10m,
+            UpdatedAt = DateTime.UtcNow
         });
         await invDb.SaveChangesAsync();
 

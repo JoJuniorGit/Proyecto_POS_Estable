@@ -179,6 +179,11 @@ public sealed class StockCountsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StockCountReviewDto>> ReviewAsync(int id, CancellationToken cancellationToken = default)
     {
+        if (!_currentUserService.CanMutateCatalog)
+        {
+            return this.ApiForbidden("El rol Cajero no tiene permisos para revisar sesiones de conteo físico.");
+        }
+
         try
         {
             return Ok(await _stockCountService.ReviewAsync(id, cancellationToken));

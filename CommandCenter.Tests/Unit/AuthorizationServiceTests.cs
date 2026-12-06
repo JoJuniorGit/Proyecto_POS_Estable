@@ -26,7 +26,7 @@ namespace CommandCenter.Tests.Unit;
 /// </summary>
 public class AuthorizationServiceTests
 {
-    private const int FourKilobytes = 4096;
+    private const int SixteenKilobytes = 16384;
     private static readonly string HashA = new('a', 64);
     private static readonly string HashB = new('b', 64);
     private static readonly DateTime FixedUtc = new(2026, 10, 7, 12, 0, 0, DateTimeKind.Utc);
@@ -40,6 +40,30 @@ public class AuthorizationServiceTests
         public DatabaseScope()
         {
             (Db, _connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            // Lote 10 (S11): ResolveAsync re-valida rol/estado en BD; los resolutores historicos
+            // 2 (Admin) y 3 (Manager) existen en el fixture.
+            Db.Users.AddRange(
+                new User
+                {
+                    Id = 2,
+                    Cedula = "V-00000002",
+                    Name = "Admin Dos",
+                    Username = "admin2",
+                    FullName = "Admin Dos",
+                    Role = UserRole.Admin,
+                    IsActive = true
+                },
+                new User
+                {
+                    Id = 3,
+                    Cedula = "V-00000003",
+                    Name = "Manager Tres",
+                    Username = "manager3",
+                    FullName = "Manager Tres",
+                    Role = UserRole.Manager,
+                    IsActive = true
+                });
+            Db.SaveChanges();
         }
 
         public void Dispose()
@@ -242,26 +266,43 @@ public class AuthorizationServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_ContextJsonAboveFourKilobytes_IsRejected()
+    public async Task CreateAsync_ContextJsonAboveSixteenKilobytes_IsRejected()
     {
         using var scope = new DatabaseScope();
         var db = scope.Db;
         var service = CreateService(db);
 
-        var result = await service.CreateAsync(Command(userId: 70, contextJson: new string('x', FourKilobytes + 1)));
+        var result = await service.CreateAsync(Command(userId: 70, contextJson: new string('x', SixteenKilobytes + 1)));
 
         Assert.Equal(CreateAuthorizationOutcome.ContextTooLarge, result.Outcome);
         Assert.Equal(0, await db.AuthorizationRequests.CountAsync());
     }
 
     [Fact]
-    public async Task CreateAsync_ContextJsonAtFourKilobyteLimit_IsAccepted()
+    public async Task CreateAsync_ContextJsonAtSixteenKilobyteLimit_IsAccepted()
     {
         using var scope = new DatabaseScope();
         var db = scope.Db;
         var service = CreateService(db);
 
-        var result = await service.CreateAsync(Command(userId: 70, contextJson: new string('x', FourKilobytes)));
+        var result = await service.CreateAsync(Command(userId: 70, contextJson: new string('x', SixteenKilobytes)));
+
+        Assert.Equal(CreateAuthorizationOutcome.Created, result.Outcome);
+    }
+
+    [Fact]
+    public async Task CreateAsync_LargeSalesReturnContext_IsAccepted()
+    {
+        using var scope = new DatabaseScope();
+        var db = scope.Db;
+        var service = CreateService(db);
+
+        var lines = string.Join(",", Enumerable.Range(1, 80).Select(index =>
+            $"{{\"originalOrderItemId\":{index},\"goodConditionQty\":1,\"damagedMermaQty\":0,\"custodyReleasedQty\":0}}"));
+        string contextJson = $"{{\"saleId\":445,\"resolutionType\":1,\"totalReturnedBsS\":1234.56,\"returnLines\":[{lines}]}}";
+        Assert.True(contextJson.Length > 4096 && contextJson.Length < SixteenKilobytes);
+
+        var result = await service.CreateAsync(Command(userId: 70, contextJson: contextJson));
 
         Assert.Equal(CreateAuthorizationOutcome.Created, result.Outcome);
     }
@@ -839,6 +880,17 @@ public class AuthorizationServiceTests
         int tokenTtlSeconds = 60)
     {
         var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        db.Users.Add(new User
+        {
+            Id = 2,
+            Cedula = "V-00000002",
+            Name = "Admin Dos",
+            Username = "admin2",
+            FullName = "Admin Dos",
+            Role = UserRole.Admin,
+            IsActive = true
+        });
+        await db.SaveChangesAsync();
         var service = CreateService(db, tokenTtlSeconds: tokenTtlSeconds);
         var created = await service.CreateAsync(Command(userId: 70));
         await service.ResolveAsync(created.Request!.Id, resolverUserId: 2, resolverName: "Admin Uno", approved: true);
@@ -846,7 +898,7 @@ public class AuthorizationServiceTests
     }
 
     [Fact]
-    public async Task TryConsumeAsync_ApprovedWithinWindow_ClaimsAtomicallyAndDoesNotAudit()
+    public async Task TryConsumeAsync_ApprovedWithinWindow_ClaimsAtomicallyAndAppendsConsumptionAudit()
     {
         var (connection, db, service, request) = await CreateApprovedAsync();
         using (connection)
@@ -858,7 +910,11 @@ public class AuthorizationServiceTests
             var persisted = await LoadRequestAsync(db, request.Id);
             Assert.NotNull(persisted.ConsumedAt);
             Assert.Equal(0, persisted.ConsumedAt!.Value.Ticks % TimeSpan.TicksPerSecond);
-            Assert.Equal(1, await db.AuthorizationAudits.CountAsync());
+            var audits = await db.AuthorizationAudits.AsNoTracking().Where(audit => audit.RequestId == request.Id).ToListAsync();
+            Assert.Equal(2, audits.Count);
+            var consumptionAudit = Assert.Single(audits, audit => audit.Reason == AuthorizationService.ConsumptionAuditReason);
+            Assert.Equal(AuthorizationStatus.Approved, consumptionAudit.Status);
+            Assert.Equal(persisted.ResolvedByUserId, consumptionAudit.ResolvedByUserId);
         }
     }
 
@@ -1073,6 +1129,17 @@ public class AuthorizationServiceTests
             command => ExecuteOnCommandConnectionAsync(command, mutationSql, requestId));
         await using var db = new SalesDbContext(InterceptedSqliteOptions(connection, interceptor));
         await db.Database.EnsureCreatedAsync();
+        db.Users.Add(new User
+        {
+            Id = 2,
+            Cedula = "V-00000002",
+            Name = "Admin Dos",
+            Username = "admin2",
+            FullName = "Admin Dos",
+            Role = UserRole.Admin,
+            IsActive = true
+        });
+        await db.SaveChangesAsync();
         var service = CreateService(db);
         var created = await service.CreateAsync(Command(userId: 70));
         await service.ResolveAsync(created.Request!.Id, resolverUserId: 2, resolverName: "Admin Uno", approved: true);
@@ -1596,4 +1663,64 @@ public class AuthorizationServiceTests
         await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\" WITH (FORCE)", connection);
         await drop.ExecuteNonQueryAsync();
     }
-}
+
+    [Fact]
+    public async Task CreateAsync_DifferentContextHash_SupersedesPreviousPendingWithAudit()
+    {
+        using var scope = new DatabaseScope();
+        var db = scope.Db;
+        var service = CreateService(db);
+
+        var first = await service.CreateAsync(Command(userId: 70, contextHash: HashA));
+        var second = await service.CreateAsync(Command(userId: 70, contextHash: HashB));
+
+        Assert.Equal(CreateAuthorizationOutcome.Created, first.Outcome);
+        Assert.Equal(CreateAuthorizationOutcome.Created, second.Outcome);
+
+        var persistedFirst = await LoadRequestAsync(db, first.Request!.Id);
+        Assert.Equal(AuthorizationStatus.Cancelled, persistedFirst.Status);
+        Assert.NotNull(persistedFirst.ResolvedAt);
+
+        var pending = await db.AuthorizationRequests.AsNoTracking()
+            .Where(candidate => candidate.Status == AuthorizationStatus.Pending)
+            .ToListAsync();
+        Assert.Single(pending);
+        Assert.Equal(HashB, pending[0].ContextHash);
+
+        var supersedeAudit = await db.AuthorizationAudits.AsNoTracking()
+            .SingleAsync(audit => audit.RequestId == first.Request.Id);
+        Assert.Equal(AuthorizationStatus.Cancelled, supersedeAudit.Status);
+        Assert.Equal("SupersededByContextChange", supersedeAudit.Reason);
+    }
+
+    [Fact]
+    public async Task ResolveLocalAsync_WildcardUsername_DoesNotMatchAnyUser()
+    {
+        using var scope = new DatabaseScope();
+        var db = scope.Db;
+        await SeedUserAsync(db, 80, UserRole.Admin, password: "SuperClave123!");
+        var service = CreateService(db);
+        var created = await service.CreateAsync(Command(userId: 70));
+
+        // Lote 10 (S4): antes ILIKE interpretaba "%" y resolvia un usuario arbitrario.
+        var result = await service.ResolveLocalAsync(created.Request!.Id, "%", "clave-cualquiera");
+
+        Assert.Equal(LocalResolveOutcome.InvalidCredentials, result.Outcome);
+        Assert.Equal(0, (await db.Users.AsNoTracking().SingleAsync(user => user.Id == 80)).AccessFailedCount);
+        Assert.Equal(AuthorizationStatus.Pending, (await LoadRequestAsync(db, created.Request.Id)).Status);
+    }
+
+    [Fact]
+    public async Task ResolveLocalAsync_ExactUsername_IsCaseInsensitiveAndCountsFailure()
+    {
+        using var scope = new DatabaseScope();
+        var db = scope.Db;
+        await SeedUserAsync(db, 80, UserRole.Admin, password: "SuperClave123!");
+        var service = CreateService(db);
+        var created = await service.CreateAsync(Command(userId: 70));
+
+        var result = await service.ResolveLocalAsync(created.Request!.Id, "USUARIO80", "clave-incorrecta");
+
+        Assert.Equal(LocalResolveOutcome.InvalidCredentials, result.Outcome);
+        Assert.Equal(1, (await db.Users.AsNoTracking().SingleAsync(user => user.Id == 80)).AccessFailedCount);
+    }}

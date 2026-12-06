@@ -69,6 +69,7 @@ public class OutboxProcessorJobTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => CreateInMemoryDbContext(dbName));
+        services.AddSingleton(CreateHubContext());
 
         var serviceProvider = services.BuildServiceProvider();
         var logger = new Mock<ILogger<OutboxProcessorJob>>();
@@ -108,6 +109,7 @@ public class OutboxProcessorJobTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => CreateInMemoryDbContext(dbName));
+        services.AddSingleton(CreateHubContext());
 
         var serviceProvider = services.BuildServiceProvider();
         var logger = new Mock<ILogger<OutboxProcessorJob>>();
@@ -148,6 +150,7 @@ public class OutboxProcessorJobTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => CreateInMemoryDbContext(dbName));
+        services.AddSingleton(CreateHubContext());
 
         var serviceProvider = services.BuildServiceProvider();
         var logger = new Mock<ILogger<OutboxProcessorJob>>();
@@ -222,6 +225,7 @@ public class OutboxProcessorJobTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => CreateInMemoryDbContext(dbName));
+        services.AddSingleton(CreateHubContext());
         var serviceProvider = services.BuildServiceProvider();
         var job = new OutboxProcessorJob(serviceProvider.GetRequiredService<IServiceScopeFactory>(), Mock.Of<ILogger<OutboxProcessorJob>>());
 
@@ -232,6 +236,17 @@ public class OutboxProcessorJobTests
         Assert.NotNull(updated);
         Assert.Equal("Processed", updated.Status);
         Assert.NotNull(updated.ProcessedAtUtc);
+    }
+
+    private static IHubContext<ExchangeRateHub> CreateHubContext()
+    {
+        var hubContext = new Mock<IHubContext<ExchangeRateHub>>();
+        var clients = new Mock<IHubClients>();
+        var proxy = new Mock<IClientProxy>();
+        hubContext.SetupGet(context => context.Clients).Returns(clients.Object);
+        clients.Setup(group => group.Group(It.IsAny<string>())).Returns(proxy.Object);
+        clients.Setup(group => group.All).Returns(proxy.Object);
+        return hubContext.Object;
     }
 
     [Fact]
