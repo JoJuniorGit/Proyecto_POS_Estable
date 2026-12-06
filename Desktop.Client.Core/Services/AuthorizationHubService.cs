@@ -37,6 +37,8 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     private readonly HttpClient _httpClient;
     private readonly UserSession? _userSession;
     private readonly HubConnection? _hubConnection;
+    private readonly SemaphoreSlim _connectionSync = new(1, 1);
+    private string? _connectedToken;
     private int _isDisposed;
     private int _signalRStartInProgress;
     private int _hasConnectedBefore;
@@ -74,6 +76,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
             _hubConnection.Closed += error =>
             {
+                Volatile.Write(ref _connectedToken, null);
                 if (Volatile.Read(ref _isDisposed) == 0)
                 {
                     ClientStateLogger.LogWarning($"[SIGNALR] Hub de autorizaciones cerrado: {error?.Message ?? "sin detalle"}", nameof(AuthorizationHubService));
@@ -106,7 +109,10 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             _userSession.SessionChanged += OnSessionChanged;
         }
 
-        StartSignalRAsync().SafeFireAndForget("AuthorizationHubService.StartSignalR");
+        if (_userSession is null || !string.IsNullOrWhiteSpace(_userSession.Token))
+        {
+            SyncConnectionWithSessionAsync().SafeFireAndForget("AuthorizationHubService.StartSignalR");
+        }
     }
 
     public event EventHandler<AuthorizationRequestedPayload>? AuthorizationRequested;
@@ -358,24 +364,147 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
     private void OnSessionChanged()
     {
-        if (Volatile.Read(ref _isDisposed) != 0 || string.IsNullOrWhiteSpace(_userSession?.Token))
+        if (Volatile.Read(ref _isDisposed) != 0)
         {
             return;
         }
 
-        StartSignalRAsync().SafeFireAndForget("AuthorizationHubService.SessionChangedReconnect");
+        if (!string.IsNullOrWhiteSpace(_userSession?.Token))
+        {
+            Interlocked.Exchange(ref _forceDisconnectRaised, 0);
+        }
+
+        SyncConnectionWithSessionAsync().SafeFireAndForget("AuthorizationHubService.SessionChangedSync");
     }
 
-    private async Task StartSignalRAsync()
+    /// <summary>
+    /// Mantiene la identidad del socket SignalR sincronizada con la sesión activa: desconecta al
+    /// cerrar sesión y reconecta con el nuevo JWT al cambiar de usuario (evita heredar la identidad
+    /// de un Admin previo cuando inicia sesión un Cajero en la misma instancia WPF).
+    /// </summary>
+    private async Task SyncConnectionWithSessionAsync()
+    {
+        if (_hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        await _connectionSync.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _isDisposed) != 0)
+            {
+                return;
+            }
+
+            // Cuando no hay UserSession inyectado (tests/composiciones sin sesión), solo conectamos.
+            if (_userSession is null)
+            {
+                await StartSignalRCoreAsync().ConfigureAwait(false);
+                return;
+            }
+
+            var updatedToken = await SyncHubConnectionForSessionAsync(
+                _hubConnection.State,
+                Volatile.Read(ref _connectedToken),
+                _userSession.Token,
+                StopHubForSessionChangeAsync,
+                StartSignalRCoreAsync).ConfigureAwait(false);
+
+            Volatile.Write(ref _connectedToken, updatedToken);
+        }
+        finally
+        {
+            _connectionSync.Release();
+        }
+    }
+
+    internal static bool ShouldUseHubForSession(
+        HubConnectionState state,
+        string? connectedToken,
+        string? currentSessionToken,
+        bool hasSession)
+    {
+        if (state != HubConnectionState.Connected)
+        {
+            return false;
+        }
+
+        if (!hasSession)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(currentSessionToken)
+            && string.Equals(connectedToken, currentSessionToken, StringComparison.Ordinal);
+    }
+
+    internal static async Task<string?> SyncHubConnectionForSessionAsync(
+        HubConnectionState state,
+        string? connectedToken,
+        string? currentSessionToken,
+        Func<Task> stopAsync,
+        Func<Task<bool>> startAsync)
+    {
+        ArgumentNullException.ThrowIfNull(stopAsync);
+        ArgumentNullException.ThrowIfNull(startAsync);
+
+        if (string.IsNullOrWhiteSpace(currentSessionToken))
+        {
+            if (state != HubConnectionState.Disconnected)
+            {
+                await stopAsync().ConfigureAwait(false);
+            }
+
+            return null;
+        }
+
+        if (state != HubConnectionState.Disconnected
+            && !string.Equals(connectedToken, currentSessionToken, StringComparison.Ordinal))
+        {
+            await stopAsync().ConfigureAwait(false);
+            state = HubConnectionState.Disconnected;
+            connectedToken = null;
+        }
+
+        if (state == HubConnectionState.Disconnected)
+        {
+            var started = await startAsync().ConfigureAwait(false);
+            return started ? currentSessionToken : null;
+        }
+
+        return connectedToken;
+    }
+
+    private async Task StopHubForSessionChangeAsync()
     {
         if (_hubConnection is null)
         {
             return;
         }
 
+        Volatile.Write(ref _connectedToken, null);
+        try
+        {
+            await _hubConnection.StopAsync().ConfigureAwait(false);
+            ClientStateLogger.LogInfo("[SIGNALR] Hub de autorizaciones desconectado por cambio de sesión.", nameof(AuthorizationHubService));
+        }
+        catch (Exception ex)
+        {
+            ClientStateLogger.LogWarning($"[SIGNALR] Aviso al detener hub por cambio de sesión: {ex.Message}", nameof(AuthorizationHubService));
+        }
+    }
+
+    private async Task<bool> StartSignalRCoreAsync()
+    {
+        if (_hubConnection is null)
+        {
+            return false;
+        }
+
         if (Interlocked.CompareExchange(ref _signalRStartInProgress, 1, 0) != 0)
         {
-            return;
+            return false;
         }
 
         try
@@ -384,17 +513,24 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             {
                 if (Volatile.Read(ref _isDisposed) != 0)
                 {
-                    return;
+                    return false;
+                }
+
+                if (_userSession is not null && string.IsNullOrWhiteSpace(_userSession.Token))
+                {
+                    return false;
                 }
 
                 try
                 {
                     if (_hubConnection.State != HubConnectionState.Disconnected)
                     {
-                        return;
+                        return _hubConnection.State == HubConnectionState.Connected;
                     }
 
+                    var tokenAtStart = _userSession?.Token;
                     await _hubConnection.StartAsync().ConfigureAwait(false);
+                    Volatile.Write(ref _connectedToken, tokenAtStart);
                     ClientStateLogger.LogInfo("[SIGNALR] Hub de autorizaciones conectado.", nameof(AuthorizationHubService));
 
                     // 8.151 (W3, R6/design D4a): un arranque manual exitoso tras una conexion previa
@@ -404,7 +540,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                         RaiseReconnected();
                     }
 
-                    return;
+                    return true;
                 }
                 catch (Exception ex)
                 {
@@ -413,12 +549,14 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                     if (attempt == SignalRMaxAttempts)
                     {
                         ClientStateLogger.LogWarning($"[SIGNALR] Hub de autorizaciones no disponible tras {SignalRMaxAttempts} intentos; el flujo usa el par REST.", nameof(AuthorizationHubService));
-                        return;
+                        return false;
                     }
 
                     await Task.Delay(SignalRRetryDelayMs).ConfigureAwait(false);
                 }
             }
+
+            return false;
         }
         finally
         {
@@ -428,7 +566,12 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
     private async Task<T?> TryInvokeHubAsync<T>(string methodName, params object?[] args) where T : class
     {
-        if (_hubConnection is not { State: HubConnectionState.Connected })
+        if (_hubConnection is null
+            || !ShouldUseHubForSession(
+                _hubConnection.State,
+                Volatile.Read(ref _connectedToken),
+                _userSession?.Token,
+                _userSession is not null))
         {
             return null;
         }

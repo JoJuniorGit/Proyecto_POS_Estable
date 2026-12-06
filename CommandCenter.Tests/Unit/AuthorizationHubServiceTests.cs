@@ -578,4 +578,60 @@ public class AuthorizationHubServiceTests
 
         Assert.Same(expected, stopError);
     }
+
+    [Fact]
+    public async Task SyncHubConnectionForSessionAsync_OnLogout_StopsActiveConnectionAndClearsToken()
+    {
+        var stopCalls = 0;
+        var startCalls = 0;
+
+        var resultingToken = await AuthorizationHubService.SyncHubConnectionForSessionAsync(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: null,
+            stopAsync: () => { stopCalls++; return Task.CompletedTask; },
+            startAsync: () => { startCalls++; return Task.FromResult(true); });
+
+        Assert.Equal(1, stopCalls);
+        Assert.Equal(0, startCalls);
+        Assert.Null(resultingToken);
+    }
+
+    [Fact]
+    public async Task SyncHubConnectionForSessionAsync_OnUserSwitch_StopsOldConnectionAndReconnectsWithNewToken()
+    {
+        var sequence = new List<string>();
+
+        var resultingToken = await AuthorizationHubService.SyncHubConnectionForSessionAsync(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: "cashier-jwt",
+            stopAsync: () => { sequence.Add("stop"); return Task.CompletedTask; },
+            startAsync: () => { sequence.Add("start"); return Task.FromResult(true); });
+
+        Assert.Equal(new[] { "stop", "start" }, sequence);
+        Assert.Equal("cashier-jwt", resultingToken);
+    }
+
+    [Fact]
+    public void ShouldUseHubForSession_RejectsStaleTokenAndAllowsMatchingToken()
+    {
+        Assert.False(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: "cashier-jwt",
+            hasSession: true));
+
+        Assert.False(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: null,
+            hasSession: true));
+
+        Assert.True(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "cashier-jwt",
+            currentSessionToken: "cashier-jwt",
+            hasSession: true));
+    }
 }

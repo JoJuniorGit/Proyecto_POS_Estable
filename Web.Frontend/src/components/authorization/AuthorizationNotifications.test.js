@@ -12,9 +12,13 @@ import {
   applyAuthorizationResolvedEvent,
   applyResolveAuthorizationOutcome,
   buildAlreadyResolvedMessage,
+  buildAuthorizationCardModel,
   buildAuthorizationDetail,
   buildAuthorizationNotificationMessage,
   enqueueAuthorizationNotification,
+  formatAuthAmount,
+  getCountdownProgressPercent,
+  getCountdownUrgency,
   pruneOwnResolvedIds,
   removeAuthorizationNotification,
 } from './AuthorizationNotifications.jsx';
@@ -72,7 +76,7 @@ describe('AuthorizationNotifications message builders', () => {
     assert.strictEqual(
       buildAuthorizationNotificationMessage(REQUEST_A),
       'El cajero Cajero 01 solicita autorización para modificar el precio manual en la Factura #445.'
-        + ' Producto: Café molido × 2. Precio USD: $ 1.50. Precio Bs.S: Bs.S 55.50'
+        + ' Producto: Café molido × 2. Precio USD: $ 1.50. Precio Bs.S: 55,50'
     );
     assert.strictEqual(AUTHORIZATION_ACTION_LABELS.ManualPriceOverride, 'modificar el precio manual');
   });
@@ -114,7 +118,7 @@ describe('AuthorizationNotifications message builders', () => {
   it('4. formats the display context detail from the hub payload', () => {
     assert.strictEqual(
       buildAuthorizationDetail({ productName: 'Café molido', quantity: 2, customUnitPriceUsd: 1.5, customUnitPriceLocal: 55.5 }),
-      'Producto: Café molido × 2. Precio USD: $ 1.50. Precio Bs.S: Bs.S 55.50'
+      'Producto: Café molido × 2. Precio USD: $ 1.50. Precio Bs.S: 55,50'
     );
     assert.strictEqual(buildAuthorizationDetail(null), '');
   });
@@ -143,7 +147,7 @@ describe('AuthorizationNotifications message builders', () => {
 
     assert.strictEqual(
       buildAuthorizationDetail(context, DUAL_USD_COP),
-      'Producto: Café molido × 2. Precio USD: $ 1.50. Precio COP: COP 6000.00'
+      'Producto: Café molido × 2. Precio USD: $ 1.50. Precio COP: 6.000,00'
     );
     assert.strictEqual(
       buildAuthorizationDetail(
@@ -154,7 +158,7 @@ describe('AuthorizationNotifications message builders', () => {
     );
 
     const queue = enqueueAuthorizationNotification([], REQUEST_A, DUAL_USD_COP);
-    assert.match(queue[0].message, /Precio COP: COP 55\.50/);
+    assert.match(queue[0].message, /Precio COP: 55,50/);
   });
 
   it('4d. hides the duplicated USD line in Single COP while keeping the context values', () => {
@@ -369,7 +373,7 @@ describe('AuthorizationNotifications components (structural, SSR)', () => {
     assert.match(html, /3 solicitudes pendientes/);
     assert.match(html, /Aprobar/);
     assert.match(html, /Rechazar/);
-    assert.match(html, /Motivo \(opcional\)/);
+    assert.match(html, /Motivo \/ observación \(opcional\)/);
   });
 
   it('14. hides the queue badge for a single request and renders nothing when closed', () => {
@@ -467,5 +471,464 @@ describe('AuthorizationNotifications — Lote 10 contextual rendering', () => {
       'Cliente: Pedro Díaz. Devolución (Cambio por Mercancía): Bs.S 320.50. Lista: Mayorista.'
         + ' Línea #7: 1 buena(s), 2 merma. Precios manuales del cambio: 1'
     );
+  });
+});
+
+describe('AuthorizationNotifications — structured card model, formatting and semaphore (1:1 WPF parity)', () => {
+  it('14. formats amounts with Venezuelan thousands separator and 2 decimals', () => {
+    assert.strictEqual(formatAuthAmount(3000), '3.000,00');
+    assert.strictEqual(formatAuthAmount(3.2), '3,20');
+    assert.strictEqual(formatAuthAmount(1234567.89), '1.234.567,89');
+  });
+
+  it('15. classifies countdown urgency and computes progress percentage within 0..100', () => {
+    assert.strictEqual(getCountdownUrgency(60), 'normal');
+    assert.strictEqual(getCountdownUrgency(31), 'normal');
+    assert.strictEqual(getCountdownUrgency(30), 'warning');
+    assert.strictEqual(getCountdownUrgency(15), 'warning');
+    assert.strictEqual(getCountdownUrgency(14), 'critical');
+    assert.strictEqual(getCountdownUrgency(0.9), 'critical');
+    assert.strictEqual(getCountdownUrgency(0), 'critical');
+
+    assert.strictEqual(getCountdownProgressPercent(60, 60), 100);
+    assert.strictEqual(getCountdownProgressPercent(30, 60), 50);
+    assert.strictEqual(getCountdownProgressPercent(0, 60), 0);
+    assert.strictEqual(getCountdownProgressPercent(90, 60), 100);
+    assert.strictEqual(getCountdownProgressPercent(-5, 60), 0);
+    assert.strictEqual(getCountdownProgressPercent(30, 0), 50);
+  });
+
+  it('16. builds ManualPriceOverride card with quantity > 1, lineTotal and Single vs Dual mode', () => {
+    const notification = {
+      requestId: 10,
+      actionType: 'ManualPriceOverride',
+      saleId: 445,
+      requestedByName: 'Cajero 01',
+      terminal: 'Caja-01',
+      context: {
+        productName: 'Aceite 1L',
+        quantity: 3,
+        customUnitPriceUsd: 3.2,
+        customUnitPriceLocal: 3000,
+      },
+    };
+
+    const dualCard = buildAuthorizationCardModel(notification);
+    assert.strictEqual(dualCard.actionTitle, 'Precio Manual');
+    assert.strictEqual(dualCard.tone, 'violet');
+    assert.strictEqual(dualCard.reference, 'Factura #445');
+    assert.strictEqual(dualCard.detail.kind, 'ManualPriceOverride');
+    assert.strictEqual(dualCard.detail.productName, 'Aceite 1L');
+    assert.strictEqual(dualCard.detail.quantityBadge, '× 3');
+    assert.deepStrictEqual(dualCard.detail.metrics, [
+      { label: 'PRECIO USD', value: '$ 3,20' },
+      { label: 'PRECIO BS.S', value: 'Bs.S 3.000,00' },
+    ]);
+    assert.deepStrictEqual(dualCard.detail.lineTotal, {
+      label: 'Total línea (× 3)',
+      value: '$ 9,60 · Bs.S 9.000,00',
+    });
+
+    const singleCard = buildAuthorizationCardModel(notification, SINGLE_COP);
+    assert.deepStrictEqual(singleCard.detail.metrics, [
+      { label: 'PRECIO COP', value: 'COP 3,20' },
+    ]);
+    assert.deepStrictEqual(singleCard.detail.lineTotal, {
+      label: 'Total línea (× 3)',
+      value: 'COP 9,60',
+    });
+  });
+
+  it('17. builds CreditOverLimit card with excess badge', () => {
+    const card = buildAuthorizationCardModel({
+      requestId: 11,
+      actionType: 'CreditOverLimit',
+      saleId: 500,
+      requestedByName: 'Cajero 02',
+      terminal: 'Caja-02',
+      context: {
+        customerName: 'Comercial Los Andes',
+        financedUSD: 1250.5,
+        availableCreditUSD: 250.25,
+      },
+    });
+
+    assert.strictEqual(card.actionTitle, 'Sobregiro de Crédito');
+    assert.strictEqual(card.tone, 'amber');
+    assert.strictEqual(card.detail.kind, 'CreditOverLimit');
+    assert.strictEqual(card.detail.customerName, 'Comercial Los Andes');
+    assert.strictEqual(card.detail.excessBadge, 'Exceso +$ 1.000,25');
+    assert.deepStrictEqual(card.detail.metrics, [
+      { label: 'MONTO FINANCIADO', value: '$ 1.250,50' },
+      { label: 'CRÉDITO DISPONIBLE', value: '$ 250,25' },
+    ]);
+  });
+
+  it('18. builds PettyCashExpense card for normal, cancellation, Dual and Single modes', () => {
+    const base = {
+      requestId: 12,
+      actionType: 'PettyCashExpense',
+      requestedByName: 'Cajero 03',
+      terminal: 'Caja-03',
+      context: {
+        sessionId: 42,
+        expenseId: 18,
+        category: 2,
+        beneficiary: 'Ferretería Central',
+        concept: 'Cerradura',
+        isCancellation: true,
+        amountBsS: 3000,
+        amountUsd: 82.5,
+      },
+    };
+
+    const dualCard = buildAuthorizationCardModel(base);
+    assert.strictEqual(dualCard.actionTitle, 'Gasto de Caja Chica');
+    assert.strictEqual(dualCard.tone, 'terracotta');
+    assert.strictEqual(dualCard.reference, 'Sesión #42');
+    assert.strictEqual(dualCard.detail.kind, 'PettyCashExpense');
+    assert.strictEqual(dualCard.detail.categoryLabel, 'Mantenimiento y Reparaciones');
+    assert.strictEqual(dualCard.detail.isCancellation, true);
+    assert.strictEqual(dualCard.detail.expenseRef, '#18');
+    assert.strictEqual(dualCard.detail.beneficiary, 'Ferretería Central');
+    assert.strictEqual(dualCard.detail.concept, 'Cerradura');
+    assert.deepStrictEqual(dualCard.detail.metrics, [
+      { label: 'MONTO BS.S', value: 'Bs.S 3.000,00' },
+      { label: 'MONTO USD', value: '$ 82,50' },
+    ]);
+
+    const singleCard = buildAuthorizationCardModel(base, SINGLE_COP);
+    assert.deepStrictEqual(singleCard.detail.metrics, [
+      { label: 'MONTO COP', value: 'COP 3.000,00' },
+    ]);
+  });
+
+  it('19. builds SalesReturn card with returnLines breakdown and exchangeCustomPrices', () => {
+    const card = buildAuthorizationCardModel({
+      requestId: 13,
+      actionType: 'SalesReturn',
+      saleId: 777,
+      requestedByName: 'Cajero 04',
+      terminal: 'Caja-04',
+      context: {
+        customerName: 'Pedro Díaz',
+        totalReturnedBsS: 3000.5,
+        resolutionType: 1,
+        exchangePriceListType: 'Wholesale',
+        returnLines: [
+          { originalOrderItemId: 7, goodConditionQty: 1, damagedMermaQty: 2, custodyReleasedQty: 0.5 },
+        ],
+        exchangeCustomPrices: [
+          { productId: 9, quantity: 1 },
+          { productId: 10, quantity: 2 },
+        ],
+      },
+    });
+
+    assert.strictEqual(card.actionTitle, 'Devolución / Cambio');
+    assert.strictEqual(card.tone, 'blue');
+    assert.strictEqual(card.detail.kind, 'SalesReturn');
+    assert.strictEqual(card.detail.resolutionLabel, 'Cambio por Mercancía');
+    assert.strictEqual(card.detail.customerName, 'Pedro Díaz');
+    assert.strictEqual(card.detail.priceListLabel, 'Mayorista');
+    assert.deepStrictEqual(card.detail.metrics, [
+      { label: 'TOTAL DEVUELTO BS.S', value: 'Bs.S 3.000,50' },
+    ]);
+    assert.deepStrictEqual(card.detail.lineBreakdown, [
+      { key: 'good', label: '1 buen estado' },
+      { key: 'merma', label: '2 merma' },
+      { key: 'custody', label: '0,5 custodia' },
+    ]);
+    assert.strictEqual(card.detail.exchangeCustomPricesCount, 2);
+  });
+
+  it('20. builds CustomerAdvanceRefund card and Fallback without context', () => {
+    const refundCard = buildAuthorizationCardModel({
+      requestId: 14,
+      actionType: 'CustomerAdvanceRefund',
+      requestedByName: 'Cajero 05',
+      terminal: 'Caja-05',
+      context: {
+        customerName: 'María Gómez',
+        currency: 'USD',
+        amount: 1250.75,
+      },
+    });
+
+    assert.strictEqual(refundCard.actionTitle, 'Reembolso de Anticipo');
+    assert.strictEqual(refundCard.tone, 'crimson');
+    assert.strictEqual(refundCard.reference, null);
+    assert.strictEqual(refundCard.detail.kind, 'CustomerAdvanceRefund');
+    assert.strictEqual(refundCard.detail.customerName, 'María Gómez');
+    assert.strictEqual(refundCard.detail.currencyBadge, 'USD');
+    assert.deepStrictEqual(refundCard.detail.metrics, [
+      { label: 'MONTO A REEMBOLSAR', value: '$ 1.250,75' },
+    ]);
+
+    const fallbackCard = buildAuthorizationCardModel({
+      requestId: 15,
+      actionType: 'CustomProtectedAction',
+      message: 'Mensaje plano de respaldo.',
+    });
+    assert.strictEqual(fallbackCard.actionTitle, 'Autorización');
+    assert.strictEqual(fallbackCard.tone, 'neutral');
+    assert.strictEqual(fallbackCard.detail.kind, 'Fallback');
+    assert.strictEqual(fallbackCard.detail.message, 'Mensaje plano de respaldo.');
+  });
+
+  it('21. SSR renders semaphore, progress bar, 1 de 3 nav, structured card, footer hint and submitting state', () => {
+    const structuredHtml = renderToString(React.createElement(AuthorizationNotificationModal, {
+      notification: {
+        ...REQUEST_A,
+        context: {
+          productName: 'Aceite 1L',
+          quantity: 3,
+          customUnitPriceUsd: 3.2,
+          customUnitPriceLocal: 3000,
+        },
+      },
+      queuedCount: 3,
+      activeIndex: 0,
+      remainingSeconds: 30,
+      isSubmitting: false,
+      onApprove: () => {},
+      onReject: () => {},
+      onSelectPrev: () => {},
+      onSelectNext: () => {},
+    }));
+
+    assert.match(structuredHtml, /an-tone-violet/);
+    assert.match(structuredHtml, /Precio Manual/);
+    assert.match(structuredHtml, /1 de 3/);
+    assert.match(structuredHtml, /Solicitud anterior/);
+    assert.match(structuredHtml, /Solicitud siguiente/);
+    assert.match(structuredHtml, /an-countdown-pill an-urgency-warning/);
+    assert.match(structuredHtml, /an-progress-fill an-urgency-warning/);
+    assert.match(structuredHtml, /width:50%/);
+    assert.match(structuredHtml, /Cajero:/);
+    assert.match(structuredHtml, /Cajero 01/);
+    assert.match(structuredHtml, /Terminal:/);
+    assert.match(structuredHtml, /Caja-01/);
+    assert.match(structuredHtml, /Ref\.:/);
+    assert.match(structuredHtml, /Factura #445/);
+    assert.match(structuredHtml, /Aceite 1L/);
+    assert.match(structuredHtml, /Bs\.S 3\.000,00/);
+    assert.match(structuredHtml, /\$ 3,20/);
+    assert.match(structuredHtml, /Total línea \(× 3\)/);
+    assert.match(structuredHtml, /Visible hasta que un supervisor resuelva\./);
+
+    const submittingHtml = renderToString(React.createElement(AuthorizationNotificationModal, {
+      notification: REQUEST_A,
+      queuedCount: 2,
+      activeIndex: 0,
+      remainingSeconds: 10,
+      isSubmitting: true,
+      onApprove: () => {},
+      onReject: () => {},
+      onSelectPrev: () => {},
+      onSelectNext: () => {},
+    }));
+
+    assert.match(submittingHtml, /an-urgency-critical/);
+    assert.match(submittingHtml, /Procesando\.\.\./);
+    assert.match(submittingHtml, /an-btn-spinner/);
+    assert.match(submittingHtml, /class="an-btn an-btn-reject"[^>]*disabled=""/);
+    assert.match(submittingHtml, /class="an-btn an-btn-approve"[^>]*disabled=""/);
+    assert.match(submittingHtml, /class="an-input"[^>]*disabled=""/);
+  });
+});
+
+describe('AuthorizationNotifications — WPF-parity header, structured cards and web footer', () => {
+  it('22. renders the five action types with title, metadata, card metrics and no duplicated Bs.S prefix', () => {
+    const cases = [
+      {
+        notification: {
+          requestId: 21,
+          actionType: 'ManualPriceOverride',
+          saleId: 445,
+          requestedByName: 'Cajero 01',
+          terminal: 'Caja-01',
+          context: {
+            productName: 'Café molido',
+            quantity: 3,
+            customUnitPriceUsd: 1,
+            customUnitPriceLocal: 936.36,
+          },
+        },
+        title: 'Precio Manual',
+        reference: 'Factura #445',
+        expected: [/PRECIO BS\.S/, /Bs\.S 936,36/, /× 3/, /Total línea \(× 3\)/],
+      },
+      {
+        notification: {
+          requestId: 22,
+          actionType: 'CreditOverLimit',
+          saleId: 500,
+          requestedByName: 'Cajero 02',
+          terminal: 'Caja-02',
+          context: {
+            customerName: 'Ana Pérez',
+            financedUSD: 200.5,
+            availableCreditUSD: 50,
+          },
+        },
+        title: 'Sobregiro de Crédito',
+        reference: 'Factura #500',
+        expected: [/MONTO FINANCIADO/, /\$ 200,50/, /CRÉDITO DISPONIBLE/, /\$ 50,00/],
+      },
+      {
+        notification: {
+          requestId: 23,
+          actionType: 'PettyCashExpense',
+          requestedByName: 'Cajero 03',
+          terminal: 'Caja-03',
+          context: {
+            sessionId: 42,
+            category: 2,
+            beneficiary: 'Ferretería Central',
+            concept: 'Cerradura',
+            isCancellation: true,
+            amountBsS: 3000,
+            amountUsd: 82.5,
+          },
+        },
+        title: 'Gasto de Caja Chica',
+        reference: 'Sesión #42',
+        expected: [/ANULACIÓN/, /MONTO BS\.S/, /Bs\.S 3\.000,00/, /MONTO USD/, /\$ 82,50/],
+      },
+      {
+        notification: {
+          requestId: 24,
+          actionType: 'SalesReturn',
+          saleId: 777,
+          requestedByName: 'Cajero 04',
+          terminal: 'Caja-04',
+          context: {
+            customerName: 'Pedro Díaz',
+            totalReturnedBsS: 3000.5,
+            resolutionType: 1,
+            returnLines: [
+              { originalOrderItemId: 7, goodConditionQty: 1, damagedMermaQty: 2, custodyReleasedQty: 0 },
+            ],
+            exchangeCustomPrices: [{ productId: 9, quantity: 1, customUnitPriceUsd: 10 }],
+          },
+        },
+        title: 'Devolución / Cambio',
+        reference: 'Factura #777',
+        expected: [/Cambio por Mercancía/, /TOTAL DEVUELTO BS\.S/, /Bs\.S 3\.000,50/, /Precios manuales: 1/],
+      },
+      {
+        notification: {
+          requestId: 25,
+          actionType: 'CustomerAdvanceRefund',
+          requestedByName: 'Cajero 05',
+          terminal: 'Caja-05',
+          context: {
+            customerName: 'María Gómez',
+            currency: 'USD',
+            amount: 1250.75,
+          },
+        },
+        title: 'Reembolso de Anticipo',
+        reference: null,
+        expected: [/MONTO A REEMBOLSAR/, /\$ 1\.250,75/],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const html = renderToString(React.createElement(AuthorizationNotificationModal, {
+        notification: testCase.notification,
+        queuedCount: 1,
+        remainingSeconds: 0,
+        onApprove: () => {},
+        onReject: () => {},
+      }));
+
+      assert.ok(html.includes(testCase.title), `missing title ${testCase.title}`);
+      assert.match(html, /Solicitud de autorización/);
+      assert.match(html, /Cajero:/);
+      assert.match(html, /Terminal:/);
+      if (testCase.reference) {
+        assert.ok(html.includes(testCase.reference), `missing reference ${testCase.reference}`);
+      } else {
+        assert.ok(!html.includes('Ref.:'), 'reference label must hide when not applicable');
+      }
+      for (const expected of testCase.expected) {
+        assert.match(html, expected);
+      }
+      assert.doesNotMatch(html, /Bs\.S:\s*Bs\.S/);
+      assert.doesNotMatch(html, /Bs\.S\s+Bs\.S/);
+    }
+  });
+
+  it('23. renders the countdown semaphore and proportional progress bar for normal, warning and critical', () => {
+    const baseNotification = {
+      requestId: 30,
+      actionType: 'ManualPriceOverride',
+      saleId: 1,
+      requestedByName: 'Cajero',
+      terminal: 'Caja',
+      context: { productName: 'Producto', quantity: 1, customUnitPriceUsd: 1, customUnitPriceLocal: 1 },
+      createdAt: '2026-10-08T11:59:30.000Z',
+      expiresAt: EXPIRES_AT,
+    };
+
+    const cases = [
+      { remaining: 45, urgency: 'normal', width: '75%' },
+      { remaining: 30, urgency: 'warning', width: '50%' },
+      { remaining: 14, urgency: 'critical', width: /width:23\.33/ },
+    ];
+
+    for (const testCase of cases) {
+      const html = renderToString(React.createElement(AuthorizationNotificationModal, {
+        notification: baseNotification,
+        queuedCount: 1,
+        remainingSeconds: testCase.remaining,
+        onApprove: () => {},
+        onReject: () => {},
+      }));
+
+      assert.match(html, new RegExp(`an-countdown-pill an-urgency-${testCase.urgency}`));
+      assert.match(html, new RegExp(`an-progress-fill an-urgency-${testCase.urgency}`));
+      if (testCase.width instanceof RegExp) {
+        assert.match(html, testCase.width);
+      } else {
+        assert.ok(html.includes(`width:${testCase.width}`), `missing width ${testCase.width}`);
+      }
+    }
+  });
+
+  it('24. keeps the web approve/reject buttons in order, with optional reason and disabled double-submit state', () => {
+    const html = renderToString(React.createElement(AuthorizationNotificationModal, {
+      notification: { ...REQUEST_A, createdAt: '2026-10-08T11:59:30.000Z', expiresAt: EXPIRES_AT },
+      queuedCount: 1,
+      remainingSeconds: 10,
+      onApprove: () => {},
+      onReject: () => {},
+    }));
+
+    assert.match(html, /data-testid="authorization-approve"/);
+    assert.match(html, /data-testid="authorization-reject"/);
+    assert.ok(html.indexOf('authorization-approve') < html.indexOf('authorization-reject'));
+    assert.ok(html.indexOf('>Aprobar<') < html.indexOf('>Rechazar<'));
+    assert.match(html, /class="an-btn an-btn-approve"/);
+    assert.match(html, /class="an-btn an-btn-reject"/);
+    assert.match(html, /Motivo \/ observación \(opcional\)/);
+    assert.match(html, /Opcional para aprobar; recomendable al rechazar\.\.\./);
+    assert.match(html, /Visible hasta que un supervisor resuelva\./);
+
+    const submitting = renderToString(React.createElement(AuthorizationNotificationModal, {
+      notification: { ...REQUEST_A, createdAt: '2026-10-08T11:59:30.000Z', expiresAt: EXPIRES_AT },
+      queuedCount: 1,
+      remainingSeconds: 10,
+      isSubmitting: true,
+      onApprove: () => {},
+      onReject: () => {},
+    }));
+
+    assert.match(submitting, /data-testid="authorization-approve"[^>]*disabled=""/);
+    assert.match(submitting, /data-testid="authorization-reject"[^>]*disabled=""/);
+    assert.match(submitting, /Procesando\.\.\./);
+    assert.match(submitting, /an-btn-spinner/);
   });
 });

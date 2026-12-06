@@ -7,122 +7,540 @@
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        TextElement.Foreground="#0F172A"
         TextElement.FontWeight="Regular"
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Solicitud de autorización" Height="540" Width="580"
-        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
-        Closing="OnWindowClosing" Loaded="OnDialogLoaded">
+        Title="Solicitud de autorización"
+        Width="520"
+        MinWidth="480"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Closing="OnWindowClosing"
+        Loaded="OnDialogLoaded">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <converters:StringToVisibilityConverter x:Key="StringToVis"/>
+
+        <!-- Barra de progreso plana de 3px pegada al borde inferior de la cabecera -->
+        <Style x:Key="SlimCountdownProgressBarStyle" TargetType="ProgressBar">
+            <Setter Property="Height" Value="3"/>
+            <Setter Property="Background" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+                            <Rectangle x:Name="PART_Track" Fill="{TemplateBinding Background}"/>
+                            <Decorator x:Name="PART_Indicator" HorizontalAlignment="Left">
+                                <Rectangle Fill="{TemplateBinding Foreground}"/>
+                            </Decorator>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Botón compacto ‹ / › del navegador de cola -->
+        <Style x:Key="QueueNavButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.35"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Input de 1 línea con borde neutro en reposo y acento morado solo al enfocar -->
+        <Style x:Key="CompactReasonTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#6D28D9"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="InputBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <TextBlock x:Name="PlaceholderText"
+                                           Text="Opcional para aprobar; recomendable al rechazar..."
+                                           Foreground="#94A3B8"
+                                           FontSize="12.5"
+                                           Margin="13,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False"
+                                           Visibility="Collapsed"/>
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              Margin="0"
+                                              VerticalAlignment="Center"
+                                              Focusable="False"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Hidden"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="PlaceholderText" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="InputBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="InputBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="InputBorder" Property="Background" Value="#F8FAFC"/>
+                                <Setter Property="Opacity" Value="0.65"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Botón Rechazar (blanco, borde rojo suave, texto rojo, hover rojo pálido) -->
+        <Style x:Key="RejectActionButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#DC2626"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#FCA5A5"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#FEF2F2"/>
+                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#F87171"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#FEE2E2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Botón Aprobar (morado sólido sin sombras pesadas) -->
+        <Style x:Key="ApproveActionButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="22,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Botón secundario neutro (Cerrar aviso) -->
+        <Style x:Key="DismissActionButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid Margin="28">
+    <Grid Background="#FFFFFF">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Encabezado: icono, titulo y badge de cola -->
-        <StackPanel Grid.Row="0">
-            <StackPanel Orientation="Horizontal">
-                <materialDesign:PackIcon Kind="ShieldAlert" Width="28" Height="28" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                <TextBlock Text="{x:Static vm:AuthorizationNotificationViewModel.TitleMessage}"
-                           Style="{DynamicResource MaterialDesignHeadline6TextBlock}"
-                           FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-            </StackPanel>
-
-            <Border Background="#FEF3C7" CornerRadius="12" Padding="10,4" HorizontalAlignment="Left" Margin="0,10,0,0"
-                    Visibility="{Binding ShowQueueBadge, Converter={StaticResource BoolToVis}}">
-                <TextBlock Text="{Binding QueueBadgeText}" FontWeight="SemiBold" Foreground="#92400E"/>
-            </Border>
-        </StackPanel>
-
-        <!-- Solicitud actual enriquecida -->
-        <Border Grid.Row="1" Background="{DynamicResource MaterialDesignCardBackground}"
-                BorderBrush="{DynamicResource PrimaryHueLightBrush}" BorderThickness="1" CornerRadius="6"
-                Padding="14,12" Margin="0,16,0,0">
+        <!-- 1. Cabecera informativa (1 sola fila + barra de progreso 3px) -->
+        <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
             <StackPanel>
-                <TextBlock Text="{Binding CurrentMessage}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-
-                <Grid Margin="0,10,0,0" Visibility="{Binding CurrentTerminalDisplay, Converter={StaticResource StringToVis}}">
+                <Grid Margin="20,14">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="110"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Static vm:AuthorizationNotificationViewModel.TerminalLabel}" Foreground="#64748B"/>
-                    <TextBlock Grid.Column="1" Text="{Binding CurrentTerminalDisplay}" FontWeight="SemiBold"/>
+
+                    <!-- Izquierda: badge semántico 36x36 + título + subtítulo -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="36" Height="36" CornerRadius="10"
+                                Background="{Binding CurrentActionBackgroundHex}"
+                                BorderBrush="{Binding CurrentActionBorderHex}"
+                                BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="{Binding CurrentActionIconKind}"
+                                                     Width="20" Height="20"
+                                                     Foreground="{Binding CurrentActionAccentHex}"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Center"/>
+                        </Border>
+
+                        <StackPanel Margin="12,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CurrentActionTitle}"
+                                       FontSize="15.5" FontWeight="Bold" Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{x:Static vm:AuthorizationNotificationViewModel.TitleMessage}"
+                                       FontSize="12" Foreground="#64748B" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Derecha: navegador de cola (si >1) + cápsula de cuenta regresiva semáforo -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+                                CornerRadius="14" Padding="4,2" Margin="0,0,8,0" VerticalAlignment="Center"
+                                Visibility="{Binding ShowQueueBadge, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource QueueNavButtonStyle}"
+                                        Command="{Binding PreviousRequestCommand}"
+                                        ToolTip="Solicitud anterior">
+                                    <materialDesign:PackIcon Kind="ChevronLeft" Width="15" Height="15"/>
+                                </Button>
+                                <TextBlock Text="{Binding QueuePositionText}"
+                                           FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"
+                                           VerticalAlignment="Center" Margin="4,0"/>
+                                <Button Style="{StaticResource QueueNavButtonStyle}"
+                                        Command="{Binding NextRequestCommand}"
+                                        ToolTip="Siguiente solicitud">
+                                    <materialDesign:PackIcon Kind="ChevronRight" Width="15" Height="15"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{Binding CountdownBackgroundHex}"
+                                BorderBrush="{Binding CountdownBorderHex}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="10,5"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding HasPendingNotifications, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="ClockOutline" Width="14" Height="14"
+                                                         Foreground="{Binding CountdownForegroundHex}"
+                                                         VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <TextBlock Text="{Binding RemainingTimeDisplay}"
+                                           FontSize="13" FontWeight="Bold"
+                                           Foreground="{Binding CountdownForegroundHex}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </Grid>
 
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0"
-                            Visibility="{Binding HasPendingNotifications, Converter={StaticResource BoolToVis}}">
-                    <materialDesign:PackIcon Kind="Timer" Width="18" Height="18" Foreground="#64748B" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding RemainingTimeDisplay}" FontWeight="Bold" FontSize="18" Margin="8,0,0,0"
-                               VerticalAlignment="Center" Foreground="#0F766E"/>
-                </StackPanel>
+                <!-- Barra de progreso 3px consumiéndose de izquierda a derecha -->
+                <ProgressBar Style="{StaticResource SlimCountdownProgressBarStyle}"
+                             Minimum="0" Maximum="100"
+                             Value="{Binding CountdownProgressPercent, Mode=OneWay}"
+                             Foreground="{Binding CountdownProgressBrushHex}"
+                             Visibility="{Binding HasPendingNotifications, Converter={StaticResource BoolToVis}}"/>
             </StackPanel>
         </Border>
 
-        <!-- Aviso de carrera (mensaje exacto) o expiracion -->
-        <Border Grid.Row="2" Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="6"
-                Padding="12,10" Margin="0,14,0,0"
-                Visibility="{Binding Notice, Converter={StaticResource StringToVis}}">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Content="{x:Static vm:AuthorizationNotificationViewModel.DismissMessage}"
-                        Command="{Binding DismissNoticeCommand}"
-                        Style="{DynamicResource MaterialDesignFlatButton}" Margin="8,0,0,0" TabIndex="4"/>
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="#B91C1C" VerticalAlignment="Center"/>
-            </DockPanel>
-        </Border>
+        <!-- 2. Cuerpo principal: avisos + metadatos + tarjeta financiera + motivo -->
+        <StackPanel Grid.Row="1" Margin="20,16">
 
-        <!-- Motivo opcional del rechazo -->
-        <StackPanel Grid.Row="3" Margin="0,16,0,0"
-                    Visibility="{Binding ShowResolutionPanel, Converter={StaticResource BoolToVis}}">
-            <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"
-                     materialDesign:HintAssist.Hint="{x:Static vm:AuthorizationNotificationViewModel.ReasonLabel}"
-                     materialDesign:HintAssist.IsFloating="True"
-                     Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                     TabIndex="1"/>
-            <TextBlock Text="{Binding ResolveError}" Foreground="#DC2626" TextWrapping="Wrap" Margin="2,8,0,0"
-                       Visibility="{Binding ResolveError, Converter={StaticResource StringToVis}}"/>
+            <!-- Aviso de carrera / expiración / cancelación -->
+            <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8"
+                    Padding="12,10" Margin="0,0,0,12"
+                    Visibility="{Binding Notice, Converter={StaticResource StringToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="{x:Static vm:AuthorizationNotificationViewModel.DismissMessage}"
+                            Command="{Binding DismissNoticeCommand}"
+                            Style="{DynamicResource MaterialDesignFlatButton}"
+                            Foreground="#B91C1C" FontSize="12" Padding="8,2" Height="26" Margin="8,0,0,0"
+                            Visibility="{Binding HasPendingNotifications, Converter={StaticResource BoolToVis}}"
+                            TabIndex="4"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Width="16" Height="16"
+                                                 Foreground="#DC2626" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding Notice}" TextWrapping="Wrap"
+                                   FontSize="12.5" FontWeight="Medium" Foreground="#B91C1C"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Contenido de resolución -->
+            <StackPanel Visibility="{Binding ShowResolutionPanel, Converter={StaticResource BoolToVis}}">
+
+                <!-- 2a. Franja de metadatos compacta -->
+                <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,12,2">
+                        <TextBlock Text="Cajero: " FontSize="12.5" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding CurrentCashierDisplay}" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,12,2"
+                                Visibility="{Binding CurrentTerminalDisplay, Converter={StaticResource StringToVis}}">
+                        <TextBlock Text="Terminal: " FontSize="12.5" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding CurrentTerminalDisplay}" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2"
+                                Visibility="{Binding CurrentReferenceDisplay, Converter={StaticResource StringToVis}}">
+                        <TextBlock Text="Ref.: " FontSize="12.5" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding CurrentReferenceDisplay}" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    </StackPanel>
+                </WrapPanel>
+
+                <!-- 2b. Tarjeta de detalle financiero estructurada -->
+                <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
+                        CornerRadius="10" Padding="16,14" Margin="0,0,0,14">
+                    <StackPanel>
+                        <!-- Fallback limpio cuando no hay contexto estructurado -->
+                        <TextBlock Text="{Binding CurrentDetail.FallbackMessage}"
+                                   FontSize="13" Foreground="#0F172A" TextWrapping="Wrap"
+                                   Visibility="{Binding CurrentDetail.FallbackMessage, Converter={StaticResource StringToVis}}"/>
+
+                        <!-- Vista estructurada -->
+                        <StackPanel Visibility="{Binding CurrentDetail.HasStructuredContent, Converter={StaticResource BoolToVis}}">
+                            <!-- Encabezado principal + pill/badge opcional -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding CurrentDetail.PrimaryHeading}"
+                                           FontSize="14.5" FontWeight="Bold" Foreground="#0F172A"
+                                           TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Visibility="{Binding CurrentDetail.PrimaryHeading, Converter={StaticResource StringToVis}}"/>
+
+                                <Border Grid.Column="1"
+                                        Background="{Binding CurrentDetail.PrimaryBadgeBgHex}"
+                                        CornerRadius="6" Padding="8,3" Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding CurrentDetail.PrimaryBadgeText, Converter={StaticResource StringToVis}}">
+                                    <TextBlock Text="{Binding CurrentDetail.PrimaryBadgeText}"
+                                               FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{Binding CurrentDetail.PrimaryBadgeFgHex}"/>
+                                </Border>
+                            </Grid>
+
+                            <!-- Subtítulo secundario opcional (cliente en devoluciones, #gasto en caja chica) -->
+                            <TextBlock Text="{Binding CurrentDetail.SecondaryHeading}"
+                                       FontSize="12.5" Foreground="#475569" Margin="0,4,0,0"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding CurrentDetail.SecondaryHeading, Converter={StaticResource StringToVis}}"/>
+
+                            <!-- Líneas de detalle adicionales (beneficiario, concepto, líneas devueltas) -->
+                            <ItemsControl ItemsSource="{Binding CurrentDetail.MetadataLines}"
+                                          Margin="0,8,0,0"
+                                          Visibility="{Binding CurrentDetail.HasMetadataLines, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,6,0">
+                                                <Run Text="{Binding Label, Mode=OneWay}"/><Run Text=":"/>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" Foreground="#334155" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Métricas financieras lado a lado (18px Bold) -->
+                            <ItemsControl ItemsSource="{Binding CurrentDetail.Metrics}"
+                                          Margin="0,12,0,0"
+                                          Visibility="{Binding CurrentDetail.HasMetrics, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="1"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Label}"
+                                                       FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding Value}"
+                                                       FontSize="18" FontWeight="Bold" Foreground="#0F172A"
+                                                       Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Franja inferior discreta (total línea o exceso de crédito) -->
+                            <Border Background="{Binding CurrentDetail.FooterCalloutBgHex}"
+                                    CornerRadius="6" Padding="10,6" Margin="0,12,0,0"
+                                    Visibility="{Binding CurrentDetail.FooterCalloutText, Converter={StaticResource StringToVis}}">
+                                <TextBlock Text="{Binding CurrentDetail.FooterCalloutText}"
+                                           FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{Binding CurrentDetail.FooterCalloutFgHex}"
+                                           TextWrapping="Wrap"/>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2c. Motivo compacto de 1 línea -->
+                <TextBlock Text="Motivo / observación (opcional)"
+                           FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"
+                           Margin="0,0,0,6"/>
+                <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource CompactReasonTextBoxStyle}"
+                         IsEnabled="{Binding IsNotSubmitting}"
+                         TabIndex="1"/>
+
+                <!-- Error inline de resolución -->
+                <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="6"
+                        Padding="10,7" Margin="0,10,0,0"
+                        Visibility="{Binding ResolveError, Converter={StaticResource StringToVis}}">
+                    <TextBlock Text="{Binding ResolveError}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+            </StackPanel>
         </StackPanel>
 
-        <!-- Acciones de resolucion -->
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0"
-                    Visibility="{Binding ShowResolutionPanel, Converter={StaticResource BoolToVis}}">
-            <Button Content="{x:Static vm:AuthorizationNotificationViewModel.ApproveMessage}"
-                    Command="{Binding ApproveCommand}"
-                    Style="{DynamicResource MaterialDesignRaisedButton}" Margin="0,0,12,0" TabIndex="2"/>
-            <Button Content="{x:Static vm:AuthorizationNotificationViewModel.RejectMessage}"
-                    Command="{Binding RejectCommand}"
-                    Style="{DynamicResource MaterialDesignOutlinedButton}" TabIndex="3"/>
-        </StackPanel>
-
-        <ProgressBar Grid.Row="5" IsIndeterminate="True" Height="4" Margin="0,14,0,0"
+        <!-- 3. Indicador de envío sutil encima del pie -->
+        <ProgressBar Grid.Row="2" IsIndeterminate="True" Height="3"
+                     Foreground="#6D28D9" Background="#EDE9FE" BorderThickness="0"
                      Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
 
-        <TextBlock Grid.Row="6" Text="La solicitud permanece visible hasta ser resuelta por un administrador o gerente."
-                   TextWrapping="Wrap" Foreground="#475569" Margin="0,14,0,0"
-                   Visibility="{Binding ShowResolutionPanel, Converter={StaticResource BoolToVis}}"/>
+        <!-- 4. Pie fijo -->
+        <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <!-- Pie en modo resolución -->
+                <Grid Visibility="{Binding ShowResolutionPanel, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-        <!-- Cierre del aviso cuando la cola quedo vacia -->
-        <Button Grid.Row="7" Content="{x:Static vm:AuthorizationNotificationViewModel.DismissMessage}"
-                Command="{Binding DismissNoticeCommand}"
-                Style="{DynamicResource MaterialDesignFlatButton}"
-                HorizontalAlignment="Right" Margin="0,18,0,0" TabIndex="5"
-                Visibility="{Binding ShowDismissButton, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Grid.Column="0"
+                               Text="Visible hasta que un supervisor resuelva."
+                               FontSize="11.5" Foreground="#64748B"
+                               VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="{x:Static vm:AuthorizationNotificationViewModel.RejectMessage}"
+                                Command="{Binding RejectCommand}"
+                                Style="{StaticResource RejectActionButtonStyle}"
+                                Margin="0,0,10,0" TabIndex="3"/>
+                        <Button Content="{x:Static vm:AuthorizationNotificationViewModel.ApproveMessage}"
+                                Command="{Binding ApproveCommand}"
+                                Style="{StaticResource ApproveActionButtonStyle}"
+                                TabIndex="2"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Pie en modo aviso final tras drenar la cola -->
+                <Grid Visibility="{Binding ShowDismissButton, Converter={StaticResource BoolToVis}}">
+                    <Button Content="{x:Static vm:AuthorizationNotificationViewModel.DismissMessage}"
+                            Command="{Binding DismissNoticeCommand}"
+                            Style="{StaticResource DismissActionButtonStyle}"
+                            HorizontalAlignment="Right" TabIndex="5"/>
+                </Grid>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
