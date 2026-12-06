@@ -120,7 +120,8 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         ProductQuickInfoDto? product = null,
         bool? isSingleMode = null,
         string? primarySymbol = null,
-        string? secondarySymbol = null)
+        string? secondarySymbol = null,
+        decimal? initialQuantity = null)
     {
         _exchangeRate = exchangeRate;
         var presenter = MonetaryProfilePresenter.Instance;
@@ -142,6 +143,16 @@ public partial class ManualPriceDialogViewModel : ObservableObject
             : (IsDualMode && BaseUnitPriceUsd > 0m && _exchangeRate > 0m
                 ? PricingHelper.ToBsSCeiling(BaseUnitPriceUsd, _exchangeRate)
                 : BaseUnitPriceUsd);
+
+        // Reemplazo de una línea del carrito: precargar la cantidad actual (nunca resetear a 1).
+        if (initialQuantity is > 0m)
+        {
+            var qty = initialQuantity.Value;
+            QuantityText = qty % 1m == 0m
+                ? qty.ToString("0.###", CultureInfo.InvariantCulture)
+                : qty.ToString("0.000", CultureInfo.InvariantCulture);
+            ParsedQuantity = qty;
+        }
 
         RecomputePreview();
     }

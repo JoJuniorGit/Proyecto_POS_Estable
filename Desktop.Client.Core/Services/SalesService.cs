@@ -73,9 +73,9 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         return sale;
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null, int? replaceSaleItemId = null)
     {
-        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUsd = customUnitPriceUSD, CustomUnitPriceLocal = customUnitPriceBsS };
+        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUsd = customUnitPriceUSD, CustomUnitPriceLocal = customUnitPriceBsS, ReplaceSaleItemId = replaceSaleItemId };
         string signature = IdempotentAttemptSignature.Build(new
         {
             SaleId = saleId,
@@ -83,7 +83,8 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             Quantity = quantity,
             ExchangeRate = exchangeRate,
             CustomUnitPriceUsd = customUnitPriceUSD,
-            CustomUnitPriceBsS = customUnitPriceBsS
+            CustomUnitPriceBsS = customUnitPriceBsS,
+            ReplaceSaleItemId = replaceSaleItemId
         });
         string effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey)
             ? idempotencyKey
@@ -145,8 +146,9 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         decimal? customUnitPriceBsS,
         string? authorizationToken,
         string idempotencyKey,
-        System.Threading.CancellationToken cancellationToken = default)
-        => AddItemAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceBsS, authorizationToken, idempotencyKey);
+        System.Threading.CancellationToken cancellationToken = default,
+        int? replaceSaleItemId = null)
+        => AddItemAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceBsS, authorizationToken, idempotencyKey, replaceSaleItemId);
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate)
     {

@@ -27,6 +27,7 @@ public class PosViewModelManualPriceTests
         var mockDialog = new Mock<IDialogService>();
 
         var cartVm = new CartViewModel(mockSales.Object, mockRate.Object);
+        WeakReferenceMessenger.Default.UnregisterAll(cartVm);
         cartVm.CurrentSale = new SaleDto { Id = 1, Items = new List<SaleItemDto>() };
 
         var vm = new PosViewModel(
@@ -43,6 +44,88 @@ public class PosViewModelManualPriceTests
         WeakReferenceMessenger.Default.UnregisterAll(cartVm);
         return (vm, mockSales, mockDialog);
     }
+
+    private static (PosViewModel Vm, Mock<ISalesService> Sales, Mock<IDialogService> Dialog, Mock<IProductService> Products, CartViewModel Cart) CreateCartLineViewModel()
+    {
+        var mockSales = new Mock<ISalesService>();
+        var mockProducts = new Mock<IProductService>();
+        mockProducts.Setup(p => p.GetByIdAsync(42)).ReturnsAsync(new ProductDto
+        {
+            Id = 42,
+            Name = "Harina PAN",
+            SKU = "12345670",
+            PriceUSD = 12m,
+            PriceRetailUSD = 12m,
+            PriceBsS = 480m,
+            IsFractional = false,
+            IsActive = true
+        });
+        var mockPayments = new Mock<IPaymentService>();
+        var mockRate = new Mock<IExchangeRateService>();
+        mockRate.Setup(r => r.CurrentRate).Returns(50m);
+        var mockDialog = new Mock<IDialogService>();
+
+        var cartVm = new CartViewModel(mockSales.Object, mockRate.Object);
+        WeakReferenceMessenger.Default.UnregisterAll(cartVm);
+        cartVm.CurrentSale = new SaleDto
+        {
+            Id = 1,
+            Status = "Pending",
+            AppliedRate = 50m,
+            Items = new List<SaleItemDto>
+            {
+                new()
+                {
+                    Id = 7,
+                    ProductId = 42,
+                    ProductName = "Harina PAN",
+                    Quantity = 3m,
+                    UnitPrice = 10m,
+                    UnitPriceBsS = 500m,
+                    Subtotal = 30m,
+                    SubtotalBsS = 1500m
+                }
+            }
+        };
+        cartVm.SelectedSaleItem = cartVm.CartItems.Single();
+
+        var vm = new PosViewModel(
+            mockSales.Object,
+            mockProducts.Object,
+            mockPayments.Object,
+            mockRate.Object,
+            cartVm,
+            new UserSession(),
+            mockDialog.Object);
+
+        WeakReferenceMessenger.Default.UnregisterAll(vm);
+        WeakReferenceMessenger.Default.UnregisterAll(cartVm);
+        return (vm, mockSales, mockDialog, mockProducts, cartVm);
+    }
+
+    private static SaleDto ReplacedSale() => new()
+    {
+        Id = 1,
+        Status = "Pending",
+        AppliedRate = 50m,
+        TotalUSD = 30m,
+        TotalBsS = 1500m,
+        Items = new List<SaleItemDto>
+        {
+            new()
+            {
+                Id = 7,
+                ProductId = 42,
+                ProductName = "Harina PAN",
+                Quantity = 3m,
+                UnitPrice = 10m,
+                UnitPriceBsS = 500m,
+                Subtotal = 30m,
+                SubtotalBsS = 1500m,
+                IsCustomPrice = true
+            }
+        }
+    };
 
     private static ProductQuickInfoDto NormalProduct() => new()
     {
@@ -210,5 +293,66 @@ public class PosViewModelManualPriceTests
         sales.Verify(s => s.AddItemAsync(1, 42, 1m, 50m, 10m, 500m), Times.Once);
         dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>(), It.IsAny<ProductQuickInfoDto?>()), Times.Never);
         Assert.Single(vm.Cart.CurrentSale!.Items);
+    }
+
+    [Fact]
+    public async Task ManualPriceReplace_WithSelectedCartLine_PreloadsQuantityAndSendsReplaceId()
+    {
+        var (vm, sales, dialog, _, _) = CreateCartLineViewModel();
+        ProductQuickInfoDto? capturedProduct = null;
+
+        dialog.Setup(d => d.ShowManualPriceDialog(50m, It.IsAny<ProductQuickInfoDto?>(), 3m))
+            .Callback<decimal, ProductQuickInfoDto?, decimal?>((_, product, _) => capturedProduct = product)
+            .Returns(new ManualPriceDialogResult(10m, 500m, 3m));
+        sales.Setup(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, null, null, 7))
+            .ReturnsAsync(ReplacedSale());
+
+        await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
+
+        Assert.NotNull(capturedProduct);
+        Assert.Equal(42, capturedProduct!.Id);
+        Assert.Equal(12m, capturedProduct.PriceUSD);
+        Assert.Equal(480m, capturedProduct.PriceBsS);
+        sales.Verify(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, null, null, 7), Times.Once);
+        Assert.Single(vm.Cart.CartItems);
+        Assert.Equal(7, vm.Cart.SelectedSaleItem?.Id);
+        Assert.Equal(3m, vm.Cart.SelectedSaleItem!.Model.Quantity);
+        Assert.True(vm.Cart.SelectedSaleItem.Model.IsCustomPrice);
+    }
+
+    [Fact]
+    public async Task ManualPriceReplace_WhenAuthorizationRequired_RetriesWithTokenAndSameReplaceId()
+    {
+        var (vm, sales, dialog, _, _) = CreateCartLineViewModel();
+        ProductQuickInfoDto? capturedProduct = null;
+
+        dialog.Setup(d => d.ShowManualPriceDialog(50m, It.IsAny<ProductQuickInfoDto?>(), 3m))
+            .Callback<decimal, ProductQuickInfoDto?, decimal?>((_, product, _) => capturedProduct = product)
+            .Returns(new ManualPriceDialogResult(10m, 500m, 3m));
+        sales.Setup(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, null, null, 7))
+            .ThrowsAsync(new AuthorizationRequiredException(
+                "Se requiere autorizaci�n remota.", "ManualPriceOverride"));
+        sales.Setup(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, "token-1", null, 7))
+            .ReturnsAsync(ReplacedSale());
+
+        AuthorizationRequestContext? captured = null;
+        dialog.Setup(d => d.ShowAuthorizationWaitAsync(It.IsAny<AuthorizationRequestContext>(), It.IsAny<Func<string, Task>>()))
+            .Returns<AuthorizationRequestContext, Func<string, Task>>(async (context, retry) =>
+            {
+                captured = context;
+                await retry("token-1");
+                return new AuthorizationWaitResult(AuthorizationWaitOutcome.Granted);
+            });
+
+        await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
+
+        Assert.NotNull(capturedProduct);
+        Assert.Equal(42, capturedProduct!.Id);
+        Assert.NotNull(captured);
+        Assert.Equal(3m, captured!.Quantity);
+        sales.Verify(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, null, null, 7), Times.Once);
+        sales.Verify(s => s.AddItemAsync(1, 42, 3m, 50m, 10m, 500m, "token-1", null, 7), Times.Once);
+        Assert.Single(vm.Cart.CartItems);
+        Assert.Equal(7, vm.Cart.SelectedSaleItem?.Id);
     }
 }

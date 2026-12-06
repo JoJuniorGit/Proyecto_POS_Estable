@@ -307,11 +307,11 @@ public partial class SalesService : ISalesService
         return ValidateAndAdjustQuantity(product, quantity);
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null, int? replaceSaleItemId = null)
     {
         if (consumeAuthorization is null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null))
         {
-            return await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken);
+            return await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken, replaceSaleItemId);
         }
 
         var strategy = _context.Database.CreateExecutionStrategy();
@@ -342,7 +342,7 @@ public partial class SalesService : ISalesService
                 }
 
                 var authorized = isPriceOverrideAuthorized || consumeAuthorization is not null;
-                var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, authorized, actingUserId, cancellationToken);
+                var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, authorized, actingUserId, cancellationToken, replaceSaleItemId);
                 RegisterIdempotencyRecord(
                     idempotencyKey,
                     idempotencyPayloadHash,
@@ -370,7 +370,7 @@ public partial class SalesService : ISalesService
         });
     }
 
-    private async Task<SaleDto> AddItemCoreAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, bool isPriceOverrideAuthorized, int? actingUserId, System.Threading.CancellationToken cancellationToken)
+    private async Task<SaleDto> AddItemCoreAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, bool isPriceOverrideAuthorized, int? actingUserId, System.Threading.CancellationToken cancellationToken, int? replaceSaleItemId = null)
     {
         var sale = await GetSaleEntityAsync(saleId);
         EnsureHoldClaimAccess(sale, actingUserId);
@@ -401,11 +401,50 @@ public partial class SalesService : ISalesService
             throw new ArgumentException("La tasa de cambio debe ser mayor a cero.", nameof(exchangeRate));
         }
 
+        // Precio manual sobre una fila existente: resolver y validar la pertenencia ANTES de
+        // tocar AppliedRate/totales. Si algo no coincide, la venta original queda intacta.
+        SaleItem? replacedItem = null;
+        if (replaceSaleItemId.HasValue)
+        {
+            if (!customUnitPriceUsd.HasValue && !customUnitPriceLocal.HasValue)
+            {
+                throw new ArgumentException("El reemplazo de línea requiere un precio manual.", nameof(customUnitPriceUsd));
+            }
+
+            replacedItem = sale.Items.FirstOrDefault(i => i.Id == replaceSaleItemId.Value)
+                ?? throw new KeyNotFoundException($"La línea {replaceSaleItemId.Value} no existe en la venta {saleId}.");
+
+            if (replacedItem.ProductId != productId)
+            {
+                throw new ArgumentException("La línea a reemplazar no corresponde al producto indicado.", nameof(replaceSaleItemId));
+            }
+        }
+
         sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "AddItem", referenceId: sale.Id);
 
         if (customUnitPriceLocal.HasValue && !customUnitPriceUsd.HasValue && sale.AppliedRate > 0m)
         {
             customUnitPriceUsd = PricingCalculator.ToUSD(customUnitPriceLocal.Value, sale.AppliedRate, 4);
+        }
+
+        if (replacedItem != null)
+        {
+            if (!customUnitPriceUsd.HasValue || customUnitPriceUsd.Value <= 0m)
+            {
+                throw new ArgumentException("El precio manual requiere un monto en USD mayor a cero.", nameof(customUnitPriceUsd));
+            }
+
+            // Actualización in-place: conserva Id, nombre, costo y regla de redondeo snapshot; solo
+            // cambia precio/cantidad y deja la línea marcada para el bloqueo SEC-09.
+            replacedItem.Quantity = quantity;
+            replacedItem.UnitPrice = Math.Round(customUnitPriceUsd.Value, 4);
+            replacedItem.UnitPriceBsS = customUnitPriceLocal.HasValue ? Math.Round(customUnitPriceLocal.Value, 4) : 0m;
+            replacedItem.IsCustomPrice = true;
+
+            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+            ValidateHoldSaleTotal(sale);
+            await _context.SaveChangesAsync(cancellationToken);
+            return MapToDto(sale);
         }
 
         // 8.185-T2 (S5/S8): regla efectiva (override ?? default global) resuelta UNA vez al agregar

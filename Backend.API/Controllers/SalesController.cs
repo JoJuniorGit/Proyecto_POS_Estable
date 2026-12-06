@@ -279,7 +279,8 @@ public partial class SalesController : ControllerBase
                 resolved.Key,
                 resolved.PayloadHash,
                 requestPath,
-                consumeAuthorization);
+                consumeAuthorization,
+                request.ReplaceSaleItemId);
 
             if (Response?.Headers != null)
             {
@@ -293,6 +294,16 @@ public partial class SalesController : ControllerBase
             // El token no se pudo reclamar (ajeno, vencido, de otro contexto o ya consumido sin
             // replay HIT): el servicio ya revirtio la transaccion y la aprobacion sigue intacta.
             return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            // Reemplazo de una linea inexistente o de otra venta: nada se muto.
+            return this.ApiNotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            // Reemplazo con producto distinto o payload invalido: nada se muto.
+            return this.ApiBadRequest(ex.Message);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {

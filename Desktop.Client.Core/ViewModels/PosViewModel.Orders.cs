@@ -72,17 +72,30 @@ public partial class PosViewModel
     {
         if (IsProcessing) return;
 
-        var product = ResolveManualPriceTarget();
-        if (product == null) return;
+        var (target, cartLine) = ResolveManualPriceTargetWithLine();
+        if (target == null) return;
         if (_dialogService == null) return;
 
-        var manualPrice = _dialogService.ShowManualPriceDialog(CurrentExchangeRate, product);
+        var product = target;
+        int? replaceSaleItemId = null;
+        decimal? initialQuantity = null;
+
+        if (cartLine?.Model is { } line)
+        {
+            replaceSaleItemId = cartLine.Id;
+            initialQuantity = line.Quantity;
+            product = await TryBuildCatalogProductAsync(line);
+        }
+
+        var manualPrice = initialQuantity.HasValue
+            ? _dialogService.ShowManualPriceDialog(CurrentExchangeRate, product, initialQuantity)
+            : _dialogService.ShowManualPriceDialog(CurrentExchangeRate, product);
         if (manualPrice == null) return;
 
         await _scannerLock.WaitAsync();
         try
         {
-            await AddSelectedSuggestionCoreAsync(product, manualPrice.UnitPriceUsd, manualPrice.UnitPriceLocal, manualPrice.Quantity);
+            await AddSelectedSuggestionCoreAsync(product, manualPrice.UnitPriceUsd, manualPrice.UnitPriceLocal, manualPrice.Quantity, replaceSaleItemId);
         }
         finally
         {
@@ -104,37 +117,86 @@ public partial class PosViewModel
         _dialogService?.ShowWarning("Precio manual (F6)", "Seleccione un producto para fijar precio manual (F6).");
     }
 
-    private ProductQuickInfoDto? ResolveManualPriceTarget()
+    private (ProductQuickInfoDto? Product, CartItemViewModel? CartLine) ResolveManualPriceTargetWithLine()
     {
-        if (SelectedSuggestion is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false })
+        if (SelectedSuggestion is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false } selected)
         {
-            return SelectedSuggestion;
+            return (selected, null);
         }
 
         if (Suggestions.Count == 1 && Suggestions[0] is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false } single)
         {
-            return single;
+            return (single, null);
         }
 
-        if (Cart.SelectedSaleItem?.Model is { ProductId: > 0 } cartModel)
+        if (Cart.SelectedSaleItem is { Model: { ProductId: > 0 } lineModel } line)
         {
-            return new ProductQuickInfoDto
+            return (new ProductQuickInfoDto
             {
-                Id = cartModel.ProductId,
-                Name = cartModel.ProductName,
-                PriceUSD = cartModel.UnitPrice,
-                PriceBsS = cartModel.UnitPriceBsS,
+                Id = lineModel.ProductId,
+                Name = lineModel.ProductName,
+                PriceUSD = lineModel.UnitPrice,
+                PriceBsS = lineModel.UnitPriceBsS,
                 IsActive = true
-            };
+            }, line);
         }
 
-        return null;
+        return (null, null);
+    }
+
+    private ProductQuickInfoDto? ResolveManualPriceTarget() => ResolveManualPriceTargetWithLine().Product;
+
+    /// <summary>
+    /// Al editar una fila del carrito se usa el precio base de catálogo para la comparativa; si el
+    /// catálogo no responde, cae al snapshot de la línea para no bloquear el flujo.
+    /// </summary>
+    private async Task<ProductQuickInfoDto> TryBuildCatalogProductAsync(SaleItemDto line)
+    {
+        try
+        {
+            var catalog = await _productService.GetByIdAsync(line.ProductId);
+            if (catalog is not null)
+            {
+                return new ProductQuickInfoDto
+                {
+                    Id = catalog.Id,
+                    Name = catalog.Name,
+                    SKU = catalog.SKU,
+                    PriceUSD = catalog.PriceRetailUSD > 0m ? catalog.PriceRetailUSD : catalog.PriceUSD,
+                    PriceRetailUSD = catalog.PriceRetailUSD,
+                    PriceWholesaleUSD = catalog.PriceWholesaleUSD,
+                    PriceBsS = catalog.PriceBsS,
+                    IsFractional = catalog.IsFractional,
+                    UnitOfMeasure = catalog.UnitOfMeasure,
+                    StockQuantity = catalog.StockQuantity,
+                    IsCashAdvance = catalog.IsCashAdvance,
+                    IsGroupHeader = catalog.IsGroupHeader,
+                    IsActive = catalog.IsActive,
+                    RoundingRuleCashBs = catalog.RoundingRuleCashBs
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogWarning(
+                $"No se pudo cargar el precio base del producto {line.ProductId}: {ex.Message}",
+                nameof(PosViewModel));
+        }
+
+        return new ProductQuickInfoDto
+        {
+            Id = line.ProductId,
+            Name = line.ProductName,
+            PriceUSD = line.UnitPrice,
+            PriceBsS = line.UnitPriceBsS,
+            IsActive = true
+        };
     }
 
     private bool CanAddManualPrice()
         => !IsProcessing && ResolveManualPriceTarget() != null;
 
-    private async Task AddSelectedSuggestionCoreAsync(ProductQuickInfoDto? value, decimal? manualPriceUsd = null, decimal? manualPriceLocal = null, decimal quantity = 1m)
+    private async Task AddSelectedSuggestionCoreAsync(ProductQuickInfoDto? value, decimal? manualPriceUsd = null, decimal? manualPriceLocal = null, decimal quantity = 1m, int? replaceSaleItemId = null)
     {
         // Lazy-start: If sale is null, start one now
         if (Cart.CurrentSale == null)
@@ -209,17 +271,17 @@ public partial class PosViewModel
             IsProcessing = true;
             try
             {
-                string attemptSignature = BuildItemAttemptSignature(Cart.CurrentSale.Id, value.Id, quantity, customPriceUsd, customPriceLocal);
+                string attemptSignature = BuildItemAttemptSignature(Cart.CurrentSale.Id, value.Id, quantity, customPriceUsd, customPriceLocal, replaceSaleItemId);
                 string attemptKey = _itemAttemptKey.GetOrCreate(attemptSignature);
                 Cart.CurrentSale = await AddItemForAttemptAsync(
-                    Cart.CurrentSale.Id, value.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, null, attemptKey);
+                    Cart.CurrentSale.Id, value.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, null, attemptKey, replaceSaleItemId);
                 _itemAttemptKey.Reset();
             }
             catch (AuthorizationRequiredException)
             {
                 // 8.150 (T10, design D5/D7): el gate zero-trust rechazo el precio manual; el POS
                 // arranca el flujo de espera bloqueante y reintenta con el token aprobado.
-                await RunAuthorizationWaitFlowAsync(value, customPriceUsd, customPriceLocal, quantity);
+                await RunAuthorizationWaitFlowAsync(value, customPriceUsd, customPriceLocal, quantity, replaceSaleItemId);
             }
             catch (Exception ex)
             {
@@ -242,7 +304,7 @@ public partial class PosViewModel
     /// AddItemAsync con el token aprobado; si la creacion del flujo falla, el POS queda usable con
     /// error visible (residual T9).
     /// </summary>
-    private async Task RunAuthorizationWaitFlowAsync(ProductQuickInfoDto product, decimal? customPriceUsd, decimal? customPriceLocal, decimal quantity = 1m)
+    private async Task RunAuthorizationWaitFlowAsync(ProductQuickInfoDto product, decimal? customPriceUsd, decimal? customPriceLocal, decimal quantity = 1m, int? replaceSaleItemId = null)
     {
         var dialogService = _dialogService;
         var sale = Cart.CurrentSale;
@@ -266,11 +328,11 @@ public partial class PosViewModel
         try
         {
             string attemptKey = _itemAttemptKey.GetOrCreate(
-                BuildItemAttemptSignature(sale.Id, product.Id, quantity, customPriceUsd, customPriceLocal));
+                BuildItemAttemptSignature(sale.Id, product.Id, quantity, customPriceUsd, customPriceLocal, replaceSaleItemId));
             result = await dialogService.ShowAuthorizationWaitAsync(context, async token =>
             {
                 var updatedSale = await AddItemForAttemptAsync(
-                    sale.Id, product.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, token, attemptKey);
+                    sale.Id, product.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, token, attemptKey, replaceSaleItemId);
                 _itemAttemptKey.Reset();
                 Cart.CurrentSale = updatedSale;
             });
@@ -311,27 +373,29 @@ public partial class PosViewModel
         decimal? customPriceUsd,
         decimal? customPriceLocal,
         string? authorizationToken,
-        string idempotencyKey)
+        string idempotencyKey,
+        int? replaceSaleItemId = null)
     {
         if (_salesService is IIdempotentSalesAttempts attempts)
         {
             return await attempts.AddItemWithIdempotencyKeyAsync(
-                saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken, idempotencyKey);
+                saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken, idempotencyKey, replaceSaleItemId: replaceSaleItemId);
         }
 
         // Legacy test doubles keep their 6/7-argument contract; the production service owns the key.
         return await _salesService.AddItemAsync(
-            saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken);
+            saleId, productId, quantity, exchangeRate, customPriceUsd, customPriceLocal, authorizationToken, replaceSaleItemId: replaceSaleItemId);
     }
 
-    private static string BuildItemAttemptSignature(int saleId, int productId, decimal quantity, decimal? customPriceUsd, decimal? customPriceLocal)
+    private static string BuildItemAttemptSignature(int saleId, int productId, decimal quantity, decimal? customPriceUsd, decimal? customPriceLocal, int? replaceSaleItemId = null)
         => IdempotentAttemptSignature.Build(new
         {
             SaleId = saleId,
             ProductId = productId,
             Quantity = quantity,
             CustomUnitPriceUsd = customPriceUsd,
-            CustomUnitPriceLocal = customPriceLocal
+            CustomUnitPriceLocal = customPriceLocal,
+            ReplaceSaleItemId = replaceSaleItemId
         });
 
     private async Task<SaleDto> HoldSaleForAttemptAsync(int saleId, HoldSaleRequestDto request, string idempotencyKey)

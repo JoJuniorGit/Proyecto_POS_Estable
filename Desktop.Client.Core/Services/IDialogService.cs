@@ -34,7 +34,7 @@ public interface IDialogService
     /// headless): null equivale a dialogo cancelado, igual que <see cref="ShowCreateInvoiceProductDialog"/>.
     /// </summary>
     ViewModels.ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate) => null;
-    ViewModels.ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate, Core.DTOs.ProductQuickInfoDto? product)
+    ViewModels.ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate, Core.DTOs.ProductQuickInfoDto? product, decimal? initialQuantity = null)
         => ShowManualPriceDialog(exchangeRate);
     bool ShowSuccessDialog(string message, string? secondaryActionLabel = null);
     Task<(bool success, decimal amount, string reason)?> ShowCashTransactionDialogAsync(string title);
