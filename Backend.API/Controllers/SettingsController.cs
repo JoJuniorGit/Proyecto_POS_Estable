@@ -32,6 +32,7 @@ public class SettingsController : ControllerBase
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly IMonetaryTransitionGuard? _monetaryTransitionGuard;
     private readonly IMonetaryPaymentMethodSeeder? _monetaryPaymentMethodSeeder;
+    private readonly IManualPricePolicy _manualPricePolicy;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SettingsController(
@@ -45,7 +46,8 @@ public class SettingsController : ControllerBase
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
         IMonetaryTransitionGuard? monetaryTransitionGuard = null,
-        IMonetaryPaymentMethodSeeder? monetaryPaymentMethodSeeder = null)
+        IMonetaryPaymentMethodSeeder? monetaryPaymentMethodSeeder = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _settingsService = settingsService;
         _currentUserService = currentUserService;
@@ -58,6 +60,7 @@ public class SettingsController : ControllerBase
         _currencyRateService = currencyRateService;
         _monetaryTransitionGuard = monetaryTransitionGuard;
         _monetaryPaymentMethodSeeder = monetaryPaymentMethodSeeder;
+        _manualPricePolicy = manualPricePolicy ?? new Core.Services.ManualPricePolicy(settingsService);
     }
 
     [HttpGet("exchange-rate")]
@@ -265,6 +268,53 @@ public class SettingsController : ControllerBase
 
         await _settingsService.SetSettingAsync(Core.Constants.SettingKeys.AllowNegativeStock, request.Allowed.ToString());
         return Ok(new AllowNegativeStockResponseDto { Allowed = request.Allowed });
+    }
+
+    [HttpGet("manual-price-override-roles")]
+    public async Task<ActionResult<ManualPriceOverridePolicyDto>> GetManualPriceOverrideRolesAsync(CancellationToken cancellationToken = default)
+    {
+        var allowedRoles = await _manualPricePolicy.GetAllowedRolesAsync(cancellationToken);
+        var currentRole = User?.IsInRole("Admin") == true ? UserRole.Admin
+            : User?.IsInRole("Manager") == true ? UserRole.Manager
+            : User?.IsInRole("Cashier") == true ? UserRole.Cashier
+            : _currentUserService.UserRole;
+
+        return Ok(new ManualPriceOverridePolicyDto
+        {
+            AllowedRoles = allowedRoles.Select(r => r.ToString()).ToList(),
+            CanDirectOverrideManualPrice = currentRole.HasValue && allowedRoles.Contains(currentRole.Value)
+        });
+    }
+
+    [HttpPut("manual-price-override-roles")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<ManualPriceOverridePolicyDto>> SetManualPriceOverrideRolesAsync(
+        [FromBody] UpdateManualPriceOverridePolicyRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar esta configuración.");
+        }
+
+        if (request is null)
+        {
+            return this.ApiBadRequest("Debe especificar la lista de roles permitidos para precio manual.");
+        }
+
+        try
+        {
+            var normalized = await _manualPricePolicy.SetAllowedRolesAsync(request.AllowedRoles, cancellationToken);
+            return Ok(new ManualPriceOverridePolicyDto
+            {
+                AllowedRoles = normalized.Select(r => r.ToString()).ToList(),
+                CanDirectOverrideManualPrice = true
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
     }
 
     // 8.184-T1 (S1): políticas globales de precios y redondeo. GET resuelve defaults si la clave

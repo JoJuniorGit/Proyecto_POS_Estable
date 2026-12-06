@@ -80,8 +80,9 @@ public class PosViewModelManualPriceTests
     public async Task ManualPriceAdd_WithDerivedValues_ReachesAddItemAsyncWithEnteredAndDerivedPrices()
     {
         var (vm, sales, dialog) = CreateViewModel();
-        vm.SelectedSuggestion = NormalProduct();
-        dialog.Setup(d => d.ShowManualPriceDialog(50m)).Returns(DerivedManualPrice());
+        var product = NormalProduct();
+        vm.SelectedSuggestion = product;
+        dialog.Setup(d => d.ShowManualPriceDialog(50m, product)).Returns(DerivedManualPrice());
         sales.Setup(s => s.AddItemAsync(1, 42, 1m, 50m, 10m, 500m)).ReturnsAsync(UpdatedSale());
 
         await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
@@ -98,8 +99,9 @@ public class PosViewModelManualPriceTests
     public async Task ManualPriceAdd_WhenAuthorizationRequired_StartsWaitFlowAndRetriesWithToken()
     {
         var (vm, sales, dialog) = CreateViewModel();
-        vm.SelectedSuggestion = NormalProduct();
-        dialog.Setup(d => d.ShowManualPriceDialog(50m)).Returns(DerivedManualPrice());
+        var product = NormalProduct();
+        vm.SelectedSuggestion = product;
+        dialog.Setup(d => d.ShowManualPriceDialog(50m, product)).Returns(DerivedManualPrice());
         sales.Setup(s => s.AddItemAsync(1, 42, 1m, 50m, 10m, 500m))
             .ThrowsAsync(new AuthorizationRequiredException(
                 "Se requiere autorización remota de un administrador.", "ManualPriceOverride"));
@@ -134,7 +136,7 @@ public class PosViewModelManualPriceTests
         var product = NormalProduct();
         vm.SelectedSuggestion = product;
         vm.SearchText = "Harina";
-        dialog.Setup(d => d.ShowManualPriceDialog(50m)).Returns((ManualPriceDialogResult?)null);
+        dialog.Setup(d => d.ShowManualPriceDialog(50m, product)).Returns((ManualPriceDialogResult?)null);
 
         await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
 
@@ -155,7 +157,7 @@ public class PosViewModelManualPriceTests
 
         await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
 
-        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>()), Times.Never);
+        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>(), It.IsAny<ProductQuickInfoDto?>()), Times.Never);
         sales.Verify(
             s => s.AddItemAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<decimal?>()),
             Times.Never);
@@ -169,7 +171,7 @@ public class PosViewModelManualPriceTests
 
         await vm.AddManualPriceSuggestionCommand.ExecuteAsync(null);
 
-        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>()), Times.Never);
+        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>(), It.IsAny<ProductQuickInfoDto?>()), Times.Never);
         sales.Verify(
             s => s.AddItemAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<decimal?>()),
             Times.Never);
@@ -206,7 +208,7 @@ public class PosViewModelManualPriceTests
         await vm.AddSelectedSuggestionCommand.ExecuteAsync(CashAdvanceProduct());
 
         sales.Verify(s => s.AddItemAsync(1, 42, 1m, 50m, 10m, 500m), Times.Once);
-        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>()), Times.Never);
+        dialog.Verify(d => d.ShowManualPriceDialog(It.IsAny<decimal>(), It.IsAny<ProductQuickInfoDto?>()), Times.Never);
         Assert.Single(vm.Cart.CurrentSale!.Items);
     }
 }

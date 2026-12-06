@@ -524,6 +524,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
 
                 HasSuggestions = Suggestions.Any();
                 if (SelectedSuggestion != null) SelectedSuggestion = null;
+                AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
         }
         catch (OperationCanceledException) { }
@@ -536,6 +537,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
                 Suggestions.Add(new ProductQuickInfoDto { Id = -2, Name = "Error de conexión. Reintente la búsqueda.", SKU = "-" });
                 HasSuggestions = Suggestions.Any();
                 if (SelectedSuggestion != null) SelectedSuggestion = null;
+                AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
         }
         finally

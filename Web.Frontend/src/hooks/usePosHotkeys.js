@@ -18,6 +18,7 @@ export function usePosHotkeys({
   onChangeCustomer,
   onHold,
   onSyncRate,
+  onManualPrice,
   onCashAdvance,
   onTogglePriceList,
   onClearCart,
@@ -36,6 +37,7 @@ export function usePosHotkeys({
     onChangeCustomer,
     onHold,
     onSyncRate,
+    onManualPrice,
     onCashAdvance,
     onTogglePriceList,
     onClearCart,
@@ -55,6 +57,7 @@ export function usePosHotkeys({
       onChangeCustomer,
       onHold,
       onSyncRate,
+      onManualPrice,
       onCashAdvance,
       onTogglePriceList,
       onClearCart,
@@ -72,6 +75,7 @@ export function usePosHotkeys({
     onChangeCustomer,
     onHold,
     onSyncRate,
+    onManualPrice,
     onCashAdvance,
     onTogglePriceList,
     onClearCart,
@@ -135,7 +139,7 @@ export function usePosHotkeys({
             h.onSyncRate?.();
             break;
           case 'F6':
-            h.onCashAdvance?.();
+            (h.onManualPrice ?? h.onCashAdvance)?.();
             break;
           case 'F7':
             h.onTogglePriceList?.();

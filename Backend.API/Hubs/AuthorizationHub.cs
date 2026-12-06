@@ -17,6 +17,7 @@ namespace Backend.API.Hubs;
 public class AuthorizationHub : Hub
 {
     public const string ElevatedGroup = "role:elevated";
+    public const string AdminGroup = "role:admin";
 
     private static readonly HubConnectionTracker Tracker = new();
     // Lote 11 (S3): SignalR puede solapar invocaciones de conexiones distintas. En producción el
@@ -26,14 +27,17 @@ public class AuthorizationHub : Hub
 
     private readonly IAuthorizationCoordinator _coordinator;
     private readonly IAuthorizationHubRateLimiter? _rateLimiter;
+    private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
 
     public AuthorizationHub(
         IAuthorizationCoordinator coordinator,
-        IAuthorizationHubRateLimiter? rateLimiter = null)
+        IAuthorizationHubRateLimiter? rateLimiter = null,
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
         _coordinator = coordinator;
         _rateLimiter = rateLimiter;
+        _manualPricePolicy = manualPricePolicy;
     }
 
     public static string UserGroup(int userId) => $"user:{userId}";
@@ -52,6 +56,10 @@ public class AuthorizationHub : Hub
             if (AuthorizationService.IsElevatedRole(identity.Role))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, ElevatedGroup);
+                if (identity.Role == UserRole.Admin)
+                {
+                    await Groups.AddToGroupAsync(Context.ConnectionId, AdminGroup);
+                }
 
                 // Lote 11 (S3): un supervisor que se conecta tarde recibe las solicitudes que aun
                 // esperan resolucion; se envia solo a esta conexion para no duplicar el push al
@@ -81,11 +89,20 @@ public class AuthorizationHub : Hub
 
                 if (pending is not null)
                 {
+                    bool canApproveManualPrice = identity.Role == UserRole.Admin
+                        || _manualPricePolicy is null
+                        || await _manualPricePolicy.IsRoleAllowedToApproveAsync(identity.Role, Context.ConnectionAborted);
+
                     try
                     {
                         foreach (var request in pending)
                         {
                             if (request.Status != AuthorizationStatus.Pending)
+                            {
+                                continue;
+                            }
+
+                            if (request.ActionType == AuthorizationActionType.ManualPriceOverride && !canApproveManualPrice)
                             {
                                 continue;
                             }

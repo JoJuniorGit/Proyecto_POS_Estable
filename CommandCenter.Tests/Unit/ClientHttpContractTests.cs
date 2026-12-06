@@ -71,6 +71,24 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task Sales_AddItemAsync_SerializesCustomUnitPriceUsdAndCustomUnitPriceLocal()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.AddItemAsync(42, 5, 2m, 36.5m, customUnitPriceUSD: 1.50m, customUnitPriceBsS: 54.75m));
+
+        var request = Assert.Single(requests);
+        Assert.False(string.IsNullOrWhiteSpace(request.Body));
+        var deserialized = System.Text.Json.JsonSerializer.Deserialize<Sales.Module.DTOs.AddItemRequest>(
+            request.Body!,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(deserialized);
+        Assert.Equal(1.50m, deserialized!.CustomUnitPriceUsd);
+        Assert.Equal(54.75m, deserialized.CustomUnitPriceLocal);
+    }
+
+    [Fact]
     public async Task Sales_AddItemAsync_SendsNonEmptyIdempotencyKey()
     {
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.AddItemAsync(42, 5, 2m, 36.5m));

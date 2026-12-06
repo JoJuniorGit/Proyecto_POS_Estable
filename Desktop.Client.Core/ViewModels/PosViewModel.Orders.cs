@@ -72,17 +72,17 @@ public partial class PosViewModel
     {
         if (IsProcessing) return;
 
-        var product = SelectedSuggestion;
-        if (product == null || product.Id <= 0 || product.IsGroupHeader || product.IsCashAdvance) return;
+        var product = ResolveManualPriceTarget();
+        if (product == null) return;
         if (_dialogService == null) return;
 
-        var manualPrice = _dialogService.ShowManualPriceDialog(CurrentExchangeRate);
+        var manualPrice = _dialogService.ShowManualPriceDialog(CurrentExchangeRate, product);
         if (manualPrice == null) return;
 
         await _scannerLock.WaitAsync();
         try
         {
-            await AddSelectedSuggestionCoreAsync(product, manualPrice.UnitPriceUsd, manualPrice.UnitPriceLocal);
+            await AddSelectedSuggestionCoreAsync(product, manualPrice.UnitPriceUsd, manualPrice.UnitPriceLocal, manualPrice.Quantity);
         }
         finally
         {
@@ -90,11 +90,51 @@ public partial class PosViewModel
         }
     }
 
-    private bool CanAddManualPrice()
-        => !IsProcessing
-           && SelectedSuggestion is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false };
+    [RelayCommand]
+    public async Task HandleManualPriceShortcutAsync()
+    {
+        if (IsProcessing) return;
 
-    private async Task AddSelectedSuggestionCoreAsync(ProductQuickInfoDto? value, decimal? manualPriceUsd = null, decimal? manualPriceLocal = null)
+        if (AddManualPriceSuggestionCommand.CanExecute(null))
+        {
+            await AddManualPriceSuggestionCommand.ExecuteAsync(null);
+            return;
+        }
+
+        _dialogService?.ShowWarning("Precio manual (F6)", "Seleccione un producto para fijar precio manual (F6).");
+    }
+
+    private ProductQuickInfoDto? ResolveManualPriceTarget()
+    {
+        if (SelectedSuggestion is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false })
+        {
+            return SelectedSuggestion;
+        }
+
+        if (Suggestions.Count == 1 && Suggestions[0] is { Id: > 0, IsGroupHeader: false, IsCashAdvance: false } single)
+        {
+            return single;
+        }
+
+        if (Cart.SelectedSaleItem?.Model is { ProductId: > 0 } cartModel)
+        {
+            return new ProductQuickInfoDto
+            {
+                Id = cartModel.ProductId,
+                Name = cartModel.ProductName,
+                PriceUSD = cartModel.UnitPrice,
+                PriceBsS = cartModel.UnitPriceBsS,
+                IsActive = true
+            };
+        }
+
+        return null;
+    }
+
+    private bool CanAddManualPrice()
+        => !IsProcessing && ResolveManualPriceTarget() != null;
+
+    private async Task AddSelectedSuggestionCoreAsync(ProductQuickInfoDto? value, decimal? manualPriceUsd = null, decimal? manualPriceLocal = null, decimal quantity = 1m)
     {
         // Lazy-start: If sale is null, start one now
         if (Cart.CurrentSale == null)
@@ -169,17 +209,17 @@ public partial class PosViewModel
             IsProcessing = true;
             try
             {
-                string attemptSignature = BuildItemAttemptSignature(Cart.CurrentSale.Id, value.Id, 1m, customPriceUsd, customPriceLocal);
+                string attemptSignature = BuildItemAttemptSignature(Cart.CurrentSale.Id, value.Id, quantity, customPriceUsd, customPriceLocal);
                 string attemptKey = _itemAttemptKey.GetOrCreate(attemptSignature);
                 Cart.CurrentSale = await AddItemForAttemptAsync(
-                    Cart.CurrentSale.Id, value.Id, 1m, CurrentExchangeRate, customPriceUsd, customPriceLocal, null, attemptKey);
+                    Cart.CurrentSale.Id, value.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, null, attemptKey);
                 _itemAttemptKey.Reset();
             }
             catch (AuthorizationRequiredException)
             {
                 // 8.150 (T10, design D5/D7): el gate zero-trust rechazo el precio manual; el POS
                 // arranca el flujo de espera bloqueante y reintenta con el token aprobado.
-                await RunAuthorizationWaitFlowAsync(value, customPriceUsd, customPriceLocal);
+                await RunAuthorizationWaitFlowAsync(value, customPriceUsd, customPriceLocal, quantity);
             }
             catch (Exception ex)
             {
@@ -202,7 +242,7 @@ public partial class PosViewModel
     /// AddItemAsync con el token aprobado; si la creacion del flujo falla, el POS queda usable con
     /// error visible (residual T9).
     /// </summary>
-    private async Task RunAuthorizationWaitFlowAsync(ProductQuickInfoDto product, decimal? customPriceUsd, decimal? customPriceLocal)
+    private async Task RunAuthorizationWaitFlowAsync(ProductQuickInfoDto product, decimal? customPriceUsd, decimal? customPriceLocal, decimal quantity = 1m)
     {
         var dialogService = _dialogService;
         var sale = Cart.CurrentSale;
@@ -216,7 +256,7 @@ public partial class PosViewModel
             SaleId = sale.Id,
             ProductId = product.Id,
             ProductName = product.Name,
-            Quantity = 1m,
+            Quantity = quantity,
             CustomUnitPriceUsd = customPriceUsd,
             CustomUnitPriceLocal = customPriceLocal,
             Terminal = Environment.MachineName
@@ -226,11 +266,11 @@ public partial class PosViewModel
         try
         {
             string attemptKey = _itemAttemptKey.GetOrCreate(
-                BuildItemAttemptSignature(sale.Id, product.Id, 1m, customPriceUsd, customPriceLocal));
+                BuildItemAttemptSignature(sale.Id, product.Id, quantity, customPriceUsd, customPriceLocal));
             result = await dialogService.ShowAuthorizationWaitAsync(context, async token =>
             {
                 var updatedSale = await AddItemForAttemptAsync(
-                    sale.Id, product.Id, 1m, CurrentExchangeRate, customPriceUsd, customPriceLocal, token, attemptKey);
+                    sale.Id, product.Id, quantity, CurrentExchangeRate, customPriceUsd, customPriceLocal, token, attemptKey);
                 _itemAttemptKey.Reset();
                 Cart.CurrentSale = updatedSale;
             });

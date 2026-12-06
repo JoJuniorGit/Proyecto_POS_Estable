@@ -89,11 +89,35 @@ public class AuthorizationService : IAuthorizationService
     private static bool AllowsElevatedRequester(UserRole role, AuthorizationActionType actionType)
         => role == UserRole.Manager && actionType is AuthorizationActionType.PettyCashExpense or AuthorizationActionType.CustomerAdvanceRefund;
 
+    private async Task<IReadOnlyList<UserRole>> GetManualPriceAllowedRolesAsync(CancellationToken cancellationToken)
+    {
+        if (_settingsService is null)
+        {
+            return Core.Services.ManualPricePolicy.DefaultAllowedRoles;
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.ManualPriceOverrideAllowedRoles);
+        return Core.Services.ManualPricePolicy.ParseStoredOrDefault(raw);
+    }
+
     public async Task<CreateAuthorizationResult> CreateAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (IsElevatedRole(request.RequesterRole) && !AllowsElevatedRequester(request.RequesterRole, request.ActionType))
+        if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+        {
+            if (request.RequesterRole == UserRole.Driver)
+            {
+                return new CreateAuthorizationResult(CreateAuthorizationOutcome.DriverBlocked, Message: AuthorizationMessages.DriverBlocked);
+            }
+
+            var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+            if (allowedRoles.Contains(request.RequesterRole))
+            {
+                return new CreateAuthorizationResult(CreateAuthorizationOutcome.ElevationNotRequired, Message: AuthorizationMessages.ElevationNotRequired);
+            }
+        }
+        else if (IsElevatedRole(request.RequesterRole) && !AllowsElevatedRequester(request.RequesterRole, request.ActionType))
         {
             return new CreateAuthorizationResult(CreateAuthorizationOutcome.ElevationNotRequired, Message: AuthorizationMessages.ElevationNotRequired);
         }
@@ -342,6 +366,19 @@ public class AuthorizationService : IAuthorizationService
                 }
             }
 
+            if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+            {
+                var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+                if (!allowedRoles.Contains(resolverState.Value.Role))
+                {
+                    result = new ResolveAuthorizationResult(
+                        ResolveAuthorizationOutcome.AlreadyResolved,
+                        ToDto(request, now),
+                        "Su rol no tiene permiso habilitado para aprobar cambios de precio manual.");
+                    return;
+                }
+            }
+
             if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
                 && resolverState.Value.Role != UserRole.Admin)
             {
@@ -547,6 +584,19 @@ public class AuthorizationService : IAuthorizationService
                 if (pettyCashDenial is not null)
                 {
                     result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: pettyCashDenial);
+                    return;
+                }
+            }
+
+            if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+            {
+                var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+                if (!allowedRoles.Contains(user.Role))
+                {
+                    result = new LocalResolveResult(
+                        LocalResolveOutcome.InvalidCredentials,
+                        ToDto(request, now),
+                        Message: "Su rol no tiene permiso habilitado para aprobar cambios de precio manual.");
                     return;
                 }
             }
@@ -950,7 +1000,7 @@ public class AuthorizationService : IAuthorizationService
 
     private async Task<bool> CanRequestForSaleAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken)
     {
-        if (!request.SaleId.HasValue)
+        if (!request.SaleId.HasValue || IsElevatedRole(request.RequesterRole))
         {
             return true;
         }

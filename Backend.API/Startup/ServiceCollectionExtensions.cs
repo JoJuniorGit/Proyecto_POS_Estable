@@ -69,6 +69,7 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
         builder.Services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
+        builder.Services.AddScoped<IManualPricePolicy, Core.Services.ManualPricePolicy>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
         builder.Services.AddScoped<IMonetaryProfileService, MonetaryProfileService>();
         // 8.211-T2a (S4): tasas manuales por par (USD/VES sigue en ExchangeRateHistory).

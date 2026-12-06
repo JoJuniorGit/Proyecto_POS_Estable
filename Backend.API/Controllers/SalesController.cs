@@ -45,6 +45,7 @@ public partial class SalesController : ControllerBase
     // 8.149 (SRE-02): resolutor compartido extraído del método privado histórico.
     private readonly IdempotencyRequestResolver _idempotencyResolver;
     private readonly IManagementClaimService? _claimService;
+    private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
 
     public SalesController(
         ISalesService salesService, 
@@ -52,7 +53,8 @@ public partial class SalesController : ControllerBase
         Core.Interfaces.IIdempotencyService? idempotencyService = null,
         IAuthorizationCoordinator? authorizationCoordinator = null,
         ICheckoutCalculationService? checkoutCalculationService = null,
-        IManagementClaimService? claimService = null)
+        IManagementClaimService? claimService = null,
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null)
     {
         _salesService = salesService;
         _currentUserService = currentUserService;
@@ -60,6 +62,7 @@ public partial class SalesController : ControllerBase
         _authorizationCoordinator = authorizationCoordinator;
         _checkoutCalculator = checkoutCalculationService;
         _claimService = claimService;
+        _manualPricePolicy = manualPricePolicy;
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -122,6 +125,31 @@ public partial class SalesController : ControllerBase
         return true;
     }
 
+    private async Task<bool> IsDirectManualPriceAllowedAsync(CancellationToken cancellationToken)
+    {
+        var role = ResolveActorRole();
+        if (!role.HasValue)
+        {
+            return false;
+        }
+
+        if (_manualPricePolicy is not null)
+        {
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role.Value, cancellationToken);
+        }
+
+        return role.Value is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+    }
+
+    private Core.Entities.UserRole? ResolveActorRole()
+    {
+        if (User?.IsInRole("Admin") == true) return Core.Entities.UserRole.Admin;
+        if (User?.IsInRole("Manager") == true) return Core.Entities.UserRole.Manager;
+        if (User?.IsInRole("Cashier") == true) return Core.Entities.UserRole.Cashier;
+        if (User?.IsInRole("Driver") == true) return Core.Entities.UserRole.Driver;
+        return _currentUserService.UserRole;
+    }
+
     private int? GetActorUserId()
     {
         return _currentUserService.UserId != null && int.TryParse(_currentUserService.UserId, out int uid)
@@ -178,7 +206,7 @@ public partial class SalesController : ControllerBase
             return preResolved.BlockingResult!;
         }
 
-        bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
+        bool isAuthorized = await IsDirectManualPriceAllowedAsync(cancellationToken);
         bool hasCustomPrice = request.CustomUnitPriceUsd.HasValue || request.CustomUnitPriceLocal.HasValue;
 
         // Lote 10 (S6): la cantidad se valida ANTES de consumir el token del precio manual, de

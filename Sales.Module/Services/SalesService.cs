@@ -420,7 +420,7 @@ public partial class SalesService : ISalesService
         }
         else
         {
-            sale.Items.Add(await BuildNewSaleItemAsync(saleId, productId, product, quantity, customUnitPriceUsd, customUnitPriceLocal, effectiveCashRule, cancellationToken));
+            sale.Items.Add(await BuildNewSaleItemAsync(saleId, productId, product, quantity, customUnitPriceUsd, customUnitPriceLocal, sale.AppliedRate, effectiveCashRule, cancellationToken));
         }
 
         await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
@@ -462,19 +462,20 @@ public partial class SalesService : ISalesService
         // SEC-09: Do not merge a standard item addition into an existing item with an authorized custom price.
         if (existingItem.IsCustomPrice && !customUnitPriceUsd.HasValue && !customUnitPriceLocal.HasValue)
         {
-            sale.Items.Add(await BuildNewSaleItemAsync(saleId, productId, product, quantity, null, null, effectiveCashRule, cancellationToken));
+            sale.Items.Add(await BuildNewSaleItemAsync(saleId, productId, product, quantity, null, null, sale.AppliedRate, effectiveCashRule, cancellationToken));
             return;
         }
 
         if (customUnitPriceUsd.HasValue && existingItem.UnitPrice != customUnitPriceUsd.Value)
         {
+            decimal resolvedBsS = ResolveCustomUnitPriceBsS(customUnitPriceUsd, customUnitPriceLocal, sale.AppliedRate, 0m);
             sale.Items.Add(new SaleItem
             {
                 SaleId = saleId,
                 ProductId = productId,
                 ProductName = existingItem.ProductName,
                 UnitPrice = Math.Round(customUnitPriceUsd.Value, 4),
-                UnitPriceBsS = customUnitPriceLocal.HasValue ? Math.Round(customUnitPriceLocal.Value, 4) : 0,
+                UnitPriceBsS = Math.Round(resolvedBsS, 4),
                 Quantity = quantity,
                 UnitCostUSD = product?.CostPriceUSD,
                 IsCustomPrice = true,
@@ -483,15 +484,18 @@ public partial class SalesService : ISalesService
             return;
         }
 
-        await MergeExistingItemAsync(existingItem, product, quantity, customUnitPriceUsd, customUnitPriceLocal, effectiveCashRule);
+        await MergeExistingItemAsync(existingItem, product, quantity, customUnitPriceUsd, customUnitPriceLocal, sale.AppliedRate, effectiveCashRule);
     }
 
-    private static Task MergeExistingItemAsync(SaleItem existingItem, SaleProductInfoDto? productInfo, decimal quantity, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, RoundingRuleType effectiveCashRule)
+    private static Task MergeExistingItemAsync(SaleItem existingItem, SaleProductInfoDto? productInfo, decimal quantity, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, decimal appliedRate, RoundingRuleType effectiveCashRule)
     {
         existingItem.Quantity += quantity;
         decimal grossPrice = customUnitPriceUsd ?? productInfo?.PriceUSD ?? existingItem.UnitPrice;
-        decimal grossPriceBsS = customUnitPriceLocal
-            ?? (customUnitPriceUsd.HasValue ? 0m : productInfo?.PriceBsS ?? existingItem.UnitPriceBsS);
+        decimal grossPriceBsS = ResolveCustomUnitPriceBsS(
+            customUnitPriceUsd,
+            customUnitPriceLocal,
+            appliedRate,
+            productInfo?.PriceBsS ?? existingItem.UnitPriceBsS);
 
         existingItem.UnitPrice = Math.Round(grossPrice, 4);
         existingItem.UnitPriceBsS = Math.Round(grossPriceBsS, 4);
@@ -500,7 +504,7 @@ public partial class SalesService : ISalesService
         return Task.CompletedTask;
     }
 
-    private async Task<SaleItem> BuildNewSaleItemAsync(int saleId, int productId, SaleProductInfoDto? product, decimal quantity, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, RoundingRuleType effectiveCashRule, System.Threading.CancellationToken cancellationToken)
+    private async Task<SaleItem> BuildNewSaleItemAsync(int saleId, int productId, SaleProductInfoDto? product, decimal quantity, decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, decimal appliedRate, RoundingRuleType effectiveCashRule, System.Threading.CancellationToken cancellationToken)
     {
         var fetchedProduct = product ?? await _inventoryService!.GetSaleProductByIdAsync(productId, cancellationToken);
         if (fetchedProduct == null) throw new KeyNotFoundException($"Product {productId} not found.");
@@ -511,8 +515,11 @@ public partial class SalesService : ISalesService
         }
 
         decimal grossPrice = customUnitPriceUsd ?? fetchedProduct.PriceUSD;
-        decimal grossPriceBsS = customUnitPriceLocal
-            ?? (customUnitPriceUsd.HasValue ? 0m : fetchedProduct.PriceBsS);
+        decimal grossPriceBsS = ResolveCustomUnitPriceBsS(
+            customUnitPriceUsd,
+            customUnitPriceLocal,
+            appliedRate,
+            fetchedProduct.PriceBsS);
 
         return new SaleItem
         {
@@ -526,6 +533,27 @@ public partial class SalesService : ISalesService
             IsCustomPrice = customUnitPriceUsd.HasValue || customUnitPriceLocal.HasValue,
             RoundingRuleCashBs = effectiveCashRule
         };
+    }
+
+    private static decimal ResolveCustomUnitPriceBsS(
+        decimal? customUnitPriceUsd,
+        decimal? customUnitPriceLocal,
+        decimal appliedRate,
+        decimal fallbackPriceBsS)
+    {
+        if (customUnitPriceLocal.HasValue)
+        {
+            return customUnitPriceLocal.Value;
+        }
+
+        if (customUnitPriceUsd.HasValue)
+        {
+            return appliedRate > 0m
+                ? PricingCalculator.ToBsSCeiling(customUnitPriceUsd.Value, appliedRate)
+                : 0m;
+        }
+
+        return fallbackPriceBsS;
     }
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)

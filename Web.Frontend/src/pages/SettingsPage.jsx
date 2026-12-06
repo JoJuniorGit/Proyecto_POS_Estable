@@ -14,6 +14,7 @@ import SettingsCurrencyFormat from './SettingsCurrencyFormat';
 import SettingsPaymentMethods from './SettingsPaymentMethods';
 import PaymentMethodFeeRules from '../components/settings/PaymentMethodFeeRules';
 import BackupsSection from '../components/settings/BackupsSection';
+import ManualPriceRolesSection from '../components/settings/ManualPriceRolesSection';
 import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import RoleGuard from '../navigation/RoleGuard';
@@ -336,6 +337,7 @@ function SettingsPageContent() {
             hidden={activeSection !== 'system'}
             className="set-panel"
           >
+            <ManualPriceRolesSection isAdmin={isAdmin} />
             <BackupsSection isAdmin={isAdmin} />
             <p className="set-section-label set-section-label--warning">ZONA DE ACCIONES CRÍTICAS</p>
             <div className="set-card set-critical-card">

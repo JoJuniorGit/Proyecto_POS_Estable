@@ -1259,6 +1259,53 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Permisos de Precio Manual (solo Admin) -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    AutomationProperties.AutomationId="Settings_ManualPriceRolesCard"
+                                    Visibility="{Binding UserSession.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}">
+                                                <materialDesign:PackIcon Kind="ShieldKeyOutline" Width="18" Height="18" Foreground="#6D28D9"
+                                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="Permisos de Precio Manual" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                                <TextBlock Text="Define qué roles pueden fijar precio manual directo en POS sin solicitar aprobación."
+                                                           Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding ManualPricePolicyStatus}"
+                                                   Foreground="#15803D" FontSize="11.5" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="{Binding ManualPricePolicyStatus, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                    </Grid>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <CheckBox Content="Administrador (siempre activo)"
+                                                  IsChecked="True" IsEnabled="False"
+                                                  Margin="0,0,20,4" FontSize="12.5" Foreground="#334155"
+                                                  AutomationProperties.AutomationId="Settings_ManualPriceRole_Admin"/>
+                                        <CheckBox Content="Supervisor / Gerente"
+                                                  IsChecked="{Binding ManualPriceManagerAllowed, Mode=TwoWay}"
+                                                  Command="{Binding SaveManualPriceOverridePolicyCommand}"
+                                                  IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                  Margin="0,0,20,4" FontSize="12.5" Foreground="#0F172A"
+                                                  AutomationProperties.AutomationId="Settings_ManualPriceRole_Manager"/>
+                                        <CheckBox Content="Cajero"
+                                                  IsChecked="{Binding ManualPriceCashierAllowed, Mode=TwoWay}"
+                                                  Command="{Binding SaveManualPriceOverridePolicyCommand}"
+                                                  IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                  Margin="0,0,0,4" FontSize="12.5" Foreground="#0F172A"
+                                                  AutomationProperties.AutomationId="Settings_ManualPriceRole_Cashier"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Respaldos de Base de Datos (solo Admin) -->
                             <Border Style="{StaticResource SettingsCardStyle}"
                                     AutomationProperties.AutomationId="Settings_BackupsCard"

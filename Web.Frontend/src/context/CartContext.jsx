@@ -559,8 +559,16 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     effectiveTotalUSD,
   }), [currentSale, pendingRecovery, recoveryError, recoveryProcessing, items, selectedItemId, loading, error, subtotalUSD, totalUSD, subtotalBsS, totalBsS, effectiveTotalUSD]);
 
+  const applySaleUpdate = useCallback((updatedSale) => {
+    if (!updatedSale?.id) return;
+    setCurrentSale(updatedSale);
+    setError(null);
+    persistSaleState(updatedSale);
+  }, [persistSaleState]);
+
   const actionsValue = useMemo(() => ({
     addItem,
+    applySaleUpdate,
     updateQuantity,
     removeItem,
     resetCart,
@@ -571,7 +579,7 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     recoverPendingSale,
     discardPendingRecovery,
     flushSaleState,
-  }), [addItem, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
+  }), [addItem, applySaleUpdate, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
 
   return (
     <CartStateContext.Provider value={stateValue}>

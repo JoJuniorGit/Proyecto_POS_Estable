@@ -20,17 +20,20 @@ public class AuthController : ControllerBase
     private readonly ITokenService _tokenService;
     private readonly ISecurityStampValidator? _stampValidator;
     private readonly Sales.Module.Interfaces.IManagementClaimService? _claimService;
+    private readonly IManualPricePolicy? _manualPricePolicy;
 
     public AuthController(
         IAuthService authService,
         ITokenService tokenService,
         ISecurityStampValidator? stampValidator = null,
-        Sales.Module.Interfaces.IManagementClaimService? claimService = null)
+        Sales.Module.Interfaces.IManagementClaimService? claimService = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _authService = authService;
         _tokenService = tokenService;
         _stampValidator = stampValidator;
         _claimService = claimService;
+        _manualPricePolicy = manualPricePolicy;
     }
 
     [AllowAnonymous]
@@ -82,9 +85,12 @@ public class AuthController : ControllerBase
             Response.Cookies.Append("pos_jwt", token, cookieOptions);
         }
 
+        var userDto = ToUserDto(user);
+        userDto.CanDirectOverrideManualPrice = await ResolveCanDirectOverrideAsync(user.Role, cancellationToken);
+
         return Ok(new LoginResultDto
         {
-            User = ToUserDto(user),
+            User = userDto,
             Token = isWeb ? null : token
         });
     }
@@ -194,7 +200,18 @@ public class AuthController : ControllerBase
             return this.ApiUnauthorized("No autorizado.");
         }
 
+        user.CanDirectOverrideManualPrice = await ResolveCanDirectOverrideAsync(user.Role, cancellationToken);
         return Ok(user);
+    }
+
+    private async Task<bool> ResolveCanDirectOverrideAsync(Core.Entities.UserRole role, CancellationToken cancellationToken)
+    {
+        if (_manualPricePolicy is not null)
+        {
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role, cancellationToken);
+        }
+
+        return role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
     }
 
     private static UserDto ToUserDto(Core.Entities.User user)

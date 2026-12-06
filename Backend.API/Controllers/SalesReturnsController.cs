@@ -36,19 +36,44 @@ public class SalesReturnsController : ControllerBase
     private readonly ISystemSettingsService _settingsService;
     private readonly IdempotencyRequestResolver _idempotencyResolver;
     private readonly IAuthorizationCoordinator? _authorizationCoordinator;
+    private readonly IManualPricePolicy? _manualPricePolicy;
 
     public SalesReturnsController(
         ISalesReturnService salesReturnService,
         ICurrentUserService currentUserService,
         ISystemSettingsService settingsService,
         IIdempotencyService? idempotencyService = null,
-        IAuthorizationCoordinator? authorizationCoordinator = null)
+        IAuthorizationCoordinator? authorizationCoordinator = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
         _authorizationCoordinator = authorizationCoordinator;
+        _manualPricePolicy = manualPricePolicy;
+    }
+
+    private async Task<bool> IsDirectManualPriceAllowedAsync(CancellationToken cancellationToken)
+    {
+        UserRole? role = User?.IsInRole("Admin") == true ? UserRole.Admin
+            : User?.IsInRole("Manager") == true ? UserRole.Manager
+            : User?.IsInRole("Cashier") == true ? UserRole.Cashier
+            : User?.IsInRole("Driver") == true ? UserRole.Driver
+            : _currentUserService.UserRole;
+
+        if (!role.HasValue)
+        {
+            return false;
+        }
+
+        if (_manualPricePolicy is not null)
+        {
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role.Value, cancellationToken);
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.ManualPriceOverrideAllowedRoles);
+        return Core.Services.ManualPricePolicy.ParseStoredOrDefault(raw).Contains(role.Value);
     }
 
     [HttpGet("sales/{saleId:int}/returnable")]
@@ -179,7 +204,12 @@ public class SalesReturnsController : ControllerBase
         SalesReturnAuthorizationContext? authCtx = null;
         System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
         bool isElevated = User.IsInRole("Admin") || User.IsInRole("Manager");
-        if (isElevated)
+        var requestedCustomPrices = ExtractExchangeCustomPrices(request, (int)request.ResolutionType);
+        bool requiresManualPriceTokenForElevated = isElevated
+            && requestedCustomPrices.Count > 0
+            && !await IsDirectManualPriceAllowedAsync(cancellationToken);
+
+        if (isElevated && !requiresManualPriceTokenForElevated)
         {
             authorizedByUserId = actorUserId;
             // Lote 10 residual: tambien el camino elevado debe detectar que la resolucion cambio
@@ -265,7 +295,7 @@ public class SalesReturnsController : ControllerBase
         }
 
         // Lote 10 (S2): el permiso de precio manual en el cambio se deriva de las lineas custom
-        // reales, nunca de un true incondicional por rol.
+        // reales y de la política configurable (o del token de autorización consumido).
         bool isPriceOverrideAuthorized = ExtractExchangeCustomPrices(request, effectiveResolution ?? (int)request.ResolutionType).Count > 0;
 
         try

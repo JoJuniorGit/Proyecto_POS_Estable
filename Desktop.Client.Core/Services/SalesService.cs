@@ -75,7 +75,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
 
     public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null)
     {
-        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUSD = customUnitPriceUSD, CustomUnitPriceBsS = customUnitPriceBsS };
+        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUsd = customUnitPriceUSD, CustomUnitPriceLocal = customUnitPriceBsS };
         string signature = IdempotentAttemptSignature.Build(new
         {
             SaleId = saleId,
