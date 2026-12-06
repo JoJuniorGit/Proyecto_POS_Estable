@@ -66,13 +66,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly IHealthPollingService? _healthPollingService;
     private readonly IExchangeRateService? _exchangeRateService;
-    private readonly IBackupClientService? _backupClientService;
-
-    [ObservableProperty]
-    private bool _hasBackupAlert;
-
-    [ObservableProperty]
-    private string _backupAlertBannerText = string.Empty;
     private readonly IDialogService? _dialogService;
     private readonly IServiceProvider? _serviceProvider;
     private bool _authorizationNotificationSubscribed;
@@ -130,7 +123,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ?? serviceProvider?.GetService(typeof(IDialogService)) as IDialogService;
         _exchangeRateService = exchangeRateService
             ?? serviceProvider?.GetService(typeof(IExchangeRateService)) as IExchangeRateService;
-        _backupClientService = serviceProvider?.GetService(typeof(IBackupClientService)) as IBackupClientService;
 
         if (_healthPollingService != null) _healthPollingService.OnHealthRecovered += OnHealthRecovered;
         if (_loginViewModel != null) _loginViewModel.LoginSuccess += OnLoginSuccess;
@@ -170,7 +162,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (UserSession?.IsLoggedIn == true)
         {
             SyncAuthorizationNotificationSession();
-        RefreshBackupAlertBannerAsync().SafeFireAndForget("MainViewModel.RefreshBackupAlertBanner");
         }
 
         WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.StartMerchandiseExchangeMessage>(this, (r, m) =>
@@ -302,7 +293,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // 8.150 (T10, spec WPF hub lifecycle): el canal de notificaciones admin solo vive en
         // sesiones Admin/Manager; cualquier otro cambio de sesion lo desactiva y descarta la cola.
         SyncAuthorizationNotificationSession();
-        RefreshBackupAlertBannerAsync().SafeFireAndForget("MainViewModel.RefreshBackupAlertBanner");
     }
 
     /// <summary>
@@ -468,43 +458,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         Title = "RENTABILIDAD";
         CurrentViewModel = _profitabilityViewModel;
         _profitabilityViewModel.EnsureLoadedAsync().SafeFireAndForget("MainViewModel.NavigateToProfitability");
-    }
-
-    [RelayCommand]
-    private void NavigateToBackups()
-    {
-        if (!CanNavigate(WpfNavigationPolicy.Settings) || _settingsViewModel == null) return;
-        _settingsViewModel.SelectedSettingsSectionIndex = 4;
-        NavigateToSettings();
-    }
-
-    private async Task RefreshBackupAlertBannerAsync()
-    {
-        if (_backupClientService == null || UserSession?.IsAdmin != true)
-        {
-            HasBackupAlert = false;
-            BackupAlertBannerText = string.Empty;
-            return;
-        }
-
-        try
-        {
-            var overview = await _backupClientService.GetOverviewAsync(page: 1, pageSize: 1);
-            if (overview.Alerts.Count > 0)
-            {
-                BackupAlertBannerText = string.Join(" · ", overview.Alerts.ConvertAll(a => a.Message));
-                HasBackupAlert = true;
-            }
-            else
-            {
-                HasBackupAlert = false;
-                BackupAlertBannerText = string.Empty;
-            }
-        }
-        catch
-        {
-            // No bloquear el shell si el endpoint de salud de respaldos falla temporalmente.
-        }
     }
 
     [RelayCommand]

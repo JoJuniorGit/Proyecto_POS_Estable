@@ -1292,6 +1292,18 @@
                                         </StackPanel>
                                     </Grid>
 
+                                    <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="8"
+                                            Padding="12,8" Margin="0,0,0,12"
+                                            AutomationProperties.AutomationId="Settings_BackupAlertBanner"
+                                            Visibility="{Binding HasBackupAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="DatabaseAlertOutline" Width="16" Height="16"
+                                                                     Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding BackupAlertBannerText}" Foreground="#92400E"
+                                                       FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+
                                     <UniformGrid Columns="4" Margin="0,0,0,12">
                                         <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
                                             <StackPanel>

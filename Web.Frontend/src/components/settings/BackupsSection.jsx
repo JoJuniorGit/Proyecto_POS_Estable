@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Database, Download, Loader2, Play, ShieldCheck } from 'lucide-react';
-import { backupsApi, formatBackupBytes } from '../../services/backupsApi';
+import { AlertTriangle, Database, Download, Loader2, Play, ShieldCheck } from 'lucide-react';
+import { backupsApi, buildBackupAlertSummary, formatBackupBytes } from '../../services/backupsApi';
 import './BackupsSection.css';
 
 const VERIFY_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -133,6 +133,7 @@ export default function BackupsSection({ isAdmin }) {
   };
 
   const history = Array.isArray(overview?.history) ? overview.history : [];
+  const alertSummary = buildBackupAlertSummary(overview);
 
   return (
     <div className="set-card backup-section" data-testid="settings-backups-section">
@@ -159,6 +160,19 @@ export default function BackupsSection({ isAdmin }) {
           </button>
         </div>
       </div>
+
+      {alertSummary.hasAlerts && (
+        <div
+          role="status"
+          className={`backup-alert-banner ${alertSummary.severity === 'error' ? 'backup-alert-banner--error' : ''}`}
+          data-testid="settings-backup-alert-banner"
+        >
+          <div className="backup-alert-banner__copy">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span className="backup-alert-banner__text">{alertSummary.message}</span>
+          </div>
+        </div>
+      )}
 
       <div className="backup-metrics">
         <div className="backup-metric">

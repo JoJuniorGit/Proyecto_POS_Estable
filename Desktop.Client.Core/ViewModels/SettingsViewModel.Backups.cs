@@ -42,6 +42,12 @@ public partial class SettingsViewModel
     private bool _isBackupHealthy = true;
 
     [ObservableProperty]
+    private bool _hasBackupAlert;
+
+    [ObservableProperty]
+    private string _backupAlertBannerText = string.Empty;
+
+    [ObservableProperty]
     private string _backupLastRunDisplay = "Sin respaldos";
 
     [ObservableProperty]
@@ -267,10 +273,10 @@ public partial class SettingsViewModel
             BackupHistory.Add(item);
         }
 
-        if (overview.Alerts.Count > 0 && string.IsNullOrEmpty(BackupErrorMessage))
-        {
-            BackupErrorMessage = string.Join(" ", overview.Alerts.Select(a => a.Message));
-        }
+        HasBackupAlert = overview.Alerts.Count > 0;
+        BackupAlertBannerText = overview.Alerts.Count > 0
+            ? string.Join(" · ", overview.Alerts.Select(a => a.Message))
+            : string.Empty;
     }
 
     private static string FormatVenezuelaDate(DateTime utc)
