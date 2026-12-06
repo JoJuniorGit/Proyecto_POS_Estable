@@ -273,10 +273,19 @@ export function AuthorizationProvider({ children }) {
   useEffect(() => {
     if (flow.phase !== AUTHORIZATION_PHASES.WAITING) return undefined;
 
+    // El push de SignalR sigue siendo la via primaria, pero un socket half-open puede conservar
+    // el estado "Connected" y perder el evento: se sondea siempre mientras la espera vive para
+    // que la aprobacion se refleje en <=1s sin esperar al reconnect. El guard evita solapar GETs.
+    let isRecovering = false;
     const poller = createAuthorizationStatusPoller({
-      isHubConnected: () => authorizationHub.isConnected(),
-      // El sondeo es best-effort: un GET fallido no debe romper la espera (se reintenta al tick).
-      recover: () => { recoverStatus().catch(() => {}); },
+      isHubConnected: () => false,
+      recover: () => {
+        if (isRecovering) return;
+        isRecovering = true;
+        recoverStatus()
+          .catch(() => {})
+          .finally(() => { isRecovering = false; });
+      },
     });
     poller.start();
     return () => poller.stop();

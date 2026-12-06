@@ -172,13 +172,14 @@ export function isAuthorizationExpired(expiresAt, now = Date.now()) {
 
 // Residual 3 (8.188, S4): fallback REST del flujo de espera. Sin socket vivo el push de
 // resolucion nunca llega a la terminal solicitante; el sondeo del estado recupera la resolucion
-// (y el token del solicitante) sin depender del reconnect. 2s: latencia perceptible minima.
-export const AUTHORIZATION_STATUS_POLL_INTERVAL_MS = 2000;
+// (y el token del solicitante) sin depender del reconnect. 1s: la aprobacion se refleja casi al
+// instante aun cuando el push se pierde o el socket queda half-open.
+export const AUTHORIZATION_STATUS_POLL_INTERVAL_MS = 1000;
 
 /**
  * Poller inyectable del estado de la solicitud (GET /api/authorizations/{id}) mientras la espera
- * esta viva y el socket del hub no esta conectado. El provider lo arranca/para segun la fase;
- * con el socket vivo manda el push de SignalR y no se sondea.
+ * esta viva. El push de SignalR sigue siendo la via primaria; el provider lo usa como safety net
+ * tambien con el socket conectado (1s) para que un push perdido o half-open no espere al reconnect.
  */
 export function createAuthorizationStatusPoller({
   intervalMs = AUTHORIZATION_STATUS_POLL_INTERVAL_MS,
