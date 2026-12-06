@@ -294,7 +294,10 @@ export async function submitManualPriceItem({
       },
     });
 
-    if (waitResult?.outcome === 'granted' && retrySale) {
+    // El provider liquida el grant con `{ ok: true }` (contrato compartido con CxC, caja chica
+    // y devoluciones); `outcome: 'granted'` se acepta por compatibilidad con dobles de prueba.
+    const granted = waitResult?.ok === true || waitResult?.outcome === 'granted';
+    if (granted && retrySale) {
       idempotencyHolder.reset();
       return { status: 'succeeded', sale: retrySale };
     }

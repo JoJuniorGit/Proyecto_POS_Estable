@@ -151,7 +151,8 @@ test('submitManualPriceItem — 403 ManualPriceOverride triggers startWait and r
   const startWait = async ({ context, retry }) => {
     capturedContext = context;
     await retry('auth-token-xyz');
-    return { outcome: 'granted' };
+    // Contrato real de AuthorizationProvider: el grant liquida con ok:true.
+    return { ok: true };
   };
 
   const result = await submitManualPriceItem({
