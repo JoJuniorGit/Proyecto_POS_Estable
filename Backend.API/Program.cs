@@ -170,6 +170,8 @@ try
             csb.Password = dbPasswordEnv;
         }
         connectionString = csb.ToString();
+        // Propagar la cadena resuelta (con DB_PASSWORD) a IConfiguration para servicios como DatabaseBackupService.
+        builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString;
         AppLogger.LogStart($"DB Connection configured: Host={csb.Host};Port={csb.Port};Database={csb.Database};Username={csb.Username}");
     }
 
