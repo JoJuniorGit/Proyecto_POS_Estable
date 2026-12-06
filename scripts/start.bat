@@ -40,7 +40,7 @@ set "BUILD_MASK=%ERRORLEVEL%"
 set /a "NEED_BACKEND=BUILD_MASK & 1"
 set /a "NEED_DESKTOP=BUILD_MASK & 2"
 
-if "%NEED_BACKEND%"=="1" (
+if not "%NEED_BACKEND%"=="0" (
     echo [2/3] Building Backend API...
     dotnet build "%ROOT%\Backend.API\Backend.API.csproj" --no-restore -v q --nologo -m
     if errorlevel 1 (
@@ -55,7 +55,7 @@ if "%NEED_BACKEND%"=="1" (
 echo [2/3] Launching Backend API...
 start "Backend API" /D "%ROOT%\Backend.API" cmd /k "set ASPNETCORE_ENVIRONMENT=Development&& bin\Debug\net10.0\Backend.API.exe"
 
-if "%NEED_DESKTOP%"=="1" (
+if not "%NEED_DESKTOP%"=="0" (
     echo [3/3] Building Desktop Client ^(parallel with API boot^)...
     dotnet build "%ROOT%\Desktop.Client\Desktop.Client.csproj" --no-restore -v q --nologo -m
     if errorlevel 1 (
