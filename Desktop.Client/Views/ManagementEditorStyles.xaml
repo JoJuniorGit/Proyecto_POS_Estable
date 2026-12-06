@@ -97,7 +97,7 @@
                                                  Foreground="#64748B"
                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
                                                  Margin="0,0,10,0" IsHitTestVisible="False"/>
-                        <ToggleButton Focusable="False" ClickMode="Release" Background="Transparent"
+                        <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press" Background="Transparent"
                                       BorderThickness="0"
                                       IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                             <ToggleButton.Template>
@@ -107,13 +107,18 @@
                             </ToggleButton.Template>
                         </ToggleButton>
                         <Popup x:Name="PART_Popup"
-                               IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                               Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               Placement="Bottom"
+                               PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="None">
                             <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
                                     CornerRadius="8" Margin="0,4,0,0" MaxHeight="240"
-                                    MinWidth="{TemplateBinding ActualWidth}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <StackPanel IsItemsHost="True"/>
+                                    MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              KeyboardNavigation.DirectionalNavigation="Contained">
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
                                 </ScrollViewer>
                             </Border>
                         </Popup>

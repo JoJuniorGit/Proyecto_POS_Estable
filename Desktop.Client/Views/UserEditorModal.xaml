@@ -181,7 +181,8 @@
 
                     <TextBlock Text="Rol del Usuario *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,14">
-                        <ComboBox ItemsSource="{Binding RoleOptions}"
+                        <ComboBox x:Name="RoleComboBox"
+                                  ItemsSource="{Binding RoleOptions}"
                                   SelectedValuePath="Role"
                                   SelectedValue="{Binding Role, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                   DisplayMemberPath="Label"
