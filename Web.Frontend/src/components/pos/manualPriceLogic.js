@@ -14,6 +14,59 @@ export function parsePositiveNumber(raw) {
   return num;
 }
 
+export const MAX_QUANTITY_DECIMALS = 3;
+
+/**
+ * Devuelve el texto editable de cantidad o null si la entrada debe rechazarse.
+ * - No fraccionario: solo dígitos (sin punto/coma).
+ * - Fraccionario: dígitos con un separador `.` o `,` y hasta 3 decimales; permite estados
+ *   intermedios como "", "0.", "0," o "1." mientras el usuario teclea.
+ */
+export function sanitizeQuantityText(raw, isFractional) {
+  const text = raw === null || raw === undefined ? '' : String(raw);
+  if (!isFractional) {
+    return /^\d*$/.test(text) ? text : null;
+  }
+  return new RegExp(`^\\d*[.,]?\\d{0,${MAX_QUANTITY_DECIMALS}}$`).test(text) ? text : null;
+}
+
+/** Fuerza una cantidad válida al cambiar de producto (un decimal colado pasa a "1"). */
+export function coerceQuantityTextForProduct(quantityText, isFractional) {
+  const sanitized = sanitizeQuantityText(quantityText, isFractional);
+  if (sanitized === null || sanitized === '') return '1';
+  const parsed = parsePositiveNumber(sanitized);
+  if (parsed === null || Number.isNaN(parsed) || parsed <= 0) return '1';
+  return sanitized;
+}
+
+/** Validación compartida por el modal y los tests: entero >= 1 o decimal > 0 con máx. 3 decimales. */
+export function validateManualPriceQuantity(quantityText, isFractional) {
+  const sanitized = sanitizeQuantityText(quantityText, isFractional);
+  if (sanitized === null) {
+    return {
+      ok: false,
+      quantity: null,
+      error: isFractional
+        ? 'La cantidad admite hasta 3 decimales.'
+        : 'Este producto solo admite cantidades enteras.',
+    };
+  }
+
+  const parsed = parsePositiveNumber(sanitized);
+  if (parsed === null || Number.isNaN(parsed) || parsed <= 0) {
+    return { ok: false, quantity: null, error: 'Ingrese una cantidad válida mayor a cero.' };
+  }
+
+  if (!isFractional) {
+    if (!Number.isInteger(parsed)) {
+      return { ok: false, quantity: null, error: 'Este producto solo admite cantidades enteras.' };
+    }
+    return { ok: true, quantity: Math.trunc(parsed), error: null };
+  }
+
+  return { ok: true, quantity: Math.round(parsed * 1000) / 1000, error: null };
+}
+
 export function ceilToTwoDecimals(value) {
   return Math.ceil((value - 1e-12) * 100) / 100;
 }
@@ -92,12 +145,9 @@ export function deriveManualPriceValues({
   isFractional = false,
   lastEditedCurrency = null,
 } = {}) {
-  const quantity = parsePositiveNumber(quantityText);
-  if (quantity === null || Number.isNaN(quantity) || quantity <= 0) {
-    return { ok: false, error: 'Ingrese una cantidad válida mayor a cero.' };
-  }
-  if (!isFractional && !Number.isInteger(quantity)) {
-    return { ok: false, error: 'Este producto solo admite cantidades enteras.' };
+  const quantityValidation = validateManualPriceQuantity(quantityText, isFractional);
+  if (!quantityValidation.ok) {
+    return { ok: false, error: quantityValidation.error };
   }
 
   const usdParsed = parsePositiveNumber(usdText);
@@ -114,7 +164,7 @@ export function deriveManualPriceValues({
   }
 
   const rate = Number(exchangeRate) || 0;
-  const normalizedQty = isFractional ? Math.round(quantity * 1000) / 1000 : Math.trunc(quantity);
+  const normalizedQty = quantityValidation.quantity;
 
   if (isSingleMode) {
     const unitPriceUsd = roundToFourDecimals(usdParsed);

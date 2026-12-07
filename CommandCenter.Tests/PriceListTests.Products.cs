@@ -19,8 +19,11 @@ namespace CommandCenter.Tests;
 
 public partial class PriceListTests
 {
-    [Fact]
-    public async Task AddSaleItem_WithFractionalProduct_AllowsDecimalQuantity()
+    [Theory]
+    [InlineData(0.250)]
+    [InlineData(0.5)]
+    [InlineData(1.350)]
+    public async Task AddSaleItem_WithFractionalProduct_AllowsDecimalQuantity(decimal quantity)
     {
         using var context = GetInMemoryDbContext();
         var product = new Product { Id = 101, Name = "Queso Gouda", PriceUSD = 10m, IsFractional = true, UnitOfMeasure = UnitOfMeasureType.Kg };
@@ -32,10 +35,10 @@ public partial class PriceListTests
 
         var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
-        var result = await service.AddItemAsync(1, 101, 0.250m, 40m);
+        var result = await service.AddItemAsync(1, 101, quantity, 40m);
 
         Assert.Single(result.Items);
-        Assert.Equal(0.250m, result.Items[0].Quantity);
+        Assert.Equal(quantity, result.Items[0].Quantity);
     }
 
     [Fact]

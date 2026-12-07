@@ -137,6 +137,8 @@ public partial class PosViewModel
                 Name = lineModel.ProductName,
                 PriceUSD = lineModel.UnitPrice,
                 PriceBsS = lineModel.UnitPriceBsS,
+                IsFractional = lineModel.IsFractional,
+                UnitOfMeasure = lineModel.UnitOfMeasure,
                 IsActive = true
             }, line);
         }
@@ -189,6 +191,8 @@ public partial class PosViewModel
             Name = line.ProductName,
             PriceUSD = line.UnitPrice,
             PriceBsS = line.UnitPriceBsS,
+            IsFractional = line.IsFractional,
+            UnitOfMeasure = line.UnitOfMeasure,
             IsActive = true
         };
     }

@@ -15,7 +15,14 @@ export default function Modal({
 }) {
   const modalRef = useRef(null);
   const registrationRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
+
+  // La identidad de onClose cambia con cada render del dueño; el efecto de foco no debe
+  // re-suscribirse por eso o devolvería el foco al abridor en cada tecla.
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -37,7 +44,7 @@ export default function Modal({
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         if (registrationRef.current?.isTopmost()) {
-          onClose?.();
+          onCloseRef.current?.();
         }
         return;
       }
@@ -86,7 +93,7 @@ export default function Modal({
         previouslyFocused.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

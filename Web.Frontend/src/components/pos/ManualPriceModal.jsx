@@ -6,12 +6,16 @@ import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../uti
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
 import {
+  coerceQuantityTextForProduct,
   computeManualPriceComparison,
   deriveManualPriceValues,
+  sanitizeQuantityText,
   submitManualPriceItem,
   syncManualPriceOnLocalChange,
   syncManualPriceOnUsdChange,
+  validateManualPriceQuantity,
 } from './manualPriceLogic';
+import { resolveUnitOfMeasureLabel } from '../../utils/unitOfMeasure';
 import './ManualPriceModal.css';
 
 function formatAmount(value) {
@@ -137,6 +141,21 @@ export default function ManualPriceModal({
     [usdText, localText, effectiveRate, isSingleMode, quantityText, selectedProduct?.isFractional, lastEditedCurrency],
   );
 
+  const isFractionalProduct = Boolean(selectedProduct?.isFractional);
+  const quantityValidation = useMemo(
+    () => validateManualPriceQuantity(quantityText, isFractionalProduct),
+    [quantityText, isFractionalProduct],
+  );
+  const trimmedQuantityText = String(quantityText ?? '').trim();
+  const quantityErrorMessage = quantityValidation.ok
+    || trimmedQuantityText === ''
+    || /[.,]$/.test(trimmedQuantityText)
+    ? ''
+    : quantityValidation.error;
+  const quantityUnitLabel = isFractionalProduct
+    ? resolveUnitOfMeasureLabel(selectedProduct?.unitOfMeasure)
+    : 'Und';
+
   const comparison = useMemo(
     () =>
       computeManualPriceComparison({
@@ -171,6 +190,20 @@ export default function ManualPriceModal({
     setUsdText(next.usdText);
     setLastEditedCurrency(next.lastEditedCurrency);
     if (error) setError('');
+  };
+
+  const handleQuantityChange = (e) => {
+    const next = sanitizeQuantityText(e.target.value, isFractionalProduct);
+    if (next === null) return;
+    setQuantityText(next);
+    if (error) setError('');
+  };
+
+  const handleSelectProduct = (product) => {
+    setSelectedProduct(product);
+    setResults([]);
+    setQuantityText((current) => coerceQuantityTextForProduct(current, Boolean(product?.isFractional)));
+    setTimeout(() => usdInputRef.current?.focus(), 10);
   };
 
   const handleSubmit = async (e) => {
@@ -267,6 +300,7 @@ export default function ManualPriceModal({
                   className="mp-change-btn"
                   onClick={() => {
                     setSelectedProduct(null);
+                    setQuantityText('1');
                     setUsdText('');
                     setLocalText('');
                     setLastEditedCurrency(null);
@@ -296,11 +330,7 @@ export default function ManualPriceModal({
                         key={p.id}
                         type="button"
                         className="mp-search-item"
-                        onClick={() => {
-                          setSelectedProduct(p);
-                          setResults([]);
-                          setTimeout(() => usdInputRef.current?.focus(), 10);
-                        }}
+                        onClick={() => handleSelectProduct(p)}
                       >
                         <span>{p.name}</span>
                         <span>{primarySymbol} {formatAmount(p.priceUSD)}</span>
@@ -315,18 +345,26 @@ export default function ManualPriceModal({
               <label htmlFor="mp-qty" className="mp-field-label">
                 <span>Cantidad *</span>
                 <span className="mp-field-hint">
-                  {selectedProduct?.isFractional ? 'fraccionaria' : 'entera'}
+                  {isFractionalProduct
+                    ? `(peso / decimal${quantityUnitLabel !== 'Und' ? ` · ${quantityUnitLabel}` : ''})`
+                    : '(entera)'}
                 </span>
               </label>
               <input
                 id="mp-qty"
                 className="mp-input"
-                type="number"
-                min={selectedProduct?.isFractional ? '0.001' : '1'}
-                step={selectedProduct?.isFractional ? 'any' : '1'}
+                type="text"
+                inputMode={isFractionalProduct ? 'decimal' : 'numeric'}
+                autoComplete="off"
                 value={quantityText}
-                onChange={(e) => setQuantityText(e.target.value)}
+                onChange={handleQuantityChange}
+                onKeyDown={(e) => {
+                  if (!isFractionalProduct && (e.key === '.' || e.key === ',' || e.key === 'Decimal')) {
+                    e.preventDefault();
+                  }
+                }}
                 disabled={isSubmitting}
+                data-testid="manual-price-qty"
               />
             </div>
 
@@ -426,9 +464,9 @@ export default function ManualPriceModal({
               </div>
             )}
 
-            {error && (
+            {(error || quantityErrorMessage) && (
               <p className="mp-error" role="alert" data-testid="manual-price-error">
-                {error}
+                {error || quantityErrorMessage}
               </p>
             )}
           </div>

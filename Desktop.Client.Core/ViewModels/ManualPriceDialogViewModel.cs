@@ -4,6 +4,7 @@ using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Core.Entities;
 using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
@@ -32,6 +33,8 @@ public partial class ManualPriceDialogViewModel : ObservableObject
     public const string MissingRateMessage = "No hay una tasa de cambio válida para calcular la moneda faltante.";
     public const string InvalidQuantityMessage = "Ingrese una cantidad válida mayor a 0.";
     public const string NonIntegerQuantityMessage = "Este producto solo admite cantidades enteras.";
+    public const string TooManyDecimalsMessage = "La cantidad admite hasta 3 decimales.";
+    public const int MaxQuantityDecimalPlaces = 3;
 
     private readonly decimal _exchangeRate;
     private readonly bool _isSingleMode;
@@ -42,6 +45,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
     public bool HasProductInfo => !string.IsNullOrWhiteSpace(ProductName);
     public bool HasProductSku => !string.IsNullOrWhiteSpace(ProductSku);
     public bool IsFractional { get; }
+    public UnitOfMeasureType UnitOfMeasure { get; }
     public bool IsSingleMode => _isSingleMode;
     public bool IsDualMode => !_isSingleMode;
     public decimal ExchangeRate => _exchangeRate;
@@ -49,7 +53,9 @@ public partial class ManualPriceDialogViewModel : ObservableObject
     public string SecondaryCurrencySymbol { get; }
     public bool ShowRateChip => IsDualMode && _exchangeRate > 0m;
     public string RateChipText => $"Tasa: {SecondaryCurrencySymbol} {FormatAmount(_exchangeRate)}";
-    public string QuantityLabel => IsFractional ? "Cantidad * (fraccionaria)" : "Cantidad * (entera)";
+    public string QuantityLabel => IsFractional
+        ? $"Cantidad * (peso / decimal{(UnitOfMeasure != UnitOfMeasureType.Und ? $" · {UnitOfMeasure}" : string.Empty)})"
+        : "Cantidad * (entera)";
 
     public decimal BaseUnitPriceUsd { get; }
     public decimal BaseUnitPriceLocal { get; }
@@ -136,6 +142,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         ProductName = product?.Name?.Trim() ?? string.Empty;
         ProductSku = product?.SKU?.Trim() ?? string.Empty;
         IsFractional = product?.IsFractional ?? false;
+        UnitOfMeasure = product?.UnitOfMeasure ?? UnitOfMeasureType.Und;
 
         BaseUnitPriceUsd = product is { PriceUSD: > 0m } ? Math.Round(product.PriceUSD, 4) : 0m;
         BaseUnitPriceLocal = product is { PriceBsS: > 0m }
@@ -480,6 +487,18 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         quantity = 0m;
         error = null;
 
+        var normalized = text?.Trim().Replace(',', '.') ?? string.Empty;
+        if (isFractional)
+        {
+            var separatorIndex = normalized.IndexOf('.');
+            if (separatorIndex >= 0
+                && normalized.Length - separatorIndex - 1 > MaxQuantityDecimalPlaces)
+            {
+                error = TooManyDecimalsMessage;
+                return false;
+            }
+        }
+
         if (!TryParseAmount(text, out var parsed) || !parsed.HasValue || parsed.Value <= 0m)
         {
             error = InvalidQuantityMessage;
@@ -492,7 +511,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
             return false;
         }
 
-        quantity = isFractional ? Math.Round(parsed.Value, 3, MidpointRounding.AwayFromZero) : Math.Truncate(parsed.Value);
+        quantity = isFractional ? Math.Round(parsed.Value, MaxQuantityDecimalPlaces, MidpointRounding.AwayFromZero) : Math.Truncate(parsed.Value);
         return true;
     }
 

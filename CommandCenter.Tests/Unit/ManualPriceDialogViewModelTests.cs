@@ -1,4 +1,5 @@
 using Desktop.Client.ViewModels;
+using Core.Entities;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -277,5 +278,118 @@ public class ManualPriceDialogViewModelTests
         Assert.NotNull(vm.Result);
         Assert.Equal(5.25m, vm.Result!.UnitPriceUsd);
         Assert.Equal(1.5m, vm.Result.Quantity);
+    }
+
+    [Fact]
+    public void NonFractionalProduct_RejectsDecimalQuantityAndKeepsConfirmDisabled()
+    {
+        var product = new Core.DTOs.ProductQuickInfoDto
+        {
+            Id = 12,
+            Name = "Harina PAN",
+            IsFractional = false
+        };
+        var vm = new ManualPriceDialogViewModel(50m, product, isSingleMode: true);
+        vm.PriceUsdText = "10";
+
+        vm.QuantityText = "1.5";
+
+        Assert.False(vm.CanConfirm);
+        Assert.False(vm.ConfirmCommand.CanExecute(null));
+        Assert.Equal(ManualPriceDialogViewModel.NonIntegerQuantityMessage, vm.ErrorMessage);
+        Assert.Equal("Cantidad * (entera)", vm.QuantityLabel);
+
+        vm.AcceptCommand.Execute(null);
+        Assert.Null(vm.Result);
+    }
+
+    [Fact]
+    public void NonFractionalProduct_AcceptsIntegerQuantity()
+    {
+        var product = new Core.DTOs.ProductQuickInfoDto
+        {
+            Id = 13,
+            Name = "Galletas",
+            IsFractional = false
+        };
+        var vm = new ManualPriceDialogViewModel(50m, product, isSingleMode: true);
+        vm.PriceUsdText = "10";
+        vm.QuantityText = "3";
+
+        Assert.True(vm.CanConfirm);
+        vm.ConfirmCommand.Execute(null);
+
+        Assert.NotNull(vm.Result);
+        Assert.Equal(3m, vm.Result!.Quantity);
+    }
+
+    [Theory]
+    [InlineData("0.5", 0.5, 5, 250)]
+    [InlineData("0,5", 0.5, 5, 250)]
+    [InlineData("0.750", 0.75, 7.5, 375)]
+    [InlineData("1,250", 1.25, 12.5, 625)]
+    public void FractionalProduct_AcceptsDotAndComma_AndRecomputesLineTotals(
+        string quantityText, decimal expectedQty, decimal expectedUsd, decimal expectedLocal)
+    {
+        var product = new Core.DTOs.ProductQuickInfoDto
+        {
+            Id = 14,
+            Name = "Queso Gouda",
+            IsFractional = true,
+            UnitOfMeasure = UnitOfMeasureType.Kg
+        };
+        var vm = new ManualPriceDialogViewModel(50m, product, isSingleMode: true);
+        vm.PriceUsdText = "10";
+
+        vm.QuantityText = quantityText;
+
+        Assert.True(vm.CanConfirm);
+        Assert.Equal(expectedQty, vm.ParsedQuantity);
+        Assert.Equal(expectedUsd, vm.LineTotalUsd);
+        Assert.Equal(expectedLocal, vm.LineTotalLocal);
+        Assert.Contains("peso / decimal", vm.QuantityLabel);
+        Assert.Contains("Kg", vm.QuantityLabel);
+    }
+
+    [Fact]
+    public void FractionalProduct_RejectsMoreThanThreeDecimals()
+    {
+        var product = new Core.DTOs.ProductQuickInfoDto
+        {
+            Id = 15,
+            Name = "Carne Molida",
+            IsFractional = true,
+            UnitOfMeasure = UnitOfMeasureType.Kg
+        };
+        var vm = new ManualPriceDialogViewModel(50m, product, isSingleMode: true);
+        vm.PriceUsdText = "10";
+
+        vm.QuantityText = "1.2345";
+
+        Assert.False(vm.CanConfirm);
+        Assert.Equal(ManualPriceDialogViewModel.TooManyDecimalsMessage, vm.ErrorMessage);
+    }
+
+    [Fact]
+    public void FractionalProduct_PreloadsDecimalQuantityWithoutTruncating()
+    {
+        var product = new Core.DTOs.ProductQuickInfoDto
+        {
+            Id = 16,
+            Name = "Jamon",
+            IsFractional = true,
+            UnitOfMeasure = UnitOfMeasureType.Kg
+        };
+        var vm = new ManualPriceDialogViewModel(50m, product, isSingleMode: true, initialQuantity: 0.750m);
+
+        Assert.Equal("0.750", vm.QuantityText);
+        Assert.Equal(0.750m, vm.ParsedQuantity);
+
+        vm.PriceUsdText = "10";
+        Assert.True(vm.CanConfirm);
+        vm.ConfirmCommand.Execute(null);
+
+        Assert.NotNull(vm.Result);
+        Assert.Equal(0.750m, vm.Result!.Quantity);
     }
 }

@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using CommandCenter.Tests.TestHelpers;
 using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
@@ -119,7 +120,8 @@ public sealed class SettingsCashAdvanceCommissionViewModelTests
                     settings.TransferCommissionPct == 7m &&
                     settings.CashCommissionPct == 5m)),
             Times.Once);
-        Assert.Equal("Comisiones guardadas correctamente.", vm.CashAdvanceCommissionStatus);
+        Assert.True(vm.IsCashAdvanceCommissionSaved);
+        Assert.False(vm.HasCashAdvanceCommissionStatus);
     }
 
     [Fact]
@@ -137,18 +139,106 @@ public sealed class SettingsCashAdvanceCommissionViewModelTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData("xxsdanbasd7")]
+    [InlineData("-1")]
+    [InlineData("105")]
+    [InlineData("")]
+    public async Task Save_WithInvalidTransferText_KeepsTheCommandDisabledAndDoesNotCallTheApi(string value)
+    {
+        using var vm = CreateViewModel(UserRole.Admin);
+        vm.TransferCommissionText = value;
+        vm.CashCommissionText = "5";
+
+        Assert.False(vm.IsTransferCommissionValid);
+        Assert.True(vm.HasTransferCommissionError);
+        Assert.Equal("Ingrese un porcentaje entre 0 y 100.", vm.TransferCommissionError);
+        Assert.False(vm.CanSaveCashAdvanceCommission);
+        Assert.False(vm.SaveCashAdvanceCommissionCommand.CanExecute(null));
+
+        await vm.SaveCashAdvanceCommissionCommand.ExecuteAsync(null);
+
+        Assert.Contains("0 y 100", vm.TransferCommissionError);
+        _settingsService.Verify(
+            service => service.SetCashAdvanceCommissionAsync(It.IsAny<CashAdvanceCommissionSettingsDto>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("0", 0d)]
+    [InlineData("10", 10d)]
+    [InlineData("3.5", 3.5d)]
+    [InlineData("3,75", 3.75d)]
+    public async Task Save_AcceptsIntegersAndBothDecimalSeparatorsWithinRange(
+        string transferText,
+        double expectedTransfer)
+    {
+        CashAdvanceCommissionSettingsDto? captured = null;
+        _settingsService
+            .Setup(service => service.SetCashAdvanceCommissionAsync(It.IsAny<CashAdvanceCommissionSettingsDto>()))
+            .Callback<CashAdvanceCommissionSettingsDto>(settings => captured = settings)
+            .Returns(Task.CompletedTask);
+        using var vm = CreateViewModel(UserRole.Admin);
+        vm.TransferCommissionText = transferText;
+        vm.CashCommissionText = "5";
+
+        Assert.False(vm.HasTransferCommissionError);
+        Assert.True(vm.CanSaveCashAdvanceCommission);
+        Assert.True(vm.SaveCashAdvanceCommissionCommand.CanExecute(null));
+
+        await vm.SaveCashAdvanceCommissionCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal((decimal)expectedTransfer, captured!.TransferCommissionPct);
+        Assert.Equal(5m, captured.CashCommissionPct);
+        Assert.True(vm.IsCashAdvanceCommissionSaved);
+    }
+
+    [Fact]
+    public async Task Save_WithCommaCashCommission_SendsTheDecimalValue()
+    {
+        CashAdvanceCommissionSettingsDto? captured = null;
+        _settingsService
+            .Setup(service => service.SetCashAdvanceCommissionAsync(It.IsAny<CashAdvanceCommissionSettingsDto>()))
+            .Callback<CashAdvanceCommissionSettingsDto>(settings => captured = settings)
+            .Returns(Task.CompletedTask);
+        using var vm = CreateViewModel(UserRole.Admin);
+        vm.TransferCommissionText = "7";
+        vm.CashCommissionText = "3,75";
+
+        await vm.SaveCashAdvanceCommissionCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal(3.75m, captured!.CashCommissionPct);
+    }
+
     [Fact]
     public async Task Save_OutOfRange_DoesNotCallTheApi()
     {
         using var vm = CreateViewModel(UserRole.Admin);
-        vm.TransferCommissionText = "0";
+        vm.TransferCommissionText = "101";
         vm.CashCommissionText = "5";
 
         await vm.SaveCashAdvanceCommissionCommand.ExecuteAsync(null);
 
-        Assert.Contains("transferencia", vm.CashAdvanceCommissionStatus, System.StringComparison.OrdinalIgnoreCase);
+        Assert.True(vm.HasTransferCommissionError);
         _settingsService.Verify(
             service => service.SetCashAdvanceCommissionAsync(It.IsAny<CashAdvanceCommissionSettingsDto>()),
             Times.Never);
+    }
+
+    [Fact]
+    public void Normalize_OnLostFocus_RemovesLeadingZerosAndTrailingSeparator()
+    {
+        using var culture = new CultureScope("es-VE");
+        using var vm = CreateViewModel(UserRole.Admin);
+        vm.TransferCommissionText = "003,50";
+        vm.CashCommissionText = "5.";
+
+        vm.NormalizeTransferCommissionText();
+        vm.NormalizeCashCommissionText();
+
+        Assert.Equal("3,5", vm.TransferCommissionText);
+        Assert.Equal("5", vm.CashCommissionText);
     }
 }

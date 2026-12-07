@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Precio Manual (F6)"
         Width="580"
@@ -177,12 +178,15 @@
                 </Border>
 
                 <!-- Quantity -->
-                <StackPanel Margin="0,0,0,14" Width="190" HorizontalAlignment="Left">
+                <StackPanel Margin="0,0,0,14" Width="240" HorizontalAlignment="Left">
                     <TextBlock Text="{Binding QuantityLabel}" FontSize="12.5" FontWeight="SemiBold"
                                Foreground="#334155" Margin="0,0,0,6"/>
                     <Border Style="{StaticResource EnterpriseInputBorderStyle}" Height="40">
                         <TextBox x:Name="QuantityInput"
                                  Text="{Binding QuantityText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 behaviors:QuantityInputBehavior.IsEnabled="True"
+                                 behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
+                                 behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"
                                  BorderThickness="0" Background="Transparent" Padding="12,0"
                                  FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A"
                                  VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
