@@ -60,7 +60,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private string _manualPricePolicyStatus = string.Empty;
 
     [ObservableProperty]
-    private string _timeZoneAutoSaveStatus = "Auto-guardado";
+    private string _timeZoneAutoSaveStatus = "✓ Guardado";
 
     [ObservableProperty]
     private string _selectedTimeZoneCurrentTimeDisplay = DateTime.Now.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
@@ -82,6 +82,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _selectedTimeZone, value))
             {
                 UpdateTimeZonePreview(value);
+                RefreshBackupOverviewDisplayForTimeZone();
                 OnSelectedTimeZoneChangedAsync(value).SafeFireAndForget("Settings.TimeZoneChanged");
             }
         }
@@ -183,7 +184,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             var updated = await _settingsService.SetManualPriceOverridePolicyAsync(roles);
             ManualPriceManagerAllowed = updated.AllowedRoles.Any(r => string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase));
             ManualPriceCashierAllowed = updated.AllowedRoles.Any(r => string.Equals(r, "Cashier", StringComparison.OrdinalIgnoreCase));
-            ManualPricePolicyStatus = "Guardado";
+            ManualPricePolicyStatus = "✓ Guardado";
         }
         catch (Exception ex)
         {
@@ -526,7 +527,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var zone = value ?? TimeZoneInfo.Local;
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone);
-        SelectedTimeZoneCurrentTimeDisplay = localNow.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
+        SelectedTimeZoneCurrentTimeDisplay =
+            localNow.ToString("hh:mm tt", Core.Helpers.MoneyFormat.Culture).Replace('\u00A0', ' ');
     }
 
     private async Task OnSelectedTimeZoneChangedAsync(TimeZoneInfo? value)

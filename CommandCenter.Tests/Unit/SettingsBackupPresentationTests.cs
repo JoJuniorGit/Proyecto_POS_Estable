@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Core.DTOs;
+using Core.Entities;
+using Core.Helpers;
+using Desktop.Client.Services;
+using Desktop.Client.ViewModels;
+using Moq;
+using Xunit;
+
+namespace CommandCenter.Tests.Unit;
+
+/// <summary>
+/// The System settings tab must expose business-facing backup state: local store time, Spanish
+/// labels, a single storage summary and an advanced panel collapsed by default.
+/// </summary>
+public class SettingsBackupPresentationTests
+{
+    private static string Plain(string value) => value.Replace('\u00A0', ' ');
+
+    private readonly Mock<IPaymentService> _paymentService = new();
+    private readonly Mock<ISettingsService> _settingsService = new();
+    private readonly Mock<IBackupClientService> _backupService = new();
+
+    private SettingsViewModel CreateViewModel()
+    {
+        _paymentService
+            .Setup(service => service.GetAllMethodsAsync())
+            .ReturnsAsync(new List<PaymentMethodDto>());
+        _settingsService
+            .Setup(service => service.GetCurrencyFormatAsync())
+            .ReturnsAsync("Venezuelan");
+        _settingsService
+            .Setup(service => service.GetAllowNegativeStockAsync())
+            .ReturnsAsync(false);
+        _settingsService
+            .Setup(service => service.GetTimeZoneAsync())
+            .ReturnsAsync(TimeZoneHelper.GetVenezuelaTimeZone().Id);
+        _settingsService
+            .Setup(service => service.GetManualPriceOverridePolicyAsync())
+            .ReturnsAsync(new ManualPriceOverridePolicyDto { AllowedRoles = new List<string> { "Admin" } });
+        _settingsService
+            .Setup(service => service.GetPricingPoliciesAsync())
+            .ReturnsAsync(new PricingPoliciesDto());
+        _settingsService
+            .Setup(service => service.GetCashAdvanceCommissionAsync())
+            .ReturnsAsync(new CashAdvanceCommissionSettingsDto());
+        _settingsService
+            .Setup(service => service.SetTimeZoneAsync(It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+
+        var session = new UserSession();
+        session.SetUser(new UserDto
+        {
+            Id = 1,
+            Name = "Admin",
+            Role = UserRole.Admin,
+            Cedula = "V-1",
+            IsActive = true
+        });
+
+        return new SettingsViewModel(
+            _paymentService.Object,
+            _settingsService.Object,
+            session,
+            backupService: _backupService.Object);
+    }
+
+    private static BackupOverviewDto CreateOverview() => new()
+    {
+        IsHealthy = true,
+        BackupDirectory = @"C:\ProgramData\CommandCenterPOS\Backups",
+        TotalFiles = 5,
+        TotalBytes = 1_468_006,
+        RetentionDays = 90,
+        IntervalHours = 24,
+        PreferredLocalTime = "23:30",
+        WeeklyVerifyDayOfWeek = "Sunday",
+        LastSuccessfulBackupUtc = new DateTime(2026, 12, 6, 12, 23, 0, DateTimeKind.Utc),
+        LastSuccessfulRestoreVerifyUtc = new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc),
+        NextScheduledBackupUtc = new DateTime(2026, 12, 7, 3, 30, 0, DateTimeKind.Utc),
+        History = new List<BackupExecutionLogDto>
+        {
+            new()
+            {
+                Id = 1,
+                OperationType = "ScheduledBackup",
+                Status = "Succeeded",
+                StartedAtUtc = new DateTime(2026, 12, 6, 12, 23, 0, DateTimeKind.Utc),
+                DurationMs = 1248,
+                FileSizeBytes = 292_000,
+                FileName = "commandcenter_20261206_121817_utc.dump",
+                CanDownload = true
+            }
+        }
+    };
+
+    [Fact]
+    public async Task BackupOverview_UsesStoreTimeZoneAndOwnerFacingSummaries()
+    {
+        _backupService
+            .Setup(service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateOverview());
+
+        using var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        Assert.Equal("06/12/2026 · 08:23 a. m.", Plain(vm.BackupLastRunDisplay));
+        Assert.Equal("05/12/2026 · 05:00 a. m.", Plain(vm.BackupLastVerifyDisplay));
+        Assert.Equal("06/12/2026 · 11:30 p. m.", Plain(vm.BackupNextRunDisplay));
+        Assert.Equal("5 copias · 1,4 MB", vm.BackupStorageSummary);
+        Assert.Equal("Historial de 90 días", vm.BackupStorageDetail);
+        Assert.Equal("● Protegido", vm.BackupHealthStatusText);
+        Assert.Equal(
+            "Programación: Cada 24 horas a las 11:30 p. m. · Verificación los domingos · Conserva 90 días",
+            Plain(vm.BackupScheduleSummary));
+        Assert.False(vm.IsBackupAdvancedExpanded);
+        Assert.Contains(@"C:\ProgramData\CommandCenterPOS\Backups", vm.BackupFolderTooltip);
+
+        var row = Assert.Single(vm.BackupHistory);
+        Assert.Equal("06/12/2026 · 08:23 a. m.", Plain(row.LocalDateDisplay));
+        Assert.Equal("Automática", row.TypeDisplay);
+        Assert.Equal("Completada", row.StatusDisplay);
+        Assert.Equal("285 KB · 1,2 s", row.DetailDisplay);
+        Assert.True(row.CanDownload);
+    }
+
+    [Fact]
+    public async Task ChangingTimeZone_ReRendersCachedHistoryWithoutRefetching()
+    {
+        _backupService
+            .Setup(service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateOverview());
+
+        using var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        vm.SelectedTimeZone = TimeZoneInfo.Utc;
+
+        Assert.Equal("06/12/2026 · 12:23 p. m.", Plain(vm.BackupLastRunDisplay));
+        Assert.Equal("06/12/2026 · 12:23 p. m.", Plain(Assert.Single(vm.BackupHistory).LocalDateDisplay));
+        _backupService.Verify(
+            service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task SavingManualPriceRoles_ShowsTheSameSavedPillAsTheTimeZoneCard()
+    {
+        _settingsService
+            .Setup(service => service.SetManualPriceOverridePolicyAsync(It.IsAny<IReadOnlyList<string>>()))
+            .ReturnsAsync(new ManualPriceOverridePolicyDto { AllowedRoles = new List<string> { "Admin" } });
+
+        using var vm = CreateViewModel();
+        await vm.SaveManualPriceOverridePolicyCommand.ExecuteAsync(null);
+
+        Assert.Equal("✓ Guardado", vm.ManualPricePolicyStatus);
+    }
+}
+

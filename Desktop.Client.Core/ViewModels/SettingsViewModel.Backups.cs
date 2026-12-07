@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Formatting;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -13,6 +14,7 @@ namespace Desktop.Client.ViewModels;
 public partial class SettingsViewModel
 {
     private readonly IBackupClientService? _backupService;
+    private BackupOverviewDto? _lastBackupOverview;
 
     [ObservableProperty]
     private bool _backupEnabled = true;
@@ -48,7 +50,7 @@ public partial class SettingsViewModel
     private string _backupAlertBannerText = string.Empty;
 
     [ObservableProperty]
-    private string _backupLastRunDisplay = "Sin respaldos";
+    private string _backupLastRunDisplay = "Sin copias";
 
     [ObservableProperty]
     private string _backupLastVerifyDisplay = "Sin verificar";
@@ -57,7 +59,25 @@ public partial class SettingsViewModel
     private string _backupNextRunDisplay = "Pendiente";
 
     [ObservableProperty]
-    private string _backupStorageSummary = "0 archivos (0 MB)";
+    private string _backupStorageSummary = "0 copias · 0 KB";
+
+    [ObservableProperty]
+    private string _backupStorageDetail = "Historial de 90 días";
+
+    [ObservableProperty]
+    private string _backupScheduleSummary = "Programación: pendiente de configurar";
+
+    [ObservableProperty]
+    private string _backupHealthStatusText = "● Protegido";
+
+    [ObservableProperty]
+    private string _backupFolderTooltip = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasBackupVerify;
+
+    [ObservableProperty]
+    private bool _isBackupAdvancedExpanded;
 
     [ObservableProperty]
     private string _backupFeedbackMessage = string.Empty;
@@ -65,7 +85,7 @@ public partial class SettingsViewModel
     [ObservableProperty]
     private string _backupErrorMessage = string.Empty;
 
-    public ObservableCollection<BackupExecutionLogDto> BackupHistory { get; } = new();
+    public ObservableCollection<BackupHistoryRowViewModel> BackupHistory { get; } = new();
 
     public string[] BackupVerifyDayOptions { get; } =
     {
@@ -126,7 +146,7 @@ public partial class SettingsViewModel
 
             var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: 12);
             ApplyBackupOverview(overview);
-            BackupFeedbackMessage = "Configuración de respaldos guardada correctamente.";
+            BackupFeedbackMessage = "Configuración de copias de seguridad guardada correctamente.";
         }
         catch (Exception ex)
         {
@@ -157,11 +177,11 @@ public partial class SettingsViewModel
 
             if (string.Equals(result.Status, "Succeeded", StringComparison.OrdinalIgnoreCase))
             {
-                BackupFeedbackMessage = $"Respaldo completado: {result.FileName}";
+                BackupFeedbackMessage = "Copia de seguridad completada correctamente.";
             }
             else
             {
-                BackupErrorMessage = result.ErrorSummary ?? "El respaldo manual falló.";
+                BackupErrorMessage = result.ErrorSummary ?? "No se pudo completar la copia de seguridad.";
             }
         }
         catch (Exception ex)
@@ -193,11 +213,11 @@ public partial class SettingsViewModel
 
             if (string.Equals(result.Status, "Succeeded", StringComparison.OrdinalIgnoreCase))
             {
-                BackupFeedbackMessage = $"Prueba de restauración aprobada ({result.VerifiedMigrationId}).";
+                BackupFeedbackMessage = "Verificación completada: la copia está en buen estado.";
             }
             else
             {
-                BackupErrorMessage = result.ErrorSummary ?? "La prueba de restauración falló.";
+                BackupErrorMessage = result.ErrorSummary ?? "No se pudo verificar la copia de seguridad.";
             }
         }
         catch (Exception ex)
@@ -231,7 +251,7 @@ public partial class SettingsViewModel
             var destination = Path.Combine(downloadsDir, safeName);
 
             await _backupService.DownloadBackupAsync(row.Id, destination);
-            BackupFeedbackMessage = $"Descargado en: {destination}";
+            BackupFeedbackMessage = "Copia descargada en tu carpeta de Descargas.";
         }
         catch (Exception ex)
         {
@@ -245,6 +265,8 @@ public partial class SettingsViewModel
 
     private void ApplyBackupOverview(BackupOverviewDto overview)
     {
+        _lastBackupOverview = overview;
+
         BackupEnabled = overview.Enabled;
         BackupDirectory = overview.BackupDirectory;
         BackupIntervalHours = overview.IntervalHours;
@@ -254,23 +276,38 @@ public partial class SettingsViewModel
         BackupWeeklyVerifyLocalTime = overview.WeeklyVerifyLocalTime;
         IsBackupHealthy = overview.IsHealthy;
 
+        ApplyBackupOverviewDisplay(overview);
+    }
+
+    private void ApplyBackupOverviewDisplay(BackupOverviewDto overview)
+    {
+        var storeTimeZone = SelectedTimeZone ?? Core.Helpers.TimeZoneHelper.GetVenezuelaTimeZone();
+
         BackupLastRunDisplay = overview.LastSuccessfulBackupUtc.HasValue
-            ? FormatVenezuelaDate(overview.LastSuccessfulBackupUtc.Value)
-            : "Sin respaldos";
+            ? BackupDisplayFormatter.LocalDateTime(overview.LastSuccessfulBackupUtc.Value, storeTimeZone)
+            : "Sin copias";
         BackupLastVerifyDisplay = overview.LastSuccessfulRestoreVerifyUtc.HasValue
-            ? FormatVenezuelaDate(overview.LastSuccessfulRestoreVerifyUtc.Value)
+            ? BackupDisplayFormatter.LocalDateTime(overview.LastSuccessfulRestoreVerifyUtc.Value, storeTimeZone)
             : "Sin verificar";
         BackupNextRunDisplay = overview.NextScheduledBackupUtc.HasValue
-            ? FormatVenezuelaDate(overview.NextScheduledBackupUtc.Value)
+            ? BackupDisplayFormatter.LocalDateTime(overview.NextScheduledBackupUtc.Value, storeTimeZone)
             : "Desactivado";
 
-        double totalMb = overview.TotalBytes / (1024.0 * 1024.0);
-        BackupStorageSummary = $"{overview.TotalFiles} archivos ({totalMb:0.0} MB · {overview.RetentionDays} días)";
+        HasBackupVerify = overview.LastSuccessfulRestoreVerifyUtc.HasValue;
+        BackupStorageSummary = BackupDisplayFormatter.StorageSummary(overview.TotalFiles, overview.TotalBytes);
+        BackupStorageDetail = BackupDisplayFormatter.StorageDetail(overview.RetentionDays);
+        BackupScheduleSummary = BackupDisplayFormatter.ScheduleSummary(
+            overview.IntervalHours,
+            overview.PreferredLocalTime,
+            overview.WeeklyVerifyDayOfWeek,
+            overview.RetentionDays);
+        BackupHealthStatusText = BackupDisplayFormatter.HealthLabel(overview.IsHealthy);
+        BackupFolderTooltip = $"Carpeta de guardado: {overview.BackupDirectory}";
 
         BackupHistory.Clear();
         foreach (var item in overview.History)
         {
-            BackupHistory.Add(item);
+            BackupHistory.Add(new BackupHistoryRowViewModel(item, storeTimeZone));
         }
 
         HasBackupAlert = overview.Alerts.Count > 0;
@@ -279,9 +316,15 @@ public partial class SettingsViewModel
             : string.Empty;
     }
 
-    private static string FormatVenezuelaDate(DateTime utc)
+    /// <summary>Re-renders cached history when the store time zone changes, without re-fetching.</summary>
+    private void RefreshBackupOverviewDisplayForTimeZone()
     {
-        var local = Core.Helpers.TimeZoneHelper.ToVenezuelaTime(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
-        return local.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
+        if (_lastBackupOverview is null)
+        {
+            return;
+        }
+
+        ApplyBackupOverviewDisplay(_lastBackupOverview);
     }
 }
+
