@@ -6,10 +6,13 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.Client.Services;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using Npgsql;
@@ -78,6 +81,7 @@ public sealed class FullStackFixture : IDisposable
     public const decimal BootstrapTransferCommissionPct = 7m;
 
     private const string ClientSettingsRelativePath = "ProyectoPOS\\client_settings.json";
+    private const string BackendHost = "127.0.0.1";
     private const int HealthTimeoutSeconds = 90;
     private const int BackendOutputTailChars = 8000;
 
@@ -89,6 +93,7 @@ public sealed class FullStackFixture : IDisposable
     private readonly List<string> _teardownErrors = new();
 
     private Process? _backendProcess;
+    private string? _backendExecutablePath;
     private WpfAppFixture? _clientFixture;
     private bool _databaseCreated;
     private bool _initialized;
@@ -139,6 +144,15 @@ public sealed class FullStackFixture : IDisposable
 
     /// <summary>Snapshot serializable del estado original del settings (existed/content).</summary>
     private sealed record ClientSettingsSnapshot(bool Existed, string? Content);
+
+    /// <summary>
+    /// 19B: sidecar con el estado ORIGINAL del pin store TLS. Si el testhost muere entre la siembra
+    /// y el teardown, la próxima corrida restaura el estado real del equipo antes de tocar nada.
+    /// </summary>
+    private string CertificatePinBackupPath => DpapiCertificatePinStore.DefaultFilePath + ".e2e-backup";
+
+    /// <summary>Snapshot serializable del pin store TLS original (existed/raw bytes en base64).</summary>
+    private sealed record CertificatePinStoreSnapshot(bool Existed, string? ContentBase64);
 
     /// <summary>Credenciales efectivas para la UI real: usuario semilla con la clave ya rotada.</summary>
     public string AdminUsername => SeedUsername;
@@ -192,6 +206,7 @@ public sealed class FullStackFixture : IDisposable
         try
         {
             RecoverStrandedClientSettings();
+            RecoverStrandedCertificatePinStore();
             await CreateDatabaseAsync(cancellationToken);
             StartBackend();
             await WaitForBackendHealthyAsync(cancellationToken);
@@ -199,6 +214,7 @@ public sealed class FullStackFixture : IDisposable
             await EnsureCashAdvanceCommissionAsync(cancellationToken);
             Bootstrap = await BootstrapStateAsync(cancellationToken);
             NeutralizeClientSettings();
+            SeedCertificatePinForTestRun();
             LaunchClient();
         }
         catch
@@ -218,6 +234,7 @@ public sealed class FullStackFixture : IDisposable
         _teardownCompleted = true;
 
         StopClient();
+        RestoreCertificatePinStore();
         StopBackend();
         await DropDatabaseAsync();
         RestoreClientSettings();
@@ -319,6 +336,7 @@ public sealed class FullStackFixture : IDisposable
     private void StartBackend()
     {
         var executablePath = FindBackendExecutable();
+        _backendExecutablePath = executablePath;
         var startInfo = new ProcessStartInfo(executablePath)
         {
             WorkingDirectory = Path.GetDirectoryName(executablePath),
@@ -654,6 +672,147 @@ public sealed class FullStackFixture : IDisposable
         catch (Exception ex)
         {
             _teardownErrors.Add($"restore client settings: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 19B: siembra el pin TLS de producción para el backend del harness (127.0.0.1 y localhost),
+    /// equivalente a la confirmación única del operador (Case B). El cliente real lo lee al arrancar
+    /// y acepta el certificado autofirmado sin prompt interactivo; el estado original se restaura en
+    /// teardown.
+    /// </summary>
+    private void SeedCertificatePinForTestRun()
+    {
+        var certificatePath = ResolveBackendCertificatePath();
+        using var certificate = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
+        var thumbprint = Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
+
+        var pinStore = new DpapiCertificatePinStore();
+        var pinStorePath = DpapiCertificatePinStore.DefaultFilePath;
+        var pinStoreDirectory = Path.GetDirectoryName(pinStorePath);
+        if (!string.IsNullOrEmpty(pinStoreDirectory) && !Directory.Exists(pinStoreDirectory))
+        {
+            // En un runner limpio el directorio del store aún no existe: el sidecar vive ahí.
+            Directory.CreateDirectory(pinStoreDirectory);
+        }
+
+        var existed = File.Exists(pinStorePath);
+        var originalBytes = existed ? File.ReadAllBytes(pinStorePath) : null;
+
+        File.WriteAllText(
+            CertificatePinBackupPath,
+            JsonSerializer.Serialize(new CertificatePinStoreSnapshot(
+                existed,
+                originalBytes is null ? null : Convert.ToBase64String(originalBytes))));
+
+        var pins = new Dictionary<string, string>(pinStore.Load(), StringComparer.OrdinalIgnoreCase)
+        {
+            [BackendHost] = thumbprint,
+            ["localhost"] = thumbprint
+        };
+        pinStore.Save(pins);
+
+        // Save() es best-effort (loguea y no relanza): verificar que ambos hosts quedaron legibles
+        // antes de lanzar el cliente; sin ellos el handshake TLS volvería a bloquearse en el prompt
+        // interactivo.
+        var persisted = pinStore.Load();
+        if (!persisted.TryGetValue(BackendHost, out var savedBackendHost) ||
+            !string.Equals(savedBackendHost, thumbprint, StringComparison.OrdinalIgnoreCase) ||
+            !persisted.TryGetValue("localhost", out var savedLocalhost) ||
+            !string.Equals(savedLocalhost, thumbprint, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"El harness E2E no pudo sembrar el pin TLS en '{pinStorePath}'. " +
+                "Verifique que DPAPI (CurrentUser) esté disponible para el usuario que corre las pruebas.");
+        }
+    }
+
+    private string ResolveBackendCertificatePath()
+    {
+        var backendDirectory = Path.GetDirectoryName(_backendExecutablePath ?? FindBackendExecutable())!;
+        var certificatePath = Path.Combine(backendDirectory, "certs", "pos-https.cer");
+        if (!File.Exists(certificatePath))
+        {
+            throw new FileNotFoundException(
+                "Certificado público del backend no encontrado para sembrar el pin TLS del harness E2E. " +
+                "Genérelo antes de correr el full-stack con: " +
+                "scripts/create-https-cert.ps1 -CertOutputDir \"Backend.API/bin/Release/net10.0/certs\". " +
+                $"Ruta esperada: {certificatePath}");
+        }
+
+        return certificatePath;
+    }
+
+    /// <summary>
+    /// 19B: restaura el archivo exacto de pins TLS (o lo elimina si no existía) y borra el sidecar.
+    /// Corre después de detener el cliente para que ningún proceso mantenga el archivo en uso.
+    /// </summary>
+    private void RestoreCertificatePinStore()
+    {
+        try
+        {
+            if (!File.Exists(CertificatePinBackupPath))
+            {
+                return;
+            }
+
+            var snapshot = JsonSerializer.Deserialize<CertificatePinStoreSnapshot>(File.ReadAllText(CertificatePinBackupPath));
+            if (snapshot is not null)
+            {
+                RestoreCertificatePinStoreSnapshot(snapshot);
+            }
+
+            File.Delete(CertificatePinBackupPath);
+        }
+        catch (Exception ex)
+        {
+            _teardownErrors.Add($"restore certificate pin store: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 19B: recupera un kill duro de una corrida anterior (mismo patrón que el settings del
+    /// cliente): restaura el pin store original ANTES de que la corrida actual siembre nada.
+    /// </summary>
+    private void RecoverStrandedCertificatePinStore()
+    {
+        try
+        {
+            if (!File.Exists(CertificatePinBackupPath))
+            {
+                return;
+            }
+
+            var snapshot = JsonSerializer.Deserialize<CertificatePinStoreSnapshot>(File.ReadAllText(CertificatePinBackupPath));
+            if (snapshot is not null)
+            {
+                RestoreCertificatePinStoreSnapshot(snapshot);
+            }
+
+            File.Delete(CertificatePinBackupPath);
+        }
+        catch (Exception ex)
+        {
+            _teardownErrors.Add($"recover certificate pin store: {ex.Message}");
+        }
+    }
+
+    private static void RestoreCertificatePinStoreSnapshot(CertificatePinStoreSnapshot snapshot)
+    {
+        var pinStorePath = DpapiCertificatePinStore.DefaultFilePath;
+        if (snapshot.Existed)
+        {
+            var directory = Path.GetDirectoryName(pinStorePath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllBytes(pinStorePath, Convert.FromBase64String(snapshot.ContentBase64 ?? string.Empty));
+        }
+        else if (File.Exists(pinStorePath))
+        {
+            File.Delete(pinStorePath);
         }
     }
 

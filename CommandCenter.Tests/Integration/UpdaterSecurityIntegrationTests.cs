@@ -359,6 +359,33 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void Extract_WhenPackageLacksBackendApiAssemblyAtRoot_Throws_AndDoesNotMutateTarget()
+    {
+        // Arrange: Backend.API.dll existe pero no en la raíz del paquete.
+        string existingFile = Path.Combine(_targetDir, "Existing.Module.dll");
+        File.WriteAllText(existingFile, "KEEP-ME");
+
+        string zipPath = Path.Combine(_tempRoot, "package_without_root_backend.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "subdir/Backend.API.dll", "NESTED-BINARY");
+            WriteEntry(archive, "Other.Module.dll", "OTHER");
+        }
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            UpdatePackageExtractor.Extract(zipPath, _targetDir));
+
+        // Assert
+        Assert.Contains("Backend.API.dll", ex.Message);
+        Assert.Contains("raíz", ex.Message);
+        Assert.Equal("KEEP-ME", File.ReadAllText(existingFile));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "Other.Module.dll")));
+        Assert.False(Directory.Exists(Path.Combine(_targetDir, "subdir")));
+    }
+
+    [Fact]
     public void Extract_WhenCommitFails_RestoresReplacedBinaries_AndLogsRollback()
     {
         string replacementTarget = Path.Combine(_targetDir, "aaa_payload.dll");

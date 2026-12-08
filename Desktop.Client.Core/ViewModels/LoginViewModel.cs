@@ -11,6 +11,12 @@ namespace Desktop.Client.ViewModels;
 
 public partial class LoginViewModel : ObservableObject, IDisposable
 {
+    private const string GenericLoginFailureMessage =
+        "No se pudo iniciar sesión. Verifique la conexión con el servidor e intente nuevamente.";
+
+    private const string LoginTimeoutMessage =
+        "No se pudo iniciar sesión: la conexión con el servidor agotó el tiempo de espera. Verifique la conexión e intente nuevamente.";
+
     private readonly IUserService _userService;
     private readonly IDialogService _dialogService;
     private readonly UserSession _userSession;
@@ -258,9 +264,14 @@ public partial class LoginViewModel : ObservableObject, IDisposable
                 ErrorMessage = "Usuario o contraseña incorrectos.";
             }
         }
+        catch (OperationCanceledException)
+        {
+            // HttpClient lanza TaskCanceledException (derivada) cuando la conexión agota el timeout.
+            ErrorMessage = LoginTimeoutMessage;
+        }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = string.IsNullOrWhiteSpace(ex.Message) ? GenericLoginFailureMessage : ex.Message;
         }
         finally
         {
@@ -305,7 +316,9 @@ public partial class LoginViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            ErrorMessage = "No se pudo cambiar la contraseña: " + ex.Message;
+            ErrorMessage = string.IsNullOrWhiteSpace(ex.Message)
+                ? GenericLoginFailureMessage
+                : "No se pudo cambiar la contraseña: " + ex.Message;
         }
     }
 

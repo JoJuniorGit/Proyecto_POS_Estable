@@ -59,7 +59,7 @@ Particiona `CommandCenter.Tests` en lotes secuenciales (`<= MaxBatchSize` prueba
 * **Opciones principales y watchdogs:**
   * `-MaxBatchSize <N>`: rango duro `1..1000` (default `1000`; valores `> 1000` son rechazados).
   * `-TestHangSeconds <N>`: `--blame-hang-timeout` por test (default `30` s, `--blame-hang-dump-type none`).
-  * `-BatchTimeoutSeconds <N>`: watchdog de árbol por lote (`0` = automático: **`180s`** general y **`90s`** para carril `WpfUi` o lotes `*Wpf*`).
+  * `-BatchTimeoutSeconds <N>`: watchdog de árbol por lote (`0` = automático: **`900s`** para carriles `Postgres`/`All`, **`180s`** para `NoDocker`/`FastUnit` y **`90s`** para carril `WpfUi` o lotes `*Wpf*`).
   * `-ReportSlowest <N>`: reporta el Top `N` de pruebas más lentas usando `.trx` temporales (limpiados al final de cada lote).
   * `-NoBuild`, `-FailFast`, `-ResumeFromBatch <N>`.
 

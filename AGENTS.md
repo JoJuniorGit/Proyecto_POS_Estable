@@ -23,7 +23,7 @@ Para evitar procesos `testhost`/`vstest`/`node` colgados y consumo excesivo de m
 -   **Prohibido `dotnet test` crudo sin `--blame-hang-timeout`:** En desarrollo y compuertas de agentes, usa siempre los wrappers con watchdog de árbol de procesos (ver `docs/coding-guidelines-qa.md` §6.3).
 -   **Iteración `.NET` (inner-loop focalizado):** `pwsh scripts/Run-FocusedTests.ps1 -Filter "FullyQualifiedName~<Clase>"` (default `Debug`, `--blame-hang-timeout 20s`, watchdog duro `90s`; añade `-NoBuild` si ya compilaste).
 -   **Verificación rápida tras cada frente:** `pwsh scripts/Run-DotNetTestsBatched.ps1 -Lane FastUnit` (añade `-Lane WpfUi` si tocaste vistas, controles o diálogos WPF).
--   **Compuerta final `.NET`:** `pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker -MaxBatchSize 1000` (rango duro `1..1000`, watchdog `180s` general / `90s` `WpfUi`, `--blame-hang-timeout 30s`; `-ReportSlowest <N>` disponible).
+-   **Compuerta final `.NET`:** `pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker -MaxBatchSize 1000` (rango duro `1..1000`, watchdog `900s` para `Postgres`/`All`, `180s` para `NoDocker`/`FastUnit` y `90s` para `WpfUi`, `--blame-hang-timeout 30s`; `-ReportSlowest <N>` disponible).
 -   **`Web.Frontend` (siempre secuencial respecto a `.NET`, nunca en paralelo):**
     *   Focalizado: `npm --prefix Web.Frontend run test:focused -- <archivo>`
     *   Suite completa por lotes: `npm --prefix Web.Frontend test`

@@ -5,6 +5,15 @@
 # `git diff` entre Windows y ubuntu-latest en el gate de CI sobre Backend.API/wwwroot.
 Backend.API/wwwroot/** text eol=lf
 
+# Recursos binarios del bundle web: sin normalización de texto ni conversión de EOL.
+Backend.API/wwwroot/**/*.png binary
+Backend.API/wwwroot/**/*.jpg binary
+Backend.API/wwwroot/**/*.jpeg binary
+Backend.API/wwwroot/**/*.ico binary
+Backend.API/wwwroot/**/*.webp binary
+Backend.API/wwwroot/**/*.woff binary
+Backend.API/wwwroot/**/*.woff2 binary
+
 # Entradas web y clave pública del updater: LF fijo para que Windows y Linux generen
 # los mismos bytes (el hash del bundle y la verificación ECDSA dependen de ello).
 Web.Frontend/index.html text eol=lf

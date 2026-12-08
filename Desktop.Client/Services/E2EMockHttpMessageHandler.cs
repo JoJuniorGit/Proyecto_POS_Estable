@@ -799,14 +799,16 @@ public class E2EMockHttpMessageHandler : HttpMessageHandler
     {
         if (method == "GET")
         {
-            return Json(new[] { AdminUser() });
+            // El primer usuario listado debe ser editable: la propia cuenta admin deshabilita el
+            // selector de rol (el modal solo lo habilita para terceros).
+            return Json(new[] { CashierUser(), AdminUser() });
         }
 
         if (method == "POST")
         {
             return Json(new
             {
-                id = 2,
+                id = 3,
                 cedula = ReadString(body, "cedula") ?? "nuevo",
                 name = ReadString(body, "name") ?? "Usuario Nuevo",
                 role = 1,
@@ -827,6 +829,15 @@ public class E2EMockHttpMessageHandler : HttpMessageHandler
         cedula = "admin",
         name = "Administrador E2E",
         role = 3,
+        isActive = true
+    };
+
+    private static object CashierUser() => new
+    {
+        id = 2,
+        cedula = "cajero",
+        name = "Cajero E2E",
+        role = 1,
         isActive = true
     };
 
