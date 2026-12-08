@@ -378,7 +378,7 @@ public sealed class Lote8StockIntegrityUnitTests
     }
 
     [Fact]
-    public async Task ConversionFactorAndNonFractionalAndReservationGuards_EnforceExactInvariants()
+    public async Task ConversionFactorAndNonFractionalGuards_EnforceExactInvariants()
     {
         var (context, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
         await using var connScope = connection;
@@ -411,7 +411,7 @@ public sealed class Lote8StockIntegrityUnitTests
         Assert.Throws<InvalidOperationException>(() =>
             InventoryService.ApplyConversion(0.0001m, 0.0001m, isDeduction: true));
 
-        // !IsFractional rechaza decimales en AdjustStockAsync, StockCount y ReserveStockAsync.
+        // !IsFractional rejects decimal quantities in AdjustStockAsync, StockCount and bulk import.
         await Assert.ThrowsAsync<ArgumentException>(() =>
             inventory.AdjustStockAsync(integerProd.Id, 1.5m, "Fraccional indebido"));
 
@@ -420,8 +420,6 @@ public sealed class Lote8StockIntegrityUnitTests
             stockCount.ScanAsync(countSession.Id, new ScanStockCountRequestDto("L8-INT-ONLY", 1.5m)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             stockCount.SetCountedQuantityAsync(countSession.Id, integerProd.Id, new SetCountedQuantityRequestDto(2.5m)));
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            inventory.ReserveStockAsync(integerProd.Id, 1.5m, TimeSpan.FromMinutes(10)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             inventory.BulkImportProductsAsync(new[]
             {
@@ -433,30 +431,5 @@ public sealed class Lote8StockIntegrityUnitTests
                     UnitOfMeasure = "Und"
                 }
             }, overwriteMerge: false));
-
-        // ReserveStockAsync rechaza qty <= 0.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            inventory.ReserveStockAsync(integerProd.Id, 0m, TimeSpan.FromMinutes(10)));
-
-        // Reserva expirada es rechazada.
-        int expiredId = await inventory.ReserveStockAsync(integerProd.Id, 2m, TimeSpan.FromMinutes(10));
-        var expiredEntity = await context.StockReservations.SingleAsync(r => r.Id == expiredId);
-        expiredEntity.ExpiryDate = DateTime.UtcNow.AddMinutes(-1);
-        await context.SaveChangesAsync();
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inventory.ConfirmReservationAsync(expiredId, "Expired pickup"));
-
-        // Reserva vigente confirma con UnitCostUSD, OriginType, ReasonCode y UserId.
-        int validId = await inventory.ReserveStockAsync(integerProd.Id, 2m, TimeSpan.FromMinutes(10));
-        await inventory.ConfirmReservationAsync(validId, "Valid pickup");
-
-        var movement = await context.StockMovements.AsNoTracking()
-            .SingleAsync(m => m.ProductId == integerProd.Id);
-        Assert.Equal(-2m, movement.QuantityChange);
-        Assert.Equal(4.50m, movement.UnitCostUSD);
-        Assert.Equal(StockMovementOriginType.System, movement.OriginType);
-        Assert.Equal(StockMovementReason.Sale, movement.ReasonCode);
-        Assert.Equal("cashier-res-1", movement.UserId);
     }
 }

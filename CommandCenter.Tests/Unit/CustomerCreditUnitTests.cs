@@ -75,8 +75,6 @@ public sealed class CustomerCreditUnitTests
                     PriceRetailUSD = 25m,
                     PriceBsS = 25m * Rate
                 }).ToList());
-            Inventory.Setup(i => i.ReserveStockAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<TimeSpan>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(1);
 
             Settings.Setup(s => s.GetSettingAsync(SettingKeys.CustomerCredit.AdvanceExpirationDays))
                 .ReturnsAsync(() => expirationDays.ToString());

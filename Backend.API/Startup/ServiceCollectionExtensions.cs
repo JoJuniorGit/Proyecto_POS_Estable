@@ -67,7 +67,6 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
-        builder.Services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         builder.Services.AddScoped<IManualPricePolicy, Core.Services.ManualPricePolicy>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
@@ -170,7 +169,6 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
-        builder.Services.AddHostedService<Backend.API.Jobs.ReservationExpiryJob>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupProcessRunner, Backend.API.Services.Backup.BackupProcessRunner>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IPostgresToolLocator, Backend.API.Services.Backup.PostgresToolLocator>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupHistoryJournal, Backend.API.Services.Backup.BackupHistoryJournal>();

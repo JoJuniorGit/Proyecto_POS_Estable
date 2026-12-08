@@ -249,7 +249,8 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<StockReservation>()
             .HasIndex(r => new { r.ExpiryDate, r.IsConfirmed })
             .HasDatabaseName("IX_StockReservations_ExpiryDate_IsConfirmed");
-        // 8.9-M9: tope de reservas por usuario/referencia (ReservationsController).
+        // 8.9-M9: reservation lookup by user/reference. The reservation HTTP API was retired;
+        // the table and this index remain for internal inventory reads.
         modelBuilder.Entity<StockReservation>()
             .HasIndex(r => r.ReferenceId)
             .HasDatabaseName("IX_StockReservations_ReferenceId");

@@ -193,41 +193,6 @@ public sealed class Lote8StockIntegrityPostgresTests
     }
 
     [Fact]
-    public async Task Reservations_ExpiredRejectedAndConfirmedRecordsAuditSnapshotOnPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);
-        int productId;
-
-        await using (var seed = database.CreateInventoryDbContext())
-        {
-            var product = NewProduct("PG8-RES-1", stock: 10m, cost: 4.25m);
-            seed.Products.Add(product);
-            await seed.SaveChangesAsync();
-            productId = product.Id;
-        }
-
-        await using (var run = database.CreateInventoryDbContext())
-        {
-            var service = new InventoryService(run, CreateAdminUser("pg8-cashier").Object);
-            int expiredId = await service.ReserveStockAsync(productId, 2m, TimeSpan.FromMinutes(10));
-            await run.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE \"StockReservations\" SET \"ExpiryDate\" = {DateTime.UtcNow.AddMinutes(-5)} WHERE \"Id\" = {expiredId}");
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                service.ConfirmReservationAsync(expiredId, "Expired"));
-
-            int validId = await service.ReserveStockAsync(productId, 2m, TimeSpan.FromMinutes(10));
-            await service.ConfirmReservationAsync(validId, "Valid");
-        }
-
-        await using var verify = database.CreateInventoryDbContext();
-        var movement = await verify.StockMovements.AsNoTracking().SingleAsync(m => m.ProductId == productId);
-        Assert.Equal(4.25m, movement.UnitCostUSD);
-        Assert.Equal(StockMovementOriginType.System, movement.OriginType);
-        Assert.Equal(StockMovementReason.Sale, movement.ReasonCode);
-    }
-
-    [Fact]
     public async Task BulkImport_DuplicateGroupKeySoftDeletedSkuAndZeroCostMerge_OnPostgres()
     {
         await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);

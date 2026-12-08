@@ -112,47 +112,6 @@ public partial class ProductVariantsTests
     }
 
     [Fact]
-    public async Task ReserveStockAsync_VariantWithStockShared_AllocatesParentReservedQuantity()
-    {
-        var db = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
-        var userMock = CreateAdminUserServiceMock();
-        var service = new InventoryService(db, userMock.Object);
-
-        var group = new CreateProductDto
-        {
-            Name = "Azúcar 1Kg Pool",
-            IsGroupHeader = true,
-            IsStockShared = true,
-            StockQuantity = 20m,
-            PriceRetailUSD = 1.50m,
-            CostPriceUSD = 0.90m
-        };
-        var parent = await service.CreateProductFromDtoAsync(group);
-
-        var variant = new CreateProductDto
-        {
-            Name = "Azúcar Blanca 1Kg",
-            SKU = "7597007",
-            ParentProductId = parent.Id
-        };
-        var createdVariant = await service.CreateProductFromDtoAsync(variant);
-
-        int resId = await service.ReserveStockAsync(createdVariant.Id, 4m, TimeSpan.FromMinutes(10));
-        Assert.True(resId > 0);
-
-        var parentAfterReserve = await GetProductFromDbAsync(db, parent.Id);
-        Assert.NotNull(parentAfterReserve);
-        Assert.Equal(4m, parentAfterReserve.ReservedQuantity);
-
-        // Confirm reservation
-        await service.ConfirmReservationAsync(resId, "Pickup completed");
-        var parentAfterConfirm = await GetProductFromDbAsync(db, parent.Id);
-        Assert.NotNull(parentAfterConfirm);
-        Assert.Equal(16m, parentAfterConfirm.StockQuantity);
-        Assert.Equal(0m, parentAfterConfirm.ReservedQuantity);
-    }
-
-    [Fact]
     public async Task ProductDialogViewModel_ShowStockInputs_Matrix_ReturnsExpectedVisibility()
     {
         var mockProductService = new Mock<Desktop.Client.Services.IProductService>();

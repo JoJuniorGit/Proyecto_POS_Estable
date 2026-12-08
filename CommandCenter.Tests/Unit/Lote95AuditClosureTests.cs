@@ -728,17 +728,14 @@ public sealed class Lote95AuditClosureTests
         services.AddScoped<InventoryService>();
         services.AddScoped<IInventoryService>(sp => sp.GetRequiredService<InventoryService>());
         services.AddScoped<IProductManagementService>(sp => sp.GetRequiredService<InventoryService>());
-        services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
         var inv = scope.ServiceProvider.GetRequiredService<IInventoryService>();
         var mgmt = scope.ServiceProvider.GetRequiredService<IProductManagementService>();
-        var res = scope.ServiceProvider.GetRequiredService<IReservationService>();
 
         Assert.Same(inv, mgmt);
-        Assert.Same(inv, res);
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider

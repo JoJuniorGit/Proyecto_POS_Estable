@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace Inventory.Module.Services;
 
-public partial class InventoryService : IProductManagementService, IReservationService
+public partial class InventoryService : IProductManagementService
 {
     public async Task<ProductDto> CreateProductFromDtoAsync(CreateProductDto request, System.Threading.CancellationToken cancellationToken = default)
     {
@@ -439,22 +439,5 @@ public partial class InventoryService : IProductManagementService, IReservationS
         InvalidateProductSkuCache(product.SKU);
         if (product.IsGroupHeader || product.ParentProductId != null) InvalidateAllProductCaches();
         return result;
-    }
-
-    public async Task<int> GetActiveReservationsCountAsync(string referenceId, System.Threading.CancellationToken cancellationToken = default)
-    {
-        return await _context.StockReservations
-            .AsNoTracking()
-            .CountAsync(r => !r.IsConfirmed && r.ExpiryDate > DateTime.UtcNow && r.ReferenceId == referenceId, cancellationToken);
-    }
-
-    public async Task<bool?> ValidateReservationOwnershipAsync(int reservationId, string userRef, System.Threading.CancellationToken cancellationToken = default)
-    {
-        var reservation = await _context.StockReservations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == reservationId, cancellationToken);
-
-        if (reservation == null) return null;
-        return reservation.ReferenceId != null && reservation.ReferenceId == userRef;
     }
 }
