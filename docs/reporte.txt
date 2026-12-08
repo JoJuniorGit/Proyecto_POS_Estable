@@ -20174,6 +20174,10 @@ B3. Tests nuevos (11): LocalStore_PersistsSnapshot_AfterRestart,
     CatalogPush_Roundtrip_PreservesPricesForOtherDevices.
 B4. Tests de regresion preexistentes: suite completa verde, incluidos CatalogSyncTests,
     OfflineSalesSyncTests, HealthPollingServiceTests y los tests de ViewModel/checkout.
+B5. Smoke WPF: Desktop.Client.exe --e2e arranco con el runtime .NET 10 user-local, mostro
+    MainWindow, inicio el Generic Host, creo %LOCALAPPDATA%\ProyectoPOS\offline\local.db
+    (106 KB, esquema) y no registro crash ni warnings. El coordinador quedo Unlinked sin
+    SyncDeviceId, como corresponde al handoff 05.
 
 C. COMMITS
 C1. f9f5f0c5 fix(8.216): journal de sync con payload completo de producto y precio.
