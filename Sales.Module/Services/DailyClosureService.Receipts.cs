@@ -8,11 +8,24 @@ namespace Sales.Module.Services;
 
 public partial class DailyClosureService
 {
+    /// <summary>
+    /// Hora local del cierre en la zona del comercio (fallback Venezuela). Un ClosureDate con
+    /// Kind distinto de Utc se interpreta como UTC, igual que el valor persistido por Npgsql.
+    /// </summary>
+    private static DateTime ConvertClosureDate(DateTime closureDate, TimeZoneInfo? timeZone)
+    {
+        var utc = closureDate.Kind == DateTimeKind.Utc
+            ? closureDate
+            : DateTime.SpecifyKind(closureDate, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone ?? TimeZoneHelper.GetVenezuelaTimeZone());
+    }
+
     public static string GenerateReceiptContent(
         DailyClosureResponseDto closure,
         bool isBlind = false,
         MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan,
-        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode)
+        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode,
+        TimeZoneInfo? timeZone = null)
     {
         // 8.211-T4a (S10/F4a): rótulos con la moneda local del perfil (COP en Dual USD/COP);
         // el default conserva Bs.S para composiciones legacy sin perfil.
@@ -22,7 +35,8 @@ public partial class DailyClosureService
             currencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode;
         }
 
-        var dateStr = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");
+        // Lote 14C: la hora impresa es la del cierre en la zona del comercio, no la del SO ni UTC.
+        var dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd HH:mm:ss");
         var userName = string.IsNullOrWhiteSpace(closure.UserId) ? "Usuario" : closure.UserId;
         var sb = new System.Text.StringBuilder();
 
@@ -143,10 +157,11 @@ public partial class DailyClosureService
             }
 
             string localCurrencyLabel = await ResolveClosureCurrencyLabelAsync(cancellationToken);
-            string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel);
-            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel);
+            TimeZoneInfo timeZone = await ResolveClosureTimeZoneAsync(cancellationToken);
+            string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel, timeZone);
+            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel, timeZone);
 
-            string dateStamp = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss");
+            string dateStamp = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd_HH-mm-ss");
             string uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
             string pdfFileName = $"Cierre_{dateStamp}_{closure.Id}_{uniqueSuffix}.pdf";
             string txtFileName = $"Cierre_{dateStamp}_{closure.Id}_{uniqueSuffix}.txt";

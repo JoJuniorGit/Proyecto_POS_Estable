@@ -9,6 +9,7 @@ namespace Inventory.Module.Services;
 
 public partial class InventoryService
 {
+    private const int VariantUnlinkAdvisoryLockClass = 12;
 
 
     public async Task<List<Core.DTOs.ProductDto>> GetVariantOptionsAsync(int parentProductId, System.Threading.CancellationToken cancellationToken = default)
@@ -319,46 +320,84 @@ public partial class InventoryService
     {
         EnsureCatalogMutationPermission();
 
-        var parent = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == parentId, token);
-        if (parent == null || parent.IsDeleted)
+        bool isRetry = false;
+        var (parent, variant) = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            throw new KeyNotFoundException($"Producto padre con ID {parentId} no encontrado.");
-        }
-
-        var variant = await _context.Products.FirstOrDefaultAsync(p => p.Id == variantId, token);
-        if (variant == null || variant.IsDeleted)
-        {
-            throw new KeyNotFoundException($"Variante con ID {variantId} no encontrada.");
-        }
-
-        if (variant.ParentProductId != parentId)
-        {
-            throw new ArgumentException($"El producto '{variant.Name}' (ID {variantId}) no pertenece al producto padre ID {parentId}.");
-        }
-
-        if (variant.ReservedQuantity > 0)
-        {
-            var warnMsg = $"Intento de desvincular variante '{variant.Name}' (ID {variant.Id}, SKU {variant.SKU}) con reserva activa de {variant.ReservedQuantity}. Padre ID: {parentId}. Usuario: {_currentUserService?.UserId ?? "Unknown"}";
-            Core.Logging.AppLogger.LogWarn(warnMsg, "InventoryService.UnlinkVariant");
-            throw new InvalidOperationException($"No se puede desvincular la variante '{variant.Name}' porque tiene una reserva de stock activa de {variant.ReservedQuantity}. Complete o cancele la reserva antes de desvincular.");
-        }
-
-        variant.ParentProductId = null;
-        variant.ConversionFactor = 1.0000m;
-        if (parent.IsStockShared)
-        {
-            variant.StockQuantity = 0m;
-            if (variant.LowStockThreshold <= 0m)
+            if (isRetry)
             {
-                variant.LowStockThreshold = 5.000m;
+                _context.ChangeTracker.Clear();
             }
-        }
-        else if (variant.LowStockThreshold <= 0m)
-        {
-            variant.LowStockThreshold = 5.000m;
-        }
+            isRetry = true;
 
-        await _context.SaveChangesAsync(token);
+            await using var transaction = _context.Database.IsRelational()
+                ? await _context.Database.BeginTransactionAsync(token)
+                : null;
+
+            if (_context.Database.IsNpgsql())
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock({0}, {1})",
+                    new object[] { VariantUnlinkAdvisoryLockClass, variantId },
+                    token);
+            }
+
+            var loadedParent = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == parentId, token);
+            if (loadedParent == null || loadedParent.IsDeleted)
+            {
+                throw new KeyNotFoundException($"Producto padre con ID {parentId} no encontrado.");
+            }
+
+            var loadedVariant = await _context.Products.FirstOrDefaultAsync(p => p.Id == variantId, token);
+            if (loadedVariant == null || loadedVariant.IsDeleted)
+            {
+                throw new KeyNotFoundException($"Variante con ID {variantId} no encontrada.");
+            }
+
+            if (loadedVariant.ParentProductId != parentId)
+            {
+                throw new ArgumentException($"El producto '{loadedVariant.Name}' (ID {variantId}) no pertenece al producto padre ID {parentId}.");
+            }
+
+            // A shared-stock group keeps the reserved amount on the parent, so the variant's own
+            // ReservedQuantity stays 0; an active source reservation is the authoritative signal.
+            bool hasActiveSourceReservation = await _context.StockReservations
+                .AsNoTracking()
+                .AnyAsync(
+                    r => r.SourceProductId == variantId
+                        && !r.IsConfirmed
+                        && r.ExpiryDate > DateTime.UtcNow,
+                    token);
+
+            if (loadedVariant.ReservedQuantity > 0 || hasActiveSourceReservation)
+            {
+                var warnMsg = $"Intento de desvincular variante '{loadedVariant.Name}' (ID {loadedVariant.Id}, SKU {loadedVariant.SKU}) con reserva activa (ReservedQuantity={loadedVariant.ReservedQuantity}, SourceReservation={hasActiveSourceReservation}). Padre ID: {parentId}. Usuario: {_currentUserService?.UserId ?? "Unknown"}";
+                Core.Logging.AppLogger.LogWarn(warnMsg, "InventoryService.UnlinkVariant");
+                throw new InvalidOperationException($"No se puede desvincular la variante '{loadedVariant.Name}' porque tiene una reserva de stock activa. Complete o cancele la reserva antes de desvincular.");
+            }
+
+            loadedVariant.ParentProductId = null;
+            loadedVariant.ConversionFactor = 1.0000m;
+            if (loadedParent.IsStockShared)
+            {
+                loadedVariant.StockQuantity = 0m;
+                if (loadedVariant.LowStockThreshold <= 0m)
+                {
+                    loadedVariant.LowStockThreshold = 5.000m;
+                }
+            }
+            else if (loadedVariant.LowStockThreshold <= 0m)
+            {
+                loadedVariant.LowStockThreshold = 5.000m;
+            }
+
+            await _context.SaveChangesAsync(token);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(token);
+            }
+
+            return (loadedParent, loadedVariant);
+        });
 
         InvalidateProductSkuCache(variant.SKU);
         InvalidateProductSkuCache(parent.SKU);

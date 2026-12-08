@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Moq;
 using Sales.Module.Data;
 using Sales.Module.Interfaces;
@@ -30,7 +30,7 @@ public class CheckoutPreviewRateAnchorTests
         => new(
             context,
             inventory,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             settings);
 

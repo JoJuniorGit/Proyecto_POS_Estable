@@ -118,6 +118,7 @@ export default function LoginPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 disabled={loading}
+                autoComplete="new-password"
                 autoFocus
               />
               <button
@@ -141,6 +142,7 @@ export default function LoginPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 disabled={loading}
+                autoComplete="new-password"
               />
             </div>
 
@@ -199,6 +201,7 @@ export default function LoginPage() {
               value={cedula}
               onChange={(e) => setCedula(e.target.value)}
               disabled={loading}
+              autoComplete="username"
               autoFocus
             />
           </div>
@@ -214,6 +217,7 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={loading}
+              autoComplete="current-password"
             />
             <button
               type="button"

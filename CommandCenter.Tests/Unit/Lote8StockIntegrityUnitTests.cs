@@ -369,7 +369,7 @@ public sealed class Lote8StockIntegrityUnitTests
             });
 
         var handler = new InventorySaleMadeEventHandler(inventoryMock.Object, context);
-        await handler.Handle(
+        await handler.HandleAsync(
             new SaleMadeEvent(777, DateTime.UtcNow, new[] { new SaleItemSnapshot(product.Id, 2m) }),
             CancellationToken.None);
 

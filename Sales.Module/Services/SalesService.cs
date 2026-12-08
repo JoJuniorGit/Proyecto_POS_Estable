@@ -3,7 +3,6 @@ using Core.Entities;
 using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -24,7 +23,7 @@ public partial class SalesService : ISalesService
 {
     private readonly SalesDbContext _context;
     private readonly IInventoryService _inventoryService;
-    private readonly IMediator _mediator;
+    private readonly IDomainEventDispatcher _domainEventDispatcher;
     private readonly ICashDrawerService _cashDrawerService;
     private readonly ISystemSettingsService _settingsService;
     private readonly Microsoft.Extensions.Logging.ILogger<SalesService>? _logger;
@@ -56,7 +55,7 @@ public partial class SalesService : ISalesService
     public SalesService(
         SalesDbContext context,
         IInventoryService inventoryService,
-        IMediator mediator,
+        IDomainEventDispatcher domainEventDispatcher,
         ICashDrawerService cashDrawerService,
         ISystemSettingsService settingsService,
         Sales.Module.Interfaces.IHoldOrderNotifier? holdOrderNotifier = null,
@@ -67,10 +66,11 @@ public partial class SalesService : ISalesService
         ICurrencyRateService? currencyRateService = null,
         Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null,
         ICustomerCreditService? customerCreditService = null,
-        Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null)
+        Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null,
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context;
-        _history = new SalesHistoryService(context);
+        _history = new SalesHistoryService(context, timeZoneProvider);
         // 8.211-T3c3b1 (S4): the profile must be assigned before the anchor is built so Single
         // mode resolves identity; the optional parameter keeps historical direct compositions working.
         _monetaryProfileService = monetaryProfileService;
@@ -83,7 +83,7 @@ public partial class SalesService : ISalesService
             currencyRateService);
         _customers = new SalesCustomerService(context, cache, logger);
         _inventoryService = inventoryService;
-        _mediator = mediator;
+        _domainEventDispatcher = domainEventDispatcher;
         _cashDrawerService = cashDrawerService;
         _settingsService = settingsService;
         _holdOrderNotifier = holdOrderNotifier;
@@ -249,6 +249,62 @@ public partial class SalesService : ISalesService
         return sale;
     }
 
+    private Task<bool> IsOnHoldSaleAsync(
+        int saleId,
+        System.Threading.CancellationToken cancellationToken) =>
+        _context.Sales
+            .AsNoTracking()
+            .AnyAsync(s => s.Id == saleId && s.Status == SaleStatus.OnHold, cancellationToken);
+
+    private Task ExecuteOnHoldAdvisoryLockSqlAsync(
+        int saleId,
+        System.Threading.CancellationToken cancellationToken) =>
+        _context.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0}, {1})",
+            new object[] { 2, saleId },
+            cancellationToken);
+
+    private async Task AcquireOnHoldSaleLockInCurrentTransactionAsync(
+        int saleId,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        if (!_context.Database.IsNpgsql() || !await IsOnHoldSaleAsync(saleId, cancellationToken))
+        {
+            return;
+        }
+
+        await ExecuteOnHoldAdvisoryLockSqlAsync(saleId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 14A (S4): item/price edits of an OnHold sale take the same
+    /// <c>pg_advisory_xact_lock(2, saleId)</c> class used by the payment flows, so a concurrent
+    /// payment can never read a stale total and leave <c>TotalPaidUSD &gt; TotalUSD</c>.
+    /// The lock is acquired before the caller reads the sale/items/payments. Pending sales keep
+    /// the historical lock-free path, and non-relational providers skip the transaction.
+    /// </summary>
+    private async Task<IDbContextTransaction?> TryBeginOnHoldEditTransactionAsync(
+        int saleId,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        if (!_context.Database.IsNpgsql() || !await IsOnHoldSaleAsync(saleId, cancellationToken))
+        {
+            return null;
+        }
+
+        var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await ExecuteOnHoldAdvisoryLockSqlAsync(saleId, cancellationToken);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
     private static decimal ValidateAndAdjustQuantity(SaleProductInfoDto? product, decimal quantity)
     {
         if (quantity <= 0m)
@@ -311,7 +367,23 @@ public partial class SalesService : ISalesService
     {
         if (consumeAuthorization is null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null))
         {
-            return await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken, replaceSaleItemId);
+            int retryAttempt = 0;
+            return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                if (retryAttempt++ > 0)
+                {
+                    _context.ChangeTracker.Clear();
+                }
+
+                // Lote 14A (S4): OnHold edits acquire pg_advisory_xact_lock(2, saleId) before reading the sale.
+                await using var transaction = await TryBeginOnHoldEditTransactionAsync(saleId, cancellationToken);
+                var dto = await AddItemCoreAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceLocal, isPriceOverrideAuthorized, actingUserId, cancellationToken, replaceSaleItemId);
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                return dto;
+            });
         }
 
         var strategy = _context.Database.CreateExecutionStrategy();
@@ -330,6 +402,10 @@ public partial class SalesService : ISalesService
 
             try
             {
+                // Lote 14A (S4): OnHold edits acquire pg_advisory_xact_lock(2, saleId) inside the
+                // active transaction before consuming authorization or reading the sale.
+                await AcquireOnHoldSaleLockInCurrentTransactionAsync(saleId, cancellationToken);
+
                 // Lote 11 (S1): el token se reclama dentro de la transaccion financiera; si la
                 // validacion o el guardado fallan, el rollback deja la aprobacion sin quemar.
                 if (consumeAuthorization is not null)
@@ -597,49 +673,27 @@ public partial class SalesService : ISalesService
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
-        var sale = await GetSaleEntityAsync(saleId);
-        EnsureHoldClaimAccess(sale, actingUserId);
-        if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold) 
-            throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
-
-        sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "RemoveItem", referenceId: sale.Id);
-
-        var item = sale.Items.FirstOrDefault(i => i.Id == itemId);
-        if (item != null)
+        int retryAttempt = 0;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            sale.Items.Remove(item);
-            _context.SaleItems.Remove(item);
-            if (sale.Items.Count == 0)
+            if (retryAttempt++ > 0)
             {
-                sale.Subtotal = 0;
-                sale.SubtotalBsS = 0;
-                sale.TotalUSD = 0;
-                sale.TotalBsS = 0;
+                _context.ChangeTracker.Clear();
             }
-            else
-            {
-                await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
-            }
-            ValidateHoldSaleTotal(sale);
-            await _context.SaveChangesAsync(cancellationToken);
-        }
 
-        return MapToDto(sale);
-    }
+            // Lote 14A (S4): the lock must precede the sale read so the concurrent payment
+            // re-read and this edit observe the same committed state.
+            await using var transaction = await TryBeginOnHoldEditTransactionAsync(saleId, cancellationToken);
 
-    public async Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
-    {
-        var sale = await GetSaleEntityAsync(saleId);
-        EnsureHoldClaimAccess(sale, actingUserId);
-        if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold) 
-            throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
+            var sale = await GetSaleEntityAsync(saleId);
+            EnsureHoldClaimAccess(sale, actingUserId);
+            if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold)
+                throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
 
-        sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "UpdateItemQuantity", referenceId: sale.Id);
+            sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "RemoveItem", referenceId: sale.Id);
 
-        var item = sale.Items.FirstOrDefault(i => i.Id == itemId);
-        if (item != null)
-        {
-            if (quantity <= 0m)
+            var item = sale.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item != null)
             {
                 sale.Items.Remove(item);
                 _context.SaleItems.Remove(item);
@@ -654,27 +708,85 @@ public partial class SalesService : ISalesService
                 {
                     await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
                 }
+                ValidateHoldSaleTotal(sale);
+                await _context.SaveChangesAsync(cancellationToken);
             }
-            else
+
+            if (transaction != null)
             {
-                if (item.IsCustomPrice && quantity != item.Quantity)
-                {
-                    throw new UnauthorizedAccessException("Cannot modify the quantity of an item with an authorized custom price.");
-                }
-
-                quantity = await ValidateAndAdjustQuantityForProductAsync(item.ProductId, quantity);
-                if (item.IsCustomPrice && quantity != item.Quantity)
-                {
-                    throw new UnauthorizedAccessException("Cannot modify the quantity of an item with an authorized custom price.");
-                }
-
-                item.Quantity = quantity;
-                await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }
-            ValidateHoldSaleTotal(sale);
-            await _context.SaveChangesAsync(cancellationToken);
-        }
-        return MapToDto(sale);
+
+            return MapToDto(sale);
+        });
+    }
+
+    public async Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
+    {
+        int retryAttempt = 0;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            if (retryAttempt++ > 0)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            // Lote 14A (S4): same OnHold (2, saleId) advisory lock as RemoveItemAsync.
+            await using var transaction = await TryBeginOnHoldEditTransactionAsync(saleId, cancellationToken);
+
+            var sale = await GetSaleEntityAsync(saleId);
+            EnsureHoldClaimAccess(sale, actingUserId);
+            if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold)
+                throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
+
+            sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "UpdateItemQuantity", referenceId: sale.Id);
+
+            var item = sale.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item != null)
+            {
+                if (quantity <= 0m)
+                {
+                    sale.Items.Remove(item);
+                    _context.SaleItems.Remove(item);
+                    if (sale.Items.Count == 0)
+                    {
+                        sale.Subtotal = 0;
+                        sale.SubtotalBsS = 0;
+                        sale.TotalUSD = 0;
+                        sale.TotalBsS = 0;
+                    }
+                    else
+                    {
+                        await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+                    }
+                }
+                else
+                {
+                    if (item.IsCustomPrice && quantity != item.Quantity)
+                    {
+                        throw new UnauthorizedAccessException("Cannot modify the quantity of an item with an authorized custom price.");
+                    }
+
+                    quantity = await ValidateAndAdjustQuantityForProductAsync(item.ProductId, quantity);
+                    if (item.IsCustomPrice && quantity != item.Quantity)
+                    {
+                        throw new UnauthorizedAccessException("Cannot modify the quantity of an item with an authorized custom price.");
+                    }
+
+                    item.Quantity = quantity;
+                    await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+                }
+                ValidateHoldSaleTotal(sale);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return MapToDto(sale);
+        });
     }
 
     public async Task CancelSaleAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)

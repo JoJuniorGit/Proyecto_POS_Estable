@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Drawing;
 using Core.Interfaces;
 using OpenCvSharp;
 using PDFtoImage;
@@ -18,6 +19,12 @@ public sealed class PdfPageDecoder
 
     /// <summary>DPI de rasterizado usado por defecto (calidad OCR sin archivos gigantes).</summary>
     public const int DefaultDpi = 200;
+
+    /// <summary>Maximum rendered width or height accepted for a PDF page, in pixels.</summary>
+    public const int MaxRenderedDimension = 8000;
+
+    /// <summary>Maximum rendered page area accepted for a PDF page, in pixels.</summary>
+    public const long MaxRenderedPixels = 25_000_000L;
 
     public PdfPageDecoder() : this(DefaultDpi)
     {
@@ -61,6 +68,32 @@ public sealed class PdfPageDecoder
                 $"El PDF tiene {pageCount} páginas; el máximo permitido es {MaxPages}.", nameof(fileBytes));
         }
 
+        // DoS guard: reject pages that would rasterize beyond the per-side and total pixel
+        // limits before PDFtoImage allocates the bitmap. PDFtoImage reports page sizes in
+        // points (72 DPI), so the rendered size is derived from the configured DPI.
+        var pageSizes = ReadPageSizes(fileBytes);
+        if (pageSizes.Count < pageCount)
+        {
+            throw new ArgumentException("No se pudieron leer las dimensiones de las páginas del PDF.", nameof(fileBytes));
+        }
+
+        for (var page = 0; page < pageCount; page++)
+        {
+            var pageSize = pageSizes[page];
+            var width = (double)pageSize.Width * Dpi / 72.0;
+            var height = (double)pageSize.Height * Dpi / 72.0;
+            if (!double.IsFinite(width) || !double.IsFinite(height)
+                || width <= 0 || height <= 0
+                || width > MaxRenderedDimension
+                || height > MaxRenderedDimension
+                || width * height > MaxRenderedPixels)
+            {
+                throw new ArgumentException(
+                    $"La página {page + 1} del PDF rasteriza a {Math.Round(width)}x{Math.Round(height)} px; el máximo permitido es {MaxRenderedDimension}px por lado y {MaxRenderedPixels / 1_000_000} megapíxeles.",
+                    nameof(fileBytes));
+            }
+        }
+
         var options = new RenderOptions(Dpi: Dpi);
         var pages = new List<OcrImage>(pageCount);
         for (var page = 0; page < pageCount; page++)
@@ -76,6 +109,20 @@ public sealed class PdfPageDecoder
         }
 
         return pages;
+#pragma warning restore CA1416
+    }
+
+    private static IList<SizeF> ReadPageSizes(byte[] fileBytes)
+    {
+#pragma warning disable CA1416
+        try
+        {
+            return Conversion.GetPageSizes(fileBytes);
+        }
+        catch (PdfException exception)
+        {
+            throw new ArgumentException("Los bytes no corresponden a un PDF válido.", nameof(fileBytes), exception);
+        }
 #pragma warning restore CA1416
     }
 

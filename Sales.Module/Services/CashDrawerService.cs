@@ -437,6 +437,45 @@ public class CashDrawerService : ICashDrawerService
             })
             .ToList();
 
+        // Lote 14A (S5): the new session must open a row for every active cash method of the
+        // current regime. Methods that did not exist in the just-closed session start at zero,
+        // so the breakdown stays complete when 2+ cash methods share a currency.
+        if (carryOverMethodBalances.Count > 0)
+        {
+            var requestedMethodIds = requestedOpeningBalances
+                .Select(request => request.PaymentMethodId)
+                .ToHashSet();
+
+            var profile = await ResolveMonetaryProfileOrNullAsync(cancellationToken);
+            var localDrawerCurrency = profile is null
+                ? PaymentMethodCurrencyResolver.LocalCurrency
+                : CashDrawerBalanceService.ResolveLocalCurrency(profile);
+            var allowedCurrencies = ResolveAllowedPhysicalCurrencies(profile, localDrawerCurrency);
+
+            var activeCashMethods = await _context.PaymentMethods
+                .AsNoTracking()
+                .Where(method => method.IsCash && method.IsActive && !method.IsDeleted)
+                .OrderBy(method => method.DisplayOrder)
+                .ThenBy(method => method.Id)
+                .ToListAsync(cancellationToken);
+
+            foreach (var method in activeCashMethods)
+            {
+                var currency = CurrencyCodeNormalizer.NormalizeToIso(
+                    PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name));
+                if (currency is null || !allowedCurrencies.Contains(currency) || !requestedMethodIds.Add(method.Id))
+                {
+                    continue;
+                }
+
+                requestedOpeningBalances.Add(new OpenSessionMethodBalanceRequest
+                {
+                    PaymentMethodId = method.Id,
+                    OpeningAmount = 0m
+                });
+            }
+        }
+
         await OpenSessionAsync(
             carryOverBalance,
             currentExchangeRate,
@@ -980,27 +1019,34 @@ public class CashDrawerService : ICashDrawerService
             {
                 openingAmount = explicitAmount;
             }
+            else if (currencyCode == localIso && localMethodCount == 1)
+            {
+                openingAmount = openingBalanceLocal;
+            }
+            else if (currencyCode == "USD"
+                && !string.Equals(localIso, "USD", StringComparison.Ordinal)
+                && usdMethodCount == 1)
+            {
+                openingAmount = openingBalanceUsd;
+            }
+            else if (requested is null)
+            {
+                // Lote 14A (S5): auto-open without an explicit breakdown cannot attribute a
+                // per-currency total across 2+ cash methods; every ambiguous bucket starts at 0
+                // instead of rejecting the session with a missing/duplicate key error.
+                openingAmount = 0m;
+            }
             else if (currencyCode == localIso)
             {
-                if (localMethodCount != 1)
-                {
-                    throw new ArgumentException(
-                        "Hay más de un método físico para la moneda local. Envíe el desglose de apertura por método (MethodBalances).",
-                        nameof(requested));
-                }
-
-                openingAmount = openingBalanceLocal;
+                throw new ArgumentException(
+                    "Hay más de un método físico para la moneda local. Envíe el desglose de apertura por método (MethodBalances).",
+                    nameof(requested));
             }
             else if (currencyCode == "USD")
             {
-                if (usdMethodCount != 1)
-                {
-                    throw new ArgumentException(
-                        "Hay más de un método físico USD. Envíe el desglose de apertura por método (MethodBalances).",
-                        nameof(requested));
-                }
-
-                openingAmount = openingBalanceUsd;
+                throw new ArgumentException(
+                    "Hay más de un método físico USD. Envíe el desglose de apertura por método (MethodBalances).",
+                    nameof(requested));
             }
             else
             {

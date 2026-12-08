@@ -14,7 +14,8 @@ public static class ClosurePdfGenerator
         DailyClosureResponseDto closure,
         bool isBlind = false,
         MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan,
-        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode)
+        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode,
+        TimeZoneInfo? timeZone = null)
     {
         // 8.211-T4a (S10/F4a): el cierre rotula con la moneda local del perfil, no con Bs.S fijo.
         // El default conserva la presentación histórica para composiciones sin perfil.
@@ -26,7 +27,8 @@ public static class ClosurePdfGenerator
         using var ms = new MemoryStream();
         using var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true);
 
-        string dateStr = closure.ClosureDate.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss");
+        // Lote 14C: fecha del cierre en la zona del comercio (fallback Venezuela), nunca ToLocalTime().
+        string dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("dd/MM/yyyy HH:mm:ss");
         string userName = string.IsNullOrWhiteSpace(closure.UserId) ? "Cajero Activo" : closure.UserId;
         string userCedula = string.IsNullOrWhiteSpace(closure.Observation) || closure.Observation.StartsWith("Test") ? "V-00000000" : closure.Observation;
 
@@ -252,6 +254,18 @@ public static class ClosurePdfGenerator
         writer.Flush();
 
         return ms.ToArray();
+    }
+
+    /// <summary>
+    /// Hora local del cierre en la zona del comercio (fallback Venezuela). Un ClosureDate con
+    /// Kind distinto de Utc se interpreta como UTC, igual que el valor persistido por Npgsql.
+    /// </summary>
+    private static DateTime ConvertClosureDate(DateTime closureDate, TimeZoneInfo? timeZone)
+    {
+        var utc = closureDate.Kind == DateTimeKind.Utc
+            ? closureDate
+            : DateTime.SpecifyKind(closureDate, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone ?? TimeZoneHelper.GetVenezuelaTimeZone());
     }
 
     private static void WriteTextLeft(StringBuilder sb, string text, float x, float y, string font, string color)

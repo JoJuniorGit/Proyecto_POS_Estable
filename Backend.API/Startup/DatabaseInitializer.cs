@@ -25,7 +25,7 @@ public static class DatabaseInitializer
     /// Versión del bloque de convergencia legacy. Se persiste en la tabla __ConvergenceApplied:
     /// al cambiarla, el bloque defensivo vuelve a ejecutarse una vez en el próximo arranque.
     /// </summary>
-    public const string ConvergenceVersion = "v1-2026-09-19";
+    public const string ConvergenceVersion = "v2-2026-12-07";
 
     /// <summary>
     /// Ejecuta la inicialización completa de la BD con política fail-fast: ante cualquier fallo
@@ -172,7 +172,7 @@ public static class DatabaseInitializer
             else
             try
             {
-                AppLogger.LogStart("Verifying and adjusting database schema and column precision (numeric 18,3)...");
+                AppLogger.LogStart("Verifying and adjusting database schema and column precision (stock 18,4 / thresholds 18,3)...");
 
                 await salesDb.Database.ExecuteSqlRawAsync(@"
 DO $$
@@ -226,15 +226,18 @@ BEGIN
     END IF;
 END $$;");
 
-                // 2. Inventory module: Parent table (Products) first
+                // 2. Inventory module: parent table (Products) first. The five stock-quantity columns
+                //    converge to numeric(18,4), matching the EF model and
+                //    HardenInventoryStockIntegrityLote8; LowStockThreshold and MinWholesaleQuantity
+                //    keep the model's numeric(18,3).
                 await invDb.Database.ExecuteSqlRawAsync(@"
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'StockQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""Products"" ALTER COLUMN ""StockQuantity"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'StockQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""Products"" ALTER COLUMN ""StockQuantity"" TYPE numeric(18,4);
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'ReservedQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""Products"" ALTER COLUMN ""ReservedQuantity"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'ReservedQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""Products"" ALTER COLUMN ""ReservedQuantity"" TYPE numeric(18,4);
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'LowStockThreshold' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
         ALTER TABLE ""Products"" ALTER COLUMN ""LowStockThreshold"" TYPE numeric(18,3);
@@ -244,14 +247,14 @@ BEGIN
     END IF;
 
     -- Child tables: StockMovements, StockReservations
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'QuantityChange' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockMovements"" ALTER COLUMN ""QuantityChange"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'QuantityChange' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""StockMovements"" ALTER COLUMN ""QuantityChange"" TYPE numeric(18,4);
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'NewStockLevel' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockMovements"" ALTER COLUMN ""NewStockLevel"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'NewStockLevel' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""StockMovements"" ALTER COLUMN ""NewStockLevel"" TYPE numeric(18,4);
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockReservations' AND column_name = 'Quantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockReservations"" ALTER COLUMN ""Quantity"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockReservations' AND column_name = 'Quantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""StockReservations"" ALTER COLUMN ""Quantity"" TYPE numeric(18,4);
     END IF;
 END $$;");
 
@@ -332,7 +335,7 @@ END $$;");
                         .ToListAsync();
                     foreach (var u in plainUsers)
                     {
-                        u.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(u.PasswordHash);
+                        u.PasswordHash = Core.Security.PasswordHasher.HashPassword(u.PasswordHash);
                         u.MustChangePassword = true;
                     }
                     if (plainUsers.Count > 0)
@@ -430,7 +433,7 @@ END $$;");
             {
                 if (string.IsNullOrWhiteSpace(targetAdmin.PasswordHash))
                 {
-                    targetAdmin.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword);
+                    targetAdmin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
                     targetAdmin.MustChangePassword = true;
                     AppLogger.LogStart($"[Seed] Set password hash for Admin user: {targetAdmin.Username} (MustChangePassword=true)");
                     salesDb.SaveChanges();
@@ -444,7 +447,7 @@ END $$;");
                     Username = seedUsername,
                     Name = seedName,
                     FullName = seedName,
-                    PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword),
+                    PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword),
                     Role = Core.Entities.UserRole.Admin,
                     IsActive = true,
                     MustChangePassword = true, // 8.9-B1: rotación obligatoria en el primer login,
@@ -465,7 +468,7 @@ END $$;");
             {
                 if (string.IsNullOrWhiteSpace(admin.PasswordHash))
                 {
-                    admin.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword);
+                    admin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
                     admin.MustChangePassword = true;
                     modifiedAdmins = true;
                     AppLogger.LogStart($"[Seed] Set seed password hash for Admin user: {admin.Username} ({admin.Cedula}) with MustChangePassword=true");

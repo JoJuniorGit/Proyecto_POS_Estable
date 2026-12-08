@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Sales.Module.Data;
 using Sales.Module.Services;
 using Xunit;

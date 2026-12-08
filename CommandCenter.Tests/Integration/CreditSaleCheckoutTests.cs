@@ -7,7 +7,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -402,7 +402,7 @@ public class CreditSaleCheckoutTests
     {
         var inventory = new Mock<IInventoryService>();
         inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mediator = new Mock<IMediator>();
+        var mediator = new Mock<IDomainEventDispatcher>();
         var cashDrawer = new Mock<ICashDrawerService>();
         var settings = new Mock<ISystemSettingsService>();
 

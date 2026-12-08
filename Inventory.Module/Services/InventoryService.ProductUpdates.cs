@@ -60,7 +60,7 @@ public partial class InventoryService
             }
         }
 
-        await PersistProductUpdateAsync(existing, product, cancellationToken);
+        await PersistProductUpdateAsync(product, cancellationToken);
 
         InvalidateProductSkuCache(product.SKU);
         if (product.IsGroupHeader || product.ParentProductId != null)
@@ -201,10 +201,24 @@ public partial class InventoryService
         }
     }
 
-    private async Task PersistProductUpdateAsync(Product existing, Product product, System.Threading.CancellationToken cancellationToken)
+    private async Task PersistProductUpdateAsync(Product product, System.Threading.CancellationToken cancellationToken)
     {
+        bool isRetryAttempt = false;
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
+            // SRE-08 (8.171) retry hygiene: a transient failure leaves the previous attempt's
+            // entities tracked and dirty. As in SalesService.Deliveries, only retries clear the
+            // tracker and reload the row by id; the first attempt keeps the caller's tracked row
+            // so its xmin token still rejects stale edits instead of silently re-applying them.
+            if (isRetryAttempt)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            isRetryAttempt = true;
+
+            var existing = await _context.Products.FindAsync(new object[] { product.Id }, cancellationToken);
+            if (existing == null) throw new KeyNotFoundException($"Product {product.Id} not found");
+
             await using var tx = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
 
             _context.Entry(existing).CurrentValues.SetValues(product);

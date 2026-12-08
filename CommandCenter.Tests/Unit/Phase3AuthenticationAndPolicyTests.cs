@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;

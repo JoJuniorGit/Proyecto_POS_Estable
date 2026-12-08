@@ -711,7 +711,7 @@ public sealed class Lote95AuditClosureTests
         var handler = new InventorySaleMadeEventHandler(mockInventory.Object, db);
         var evt = new SaleMadeEvent(9595, DateTime.UtcNow, new[] { new SaleItemSnapshot(1, 2m) });
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(evt, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(evt, CancellationToken.None));
         Assert.Equal("DB transient failure", ex.Message);
         mockInventory.Verify(s => s.UpdateStockBatchAsync(
             It.IsAny<IEnumerable<StockDeductionRequest>>(),

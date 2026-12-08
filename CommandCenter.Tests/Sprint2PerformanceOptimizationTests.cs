@@ -1,3 +1,4 @@
+using Core.Events;
 using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
@@ -77,7 +78,7 @@ public class Sprint2PerformanceOptimizationTests
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<MediatR.IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -136,7 +137,7 @@ public class Sprint2PerformanceOptimizationTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
-        var mockMediator = new Mock<MediatR.IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

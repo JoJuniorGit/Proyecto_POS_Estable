@@ -1,7 +1,7 @@
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -33,7 +33,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.AddItemAsync(1, 101, quantity, 40m);
 
@@ -52,7 +52,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.AddItemAsync(1, 102, 1.5m, 40m));
 
@@ -71,7 +71,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.AddItemAsync(1, 103, 3m, 40m);
 
@@ -90,7 +90,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.AddItemAsync(1, 104, 1.123456m, 40m);
 
@@ -113,7 +113,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var req = new Sales.Module.DTOs.UpdateSaleItemsRequestDto
         {
@@ -140,7 +140,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await service.AddItemAsync(1, 106, 6.000m, 40m);
         var result = await service.GetSaleAsync(1);
@@ -159,7 +159,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await service.AddItemAsync(1, 107, 5.250m, 40m);
         var result = await service.GetSaleAsync(1);
@@ -178,7 +178,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await service.AddItemAsync(1, 108, 5.500m, 40m);
         var result = await service.GetSaleAsync(1);
@@ -212,7 +212,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await service.AddItemAsync(1, 201, 3.500m, 40m); // meets threshold (3.5 >= 3.0) -> wholesale = 8
         await service.AddItemAsync(1, 202, 4.000m, 40m); // below threshold (4.0 < 10.0) -> retail = 20
@@ -287,7 +287,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.AddItemAsync(1, 301, 1.125m, 40m); // 1.125 * 2.50 = 2.8125
 
@@ -305,7 +305,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.AddItemAsync(1, 302, 1.125m, 40m);
 
@@ -324,7 +324,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await service.AddItemAsync(1, 311, 1m, 40m);
         var result = await service.AddItemAsync(1, 311, 1m, 40m, customUnitPriceUsd: 8m, isPriceOverrideAuthorized: true);
@@ -345,7 +345,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => service.AddItemAsync(1, 312, 1m, 40m, customUnitPriceUsd: 9m));
@@ -362,7 +362,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         // 8.149 (SEC-02): el adelanto ya no se agrega por el flujo de ítems de venta, ni con precio custom.
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(

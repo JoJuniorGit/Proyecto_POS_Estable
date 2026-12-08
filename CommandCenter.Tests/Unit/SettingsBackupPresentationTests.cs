@@ -68,7 +68,7 @@ public class SettingsBackupPresentationTests
             backupService: _backupService.Object);
     }
 
-    private static BackupOverviewDto CreateOverview() => new()
+    private static BackupOverviewDto CreateOverview(int page = 1, int totalHistoryCount = 1) => new()
     {
         IsHealthy = true,
         BackupDirectory = @"C:\ProgramData\CommandCenterPOS\Backups",
@@ -81,6 +81,9 @@ public class SettingsBackupPresentationTests
         LastSuccessfulBackupUtc = new DateTime(2026, 12, 6, 12, 23, 0, DateTimeKind.Utc),
         LastSuccessfulRestoreVerifyUtc = new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc),
         NextScheduledBackupUtc = new DateTime(2026, 12, 7, 3, 30, 0, DateTimeKind.Utc),
+        Page = page,
+        PageSize = SettingsViewModel.BackupHistoryPageSize,
+        TotalHistoryCount = totalHistoryCount,
         History = new List<BackupExecutionLogDto>
         {
             new()
@@ -101,7 +104,7 @@ public class SettingsBackupPresentationTests
     public async Task BackupOverview_UsesStoreTimeZoneAndOwnerFacingSummaries()
     {
         _backupService
-            .Setup(service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()))
+            .Setup(service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateOverview());
 
         using var vm = CreateViewModel();
@@ -131,7 +134,7 @@ public class SettingsBackupPresentationTests
     public async Task ChangingTimeZone_ReRendersCachedHistoryWithoutRefetching()
     {
         _backupService
-            .Setup(service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()))
+            .Setup(service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateOverview());
 
         using var vm = CreateViewModel();
@@ -142,8 +145,37 @@ public class SettingsBackupPresentationTests
         Assert.Equal("06/12/2026 · 12:23 p. m.", Plain(vm.BackupLastRunDisplay));
         Assert.Equal("06/12/2026 · 12:23 p. m.", Plain(Assert.Single(vm.BackupHistory).LocalDateDisplay));
         _backupService.Verify(
-            service => service.GetOverviewAsync(1, 12, It.IsAny<CancellationToken>()),
+            service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task BackupHistory_UsesTheStandardPagerAndNavigatesBetweenPages()
+    {
+        _backupService
+            .Setup(service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateOverview(page: 1, totalHistoryCount: 60));
+        _backupService
+            .Setup(service => service.GetOverviewAsync(2, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateOverview(page: 2, totalHistoryCount: 60));
+
+        using var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        Assert.Equal("Página 1 de 3 (60 registros)", vm.BackupHistoryPageSummary);
+        Assert.False(vm.CanGoToBackupPreviousPage);
+        Assert.True(vm.CanGoToBackupNextPage);
+        Assert.Contains(vm.BackupHistoryPageNumbers, item => item.IsActive && item.PageNumber == 1);
+
+        await vm.BackupHistoryNextPageCommand.ExecuteAsync(null);
+
+        _backupService.Verify(
+            service => service.GetOverviewAsync(2, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()),
+            Times.Once);
+        Assert.Equal("Página 2 de 3 (60 registros)", vm.BackupHistoryPageSummary);
+        Assert.True(vm.CanGoToBackupPreviousPage);
+        Assert.True(vm.CanGoToBackupLastPage);
+        Assert.Contains(vm.BackupHistoryPageNumbers, item => item.IsActive && item.PageNumber == 2);
     }
 
     [Fact]

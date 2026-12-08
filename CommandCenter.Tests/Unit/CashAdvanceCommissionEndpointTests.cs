@@ -12,7 +12,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -67,7 +67,7 @@ public class CashAdvanceCommissionEndpointTests
         cashDrawerMock.Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var salesService = new SalesService(context, inventoryMock.Object, Mock.Of<IMediator>(), cashDrawerMock.Object, settings);
+        var salesService = new SalesService(context, inventoryMock.Object, Mock.Of<IDomainEventDispatcher>(), cashDrawerMock.Object, settings);
         var drawerService = new Sales.Module.Services.CashDrawerService(context);
 
         return (new CashAdvanceCoordinator(context, salesService, drawerService, settings), drawerService);

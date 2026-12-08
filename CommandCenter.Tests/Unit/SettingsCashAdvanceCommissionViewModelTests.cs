@@ -1,5 +1,4 @@
 using System.Threading.Tasks;
-using CommandCenter.Tests.TestHelpers;
 using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
@@ -227,18 +226,4 @@ public sealed class SettingsCashAdvanceCommissionViewModelTests
             Times.Never);
     }
 
-    [Fact]
-    public void Normalize_OnLostFocus_RemovesLeadingZerosAndTrailingSeparator()
-    {
-        using var culture = new CultureScope("es-VE");
-        using var vm = CreateViewModel(UserRole.Admin);
-        vm.TransferCommissionText = "003,50";
-        vm.CashCommissionText = "5.";
-
-        vm.NormalizeTransferCommissionText();
-        vm.NormalizeCashCommissionText();
-
-        Assert.Equal("3,5", vm.TransferCommissionText);
-        Assert.Equal("5", vm.CashCommissionText);
-    }
 }

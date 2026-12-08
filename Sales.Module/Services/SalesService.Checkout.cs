@@ -4,7 +4,6 @@ using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Core.Common;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -1172,7 +1171,7 @@ public partial class SalesService
                     .Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity))
                     .ToList();
                 var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, itemsSnapshot, sale.InvoiceNumber.Value);
-                await _mediator.Publish(saleMadeEvent, cancellationToken);
+                await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
             }
             catch (Exception ex)
             {

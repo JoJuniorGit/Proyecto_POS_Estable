@@ -4,6 +4,7 @@ import { Search, Filter, Loader2, RefreshCw, CheckCircle, Clock, RotateCcw, XCir
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { formatNumberEs, formatDate, formatTime, effectiveTotalUsd } from '../utils/formatters';
+import { bsToUsd, usdToBs } from '../utils/money';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
@@ -107,7 +108,7 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
       methodName: payment.methodName || 'Método de pago',
       reference: payment.reference || null,
       amountLocal,
-      amountPrimary: rate > 0 ? amountLocal / rate : 0,
+      amountPrimary: bsToUsd(amountLocal, rate),
       date: detail?.date || sale?.date,
     };
   });
@@ -638,7 +639,7 @@ const handlePageChange = (newPage) => {
                 const dateOnlyStr = sale.date ? new Date(sale.date).toLocaleDateString('es-VE') : '-';
                 const totalBsS = sale.totalBsS > 0
                   ? sale.totalBsS
-                  : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
+                  : usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate);
                 const customerName = sale.customerName || 'Consumidor Final';
                 const cashierName = sale.cashierName || 'Usuario Desconocido';
                 const invoiceNum = sale.invoiceNumber ? sale.invoiceNumber.toString().padStart(6, '0') : sale.id;
@@ -766,7 +767,7 @@ const handlePageChange = (newPage) => {
 
                     const totalBsS = sale.totalBsS > 0
                       ? sale.totalBsS
-                      : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
+                      : usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate);
 
                     const customerName = sale.customerName || 'Consumidor Final';
 

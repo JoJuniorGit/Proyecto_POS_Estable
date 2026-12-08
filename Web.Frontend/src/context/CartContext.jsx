@@ -12,6 +12,7 @@ import {
   updatePriceList,
 } from '../services/salesApi';
 import { getLineAmounts } from '../utils/formatters';
+import { bsToUsd } from '../utils/money';
 import { hasOrphanedSnapshot, readRecoverySnapshot, saveRecoverySnapshot, clearRecoverySnapshot } from '../utils/saleRecovery';
 import { detectOtherTab, startTabPresenceResponder } from '../utils/tabPresence';
 
@@ -32,8 +33,9 @@ export function selectEffectiveRate(exchangeRate, appliedRate) {
  * servidor cobra (monto real transado), cero desfase de display (2dp al mostrar) y 4dp contable.
  * Server-first: 1) `effectiveTotalUSD` derivado por el backend (SaleDto ← TotalBsS+AppliedRate
  * persistidos, ANEXO XII B1); 2) SOLO si el servidor no lo envía, inversa de display Bs.S/tasa a
- * 4dp; 3) canónico `totalUSD` (gates/contratos). NO replica la política de redondeo (S3): el
- * motor Core es la única autoridad; acá se consume/formatea, no se redondea quirúrgicamente.
+ * 4dp delegada en `bsToUsd`; 3) canónico `totalUSD` (gates/contratos). NO replica la política de
+ * redondeo (S3): el motor Core es la única autoridad; acá se consume/formatea, no se redondea
+ * quirúrgicamente.
  * @param {object} sale SaleDto actual (puede traer effectiveTotalUSD)
  * @param {number} totalBsS Total Bs.S efectivo exhibido
  * @param {number} rateToUse Tasa activa (selectEffectiveRate)
@@ -49,7 +51,7 @@ export function resolveEffectiveTotalUSD(sale, totalBsS, rateToUse, canonicalTot
   const effectiveBsS = Number(totalBsS);
   const rate = Number(rateToUse);
   if (Number.isFinite(effectiveBsS) && effectiveBsS > 0 && Number.isFinite(rate) && rate > 0) {
-    return Math.round((effectiveBsS / rate) * 10000) / 10000;
+    return bsToUsd(effectiveBsS, rate);
   }
 
   const canonical = Number(canonicalTotalUSD);

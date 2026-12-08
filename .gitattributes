@@ -1,5 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# El bundle servido por Backend.API se genera con LF; fijarlo evita falsos negativos de
+# `git diff` entre Windows y ubuntu-latest en el gate de CI sobre Backend.API/wwwroot.
+Backend.API/wwwroot/** text eol=lf
+
 # Los hooks de git se ejecutan con sh: deben conservar LF en el working tree
 .githooks/* text eol=lf

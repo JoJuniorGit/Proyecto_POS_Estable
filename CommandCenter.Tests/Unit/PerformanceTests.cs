@@ -10,7 +10,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
@@ -94,7 +94,7 @@ public class PerformanceTests
 
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -256,7 +256,7 @@ public class PerformanceTests
 
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -317,7 +317,7 @@ public class PerformanceTests
 
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

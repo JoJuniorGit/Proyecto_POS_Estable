@@ -1,7 +1,7 @@
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -93,7 +93,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.UpdatePriceListAsync(1, "Wholesale", actingUserId: TestActorId));
         Assert.Contains("menor al monto ya abonado", ex.Message);
@@ -120,7 +120,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePriceListAsync(1, "Wholesale"));
         Assert.Contains("venta ya finalizada", ex.Message);
@@ -155,7 +155,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.UpdatePriceListAsync(1, "Wholesale", actingUserId: TestActorId);
 
@@ -189,7 +189,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.UpdatePriceListAsync(1, "Wholesale", actingUserId: TestActorId);
 
@@ -217,7 +217,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.UpdatePriceListAsync(1, "Wholesale");
 
@@ -246,7 +246,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.UpdatePriceListAsync(1, "Wholesale");
 
@@ -276,7 +276,7 @@ public partial class PriceListTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var service = new SalesService(context, mockInv.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
         var result = await service.UpdatePriceListAsync(1, "Wholesale");
 

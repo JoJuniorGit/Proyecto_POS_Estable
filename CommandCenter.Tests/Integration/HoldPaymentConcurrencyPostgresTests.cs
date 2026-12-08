@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -33,7 +33,7 @@ public class HoldPaymentConcurrencyPostgresTests
         inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         return new(context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object);
     }

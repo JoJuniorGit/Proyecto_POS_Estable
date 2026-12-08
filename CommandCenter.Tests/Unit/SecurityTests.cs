@@ -18,7 +18,7 @@ using Core.Interfaces;
 using Core.Logging;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +29,7 @@ using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -118,7 +119,7 @@ public class SecurityTests
 
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

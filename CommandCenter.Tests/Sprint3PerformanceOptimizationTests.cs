@@ -1,3 +1,4 @@
+using Core.Events;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -34,7 +35,7 @@ public class Sprint3PerformanceOptimizationTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
-        var mockMediator = new Mock<MediatR.IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -70,7 +71,7 @@ public class Sprint3PerformanceOptimizationTests
     {
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
-        var mockMediator = new Mock<MediatR.IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

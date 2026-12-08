@@ -1284,8 +1284,8 @@ namespace Sales.Module.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<bool>("RequiresReference")
                         .HasColumnType("boolean");

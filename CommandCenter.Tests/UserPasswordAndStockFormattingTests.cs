@@ -8,6 +8,7 @@ using Desktop.Client.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Sales.Module.Data;
 using Sales.Module.Services;
 using System;

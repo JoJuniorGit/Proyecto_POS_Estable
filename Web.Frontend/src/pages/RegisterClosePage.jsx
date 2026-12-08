@@ -17,6 +17,7 @@ import {
 } from '../components/register/registerFormLogic';
 import { shouldRecoverClosedShift, isRecoveredShiftReport } from '../utils/shiftRecovery';
 import { createIdempotentAttemptHolder } from '../utils/idempotency.js';
+import { normalizeRole } from '../navigation/roleViews';
 import './RegisterClosePage.css';
 import AtmAmountInput from '../components/ui/AtmAmountInput';
 import Modal from '../components/ui/Modal';
@@ -56,6 +57,8 @@ function RegisterClosePageContent() {
   const primaryCurrencyLabel = displayCurrencyCode(primaryCurrencyCode);
   const usdCurrencyLabel = displayCurrencyCode('USD');
   const showUsdCount = isDual && profileIncludesCurrency(profile, 'USD');
+  const role = normalizeRole(user?.role);
+  const canReadAnyShiftReport = role === 'Admin' || role === 'Manager';
 
   const formatCurrencyAmount = (amount, code) => {
     const canonical = normalizeCurrencyCode(code) ?? localCurrencyCode;
@@ -118,21 +121,27 @@ function RegisterClosePageContent() {
       setDeclaredAmounts(initialMap);
 
       // 13A.3 / S13: baseline del último cierre conocido para rechazar Z de turnos viejos.
-      getCurrentShiftReport()
-        .then((report) => {
-          const shiftId = Number(report?.shiftId ?? report?.id);
-          baselineShiftIdRef.current = Number.isInteger(shiftId) && shiftId > 0 ? shiftId : null;
-        })
-        .catch(() => {
-          baselineShiftIdRef.current = null;
-        });
+      // GET /api/shifts/current/report solo devuelve cierres ajenos a Admin/Manager; un Cashier
+      // recibe 403 si el último cierre no es suyo, así que su baseline queda vacío.
+      if (canReadAnyShiftReport) {
+        getCurrentShiftReport()
+          .then((report) => {
+            const shiftId = Number(report?.shiftId ?? report?.id);
+            baselineShiftIdRef.current = Number.isInteger(shiftId) && shiftId > 0 ? shiftId : null;
+          })
+          .catch(() => {
+            baselineShiftIdRef.current = null;
+          });
+      } else {
+        baselineShiftIdRef.current = null;
+      }
     } catch (err) {
       console.error('[RegisterClosePage] Error cargando datos iniciales:', err);
       setError('No se pudieron cargar los métodos de pago o la tasa del día.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canReadAnyShiftReport]);
 
   useEffect(() => {
     loadInitialData();

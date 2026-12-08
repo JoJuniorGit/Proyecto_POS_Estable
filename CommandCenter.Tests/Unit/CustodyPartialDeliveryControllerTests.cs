@@ -10,7 +10,7 @@ using Backend.API.Controllers;
 using CommandCenter.Tests.Builders;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +46,7 @@ public class CustodyPartialDeliveryControllerTests
         var salesService = new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 

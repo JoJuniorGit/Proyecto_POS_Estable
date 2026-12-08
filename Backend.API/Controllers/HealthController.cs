@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Backend.API.DTOs;
+using Backend.API.Services.Backup;
+using Core.Constants;
 using Core.Interfaces;
 
 namespace Backend.API.Controllers;
@@ -19,19 +21,22 @@ public class HealthController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
     private readonly Backend.API.Metrics.RequestMetricsRegistry _requestMetrics;
+    private readonly ISystemSettingsService? _settingsService;
 
     public HealthController(
         ISalesHealthProbe salesHealthProbe,
         IInventoryHealthProbe inventoryHealthProbe,
         IConfiguration configuration,
         IWebHostEnvironment environment,
-        Backend.API.Metrics.RequestMetricsRegistry requestMetrics)
+        Backend.API.Metrics.RequestMetricsRegistry requestMetrics,
+        ISystemSettingsService? settingsService = null)
     {
         _salesHealthProbe = salesHealthProbe;
         _inventoryHealthProbe = inventoryHealthProbe;
         _configuration = configuration;
         _environment = environment;
         _requestMetrics = requestMetrics;
+        _settingsService = settingsService;
     }
 
     [AllowAnonymous]
@@ -124,7 +129,8 @@ public class HealthController : ControllerBase
         decimal? bcvLatest = await _inventoryHealthProbe.GetLatestRateAsync(cancellationToken);
 
         DateTime? certExpiryUtc = ResolveCertificateExpiry();
-        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) = ResolveLastBackup();
+        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) =
+            await ResolveLastBackupAsync(cancellationToken);
         var (convStatus, convVersion, convError) = Backend.API.Startup.StartupDiagnostics.GetConvergence();
 
         return Ok(new HealthDetailsDto
@@ -205,10 +211,38 @@ public class HealthController : ControllerBase
         }
     }
 
-    private (DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh) ResolveLastBackup()
+    /// <summary>
+    /// Alinea la carpeta inspeccionada con la que usa el respaldo real: primero el ajuste
+    /// persistido (<see cref="SettingKeys.Backup.Directory"/>) y, si no existe, el default de
+    /// <see cref="BackupOptions"/> de la sección "Backup". Nunca cae a la ruta legacy
+    /// C:\Backups\CommandCenter.
+    /// </summary>
+    private async Task<(DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh)> ResolveLastBackupAsync(
+        CancellationToken cancellationToken)
     {
+        var defaultOptions = new BackupOptions();
+        string fallbackDirectory = defaultOptions.Directory;
+        _configuration.GetSection(BackupOptions.SectionName).Bind(defaultOptions);
+
+        string? storedDirectory = null;
+        if (_settingsService != null)
+        {
+            try
+            {
+                storedDirectory = await _settingsService.GetSettingAsync(SettingKeys.Backup.Directory);
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo leer la carpeta de respaldos configurada: {ex.Message}");
+            }
+        }
+
+        string directory = !string.IsNullOrWhiteSpace(storedDirectory)
+            ? storedDirectory.Trim()
+            : (!string.IsNullOrWhiteSpace(defaultOptions.Directory) ? defaultOptions.Directory : fallbackDirectory);
+
         var result = Backend.API.Metrics.BackupFreshnessEvaluator.Evaluate(
-            _configuration["Backup:Directory"],
+            directory,
             _configuration.GetValue<double?>("Backup:MaxAgeHours"));
         return (result.LastBackupUtc, result.AgeMinutes, result.IsFresh);
     }

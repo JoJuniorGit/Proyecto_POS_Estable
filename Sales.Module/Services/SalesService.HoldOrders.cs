@@ -593,7 +593,7 @@ public partial class SalesService
             {
                 var itemsSnapshot = completedItemsSnapshot.Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity)).ToList();
                 var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, itemsSnapshot, sale.InvoiceNumber.Value);
-                await _mediator.Publish(saleMadeEvent, cancellationToken);
+                await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -733,23 +733,6 @@ public partial class SalesService
                         RoundingRuleCashBs = effectiveCashRule
                     });
                 }
-            }
-
-            // 8.186-T7c (S4/S1): Bs.S efectivo de cada línea recreada con la MISMA política que
-            // RecalculateTotalAsync/AddItemAsync (kernel único vía ApplyCashRoundingPolicy). El
-            // toggle del piso se lee UNA vez por request y solo si hay alguna línea no-custom con
-            // regla cash (default-safe, espejo de la recalculación); ExactMath y precios custom
-            // conservan el techo canónico 8.104 byte-idéntico.
-            bool neverRoundDown = true;
-            if (newItemsList.Any(i => !i.IsCustomPrice && IsCashFriendlyRule(i.RoundingRuleCashBs)))
-            {
-                neverRoundDown = await ResolveNeverRoundDownAsync();
-            }
-
-            foreach (var newItem in newItemsList)
-            {
-                newItem.UnitPriceBsS = ApplyCashRoundingPolicy(newItem.UnitPrice, newItem.IsCustomPrice, newItem.RoundingRuleCashBs, calculationRate ?? sale.AppliedRate, neverRoundDown);
-                newItem.SubtotalBsS = PricingCalculator.RoundToDigital(newItem.Quantity * newItem.UnitPriceBsS);
             }
 
             if (sale.Items != null)

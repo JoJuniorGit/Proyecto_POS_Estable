@@ -21,6 +21,28 @@ export function resolveCashAmountRules({ mode, secondaryCurrencyCode } = {}) {
   };
 }
 
+/**
+ * 14B/S1: parseo y validación del monto capturado, compartidos por el render y el submit.
+ * `requiresIntegerCash` conserva la regla del backend (Dual USD/VES solo enteros o .00) y
+ * `amountToCents` evita corromper formatos mixtos como "12.345,67".
+ * @param {string} amountText
+ * @param {{ isCashSelected?: boolean, requiresIntegerCash?: boolean }} rules
+ * @returns {{ parsedCents: number, isValidNum: boolean, isIntegerOrZeroDecimal: boolean, isAmountValid: boolean, hasDecimalError: boolean }}
+ */
+export function validatePaymentAmountText(amountText, { isCashSelected = false, requiresIntegerCash = false } = {}) {
+  const trimmedAmountText = String(amountText ?? '').trim();
+  const parsedCents = amountToCents(trimmedAmountText);
+  const hasInvalidFormat = trimmedAmountText === '' || /[^\d.,]/.test(trimmedAmountText);
+  const isValidNum = !hasInvalidFormat && parsedCents > 0;
+  const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
+  const isAmountValid = isCashSelected && requiresIntegerCash
+    ? (isValidNum && isIntegerOrZeroDecimal)
+    : isValidNum;
+  const hasDecimalError = isCashSelected && requiresIntegerCash && isValidNum && !isIntegerOrZeroDecimal;
+
+  return { parsedCents, isValidNum, isIntegerOrZeroDecimal, isAmountValid, hasDecimalError };
+}
+
 export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAddPayment }) {
   const {
     mode,
@@ -61,23 +83,14 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
     }
   }, [remainingBsS, isCashSelected, selectedMethodId]);
 
-  // Normalización del texto (soporta punto y coma decimal) y parseo en escala entera de
-  // centésimas mediante la rutina canónica (8.9-M18): >2 decimales se redondea al céntimo.
-  const normalizedText = amountText.replace(',', '.').trim();
-  const amountMatch = normalizedText.match(/^(\d+)(?:\.(\d+))?$/);
-  const parsedCents = amountMatch ? amountToCents(normalizedText) : 0;
-  const isValidNum = !!amountMatch && parsedCents > 0;
-
-  // Verificación de número entero o terminación en .00 (ej: 10, 12.00, 15.00)
-  const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
-
-  // Validación de monto (8.211-T4b2b1): replica la regla del backend. El efectivo Dual USD/VES
-  // solo acepta enteros o .00; Single y Dual no-VES aceptan centavos. Los métodos no-efectivo
-  // conservan la validación decimal existente.
-  const isAmountValid = isCashSelected && requiresIntegerCash
-    ? (isValidNum && isIntegerOrZeroDecimal)
-    : isValidNum;
-  const hasDecimalError = isCashSelected && requiresIntegerCash && isValidNum && !isIntegerOrZeroDecimal;
+  // Parseo canónico (8.9-M18/S1): acepta separadores de miles y coma decimal sin corromper
+  // formatos mixtos ("12.345,67"); el texto se conserva tal cual para no duplicar aritmética.
+  const {
+    parsedCents,
+    isValidNum,
+    isAmountValid,
+    hasDecimalError,
+  } = validatePaymentAmountText(amountText, { isCashSelected, requiresIntegerCash });
 
   // Integración con el mensaje de validación nativo de HTML5 (Validation Bubble)
   useEffect(() => {

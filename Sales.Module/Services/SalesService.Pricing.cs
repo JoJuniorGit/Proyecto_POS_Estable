@@ -17,21 +17,41 @@ public partial class SalesService
 {
     public async Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
-        var sale = await GetSaleEntityAsync(saleId);
-        EnsureHoldClaimAccess(sale, actingUserId);
-        if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold) 
-            throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
+        int retryAttempt = 0;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            if (retryAttempt++ > 0)
+            {
+                _context.ChangeTracker.Clear();
+            }
 
-        // 8.211-T3c3d (S4/S5): manual pair snapshots at 4dp but calculates with the 8dp rate.
-        var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
-        decimal anchoredRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "UpdateExchangeRate", referenceId: sale.Id);
-        sale.AppliedRate = RoundSnapshotRate(anchoredRate, monetaryProfile);
-        await RecalculateTotalAsync(
-            sale,
-            cancellationToken: cancellationToken,
-            calculationRate: ResolveCalculationRate(anchoredRate, monetaryProfile));
-        await _context.SaveChangesAsync(cancellationToken);
-        return MapToDto(sale);
+            // Lote 14A (S4): an OnHold sale updates rate and recalculates under the same (2, saleId)
+            // advisory lock as the payment flows; the sale read happens after the lock.
+            await using var transaction = await TryBeginOnHoldEditTransactionAsync(saleId, cancellationToken);
+
+            var sale = await GetSaleEntityAsync(saleId);
+            EnsureHoldClaimAccess(sale, actingUserId);
+            if (sale.Status != SaleStatus.Pending && sale.Status != SaleStatus.OnHold)
+                throw new InvalidOperationException("No se puede modificar una venta ya finalizada.");
+
+            // 8.211-T3c3d (S4/S5): manual pair snapshots at 4dp but calculates with the 8dp rate.
+            var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
+            decimal anchoredRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "UpdateExchangeRate", referenceId: sale.Id);
+            sale.AppliedRate = RoundSnapshotRate(anchoredRate, monetaryProfile);
+            await RecalculateTotalAsync(
+                sale,
+                cancellationToken: cancellationToken,
+                calculationRate: ResolveCalculationRate(anchoredRate, monetaryProfile));
+            ValidateHoldSaleTotal(sale);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return MapToDto(sale);
+        });
     }
 
     /// <inheritdoc />
@@ -127,40 +147,59 @@ public partial class SalesService
             throw new ArgumentException("Tipo de lista de precios no válido. Debe ser 'Retail' o 'Wholesale'.");
         }
 
-        var sale = await _context.Sales
-            .AsSplitQuery()
-            .Include(s => s.Items)
-            .Include(s => s.Payments)
-                .ThenInclude(p => p.PaymentMethod)
-            .Include(s => s.Customer)
-            .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
-
-        if (sale == null)
+        int retryAttempt = 0;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            throw new KeyNotFoundException($"Venta #{saleId} no encontrada.");
-        }
-
-        EnsureHoldClaimAccess(sale, actingUserId);
-
-        if (sale.Status == SaleStatus.Completed)
-        {
-            throw new InvalidOperationException("No se puede modificar la lista de precios de una venta ya finalizada.");
-        }
-
-        sale.PriceListType = priceListType;
-        await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
-
-        if (sale.Status == SaleStatus.OnHold && sale.Payments.Any())
-        {
-            decimal totalPaidUsd = sale.Payments.Sum(p => p.Amount);
-            if (sale.TotalUSD < totalPaidUsd)
+            if (retryAttempt++ > 0)
             {
-                throw new ArgumentException("No se puede cambiar la lista de precios: el nuevo total en USD es menor al monto ya abonado por el cliente.");
+                _context.ChangeTracker.Clear();
             }
-        }
 
-        await _context.SaveChangesAsync(cancellationToken);
-        return MapToDto(sale);
+            // Lote 14A (S4): an OnHold sale is re-priced under the same (2, saleId) advisory lock
+            // as the payment flows; the sale/items/payments read happens after the lock.
+            await using var transaction = await TryBeginOnHoldEditTransactionAsync(saleId, cancellationToken);
+
+            var sale = await _context.Sales
+                .AsSplitQuery()
+                .Include(s => s.Items)
+                .Include(s => s.Payments)
+                    .ThenInclude(p => p.PaymentMethod)
+                .Include(s => s.Customer)
+                .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
+
+            if (sale == null)
+            {
+                throw new KeyNotFoundException($"Venta #{saleId} no encontrada.");
+            }
+
+            EnsureHoldClaimAccess(sale, actingUserId);
+
+            if (sale.Status == SaleStatus.Completed)
+            {
+                throw new InvalidOperationException("No se puede modificar la lista de precios de una venta ya finalizada.");
+            }
+
+            sale.PriceListType = priceListType;
+            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+
+            if (sale.Status == SaleStatus.OnHold && sale.Payments.Any())
+            {
+                decimal totalPaidUsd = sale.Payments.Sum(p => p.Amount);
+                if (sale.TotalUSD < totalPaidUsd)
+                {
+                    throw new ArgumentException("No se puede cambiar la lista de precios: el nuevo total en USD es menor al monto ya abonado por el cliente.");
+                }
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return MapToDto(sale);
+        });
     }
 
     /// <summary>

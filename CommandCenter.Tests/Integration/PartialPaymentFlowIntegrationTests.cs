@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Backend.API.Controllers;
 using CommandCenter.Tests.Builders;
@@ -9,7 +10,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +52,7 @@ public class PartialPaymentFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(201)).ReturnsAsync(product);
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
         var settingsMock = new Mock<ISystemSettingsService>();
 
@@ -113,7 +113,7 @@ public class PartialPaymentFlowIntegrationTests
         Assert.Equal(50.00m, remainingBalance);
 
         // 7. Inventory deduction must NOT have occurred yet
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
 
         // 8. Drawer must reflect the physical cash installment
         var cashTx = await salesContext.CashTransactions.FirstOrDefaultAsync(ct => ct.SaleId == saleDto.Id && ct.AmountUsd == 30.00m);
@@ -157,7 +157,7 @@ public class PartialPaymentFlowIntegrationTests
         var salesService = new SalesService(
             salesContext,
             inventoryServiceMock.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerService,
             settingsMock.Object);
 
@@ -254,7 +254,7 @@ public class PartialPaymentFlowIntegrationTests
         var salesService = new SalesService(
             salesContext,
             inventoryServiceMock.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerService,
             settingsMock.Object);
 
@@ -314,7 +314,7 @@ public class PartialPaymentFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(210)).ReturnsAsync(product);
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
         var settingsMock = new Mock<ISystemSettingsService>();
 
@@ -382,6 +382,114 @@ public class PartialPaymentFlowIntegrationTests
 
         var idempotencyCount = await salesContext.IdempotentRequests.CountAsync(r => r.Key == key && r.RequestPath == $"/api/sales/{saleDto.Id}/payments");
         Assert.Equal(1, idempotencyCount);
+    }
+
+    [Fact]
+    public async Task AddPaymentsBatch_FromWebCamelCaseJsonContract_BindsAmountUsdAndPersistsOrRejectsInconsistentAmounts()
+    {
+        var salesContext = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(salesContext);
+
+        var customer = new CustomerBuilder()
+            .WithId(80)
+            .WithCedula("V-32123456")
+            .WithName("Carlos Vega")
+            .Build();
+        salesContext.Customers.Add(customer);
+        await salesContext.SaveChangesAsync();
+
+        var product = new ProductBuilder().WithId(230).WithName("Alternador").WithCostAndMargin(80.00m, 25.00m).BuildSaleProductInfo(); // $100.00 USD
+        var inventoryServiceMock = new Mock<IInventoryService>();
+        inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50.00m);
+        inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(230)).ReturnsAsync(product);
+
+        var cashDrawerService = new CashDrawerService(salesContext);
+        var salesService = new SalesService(
+            salesContext,
+            inventoryServiceMock.Object,
+            new Mock<IDomainEventDispatcher>().Object,
+            cashDrawerService,
+            new Mock<ISystemSettingsService>().Object);
+
+        await cashDrawerService.OpenSessionAsync(1000m, 50.00m);
+
+        var saleDto = await salesService.StartSaleAsync();
+        await salesService.AddItemAsync(saleDto.Id, 230, 1, 50.00m);
+        await salesService.HoldSaleAsync(saleDto.Id, new HoldSaleRequestDto
+        {
+            CustomerId = customer.Id,
+            ExchangeRate = 50.00m
+        });
+
+        var holdClaim = await salesContext.Sales.FindAsync(saleDto.Id);
+        holdClaim!.ClaimedByUserId = TestActorId;
+        holdClaim.ClaimAction = SaleClaimAction.Editing;
+        holdClaim.ClaimedByUserName = "Test Actor";
+        holdClaim.ClaimedAtUtc = DateTime.UtcNow;
+        await salesContext.SaveChangesAsync();
+
+        const string webPayloadJson = """
+            [
+              {
+                "paymentMethodId": 3,
+                "amountUSD": 25.50,
+                "amountBsS": 1275.00,
+                "exchangeRate": 50.00,
+                "referenceNumber": "REF-WEB-01"
+              }
+            ]
+            """;
+
+        var webJsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var deserializedPayments = JsonSerializer.Deserialize<List<AddPaymentRequestDto>>(webPayloadJson, webJsonOptions);
+
+        Assert.NotNull(deserializedPayments);
+        var boundPayment = Assert.Single(deserializedPayments!);
+        Assert.Equal(3, boundPayment.PaymentMethodId);
+        Assert.Equal(25.50m, boundPayment.AmountUSD);
+        Assert.Equal(1275.00m, boundPayment.AmountBsS);
+        Assert.Equal(50.00m, boundPayment.ExchangeRate);
+        Assert.Equal("REF-WEB-01", boundPayment.ReferenceNumber);
+
+        var batchResult = await salesService.AddPaymentsBatchToHoldSaleAsync(saleDto.Id, deserializedPayments, actingUserId: TestActorId);
+        Assert.Equal(25.50m, batchResult.TotalPaidUSD);
+        Assert.Equal(74.50m, batchResult.RemainingBalanceUSD);
+
+        var savedSale = await salesContext.Sales
+            .AsNoTracking()
+            .Include(s => s.Payments)
+            .FirstAsync(s => s.Id == saleDto.Id);
+
+        var persistedPayment = Assert.Single(savedSale.Payments);
+        Assert.Equal(3, persistedPayment.PaymentMethodId);
+        Assert.Equal(25.50m, persistedPayment.Amount);
+        Assert.Equal(1275.00m, persistedPayment.AmountBsS);
+        Assert.Equal(50.00m, persistedPayment.ExchangeRate);
+        Assert.Equal("REF-WEB-01", persistedPayment.ReferenceNumber);
+
+        // Inconsistencia > $0.01 entre amountUSD y amountBsS/exchangeRate (1276/50 = 25.52 vs 25.50)
+        const string inconsistentPayloadJson = """
+            [
+              {
+                "paymentMethodId": 3,
+                "amountUSD": 25.50,
+                "amountBsS": 1276.00,
+                "exchangeRate": 50.00,
+                "referenceNumber": "REF-WEB-BAD"
+              }
+            ]
+            """;
+
+        var inconsistentPayments = JsonSerializer.Deserialize<List<AddPaymentRequestDto>>(inconsistentPayloadJson, webJsonOptions)!;
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            salesService.AddPaymentsBatchToHoldSaleAsync(saleDto.Id, inconsistentPayments, actingUserId: TestActorId));
+        Assert.Contains("no son consistentes", ex.Message);
+
+        var savedAfterRejection = await salesContext.Sales
+            .AsNoTracking()
+            .Include(s => s.Payments)
+            .FirstAsync(s => s.Id == saleDto.Id);
+        Assert.Single(savedAfterRejection.Payments);
     }
 
     private static ControllerContext CreatePaymentHttpContext(string key)

@@ -13,7 +13,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Core.Services;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -133,7 +133,7 @@ public class MutationalEndpointsIdempotencyTests
                 1, 10, 2m, 50m, null, null, true, 1, It.IsAny<CancellationToken>(),
                 It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(), It.IsAny<System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>?>()))
             .Returns((int _, int _, decimal _, decimal _, decimal? _, decimal? _, bool _, int? _,
-                CancellationToken _, string? key, byte[]? hash, string? path, System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? _) =>
+                CancellationToken _, string? key, byte[]? hash, string? path, System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? _, int? _) =>
             {
                 if (!string.IsNullOrWhiteSpace(key) && hash != null)
                 {
@@ -507,7 +507,7 @@ public class MutationalEndpointsIdempotencyTests
         var service = new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 
@@ -541,7 +541,7 @@ public class MutationalEndpointsIdempotencyTests
         var service = new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 

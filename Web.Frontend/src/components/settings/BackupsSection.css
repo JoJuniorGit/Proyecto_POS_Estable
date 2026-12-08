@@ -164,26 +164,35 @@
 }
 
 .backup-pill {
-  display: inline-block;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .backup-pill--ok {
-  background: var(--success-light, #dcfce7);
-  color: var(--success, #15803d);
+  background: var(--set-success-soft, var(--success-light, #dcfce7));
+  border-color: var(--set-success-border, #bbf7d0);
+  color: var(--set-success, var(--success, #15803d));
 }
 
 .backup-pill--err {
-  background: var(--danger-light, #fee2e2);
-  color: var(--danger, #b91c1c);
+  background: var(--set-danger-pill-soft, var(--danger-light, #fef2f2));
+  border-color: var(--set-danger-border, #fecaca);
+  color: var(--set-danger-text, var(--danger, #b91c1c));
 }
 
 .backup-pill--run {
-  background: var(--warning-light, #fef3c7);
-  color: var(--warning, #b45309);
+  background: var(--set-warning-soft, var(--warning-light, #fef3c7));
+  border-color: var(--set-warning-border, #fde68a);
+  color: var(--set-warning, var(--warning, #b45309));
 }
 
 .backup-dl-btn {

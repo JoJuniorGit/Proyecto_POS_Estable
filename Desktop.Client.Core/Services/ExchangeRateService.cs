@@ -27,6 +27,11 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     private readonly UserSession? _userSession;
     private readonly HubConnection? _hubConnection;
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    // 8.157 (SEC-07): serializa start/stop del socket por cambio de sesión (mismo enfoque que
+    // AuthorizationHubService) para que un cajero nuevo nunca herede el canal del usuario anterior.
+    private readonly SemaphoreSlim _connectionSync = new(1, 1);
+    private string? _connectedToken;
+    private CancellationTokenSource? _startCts;
     private decimal _currentRate;
     private DateTime? _lastUpdated;
     private int _isDisposed;
@@ -89,6 +94,7 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
 
             _hubConnection.Closed += error =>
             {
+                Volatile.Write(ref _connectedToken, null);
                 if (Volatile.Read(ref _isDisposed) == 0)
                 {
                     ClientStateLogger.LogWarning($"[SIGNALR] Conexión en tiempo real cerrada: {error?.Message ?? "sin detalle"}", nameof(ExchangeRateService));
@@ -195,17 +201,132 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_userSession?.Token))
+        // 8.157 (SEC-07): tras una revocación, un login nuevo vuelve a habilitar la notificación.
+        if (!string.IsNullOrWhiteSpace(_userSession?.Token))
+        {
+            Interlocked.Exchange(ref _forceDisconnectRaised, 0);
+        }
+
+        CancelInFlightStart();
+        SyncConnectionWithSessionAsync().SafeFireAndForget("ExchangeRateService.SessionChangedSync");
+    }
+
+    internal bool IsStartInProgress => Volatile.Read(ref _signalRStartInProgress) != 0;
+
+    internal void CancelInFlightStart()
+    {
+        var cts = Volatile.Read(ref _startCts);
+        if (cts is null)
         {
             return;
         }
 
-        if (_hubConnection == null)
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// 8.157 (SEC-07): mantiene la identidad del socket de tasa sincronizada con la sesión activa.
+    /// Al cerrar sesión detiene el canal; al cambiar de usuario lo reinicia con el JWT nuevo para no
+    /// heredar la identidad del Admin/Cajero anterior (mismo enfoque que AuthorizationHubService).
+    /// </summary>
+    private async Task SyncConnectionWithSessionAsync()
+    {
+        if (_hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
         {
             return;
         }
 
-        StartSignalRAsync().SafeFireAndForget("ExchangeRateService.SessionChangedReconnect");
+        await _connectionSync.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _isDisposed) != 0)
+            {
+                return;
+            }
+
+            // Sin UserSession inyectado (tests/composiciones sin sesión) solo conectamos.
+            if (_userSession is null)
+            {
+                await StartSignalRAsync().ConfigureAwait(false);
+                return;
+            }
+
+            var updatedToken = await SyncHubConnectionForSessionAsync(
+                _hubConnection.State,
+                Volatile.Read(ref _connectedToken),
+                _userSession.Token,
+                StopHubForSessionChangeAsync,
+                StartSignalRAsync).ConfigureAwait(false);
+
+            Volatile.Write(ref _connectedToken, updatedToken);
+        }
+        finally
+        {
+            _connectionSync.Release();
+        }
+    }
+
+    /// <summary>8.157 (SEC-07): lógica pura de sincronización por token; expuesta internal para pruebas.</summary>
+    internal static async Task<string?> SyncHubConnectionForSessionAsync(
+        HubConnectionState state,
+        string? connectedToken,
+        string? currentSessionToken,
+        Func<Task> stopAsync,
+        Func<Task<bool>> startAsync)
+    {
+        ArgumentNullException.ThrowIfNull(stopAsync);
+        ArgumentNullException.ThrowIfNull(startAsync);
+
+        if (string.IsNullOrWhiteSpace(currentSessionToken))
+        {
+            if (state != HubConnectionState.Disconnected)
+            {
+                await stopAsync().ConfigureAwait(false);
+            }
+
+            return null;
+        }
+
+        if (state != HubConnectionState.Disconnected
+            && !string.Equals(connectedToken, currentSessionToken, StringComparison.Ordinal))
+        {
+            await stopAsync().ConfigureAwait(false);
+            state = HubConnectionState.Disconnected;
+            connectedToken = null;
+        }
+
+        if (state == HubConnectionState.Disconnected)
+        {
+            var started = await startAsync().ConfigureAwait(false);
+            return started ? currentSessionToken : null;
+        }
+
+        return connectedToken;
+    }
+
+    private async Task StopHubForSessionChangeAsync()
+    {
+        if (_hubConnection is null)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _connectedToken, null);
+        try
+        {
+            await _hubConnection.StopAsync().ConfigureAwait(false);
+            ClientStateLogger.LogInfo("[SIGNALR] Conexión de tasa desconectada por cambio de sesión.", nameof(ExchangeRateService));
+        }
+        catch (Exception ex)
+        {
+            ClientStateLogger.LogWarning($"[SIGNALR] Aviso al detener conexión de tasa por cambio de sesión: {ex.Message}", nameof(ExchangeRateService));
+        }
     }
 
     private async Task InitializeAsync()
@@ -222,10 +343,11 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
             ClientStateLogger.LogWarning($"Aviso al sincronizar tasa inicial: {ex.Message}", nameof(ExchangeRateService));
         }
 
-        // Start SignalR in background — never blocks the UI (omitido en modo E2E sin tiempo real)
+        // Sincroniza el socket con la sesión vigente en segundo plano — nunca bloquea la UI
+        // (omitido en modo E2E sin tiempo real).
         if (_hubConnection != null)
         {
-            StartSignalRAsync().SafeFireAndForget("ExchangeRateService.StartSignalR");
+            SyncConnectionWithSessionAsync().SafeFireAndForget("ExchangeRateService.StartSignalR");
         }
     }
 
@@ -288,37 +410,82 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         });
     }
 
-    private async Task StartSignalRAsync()
+    private Task<bool> StartSignalRAsync()
     {
         if (_hubConnection == null)
         {
-            return;
+            return Task.FromResult(false);
         }
+
+        return StartSignalRWithRetryAsync(
+            ct => _hubConnection.StartAsync(ct),
+            () => _hubConnection.State,
+            SignalRRetryDelayMs);
+    }
+
+    internal async Task<bool> StartSignalRWithRetryAsync(
+        Func<CancellationToken, Task> connectAsync,
+        Func<HubConnectionState> getState,
+        int retryDelayMs = SignalRRetryDelayMs)
+    {
+        ArgumentNullException.ThrowIfNull(connectAsync);
+        ArgumentNullException.ThrowIfNull(getState);
 
         if (Interlocked.CompareExchange(ref _signalRStartInProgress, 1, 0) != 0)
         {
-            return;
+            return false;
+        }
+
+        var startCts = new CancellationTokenSource();
+        var ct = startCts.Token;
+        var previousCts = Interlocked.Exchange(ref _startCts, startCts);
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            previousCts.Dispose();
         }
 
         try
         {
             for (int attempt = 1; attempt <= SignalRMaxAttempts; attempt++)
             {
-                if (Volatile.Read(ref _isDisposed) != 0)
+                if (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
                 {
-                    return;
+                    return false;
+                }
+
+                if (_userSession is not null && string.IsNullOrWhiteSpace(_userSession.Token))
+                {
+                    return false;
                 }
 
                 try
                 {
-                    if (_hubConnection.State != HubConnectionState.Disconnected)
+                    var state = getState();
+                    if (state != HubConnectionState.Disconnected)
                     {
-                        return;
+                        return state == HubConnectionState.Connected;
                     }
 
-                    await _hubConnection.StartAsync();
+                    var tokenAtStart = _userSession?.Token;
+                    await connectAsync(ct).ConfigureAwait(false);
+                    Volatile.Write(ref _connectedToken, tokenAtStart);
                     ClientStateLogger.LogInfo("[SIGNALR] Conexión en tiempo real establecida.", nameof(ExchangeRateService));
-                    return;
+                    return true;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
+                {
+                    return false;
+                }
+                catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+                {
+                    return false;
                 }
                 catch (Exception ex)
                 {
@@ -327,15 +494,37 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
                     if (attempt == SignalRMaxAttempts)
                     {
                         ClientStateLogger.LogWarning($"[SIGNALR] Tiempo real no disponible tras {SignalRMaxAttempts} intentos. Degradado a actualización manual.", nameof(ExchangeRateService));
-                        return;
+                        return false;
                     }
 
-                    await Task.Delay(SignalRRetryDelayMs);
+                    if (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
+                    {
+                        return false;
+                    }
+
+                    try
+                    {
+                        await Task.Delay(retryDelayMs, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return false;
+                    }
+                    catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+                    {
+                        return false;
+                    }
                 }
             }
+
+            return false;
         }
         finally
         {
+            if (Interlocked.CompareExchange(ref _startCts, null, startCts) == startCts)
+            {
+                startCts.Dispose();
+            }
             Interlocked.Exchange(ref _signalRStartInProgress, 0);
         }
     }
@@ -347,13 +536,25 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     /// </summary>
     internal async Task StopAfterForceDisconnectAsync(CancellationToken cancellationToken = default)
     {
-        if (_hubConnection is { } connection)
+        CancelInFlightStart();
+
+        await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
-            if (stopError is not null)
+            if (Volatile.Read(ref _isDisposed) == 0 && _hubConnection is { } connection)
             {
-                ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener la conexión de tasa en tiempo real tras la revocación: {stopError.Message}", nameof(ExchangeRateService));
+                var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
+                if (stopError is not null)
+                {
+                    ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener la conexión de tasa en tiempo real tras la revocación: {stopError.Message}", nameof(ExchangeRateService));
+                }
             }
+
+            Volatile.Write(ref _connectedToken, null);
+        }
+        finally
+        {
+            _connectionSync.Release();
         }
 
         RaiseForceDisconnected();
@@ -496,6 +697,19 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         if (_userSession != null)
         {
             _userSession.SessionChanged -= OnSessionChanged;
+        }
+
+        var startCts = Interlocked.Exchange(ref _startCts, null);
+        if (startCts is not null)
+        {
+            try
+            {
+                startCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            startCts.Dispose();
         }
 
         if (_hubConnection != null)

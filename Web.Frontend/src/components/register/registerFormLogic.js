@@ -10,6 +10,7 @@ import {
   symbolForCode,
 } from '../../utils/monetaryProfile';
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
+import { bsToUsd, roundBs } from '../../utils/money';
 
 /**
  * T5 (Paso 13 / 8.188): lógica pura de presentación de los formularios de caja en el POS web.
@@ -179,8 +180,7 @@ export function buildCashDrawerSessionSummary(profile = {}, session = {}, transa
     if (code === primaryCode) {
       const usd = Number(transaction?.amountUsd);
       if (Number.isFinite(usd) && usd !== 0) return usd;
-      const rate = Number(transaction?.exchangeRate) || 0;
-      return rate > 0 ? (Number(transaction?.amountLocal) || 0) / rate : 0;
+      return bsToUsd(transaction?.amountLocal, transaction?.exchangeRate);
     }
 
     return 0;
@@ -250,15 +250,15 @@ export function computePettyCashEquivalent({ currency, amount, exchangeRate } = 
 
   if (Number(currency) === PettyCashCurrency.Usd) {
     return {
-      bsS: roundHalfAwayFromZero(nominal * rate, 2),
+      bsS: roundBs(nominal * rate),
       usd: roundHalfAwayFromZero(nominal, 4),
       hasRate: true,
     };
   }
 
   return {
-    bsS: roundHalfAwayFromZero(nominal, 2),
-    usd: roundHalfAwayFromZero(nominal / rate, 4),
+    bsS: roundBs(nominal),
+    usd: bsToUsd(nominal, rate),
     hasRate: true,
   };
 }

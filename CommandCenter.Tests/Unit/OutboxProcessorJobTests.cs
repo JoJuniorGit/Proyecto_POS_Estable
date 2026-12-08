@@ -8,7 +8,7 @@ using Backend.API.Hubs;
 using Backend.API.Jobs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -272,7 +272,7 @@ public class OutboxProcessorJobTests
         await context.SaveChangesAsync();
 
         var mockInv = new Mock<IInventoryService>();
-        var mockMed = new Mock<IMediator>();
+        var mockMed = new Mock<IDomainEventDispatcher>();
         var mockDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -91,5 +92,64 @@ public class UserEditorModalRoleSelectorTests
         {
             throw new Xunit.Sdk.XunitException(failure.ToString());
         }
+    }
+}
+
+/// <summary>
+/// 14B/S8: el rol propio no se edita; el flag debe seguir a SelectedUser y notificar aunque
+/// IsEditing no cambie (p. ej. pasar de editarse a uno mismo a editar a otro).
+/// </summary>
+public class Lote14BUsersManagementSelfRoleTests
+{
+    [Fact]
+    public void IsEditingSelf_IsTrueOnlyForTheAuthenticatedUser_AndNotifiesOnSelectionChange()
+    {
+        var session = new UserSession();
+        session.SetUser(
+            new UserDto { Id = 7, Name = "admin", Cedula = "V-7", Role = UserRole.Admin, IsActive = true },
+            "admin-jwt");
+
+        using var customerViewModel = new CustomerManagementViewModel(
+            new Mock<ISalesService>().Object,
+            session,
+            new Mock<IDialogService>().Object);
+        using var viewModel = new UsersManagementViewModel(
+            new Mock<IUserService>().Object,
+            session,
+            customerViewModel);
+
+        var notifications = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        viewModel.SelectedUser = new UserDto
+        {
+            Id = 7,
+            Cedula = "V-7",
+            Name = "admin",
+            Role = UserRole.Admin,
+            IsActive = true,
+        };
+
+        Assert.True(viewModel.IsEditingSelf);
+        Assert.Contains(nameof(UsersManagementViewModel.IsEditingSelf), notifications);
+
+        notifications.Clear();
+        viewModel.SelectedUser = new UserDto
+        {
+            Id = 8,
+            Cedula = "V-8",
+            Name = "cajero",
+            Role = UserRole.Cashier,
+            IsActive = true,
+        };
+
+        Assert.False(viewModel.IsEditingSelf);
+        Assert.True(viewModel.IsEditing, "editing another user keeps the edit mode active");
+        Assert.Contains(nameof(UsersManagementViewModel.IsEditingSelf), notifications);
+
+        viewModel.NewUserCommand.Execute(null);
+
+        Assert.False(viewModel.IsEditingSelf);
+        Assert.False(viewModel.IsEditing);
     }
 }

@@ -92,21 +92,11 @@ public partial class SettingsViewModel
             : string.Empty;
     }
 
-    /// <summary>
-    /// Normaliza la presentación del campo al perder el foco (sin ceros a la izquierda ni
-    /// separador colgante). El texto queda vacío si el operador borró el contenido.
-    /// </summary>
-    public void NormalizeTransferCommissionText()
-        => TransferCommissionText = PercentageInputParser.Normalize(TransferCommissionText);
-
-    public void NormalizeCashCommissionText()
-        => CashCommissionText = PercentageInputParser.Normalize(CashCommissionText);
-
     private static string FormatCommission(decimal value)
     {
         // Respeta el formato numérico activo (Venezolano/Internacional) y quita los ceros
         // decimales sobrantes para que el campo muestre exactamente lo que el usuario ve.
-        var formatted = CurrencyDisplay.Number(value, 4);
+        var formatted = CurrencyDisplay.Number(value, 2);
         return formatted.TrimEnd('0').TrimEnd('.', ',');
     }
 

@@ -10,7 +10,6 @@
   <ItemGroup>
     <PackageReference Include="DotNetEnv" />
     <PackageReference Include="HtmlAgilityPack" />
-    <PackageReference Include="MediatR" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">

@@ -634,4 +634,66 @@ public class AuthorizationHubServiceTests
             currentSessionToken: "cashier-jwt",
             hasSession: true));
     }
+
+    [Fact]
+    public async Task StopAfterForceDisconnectAsync_ConcurrentWithSessionLogout_ClearsTokenAndDoesNotThrow()
+    {
+        var session = new UserSession { Token = "admin-jwt" };
+        await using var service = CreateRestOnlyService(new StubHttpMessageHandler("{}"), session);
+
+        var raised = 0;
+        service.ForceDisconnected += (_, _) => Interlocked.Increment(ref raised);
+
+        await Task.WhenAll(
+            service.StopAfterForceDisconnectAsync(),
+            Task.Run(() => session.Logout()),
+            service.StopAfterForceDisconnectAsync());
+
+        Assert.Equal(1, raised);
+        Assert.Null(service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
+    }
+
+    [Fact]
+    public async Task StartSignalRWithRetryAsync_CancelledDuringRetryDelay_AbortsPromptlyWithoutStaleState()
+    {
+        var session = new UserSession { Token = "admin-jwt" };
+        await using var service = CreateRestOnlyService(new StubHttpMessageHandler("{}"), session);
+
+        var enteredRetryDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+
+        var startTask = service.StartSignalRWithRetryAsync(
+            ct =>
+            {
+                attempts++;
+                enteredRetryDelay.TrySetResult();
+                return Task.FromException(new HttpRequestException("offline"));
+            },
+            () => HubConnectionState.Disconnected,
+            retryDelayMs: 30_000);
+
+        await enteredRetryDelay.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+
+        await service.StopAfterForceDisconnectAsync();
+
+        var started = await startTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(started);
+        Assert.Equal(1, attempts);
+        Assert.Null(service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
+
+        // Verificar que un nuevo intento tras la revocación no queda bloqueado por _signalRStartInProgress.
+        session.Token = "cashier-jwt";
+        var secondStarted = await service.StartSignalRWithRetryAsync(
+            _ => Task.CompletedTask,
+            () => HubConnectionState.Disconnected,
+            retryDelayMs: 10);
+
+        Assert.True(secondStarted);
+        Assert.Equal("cashier-jwt", service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
+    }
 }

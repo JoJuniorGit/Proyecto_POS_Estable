@@ -124,18 +124,6 @@ export async function holdSale(saleId, requestData, exchangeRate = 0, initialPay
 }
 
 /**
- * Registra un abono parcial en una venta en espera.
- */
-export async function addPaymentToHoldSale(saleId, paymentReq, idempotencyKey = null) {
-  const key = idempotencyKey || generateIdempotencyKey('hold-pay');
-  return await api.post(`/api/sales/${saleId}/payments`, paymentReq, {
-    headers: {
-      'Idempotency-Key': key,
-    },
-  });
-}
-
-/**
  * 8.29-A05: aplica varios abonos a una venta en espera de forma ATÓMICA (todo o nada)
  * en UNA sola transacción, con un ÚNICO Idempotency-Key para el lote completo.
  * Si un reintento alcanza al servidor, un replay no duplica NINGÚN abono del lote.

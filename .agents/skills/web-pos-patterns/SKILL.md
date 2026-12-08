@@ -3,9 +3,10 @@ name: web-pos-patterns
 description: >-
   Standardizes React 19 + Vite web client patterns for the POS application. Covers POS keyboard hotkey gating
   (usePosHotkeys), real-time monetary formatting (useAtmKeypad), network reconnect polling, modal isolation,
-  and Vanilla CSS design tokens (var(--bg-surface), var(--text-primary), var(--border), var(--bg-hover))
-  aligned with Desktop Material Design. Activate this skill when building or editing React components,
-  web checkout modals, ATM numeric keypads, or touch/mobile responsive views.
+  Vanilla CSS design tokens (var(--bg-surface), var(--text-primary), var(--border), var(--bg-hover)),
+  and the shared settings stadium-pill standard (`.ent-pill`, `.backup-pill`) aligned with Desktop Material
+  Design. Activate this skill when building or editing React components, web checkout modals, ATM numeric
+  keypads, settings pills, or touch/mobile responsive views.
 ---
 
 # Web POS Patterns & React Standards Guide
@@ -181,3 +182,32 @@ export function useNetworkStatus(checkIntervalMs = 5000) {
   return { isOnline };
 }
 ```
+
+---
+
+## 5. Settings Pill Standard (Enterprise Stadium)
+
+**Rule**: Every status, type, currency, or count pill inside Configuración must reuse `.set-page .ent-pill` or `.backup-pill`. Never add local radius, height, or padding in JSX, and never reintroduce `border-radius: 999px` in settings.
+
+### Geometry
+
+- `height: 26px`, `border-radius: 13px` (exactly `height / 2`), `border: 1px solid`, `padding: 0 12px`.
+- Typography: `font-size: 11.5px`, `font-weight: 700`, `line-height: 1.2`, `white-space: nowrap`, centered content.
+- The base `.ent-pill` remains global; settings scope lives in `Web.Frontend/src/pages/SettingsPage.css` under `.set-page .ent-pill`.
+- `.backup-pill` in `BackupsSection.css` mirrors the same geometry and must not fork a third pill class.
+
+### Semantic palette
+
+| Meaning | Background | Border | Text |
+| :--- | :--- | :--- | :--- |
+| Success / completed / cash | `var(--set-success-soft)` (`#DCFCE7`) | `var(--set-success-border)` (`#BBF7D0`) | `var(--set-success)` (`#15803D`) |
+| Danger / failed | `var(--set-danger-pill-soft)` (`#FEF2F2`) | `var(--set-danger-border)` (`#FECACA`) | `var(--set-danger-text)` (`#B91C1C`) |
+| Accent / Bs.S | `var(--set-accent-soft-2)` (`#F5F3FF`) | `var(--ent-accent-soft-strong)` (`#DDD6FE`) | `var(--set-accent)` (`#6D28D9`) |
+| Warning / running | `var(--set-warning-soft)` (`#FEF3C7`) | `var(--set-warning-border)` (`#FDE68A`) | `var(--set-warning)` (`#B45309`) |
+| Neutral / auto-save | `var(--ent-surface-soft)` (`#F1F5F9`) | `var(--ent-border)` (`#CBD5E1`) | `var(--set-muted)` (`#64748B`) |
+
+### Scope
+
+- Applies to SettingsPage (payment methods, fee rules, pairing, backups, critical action, count pills) and `BackupsSection`.
+- Dark theme comes from the existing `--set-*` tokens; do not hardcode light-only hex values in new pills.
+- When adding a new settings pill, extend the semantic variant overrides in `SettingsPage.css`; do not create a one-off pill style.

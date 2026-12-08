@@ -95,6 +95,14 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isPasswordVisible;
 
+    /// <summary>
+    /// S8: el rol propio no se edita desde la sesión actual (evita una auto-degradación accidental
+    /// que deje al usuario sin sus permisos). Solo aplica cuando edita su propia cuenta.
+    /// </summary>
+    public bool IsEditingSelf => IsEditing
+        && SelectedUser is { } selected
+        && _userSession.CurrentUser?.Id == selected.Id;
+
     [RelayCommand]
     private void TogglePasswordVisibility()
     {
@@ -120,6 +128,7 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(UserPasswordHelpText));
         OnPropertyChanged(nameof(UserModalTitle));
         OnPropertyChanged(nameof(UserModalSubtitle));
+        OnPropertyChanged(nameof(IsEditingSelf));
     }
 
     partial void OnUserSearchQueryChanged(string value)
@@ -249,6 +258,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
         {
             ResetForm();
         }
+
+        // IsEditing puede no cambiar (editar otro usuario tras uno mismo): se notifica explícito.
+        OnPropertyChanged(nameof(IsEditingSelf));
     }
 
     [RelayCommand]

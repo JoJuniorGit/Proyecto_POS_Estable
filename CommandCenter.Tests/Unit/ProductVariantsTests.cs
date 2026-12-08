@@ -10,7 +10,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -319,7 +319,7 @@ public partial class ProductVariantsTests
             StockQuantity = 0m
         });
 
-        var salesService = new SalesService(salesDb, invService, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var salesService = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
         var sale = new Sale { Status = SaleStatus.Pending, AppliedRate = 40.00m };
         salesDb.Sales.Add(sale);
         await salesDb.SaveChangesAsync();
@@ -356,7 +356,7 @@ public partial class ProductVariantsTests
             StockQuantity = 10m
         });
 
-        var salesService = new SalesService(salesDb, invService, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var salesService = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
         var sale = new Sale { Status = SaleStatus.Pending, AppliedRate = 40.00m };
         salesDb.Sales.Add(sale);
         await salesDb.SaveChangesAsync();

@@ -74,11 +74,24 @@ public class SettingsPaymentsUiTests
     }
 
     [Fact]
-    public void PaymentMethodPills_UseTheExactPaletteAndCenteredLayout()
+    public void PaymentMethodPills_UseTheSharedStadiumGeometryAndPalette()
     {
         var xaml = ResolveView("SettingsView.xaml");
+        var styles = ResolveView("SettingsStyles.xaml");
 
-        Assert.Contains("CornerRadius=\"12\" Padding=\"10,4\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"SettingsPillStyle\" TargetType=\"Border\"", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"Height\" Value=\"26\"/>", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"CornerRadius\" Value=\"13\"/>", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"Padding\" Value=\"12,0\"/>", styles, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"SettingsPillTextStyle\" TargetType=\"TextBlock\"", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"FontSize\" Value=\"11.5\"/>", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"TextAlignment\" Value=\"Center\"/>", styles, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"LineStackingStrategy\" Value=\"BlockLineHeight\"/>", styles, StringComparison.Ordinal);
+
+        Assert.Contains("BasedOn=\"{StaticResource SettingsPillStyle}\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("BasedOn=\"{StaticResource SettingsPillTextStyle}\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("CornerRadius=\"999\"", xaml, StringComparison.Ordinal);
+
         Assert.Contains("Value=\"#F1F5F9\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Value=\"#CBD5E1\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Value=\"#334155\"", xaml, StringComparison.Ordinal);
@@ -91,7 +104,6 @@ public class SettingsPaymentsUiTests
         Assert.Contains("Value=\"#EFF6FF\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Value=\"#BFDBFE\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Value=\"#1D4ED8\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("TextAlignment=\"Center\" LineStackingStrategy=\"BlockLineHeight\"", xaml, StringComparison.Ordinal);
     }
 
     [Fact]

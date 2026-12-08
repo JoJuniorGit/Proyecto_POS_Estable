@@ -8,11 +8,16 @@ public static class BackupFreshnessEvaluator
 {
     public static BackupFreshnessResult Evaluate(string? backupDirectory, double? maxAgeHours)
     {
+        // Sin directorio configurado no se inventa una ruta: no hay evidencia de respaldo.
+        // El llamador (health) resuelve antes el setting persistido o el default de BackupOptions.
+        if (string.IsNullOrWhiteSpace(backupDirectory))
+        {
+            return BackupFreshnessResult.Missing;
+        }
+
         try
         {
-            var dir = string.IsNullOrWhiteSpace(backupDirectory)
-                ? "C:\\Backups\\CommandCenter"
-                : backupDirectory;
+            var dir = backupDirectory.Trim();
             var threshold = maxAgeHours ?? 24;
 
             if (!Directory.Exists(dir))

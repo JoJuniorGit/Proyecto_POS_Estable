@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -29,7 +29,7 @@ public class CustodyPartialDeliveryPostgresTests
     private static SalesService CreateService(SalesDbContext context) =>
         new(context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 

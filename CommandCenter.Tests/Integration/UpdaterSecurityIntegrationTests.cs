@@ -9,6 +9,17 @@ using Xunit;
 
 namespace CommandCenter.Tests.Integration;
 
+/// <summary>
+/// La prueba de nssm manipula la variable PATH del proceso para demostrar que el updater no la
+/// consulta; la colección deshabilita el paralelismo para que ningún otro test herede ese PATH.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class UpdaterSecuritySerialCollection
+{
+    public const string Name = "UpdaterSecuritySerial";
+}
+
+[Collection(UpdaterSecuritySerialCollection.Name)]
 public class UpdaterSecurityIntegrationTests : IDisposable
 {
     private readonly string _tempRoot;
@@ -265,6 +276,103 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         Assert.Equal("ORIGINAL-BINARY", File.ReadAllText(replacementTarget));
         Assert.True(Directory.Exists(collisionTarget), "El directorio preexistente no debe ser reemplazado por un archivo.");
         Assert.Contains(loggedMessages, m => m.Contains("Restaurando respaldo"));
+    }
+
+    [Fact]
+    public void Extract_PreservesSecretsEnvironmentAppSettingsAndCertificates()
+    {
+        // Arrange: archivos propiedad del usuario que el paquete no debe sobrescribir.
+        string secretsPath = Path.Combine(_targetDir, "secrets.json");
+        string envPath = Path.Combine(_targetDir, ".env");
+        string appSettingsPath = Path.Combine(_targetDir, "appsettings.json");
+        string certsDir = Path.Combine(_targetDir, "certs");
+        string existingCertPath = Path.Combine(certsDir, "server.pfx");
+
+        File.WriteAllText(secretsPath, "USER-SECRET");
+        File.WriteAllText(envPath, "DB_PASSWORD=USER");
+        File.WriteAllText(appSettingsPath, "{ \"User\": true }");
+        Directory.CreateDirectory(certsDir);
+        File.WriteAllText(existingCertPath, "USER-CERT");
+
+        string zipPath = Path.Combine(_tempRoot, "package_with_user_files.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "secrets.json", "PACKAGE-SECRET");
+            WriteEntry(archive, ".env", "DB_PASSWORD=PACKAGE");
+            WriteEntry(archive, "appsettings.json", "{ \"User\": false }");
+            WriteEntry(archive, "certs/server.pfx", "PACKAGE-CERT");
+            WriteEntry(archive, "certs/new-ca.pfx", "PACKAGE-NEW-CERT");
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
+        }
+
+        // Act
+        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+
+        // Assert
+        Assert.Equal("USER-SECRET", File.ReadAllText(secretsPath));
+        Assert.Equal("DB_PASSWORD=USER", File.ReadAllText(envPath));
+        Assert.Contains("\"User\": true", File.ReadAllText(appSettingsPath));
+        Assert.Equal("USER-CERT", File.ReadAllText(existingCertPath));
+        Assert.False(File.Exists(Path.Combine(certsDir, "new-ca.pfx")), "certs/ debe preservarse completo.");
+        Assert.Equal("NEW-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
+    }
+
+    [Fact]
+    public void ResolveServiceManagerCommand_RejectsPlantedNssmOutsideTrustedRoots()
+    {
+        string scExePath = Path.Combine(Environment.SystemDirectory, "sc.exe");
+        if (!File.Exists(scExePath))
+        {
+            return; // Host sin sc.exe: no hay fallback que afirmar.
+        }
+
+        string plantedDir = Path.Combine(_tempRoot, "planted");
+        Directory.CreateDirectory(plantedDir);
+        string plantedNssm = Path.Combine(plantedDir, "nssm.exe");
+        File.WriteAllText(plantedNssm, "MALICIOUS");
+
+        string? originalPath = Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            Environment.SetEnvironmentVariable(
+                "PATH",
+                plantedDir + Path.PathSeparator + (originalPath ?? string.Empty));
+
+            var (fileName, arguments) = UpdaterService.Program.ResolveServiceManagerCommand(
+                "stop",
+                "PosBackendService",
+                _targetDir);
+
+            Assert.NotEqual(plantedNssm, fileName, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(scExePath, fileName, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(new[] { "stop", "PosBackendService" }, arguments);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+        }
+    }
+
+    [Fact]
+    public void ResolveServiceManagerCommand_UsesNssmFromExplicitTargetDirectory()
+    {
+        string targetNssm = Path.Combine(_targetDir, "nssm.exe");
+        File.WriteAllText(targetNssm, "TRUSTED");
+
+        var (fileName, arguments) = UpdaterService.Program.ResolveServiceManagerCommand(
+            "start",
+            "PosBackendService",
+            _targetDir);
+
+        Assert.Equal(Path.GetFullPath(targetNssm), fileName, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(new[] { "start", "PosBackendService" }, arguments);
+    }
+
+    private static void WriteEntry(ZipArchive archive, string entryName, string content)
+    {
+        using var writer = new StreamWriter(archive.CreateEntry(entryName).Open());
+        writer.Write(content);
     }
 
     private static bool TryCreateJunction(string junctionPath, string targetPath)

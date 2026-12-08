@@ -1,0 +1,135 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Backend.API.Middleware;
+using Core.Configuration;
+using Microsoft.AspNetCore.Http;
+using Xunit;
+
+namespace CommandCenter.Tests.Unit;
+
+/// <summary>
+/// 14B/S5: el cliente Web embebido (servido por el mismo backend) queda exento de la puerta
+/// 426; un Desktop antiguo sin marcadores Web sigue recibiendo 426 ClientVersionObsolete.
+/// </summary>
+public class Lote14BVersionCheckMiddlewareTests
+{
+    private const string ApiPath = "/api/sales";
+
+    [Theory]
+    [InlineData("Web", "1.0.0")]
+    [InlineData("Web", null)]
+    [InlineData("web", "0.9.0")]
+    public async Task VersionCheckMiddleware_EmbeddedWebPlatform_IsExemptFrom426(string platform, string? version)
+    {
+        var (nextCalled, context) = await InvokeAsync(request =>
+        {
+            request.Headers["X-Client-Platform"] = platform;
+            if (version is not null)
+            {
+                request.Headers["X-Client-Version"] = version;
+            }
+        });
+
+        Assert.True(nextCalled);
+        Assert.NotEqual((int)HttpStatusCode.UpgradeRequired, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_SameOriginFetch_IsExemptFrom426EvenWithObsoleteVersion()
+    {
+        var (nextCalled, context) = await InvokeAsync(request =>
+        {
+            request.Headers["Sec-Fetch-Site"] = "same-origin";
+            request.Headers["X-Client-Version"] = "1.0.0";
+        });
+
+        Assert.True(nextCalled);
+        Assert.NotEqual((int)HttpStatusCode.UpgradeRequired, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_OutdatedDesktopWithoutWebMarkers_StillGets426()
+    {
+        var (nextCalled, context) = await InvokeAsync(request =>
+            request.Headers["X-Client-Version"] = "1.0.0");
+
+        Assert.False(nextCalled);
+        Assert.Equal((int)HttpStatusCode.UpgradeRequired, context.Response.StatusCode);
+
+        var payload = await ReadJsonAsync(context);
+        Assert.Equal("ClientVersionObsolete", payload.RootElement.GetProperty("error").GetString());
+        Assert.Equal("1.2.0", payload.RootElement.GetProperty("minimumClientVersion").GetString());
+        Assert.Equal("1.0.0", payload.RootElement.GetProperty("clientVersionReceived").GetString());
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_CurrentDesktopVersion_Passes()
+    {
+        var (nextCalled, context) = await InvokeAsync(request =>
+            request.Headers["X-Client-Version"] = "1.2.0");
+
+        Assert.True(nextCalled);
+        Assert.NotEqual((int)HttpStatusCode.UpgradeRequired, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_MissingHeader_OnProtectedDesktopRoute_StillReturns400()
+    {
+        var (nextCalled, context) = await InvokeAsync(_ => { });
+
+        Assert.False(nextCalled);
+        Assert.Equal((int)HttpStatusCode.BadRequest, context.Response.StatusCode);
+
+        var payload = await ReadJsonAsync(context);
+        Assert.Equal(
+            "El header X-Client-Version es obligatorio para esta ruta.",
+            payload.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_MissingHeader_OnAuthRoute_IsAllowed()
+    {
+        var (nextCalled, _) = await InvokeAsync(_ => { }, path: "/api/auth/login");
+
+        Assert.True(nextCalled);
+    }
+
+    private static async Task<(bool NextCalled, DefaultHttpContext Context)> InvokeAsync(
+        Action<HttpRequest> configureRequest,
+        string minimumClientVersion = "1.2.0",
+        string path = ApiPath)
+    {
+        var settings = new SystemSettingsOptions
+        {
+            MinimumClientVersion = minimumClientVersion,
+            ServerVersion = minimumClientVersion,
+        };
+        var optionsMonitor = new MockOptionsMonitor<SystemSettingsOptions>(settings);
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+        context.Request.Method = "GET";
+        context.Response.Body = new MemoryStream();
+        configureRequest(context.Request);
+
+        var nextCalled = false;
+        var middleware = new VersionCheckMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context, optionsMonitor);
+        return (nextCalled, context);
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpContext context)
+    {
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var reader = new StreamReader(context.Response.Body);
+        return JsonDocument.Parse(await reader.ReadToEndAsync());
+    }
+}

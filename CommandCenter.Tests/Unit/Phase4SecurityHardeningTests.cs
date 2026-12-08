@@ -11,6 +11,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Sales.Module.Data;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;

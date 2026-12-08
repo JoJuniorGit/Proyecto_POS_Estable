@@ -64,19 +64,45 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
 
         WeakReferenceMessenger.Default.Register<CreditReceivablesRefreshMessage>(this, async (r, _) =>
         {
-            var vm = (CreditReceivablesViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (CreditReceivablesViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar cuentas por cobrar: {ex.Message}",
+                    nameof(CreditReceivablesViewModel));
             }
         });
 
         WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.SalesReturnCompletedMessage>(this, async (r, _) =>
         {
-            var vm = (CreditReceivablesViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (CreditReceivablesViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar cuentas por cobrar tras una devolución: {ex.Message}",
+                    nameof(CreditReceivablesViewModel));
             }
         });
 

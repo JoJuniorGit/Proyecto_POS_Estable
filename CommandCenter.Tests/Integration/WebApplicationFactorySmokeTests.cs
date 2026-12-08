@@ -358,4 +358,44 @@ public class WebApplicationFactorySmokeTests
 
         Assert.Equal("/api/Products/1", path, ignoreCase: true);
     }
+
+    [Fact]
+    public async Task DatabaseInitializer_AfterPipelineBoot_KeepsStockColumnsAtNumericScale4()
+    {
+        // Lote 14A (S1): the legacy convergence DDL must not degrade the five stock-quantity
+        // columns to numeric(18,3); the model and HardenInventoryStockIntegrityLote8 require 18,4.
+        if (!PostgresConfiguredForPipeline()) return;
+
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(); // Runs Program.cs: migrations + convergence.
+
+        var connStr = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION");
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder(connStr)
+        {
+            Database = SmokeDatabaseName
+        };
+
+        await using var connection = new Npgsql.NpgsqlConnection(csb.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            @"SELECT table_name || '.' || column_name AS column_key, numeric_scale
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND ((table_name = 'Products' AND column_name IN ('StockQuantity', 'ReservedQuantity'))
+                  OR (table_name = 'StockMovements' AND column_name IN ('QuantityChange', 'NewStockLevel'))
+                  OR (table_name = 'StockReservations' AND column_name = 'Quantity'))",
+            connection);
+
+        var scales = new System.Collections.Generic.Dictionary<string, int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                scales[reader.GetString(0)] = reader.GetInt32(1);
+            }
+        }
+
+        Assert.Equal(5, scales.Count);
+        Assert.All(scales, entry => Assert.Equal(4, entry.Value));
+    }
 }

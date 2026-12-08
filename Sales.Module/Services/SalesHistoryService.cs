@@ -1,5 +1,6 @@
 using Core.DTOs;
 using Core.Helpers;
+using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
@@ -20,9 +21,13 @@ internal sealed class SalesHistoryService
 {
     private readonly SalesDbContext _context;
 
-    public SalesHistoryService(SalesDbContext context)
+    // Optional store time zone; direct test compositions without it keep the Venezuela fallback.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
+
+    public SalesHistoryService(SalesDbContext context, ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _timeZoneProvider = timeZoneProvider;
     }
 
     public async Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(
@@ -223,10 +228,26 @@ internal sealed class SalesHistoryService
 
         // La columna Date es "timestamp with time zone" (UTC): Npgsql rechaza parámetros
         // DateTime con Kind != Utc. Se utiliza TimeZoneHelper.GetUtcRange para convertir las
-        // fechas calendario locales de Venezuela (UTC-4) a límites exactos UTC de inicio y fin
-        // inclusivo del día, garantizando que las ventas nocturnas se incluyan correctamente.
+        // fechas calendario locales (zona configurada del comercio; fallback Venezuela UTC-4) a
+        // límites exactos UTC de inicio y fin inclusivo del día, garantizando que las ventas
+        // nocturnas se incluyan correctamente.
         bool shouldDefaultEndDate = startDate.HasValue && !endDate.HasValue;
-        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(startDate, endDate, defaultEndDateToToday: shouldDefaultEndDate);
+        TimeZoneInfo timeZone = _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+
+        DateTime? effectiveEndDate = endDate;
+        if (shouldDefaultEndDate)
+        {
+            var nowUtc = DateTime.UtcNow;
+            effectiveEndDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, timeZone).Date;
+        }
+
+        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(
+            startDate,
+            effectiveEndDate,
+            timeZone,
+            defaultEndDateToToday: false);
 
         if (startUtc.HasValue) query = query.Where(s => s.Date >= startUtc.Value);
         if (endExclusiveUtc.HasValue) query = query.Where(s => s.Date < endExclusiveUtc.Value);

@@ -186,6 +186,7 @@
                                   SelectedValuePath="Role"
                                   SelectedValue="{Binding Role, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                   DisplayMemberPath="Label"
+                                  IsEnabled="{Binding IsEditingSelf, Converter={StaticResource InverseBoolConverter}}"
                                   Style="{StaticResource ModalComboBoxStyle}"
                                   AutomationProperties.AutomationId="UserModal_Role"/>
                     </Border>

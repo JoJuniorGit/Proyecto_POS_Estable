@@ -205,7 +205,8 @@ export function resolveTotalEffectiveUsd({
     }
   }
 
-  return rateToUse > 0 ? bsToUsd(targetTotalBsS, rateToUse) : targetTotalUSD;
+  // El inverso local es sólo display: se fija a 2dp aunque bsToUsd conserve 4dp contables.
+  return rateToUse > 0 ? Math.round(bsToUsd(targetTotalBsS, rateToUse) * 100) / 100 : targetTotalUSD;
 }
 
 /**

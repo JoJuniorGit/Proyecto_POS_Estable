@@ -6,7 +6,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -49,7 +49,7 @@ public class EditHoldOrderFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(402)).ReturnsAsync(productB);
         inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { productA, productB });
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
         var settingsMock = new Mock<ISystemSettingsService>();
 

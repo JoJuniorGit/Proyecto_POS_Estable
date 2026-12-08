@@ -10,7 +10,6 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -289,6 +288,139 @@ public partial class ProductVariantsTests
         Assert.Contains("reserva de stock activa", ex.Message);
         var notModified = await db.Products.FindAsync(501);
         Assert.Equal(500, notModified!.ParentProductId); // Still linked
+    }
+
+    [Fact]
+    public async Task UnlinkVariantAsync_ThrowsInvalidOperationException_WhenActiveSourceReservationExists()
+    {
+        var db = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var parent = new Product
+        {
+            Id = 510,
+            Name = "Grupo Bebidas",
+            SKU = "GRP-DRINKS",
+            IsGroupHeader = true,
+            IsStockShared = true,
+            IsActive = true
+        };
+        var variant = new Product
+        {
+            Id = 511,
+            Name = "Bebida Cola 1.5L",
+            SKU = "DRINK-COLA",
+            ParentProductId = 510,
+            ReservedQuantity = 0m, // Shared stock keeps the reservation on the parent.
+            IsActive = true
+        };
+        db.Products.AddRange(parent, variant);
+        db.StockReservations.Add(new StockReservation
+        {
+            ProductId = 510,
+            SourceProductId = 511,
+            Quantity = 2m,
+            ExpiryDate = DateTime.UtcNow.AddHours(1),
+            IsConfirmed = false,
+            ReferenceId = "CART-510"
+        });
+        await db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UnlinkVariantAsync(510, 511));
+
+        Assert.Contains("reserva de stock activa", ex.Message);
+        var notModified = await db.Products.FindAsync(511);
+        Assert.Equal(510, notModified!.ParentProductId);
+    }
+
+    [Fact]
+    public async Task UnlinkVariantAsync_AllowsUnlink_WhenSourceReservationExpired()
+    {
+        var db = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var parent = new Product
+        {
+            Id = 520,
+            Name = "Grupo Bebidas Expiradas",
+            SKU = "GRP-EXP",
+            IsGroupHeader = true,
+            IsStockShared = true,
+            IsActive = true
+        };
+        var variant = new Product
+        {
+            Id = 521,
+            Name = "Bebida Expirada",
+            SKU = "DRINK-EXP",
+            ParentProductId = 520,
+            ReservedQuantity = 0m,
+            IsActive = true
+        };
+        db.Products.AddRange(parent, variant);
+        db.StockReservations.Add(new StockReservation
+        {
+            ProductId = 520,
+            SourceProductId = 521,
+            Quantity = 2m,
+            ExpiryDate = DateTime.UtcNow.AddHours(-1),
+            IsConfirmed = false,
+            ReferenceId = "CART-EXP"
+        });
+        await db.SaveChangesAsync();
+
+        var unlinked = await service.UnlinkVariantAsync(520, 521);
+
+        Assert.NotNull(unlinked);
+        var updated = await db.Products.FindAsync(521);
+        Assert.Null(updated!.ParentProductId);
+    }
+
+    [Fact]
+    public async Task UnlinkVariantAsync_AllowsUnlink_WhenSourceReservationConfirmed()
+    {
+        var db = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var parent = new Product
+        {
+            Id = 530,
+            Name = "Grupo Bebidas Confirmadas",
+            SKU = "GRP-CONF",
+            IsGroupHeader = true,
+            IsStockShared = true,
+            IsActive = true
+        };
+        var variant = new Product
+        {
+            Id = 531,
+            Name = "Bebida Confirmada",
+            SKU = "DRINK-CONF",
+            ParentProductId = 530,
+            ReservedQuantity = 0m,
+            IsActive = true
+        };
+        db.Products.AddRange(parent, variant);
+        db.StockReservations.Add(new StockReservation
+        {
+            ProductId = 530,
+            SourceProductId = 531,
+            Quantity = 2m,
+            ExpiryDate = DateTime.UtcNow.AddHours(1),
+            IsConfirmed = true,
+            ReferenceId = "CART-CONF"
+        });
+        await db.SaveChangesAsync();
+
+        var unlinked = await service.UnlinkVariantAsync(530, 531);
+
+        Assert.NotNull(unlinked);
+        var updated = await db.Products.FindAsync(531);
+        Assert.Null(updated!.ParentProductId);
     }
 
     [Fact]

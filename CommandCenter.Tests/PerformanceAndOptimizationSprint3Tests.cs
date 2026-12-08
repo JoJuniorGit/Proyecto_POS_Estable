@@ -103,13 +103,13 @@ public class PerformanceAndOptimizationSprint3Tests
         );
 
         // First execution: deducts 3 items (20 -> 17)
-        await handler.Handle(saleEvent, CancellationToken.None);
+        await handler.HandleAsync(saleEvent, CancellationToken.None);
 
         var refreshed = await db.Products.FindAsync(5);
         Assert.Equal(17.000m, refreshed!.StockQuantity);
 
         // Second execution with same SaleId: must be skipped by idempotency check!
-        await handler.Handle(saleEvent, CancellationToken.None);
+        await handler.HandleAsync(saleEvent, CancellationToken.None);
 
         refreshed = await db.Products.FindAsync(5);
         Assert.Equal(17.000m, refreshed!.StockQuantity); // Still 17, not 14!
@@ -143,7 +143,7 @@ public class PerformanceAndOptimizationSprint3Tests
         var productAfterTx = await db.Products.FindAsync(10);
         Assert.Equal(45.000m, productAfterTx!.StockQuantity);
 
-        // Now MediatR publishes SaleMadeEvent with SaleId=100 and InvoiceNumber=5001
+        // Now the domain event dispatcher publishes SaleMadeEvent with SaleId=100 and InvoiceNumber=5001
         var saleEvent = new SaleMadeEvent(
             SaleId: saleId,
             SaleDate: DateTime.UtcNow,
@@ -155,7 +155,7 @@ public class PerformanceAndOptimizationSprint3Tests
         );
 
         // Handler must recognize that InvoiceNumber was already deducted and skip!
-        await handler.Handle(saleEvent, CancellationToken.None);
+        await handler.HandleAsync(saleEvent, CancellationToken.None);
 
         var productAfterHandler = await db.Products.FindAsync(10);
         Assert.Equal(45.000m, productAfterHandler!.StockQuantity); // MUST remain 45, NOT 40!

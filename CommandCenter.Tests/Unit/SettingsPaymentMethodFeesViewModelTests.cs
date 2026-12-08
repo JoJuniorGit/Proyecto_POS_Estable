@@ -36,6 +36,37 @@ public sealed class SettingsPaymentMethodFeesViewModelTests
             profitabilityService: _profitabilityService.Object);
     }
 
+    private void SetupEmptyFeeRules()
+    {
+        _profitabilityService
+            .Setup(service => service.GetFeeRulesAsync(
+                null,
+                null,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentMethodFeeRuleClientDto>());
+    }
+
+    private async Task<SettingsViewModel> CreateLoadedViewModelAsync()
+    {
+        SetupEmptyFeeRules();
+        var vm = CreateViewModel(UserRole.Admin);
+        vm.PaymentMethods.Add(new PaymentMethodDto { Id = 2, Name = "Punto de Venta", IsCash = false });
+        await vm.LoadPaymentMethodFeeRulesAsync();
+        return vm;
+    }
+
+    private static void FillPercentageForm(SettingsViewModel vm, string methodName, string percentage)
+    {
+        vm.NewFeeRuleCommand.Execute(null);
+        vm.FeePaymentMethodName = methodName;
+        vm.SelectedFeeTypeOption = vm.FeeTypeOptions.Single(
+            option => option.Value == PaymentMethodFeeTypeClient.Percentage);
+        vm.FeePercentageText = percentage;
+        vm.FeeCurrencyCode = "USD";
+        vm.FeeEffectiveFromDate = new DateTime(2026, 12, 1);
+        vm.FeeEffectiveToDate = null;
+    }
+
     [Fact]
     public async Task Load_AsAdmin_MapsRulesAndEnablesEditing()
     {
@@ -248,15 +279,261 @@ public sealed class SettingsPaymentMethodFeesViewModelTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static PaymentMethodFeeRuleClientDto BuildRule(decimal percentage = 1.5m) => new()
+    [Fact]
+    public async Task NewRule_WithTypedNewMethodName_CreatesMethodAndCommissionRule()
+    {
+        SetupEmptyFeeRules();
+        PaymentMethodDto? createdMethod = null;
+        _paymentService
+            .Setup(service => service.CreateAsync(It.IsAny<PaymentMethodDto>()))
+            .ReturnsAsync((PaymentMethodDto method) =>
+            {
+                method.Id = 44;
+                createdMethod = method;
+                return method;
+            });
+        _profitabilityService
+            .Setup(service => service.GetFeeRulesAsync(44, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentMethodFeeRuleClientDto>
+            {
+                BuildRule(
+                    percentage: 2.7m,
+                    methodId: 44,
+                    methodName: "Cashea",
+                    effectiveFrom: DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Utc))
+            });
+        using var vm = await CreateLoadedViewModelAsync();
+
+        vm.NewFeeRuleCommand.Execute(null);
+        vm.FeePaymentMethodName = "  Cashea  ";
+        vm.SelectedFeeTypeOption = vm.FeeTypeOptions.Single(
+            option => option.Value == PaymentMethodFeeTypeClient.Percentage);
+        vm.FeePercentageText = "2,70";
+        vm.FeeCurrencyCode = "USD";
+        vm.FeeEffectiveFromDate = DateTime.Today;
+
+        Assert.True(vm.CanSaveFeeRule);
+        await vm.SaveFeeRuleCommand.ExecuteAsync(null);
+
+        Assert.NotNull(createdMethod);
+        Assert.Equal("Cashea", createdMethod!.Name);
+        Assert.False(createdMethod.RequiresReference);
+        Assert.Equal("USD", createdMethod.Currency);
+        Assert.NotNull(createdMethod.Commission);
+        Assert.Equal((int)PaymentMethodFeeTypeClient.Percentage, createdMethod.Commission!.FeeType);
+        Assert.Equal(2.7m, createdMethod.Commission.Percentage);
+        Assert.Equal("USD", createdMethod.Commission.CurrencyCode);
+        Assert.Contains(vm.PaymentMethods, method => method.Name == "Cashea");
+        Assert.Contains(vm.PaymentMethodFeeRules, rule => rule.PaymentMethodName == "Cashea");
+        Assert.False(vm.IsFeeRuleFormVisible);
+        Assert.Contains("guardada", vm.FeeRuleStatus, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task MethodName_BelowTwoCharacters_FlagsMethodAndDisablesSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, "A", "1,5");
+
+        Assert.True(vm.FeeMethodNameHasError);
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.Contains("al menos 2", vm.FeeRuleValidationMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task MethodName_WithEightyCharacters_AllowsSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, new string('M', SettingsViewModel.FeeMethodNameMaxLength), "1,5");
+
+        Assert.False(vm.FeeMethodNameHasError);
+        Assert.True(vm.CanSaveFeeRule);
+        Assert.Empty(vm.FeeRuleValidationMessage);
+    }
+
+    [Fact]
+    public async Task MethodName_AboveEightyCharacters_FlagsMethodAndDisablesSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, new string('M', SettingsViewModel.FeeMethodNameMaxLength + 1), "1,5");
+
+        Assert.True(vm.FeeMethodNameHasError);
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.Contains("80", vm.FeeRuleValidationMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("-5")]
+    [InlineData("120")]
+    [InlineData("12,345")]
+    public async Task InvalidPercentage_FlagsValueAndDisablesSave(string percentage)
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, "Zelle", percentage);
+
+        Assert.True(vm.FeeValueHasError);
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.NotEmpty(vm.FeeRuleValidationMessage);
+    }
+
+    [Theory]
+    [InlineData("2.7")]
+    [InlineData("0,75")]
+    public async Task Percentage_AcceptsDotAndCommaSeparators(string percentage)
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, "Zelle", percentage);
+
+        Assert.False(vm.FeeValueHasError);
+        Assert.True(vm.CanSaveFeeRule);
+        Assert.Empty(vm.FeeRuleValidationMessage);
+        Assert.Equal(percentage, vm.FeePercentageText);
+    }
+
+    [Fact]
+    public async Task FixedAmount_Zero_FlagsValueAndDisablesSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        vm.NewFeeRuleCommand.Execute(null);
+        vm.FeePaymentMethodName = "Zelle";
+        vm.SelectedFeeTypeOption = vm.FeeTypeOptions.Single(
+            option => option.Value == PaymentMethodFeeTypeClient.Fixed);
+        vm.FeeFixedAmountText = "0";
+        vm.FeeCurrencyCode = "USD";
+        vm.FeeEffectiveFromDate = new DateTime(2026, 12, 1);
+
+        Assert.True(vm.FeeValueHasError);
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.Contains("mayor que cero", vm.FeeRuleValidationMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task EndDateBeforeStartDate_FlagsDateAndDisablesSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, "Zelle", "1,5");
+        vm.FeeEffectiveFromDate = new DateTime(2026, 12, 10);
+        vm.FeeEffectiveToDate = new DateTime(2026, 12, 1);
+
+        Assert.True(vm.FeeDateHasError);
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.Contains("vigencia", vm.FeeRuleValidationMessage, StringComparison.OrdinalIgnoreCase);
+
+        await vm.SaveFeeRuleCommand.ExecuteAsync(null);
+
+        _profitabilityService.Verify(service => service.CreateFeeRuleAsync(
+            It.IsAny<CreatePaymentMethodFeeRuleClientRequest>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task EndDateEqualToStartDate_FlagsDateAndDisablesSave()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        FillPercentageForm(vm, "Zelle", "1,5");
+        vm.FeeEffectiveFromDate = new DateTime(2026, 12, 10);
+        vm.FeeEffectiveToDate = new DateTime(2026, 12, 10);
+
+        Assert.True(vm.FeeDateHasError);
+        Assert.False(vm.CanSaveFeeRule);
+    }
+
+    [Fact]
+    public async Task NewRule_WithoutMethodAndValue_KeepsSaveDisabledUntilBothAreValid()
+    {
+        using var vm = await CreateLoadedViewModelAsync();
+
+        vm.NewFeeRuleCommand.Execute(null);
+
+        Assert.False(vm.CanSaveFeeRule);
+        Assert.False(vm.SaveFeeRuleCommand.CanExecute(null));
+        Assert.Contains("método", vm.FeeRuleValidationMessage, StringComparison.OrdinalIgnoreCase);
+
+        vm.FeePaymentMethodName = "Zelle";
+        Assert.False(vm.CanSaveFeeRule);
+
+        vm.FeePercentageText = "1,5";
+        Assert.True(vm.CanSaveFeeRule);
+        Assert.True(vm.SaveFeeRuleCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task CombinedRule_SendsPercentageAndFixedAmount()
+    {
+        CreatePaymentMethodFeeRuleClientRequest? captured = null;
+        _profitabilityService
+            .Setup(service => service.CreateFeeRuleAsync(
+                It.IsAny<CreatePaymentMethodFeeRuleClientRequest>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<CreatePaymentMethodFeeRuleClientRequest, CancellationToken>((request, _) => captured = request)
+            .ReturnsAsync(BuildRule());
+        using var vm = await CreateLoadedViewModelAsync();
+
+        vm.NewFeeRuleCommand.Execute(null);
+        vm.FeePaymentMethodName = "Punto de Venta";
+        vm.SelectedFeeTypeOption = vm.FeeTypeOptions.Single(
+            option => option.Value == PaymentMethodFeeTypeClient.PercentagePlusFixed);
+        vm.FeePercentageText = "1,5";
+        vm.FeeFixedAmountText = "0,25";
+        vm.FeeCurrencyCode = "USD";
+        vm.FeeEffectiveFromDate = new DateTime(2026, 12, 1);
+
+        Assert.True(vm.ShowFeePercentage);
+        Assert.True(vm.ShowFeeFixedAmount);
+        Assert.Equal("%", vm.FeeValueSuffix);
+        Assert.Equal("USD", vm.FeeFixedSuffix);
+        Assert.True(vm.CanSaveFeeRule);
+
+        await vm.SaveFeeRuleCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal(PaymentMethodFeeTypeClient.PercentagePlusFixed, captured!.FeeType);
+        Assert.Equal(1.5m, captured.Percentage);
+        Assert.Equal(0.25m, captured.FixedAmount);
+    }
+
+    [Fact]
+    public async Task EditingRule_UsesReadOnlyMethodAndShowsTheCurrentName()
+    {
+        var rule = BuildRule(methodName: "Zelle");
+        _profitabilityService
+            .Setup(service => service.GetFeeRulesAsync(null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PaymentMethodFeeRuleClientDto> { rule });
+        using var vm = CreateViewModel(UserRole.Admin);
+        vm.PaymentMethods.Add(new PaymentMethodDto { Id = 2, Name = "Punto de Venta", IsCash = false });
+        await vm.LoadPaymentMethodFeeRulesAsync();
+
+        vm.EditFeeRuleCommand.Execute(rule);
+
+        Assert.False(vm.IsFeePaymentMethodEditable);
+        Assert.Equal("Zelle", vm.FeePaymentMethodName);
+        Assert.Contains("Editando regla: Zelle", vm.FeeRuleFormTitle, StringComparison.Ordinal);
+        Assert.Contains("Punto de Venta", vm.FeeMethodSuggestions);
+        Assert.Contains("Zelle", vm.FeeMethodSuggestions);
+    }
+
+    private static PaymentMethodFeeRuleClientDto BuildRule(
+        decimal percentage = 1.5m,
+        int methodId = 2,
+        string methodName = "Punto de Venta",
+        DateTime? effectiveFrom = null) => new()
     {
         Id = 7,
-        PaymentMethodId = 2,
-        PaymentMethodName = "Punto de Venta",
+        PaymentMethodId = methodId,
+        PaymentMethodName = methodName,
         FeeType = PaymentMethodFeeTypeClient.Percentage,
         Percentage = percentage,
         CurrencyCode = "USD",
-        EffectiveFromUtc = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc),
+        EffectiveFromUtc = effectiveFrom ?? new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc),
         IsActive = true
     };
 }

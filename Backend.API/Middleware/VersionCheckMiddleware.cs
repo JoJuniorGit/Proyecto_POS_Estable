@@ -35,6 +35,15 @@ public class VersionCheckMiddleware
             return;
         }
 
+        // 14B/S5: el cliente Web embebido se despliega junto al servidor; un bundle
+        // cacheado con una versión anterior no debe quedar bloqueado con 426.
+        // Solo se omite la puerta de versión: autenticación y autorización no cambian.
+        if (IsEmbeddedWebClient(context.Request))
+        {
+            await _next(context);
+            return;
+        }
+
         var settings = optionsMonitor.CurrentValue;
         var clientVersionHeader = context.Request.Headers["X-Client-Version"].ToString();
         
@@ -81,5 +90,15 @@ public class VersionCheckMiddleware
         }
 
         await _next(context);
+    }
+
+    // 14B/S5: cliente Web embebido = plataforma declarada Web o navegador same-origin
+    // servido por el propio backend. Un Desktop antiguo no envía ninguna de las dos señales.
+    private static bool IsEmbeddedWebClient(HttpRequest request)
+    {
+        var platform = request.Headers["X-Client-Platform"].ToString();
+        var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
+        return string.Equals(platform, "Web", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase);
     }
 }

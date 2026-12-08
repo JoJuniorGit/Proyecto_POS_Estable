@@ -25,6 +25,24 @@ import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, Plus, Trash2, 
 import './credit-advances.css';
 
 /**
+ * 14B/S1: ruta de captura del monto del abono (texto -> USD del contrato). Comparte el parser
+ * único `parseCreditAmount` para que "1.500" y "12.345,67" se interpreten como miles.
+ * @param {string} amountText
+ * @param {string} inputCurrencyCode
+ * @param {number} todayRate
+ * @param {number|null} dueUSD
+ * @returns {number}
+ */
+export function resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD = null) {
+  return creditPaymentAmountToUsd(
+    parseCreditAmount(amountText),
+    inputCurrencyCode,
+    todayRate,
+    dueUSD
+  );
+}
+
+/**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el abono CxC. La deuda se
  * denomina en la primaria; la proyección local sólo se muestra en `Dual`.
  * @param {{ mode?: string, primaryCurrencyCode?: string, secondaryCurrencyCode?: string }} profile
@@ -146,12 +164,7 @@ export default function CreditPaymentModal({
     [selectedMethod, monetaryProfile, todayRate]
   );
   const isUsdInput = inputCurrencyCode === 'USD';
-  const singleAmountUSD = creditPaymentAmountToUsd(
-    parseCreditAmount(amountText),
-    inputCurrencyCode,
-    todayRate,
-    dueUSD
-  );
+  const singleAmountUSD = resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD);
   const hasMixedLines = mixedLines.length > 0;
   const mixedTotalUSD = Math.round(mixedLines.reduce((acc, l) => acc + l.amountUSD, 0) * 10000) / 10000;
   const mixedRemainingDueUSD = Math.max(0, Math.round((dueUSD - mixedTotalUSD) * 10000) / 10000);

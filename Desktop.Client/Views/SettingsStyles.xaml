@@ -326,6 +326,26 @@
         <Setter Property="Margin" Value="12,0"/>
     </Style>
 
+    <!-- Stadium pill: fixed 26px height with 13px radius keeps top/bottom edges
+         straight; CornerRadius must never exceed Height / 2 or WPF flattens it. -->
+    <Style x:Key="SettingsPillStyle" TargetType="Border">
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="CornerRadius" Value="13"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+    </Style>
+
+    <Style x:Key="SettingsPillTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+    </Style>
+
     <Style x:Key="SettingsCheckBoxStyle" TargetType="CheckBox">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
@@ -647,6 +667,174 @@
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
     </Style>
 
+    <!-- Fee-rule form: reuses the 40px commission frame (focus ring and Tag-driven red border).
+         The method combo is editable for new rules, so its template must expose
+         PART_EditableTextBox or ComboBox.Text never reaches the free-text binding. -->
+    <Style x:Key="SettingsFeeFieldFrameStyle" TargetType="Border"
+           BasedOn="{StaticResource SettingsCommissionFieldFrameStyle}"/>
+
+    <Style x:Key="SettingsFeeEditableComboBoxStyle" TargetType="ComboBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="12,0,32,0"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource SettingsComboBoxItemStyle}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="32"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="EditableWatermark"
+                                   Grid.Column="0"
+                                   Text="Seleccione o escriba un método nuevo..."
+                                   Foreground="#94A3B8" FontSize="12.5"
+                                   Margin="12,0,0,0" VerticalAlignment="Center"
+                                   IsHitTestVisible="False" Visibility="Collapsed"/>
+                        <TextBox x:Name="PART_EditableTextBox"
+                                 Grid.Column="0"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{TemplateBinding Foreground}"
+                                 FontSize="{TemplateBinding FontSize}"
+                                 Padding="{TemplateBinding Padding}"
+                                 VerticalContentAlignment="Center"
+                                 FocusVisualStyle="{x:Null}"/>
+                        <ToggleButton Grid.Column="1"
+                                      Focusable="False" ClickMode="Press"
+                                      Background="Transparent" BorderThickness="0"
+                                      IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border Background="Transparent">
+                                        <materialDesign:PackIcon Kind="ChevronDown" Width="16" Height="16"
+                                                                 Foreground="#64748B"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+                        <Popup x:Name="PART_Popup"
+                               Grid.ColumnSpan="2"
+                               IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                               Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                                    CornerRadius="8" Margin="0,4,0,0" MaxHeight="260" MinWidth="220">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel IsItemsHost="True"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter TargetName="EditableWatermark" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="EditableWatermark" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.6"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Borderless DatePicker chrome so SettingsFeeFieldFrameStyle owns the border, focus ring
+         and error state. This removes the MaterialDesign underline and purple date text. -->
+    <Style x:Key="SettingsFeeDatePickerTextBoxStyle" TargetType="DatePickerTextBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
+        <Setter Property="CaretBrush" Value="#0F172A"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DatePickerTextBox">
+                    <Grid Background="Transparent">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="{TemplateBinding Padding}"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden"
+                                      VerticalAlignment="Center"/>
+                        <TextBlock x:Name="DateWatermark"
+                                   Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=DatePicker}}"
+                                   Foreground="#94A3B8" FontSize="12.5"
+                                   Margin="12,0,0,0" VerticalAlignment="Center"
+                                   IsHitTestVisible="False" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter TargetName="DateWatermark" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="DateWatermark" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SettingsFeeDatePickerStyle" TargetType="DatePicker">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DatePicker">
+                    <Grid x:Name="PART_Root" Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="32"/>
+                        </Grid.ColumnDefinitions>
+                        <DatePickerTextBox x:Name="PART_TextBox"
+                                           Grid.Column="0"
+                                           Style="{StaticResource SettingsFeeDatePickerTextBoxStyle}"/>
+                        <Button x:Name="PART_Button"
+                                Grid.Column="1"
+                                Width="32" Focusable="False"
+                                Background="Transparent" BorderThickness="0"
+                                Cursor="Hand" ToolTip="Abrir calendario">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent">
+                                        <materialDesign:PackIcon Kind="CalendarOutline"
+                                                                 Width="15" Height="15"
+                                                                 Foreground="#475569"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                        <Popup x:Name="PART_Popup"
+                               AllowsTransparency="True"
+                               Placement="Bottom"
+                               StaysOpen="False">
+                            <Calendar x:Name="PART_Calendar"/>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+
     <Style x:Key="SettingsPaymentsTableHeaderStyle" TargetType="DataGridColumnHeader"
            BasedOn="{StaticResource SettingsTableHeaderStyle}">
         <Setter Property="Background" Value="#F8FAFC"/>
@@ -662,6 +850,11 @@
     <Style x:Key="SettingsPaymentsTableHeaderLeftStyle" TargetType="DataGridColumnHeader"
            BasedOn="{StaticResource SettingsPaymentsTableHeaderStyle}">
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+
+    <Style x:Key="SettingsPaymentsTableHeaderRightStyle" TargetType="DataGridColumnHeader"
+           BasedOn="{StaticResource SettingsPaymentsTableHeaderStyle}">
+        <Setter Property="HorizontalContentAlignment" Value="Right"/>
     </Style>
 
     <Style x:Key="SettingsPosToggleSwitchStyle" TargetType="ToggleButton">

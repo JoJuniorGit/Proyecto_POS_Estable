@@ -128,13 +128,13 @@ public sealed class Lote8StockIntegrityPostgresTests
             {
                 await using var ctx = database.CreateInventoryDbContext();
                 var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.Handle(saleEvent, CancellationToken.None);
+                await handler.HandleAsync(saleEvent, CancellationToken.None);
             }),
             Task.Run(async () =>
             {
                 await using var ctx = database.CreateInventoryDbContext();
                 var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.Handle(saleEvent, CancellationToken.None);
+                await handler.HandleAsync(saleEvent, CancellationToken.None);
             }));
 
         await using var verify = database.CreateInventoryDbContext();

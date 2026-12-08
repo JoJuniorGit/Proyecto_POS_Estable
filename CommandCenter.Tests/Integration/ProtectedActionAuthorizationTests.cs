@@ -11,7 +11,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -431,7 +431,7 @@ public class ProtectedActionAuthorizationTests
             inventory.Setup(service => service.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(ExchangeRate);
 
-            var mediator = new Mock<IMediator>();
+            var mediator = new Mock<IDomainEventDispatcher>();
             var cashDrawerService = new CashDrawerService(db);
             var settings = new Mock<ISystemSettingsService>();
             var salesService = new SalesService(

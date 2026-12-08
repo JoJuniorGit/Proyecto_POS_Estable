@@ -158,7 +158,20 @@ public partial class PosViewModel : ObservableObject, IDisposable
 
         WeakReferenceMessenger.Default.Register<PaymentMethodsChangedMessage>(this, async (r, m) =>
         {
-            await ((PosViewModel)r).ReloadPaymentMethodsAsync();
+            try
+            {
+                await ((PosViewModel)r).ReloadPaymentMethodsAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // El POS se descartó con un refresco en vuelo; no hay estado que actualizar.
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.ClientStateLogger.LogError(
+                    $"Fallo al recargar métodos de pago tras el cambio global: {ex.Message}",
+                    nameof(PosViewModel));
+            }
         });
 
         // 8.185-T4 (S2b): políticas globales guardadas en Ajustes → aplicar en memoria y re-derivar

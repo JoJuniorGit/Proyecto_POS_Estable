@@ -1,5 +1,11 @@
 import { getClaimSessionId, getClaimTerminalLabel } from '../utils/claimSession';
 
+// 14B/S5: versión real inyectada por Vite (vite.config.js -> Directory.Build.props).
+// El typeof evita ReferenceError en tests/dev donde el define no está disponible.
+const CLIENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
+
+export { CLIENT_VERSION };
+
 /**
  * Resuelve la URL base del Backend dinámicamente con la siguiente precedencia:
  * 1. Modo Kestrel integrado en puerto 5000 o 5001 -> window.location.origin.
@@ -393,7 +399,7 @@ export async function apiFetch(endpoint, options = {}) {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'X-Client-Platform': 'Web',
-      'X-Client-Version': '1.0.0',
+      'X-Client-Version': CLIENT_VERSION,
       'X-Claim-Session': getClaimSessionId(),
       'X-Claim-Terminal': getClaimTerminalLabel(),
       ...customHeaders,

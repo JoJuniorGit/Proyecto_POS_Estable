@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,6 +16,7 @@ public partial class SettingsViewModel
 {
     private readonly IBackupClientService? _backupService;
     private BackupOverviewDto? _lastBackupOverview;
+    private bool _isBackupHistoryLoading;
 
     [ObservableProperty]
     private bool _backupEnabled = true;
@@ -100,24 +102,145 @@ public partial class SettingsViewModel
 
     public int[] BackupIntervalOptions { get; } = { 6, 12, 24 };
 
+    public const int BackupHistoryPageSize = PaginationSupport.DefaultPageSize;
+
+    public ObservableCollection<PageNumberItem> BackupHistoryPageNumbers { get; } = new();
+
+    [ObservableProperty]
+    private int _backupHistoryPage;
+
+    [ObservableProperty]
+    private int _backupHistoryTotalPages;
+
+    [ObservableProperty]
+    private int _backupHistoryTotalCount;
+
+    [ObservableProperty]
+    private string _backupHistoryPageSummary =
+        PaginationSupport.BuildPageSummary(0, 0, 0, "registro", "registros");
+
+    [ObservableProperty]
+    private string _backupHistoryTargetPageInput = "0";
+
+    public bool CanGoToBackupFirstPage =>
+        !_isBackupHistoryLoading && BackupHistoryPage > 1 && BackupHistoryTotalPages > 1;
+
+    public bool CanGoToBackupPreviousPage =>
+        !_isBackupHistoryLoading && BackupHistoryPage > 1 && BackupHistoryTotalPages > 1;
+
+    public bool CanGoToBackupNextPage =>
+        !_isBackupHistoryLoading && BackupHistoryPage < BackupHistoryTotalPages && BackupHistoryTotalPages > 1;
+
+    public bool CanGoToBackupLastPage =>
+        !_isBackupHistoryLoading && BackupHistoryPage < BackupHistoryTotalPages && BackupHistoryTotalPages > 1;
+
+    partial void OnBackupHistoryPageChanged(int value) => NotifyBackupHistoryNavigationChanged();
+
+    partial void OnBackupHistoryTotalPagesChanged(int value) => NotifyBackupHistoryNavigationChanged();
+
     [RelayCommand]
-    private async Task LoadBackupOverviewAsync()
+    private Task LoadBackupOverviewAsync() => LoadBackupHistoryPageAsync(1);
+
+    [RelayCommand]
+    private async Task BackupHistoryFirstPageAsync()
+    {
+        if (CanGoToBackupFirstPage)
+        {
+            await LoadBackupHistoryPageAsync(1);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupHistoryPreviousPageAsync()
+    {
+        if (CanGoToBackupPreviousPage)
+        {
+            await LoadBackupHistoryPageAsync(BackupHistoryPage - 1);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupHistoryNextPageAsync()
+    {
+        if (CanGoToBackupNextPage)
+        {
+            await LoadBackupHistoryPageAsync(BackupHistoryPage + 1);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupHistoryLastPageAsync()
+    {
+        if (CanGoToBackupLastPage)
+        {
+            await LoadBackupHistoryPageAsync(BackupHistoryTotalPages);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupHistoryGoToPageAsync(int page)
+    {
+        if (page >= 1 && page <= BackupHistoryTotalPages && page != BackupHistoryPage)
+        {
+            await LoadBackupHistoryPageAsync(page);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupHistorySubmitGoToPageAsync()
+    {
+        if (int.TryParse(BackupHistoryTargetPageInput, out int target) && BackupHistoryTotalPages > 0)
+        {
+            int clamped = Math.Clamp(target, 1, BackupHistoryTotalPages);
+            if (clamped != BackupHistoryPage)
+            {
+                await LoadBackupHistoryPageAsync(clamped);
+            }
+            else
+            {
+                BackupHistoryTargetPageInput = BackupHistoryPage.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+        else
+        {
+            BackupHistoryTargetPageInput = BackupHistoryPage > 0
+                ? BackupHistoryPage.ToString(CultureInfo.InvariantCulture)
+                : "1";
+        }
+    }
+
+    private async Task LoadBackupHistoryPageAsync(int page)
     {
         if (_backupService == null || UserSession?.IsAdmin != true)
         {
             return;
         }
 
+        _isBackupHistoryLoading = true;
+        NotifyBackupHistoryNavigationChanged();
         BackupErrorMessage = string.Empty;
         try
         {
-            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: 12);
+            var overview = await _backupService.GetOverviewAsync(page, BackupHistoryPageSize);
             ApplyBackupOverview(overview);
         }
         catch (Exception ex)
         {
             BackupErrorMessage = ex.Message;
         }
+        finally
+        {
+            _isBackupHistoryLoading = false;
+            NotifyBackupHistoryNavigationChanged();
+        }
+    }
+
+    private void NotifyBackupHistoryNavigationChanged()
+    {
+        OnPropertyChanged(nameof(CanGoToBackupFirstPage));
+        OnPropertyChanged(nameof(CanGoToBackupPreviousPage));
+        OnPropertyChanged(nameof(CanGoToBackupNextPage));
+        OnPropertyChanged(nameof(CanGoToBackupLastPage));
     }
 
     [RelayCommand]
@@ -144,7 +267,7 @@ public partial class SettingsViewModel
                 WeeklyVerifyLocalTime = BackupWeeklyVerifyLocalTime
             });
 
-            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: 12);
+            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: BackupHistoryPageSize);
             ApplyBackupOverview(overview);
             BackupFeedbackMessage = "Configuración de copias de seguridad guardada correctamente.";
         }
@@ -172,7 +295,7 @@ public partial class SettingsViewModel
         try
         {
             var result = await _backupService.RunManualBackupAsync();
-            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: 12);
+            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: BackupHistoryPageSize);
             ApplyBackupOverview(overview);
 
             if (string.Equals(result.Status, "Succeeded", StringComparison.OrdinalIgnoreCase))
@@ -208,7 +331,7 @@ public partial class SettingsViewModel
         try
         {
             var result = await _backupService.VerifyLatestBackupAsync();
-            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: 12);
+            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: BackupHistoryPageSize);
             ApplyBackupOverview(overview);
 
             if (string.Equals(result.Status, "Succeeded", StringComparison.OrdinalIgnoreCase))
@@ -276,7 +399,28 @@ public partial class SettingsViewModel
         BackupWeeklyVerifyLocalTime = overview.WeeklyVerifyLocalTime;
         IsBackupHealthy = overview.IsHealthy;
 
+        ApplyBackupHistoryPagination(overview.Page, overview.TotalHistoryCount);
         ApplyBackupOverviewDisplay(overview);
+    }
+
+    private void ApplyBackupHistoryPagination(int page, int totalCount)
+    {
+        BackupHistoryTotalCount = Math.Max(0, totalCount);
+        BackupHistoryTotalPages = PaginationSupport.ComputeTotalPages(BackupHistoryTotalCount, BackupHistoryPageSize);
+        BackupHistoryPage = BackupHistoryTotalPages > 0
+            ? PaginationSupport.ClampPage(page, BackupHistoryTotalPages)
+            : 0;
+        BackupHistoryPageSummary = PaginationSupport.BuildPageSummary(
+            BackupHistoryPage,
+            BackupHistoryTotalPages,
+            BackupHistoryTotalCount,
+            "registro",
+            "registros");
+        BackupHistoryTargetPageInput = BackupHistoryPage > 0
+            ? BackupHistoryPage.ToString(CultureInfo.InvariantCulture)
+            : "0";
+        PaginationSupport.UpdatePageNumbers(BackupHistoryPageNumbers, BackupHistoryPage, BackupHistoryTotalPages);
+        NotifyBackupHistoryNavigationChanged();
     }
 
     private void ApplyBackupOverviewDisplay(BackupOverviewDto overview)

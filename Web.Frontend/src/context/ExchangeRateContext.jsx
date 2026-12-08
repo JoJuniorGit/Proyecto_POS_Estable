@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { useAuth } from './AuthContext';
 import { api } from '../services/api';
 import { connectRateHub, disconnectRateHub } from '../services/signalr';
 import { registerShutdownCleanup } from '../utils/shutdownRegistry';
@@ -6,12 +7,23 @@ import { registerShutdownCleanup } from '../utils/shutdownRegistry';
 const ExchangeRateContext = createContext();
 
 export function ExchangeRateProvider({ children }) {
+  const { isAuthenticated } = useAuth();
   const [exchangeRate, setExchangeRate] = useState(0);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Both the REST read and the hub negotiate require a session cookie: querying them on the
+    // login screen returns 401 and logs avoidable console noise. Mirrors MonetaryProfileProvider.
+    if (!isAuthenticated) {
+      setExchangeRate(0);
+      setLastUpdated(null);
+      setLoading(false);
+      return undefined;
+    }
+
     let isMounted = true;
+    setLoading(true);
 
     async function initRate() {
       try {
@@ -60,7 +72,7 @@ export function ExchangeRateProvider({ children }) {
       isMounted = false;
       disconnectRateHub();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const isRateOutdated = useMemo(
     () => !lastUpdated || (Date.now() - new Date(lastUpdated).getTime() > 24 * 60 * 60 * 1000),

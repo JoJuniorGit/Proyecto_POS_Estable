@@ -17,7 +17,9 @@ public static class UpdatePackageExtractor
     /// - Reemplazo con respaldo del contenido previo y restauración ante fallo.
     /// - Prevención contra Zip Slip / Path Traversal (rutas relativas ../ y rutas absolutas).
     /// - Detección y rechazo de enlaces simbólicos (Symlinks / Reparse Points) y nombres ADS (':').
-    /// - Preservación de archivos de configuración solo a nivel de raíz (appsettings.Production.json y appsettings.Development.json).
+    /// - Preservation of user-owned configuration/secret files only at the package root
+    ///   (appsettings.json, appsettings.Production.json, appsettings.Development.json, secrets.json, .env)
+    ///   and of every file under the certs/ directory.
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
     public static void Extract(string packagePath, string targetDir, Action<string>? logAction = null)
@@ -95,13 +97,21 @@ public static class UpdatePackageExtractor
 
             string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
 
-            // 4. Regla de preservación de configuraciones SOLO en la raíz del paquete
-            bool isRootConfigFile = relativePath.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase)
-                || relativePath.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase);
+            // 4. Preserve user-owned configuration/secret files. Root files are matched by exact
+            // name; certificates are preserved at any depth under the package certs/ directory.
+            bool isRootConfigFile = relativePath.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("secrets.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals(".env", StringComparison.OrdinalIgnoreCase);
 
-            if (isRootConfigFile)
+            bool isCertificateFile = relativePath.StartsWith(
+                "certs" + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+
+            if (isRootConfigFile || isCertificateFile)
             {
-                log($"[Updater] Preservando archivo de configuración existente del usuario: {relativePath}");
+                log($"[Updater] Preservando archivo sensible existente del usuario: {relativePath}");
                 continue;
             }
 

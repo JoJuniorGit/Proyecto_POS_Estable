@@ -10,7 +10,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -118,7 +118,7 @@ public sealed class CustomerCreditUnitTests
             SalesService = new SalesService(
                 Context,
                 Inventory.Object,
-                Mock.Of<IMediator>(),
+                Mock.Of<IDomainEventDispatcher>(),
                 Drawer,
                 Settings.Object,
                 monetaryProfileService: MonetaryProfile.Object,

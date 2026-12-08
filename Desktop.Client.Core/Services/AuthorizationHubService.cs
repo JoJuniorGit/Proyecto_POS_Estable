@@ -39,6 +39,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     private readonly HubConnection? _hubConnection;
     private readonly SemaphoreSlim _connectionSync = new(1, 1);
     private string? _connectedToken;
+    private CancellationTokenSource? _startCts;
     private int _isDisposed;
     private int _signalRStartInProgress;
     private int _hasConnectedBefore;
@@ -374,7 +375,29 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             Interlocked.Exchange(ref _forceDisconnectRaised, 0);
         }
 
+        CancelInFlightStart();
         SyncConnectionWithSessionAsync().SafeFireAndForget("AuthorizationHubService.SessionChangedSync");
+    }
+
+    internal bool IsStartInProgress => Volatile.Read(ref _signalRStartInProgress) != 0;
+
+    internal string? ConnectedToken => Volatile.Read(ref _connectedToken);
+
+    internal void CancelInFlightStart()
+    {
+        var cts = Volatile.Read(ref _startCts);
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     /// <summary>
@@ -495,23 +518,52 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         }
     }
 
-    private async Task<bool> StartSignalRCoreAsync()
+    private Task<bool> StartSignalRCoreAsync()
     {
-        if (_hubConnection is null)
+        if (_hubConnection == null)
         {
-            return false;
+            return Task.FromResult(false);
         }
+
+        return StartSignalRWithRetryAsync(
+            ct => _hubConnection.StartAsync(ct),
+            () => _hubConnection.State,
+            SignalRRetryDelayMs);
+    }
+
+    internal async Task<bool> StartSignalRWithRetryAsync(
+        Func<CancellationToken, Task> connectAsync,
+        Func<HubConnectionState> getState,
+        int retryDelayMs = SignalRRetryDelayMs)
+    {
+        ArgumentNullException.ThrowIfNull(connectAsync);
+        ArgumentNullException.ThrowIfNull(getState);
 
         if (Interlocked.CompareExchange(ref _signalRStartInProgress, 1, 0) != 0)
         {
             return false;
         }
 
+        var startCts = new CancellationTokenSource();
+        var ct = startCts.Token;
+        var previousCts = Interlocked.Exchange(ref _startCts, startCts);
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            previousCts.Dispose();
+        }
+
         try
         {
             for (var attempt = 1; attempt <= SignalRMaxAttempts; attempt++)
             {
-                if (Volatile.Read(ref _isDisposed) != 0)
+                if (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
                 {
                     return false;
                 }
@@ -523,13 +575,14 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
                 try
                 {
-                    if (_hubConnection.State != HubConnectionState.Disconnected)
+                    var state = getState();
+                    if (state != HubConnectionState.Disconnected)
                     {
-                        return _hubConnection.State == HubConnectionState.Connected;
+                        return state == HubConnectionState.Connected;
                     }
 
                     var tokenAtStart = _userSession?.Token;
-                    await _hubConnection.StartAsync().ConfigureAwait(false);
+                    await connectAsync(ct).ConfigureAwait(false);
                     Volatile.Write(ref _connectedToken, tokenAtStart);
                     ClientStateLogger.LogInfo("[SIGNALR] Hub de autorizaciones conectado.", nameof(AuthorizationHubService));
 
@@ -542,6 +595,14 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
                     return true;
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
+                {
+                    return false;
+                }
+                catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+                {
+                    return false;
+                }
                 catch (Exception ex)
                 {
                     ClientStateLogger.LogWarning($"[SIGNALR] Fallo al conectar el hub de autorizaciones (intento {attempt}/{SignalRMaxAttempts}): {ex.Message}", nameof(AuthorizationHubService));
@@ -552,7 +613,23 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
                         return false;
                     }
 
-                    await Task.Delay(SignalRRetryDelayMs).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
+                    {
+                        return false;
+                    }
+
+                    try
+                    {
+                        await Task.Delay(retryDelayMs, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return false;
+                    }
+                    catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+                    {
+                        return false;
+                    }
                 }
             }
 
@@ -560,6 +637,10 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         }
         finally
         {
+            if (Interlocked.CompareExchange(ref _startCts, null, startCts) == startCts)
+            {
+                startCts.Dispose();
+            }
             Interlocked.Exchange(ref _signalRStartInProgress, 0);
         }
     }
@@ -628,13 +709,25 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     /// </summary>
     internal async Task StopAfterForceDisconnectAsync(CancellationToken cancellationToken = default)
     {
-        if (_hubConnection is { } connection)
+        CancelInFlightStart();
+
+        await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
-            if (stopError is not null)
+            if (Volatile.Read(ref _isDisposed) == 0 && _hubConnection is { } connection)
             {
-                ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener el hub de autorizaciones tras la revocación: {stopError.Message}", nameof(AuthorizationHubService));
+                var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
+                if (stopError is not null)
+                {
+                    ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener el hub de autorizaciones tras la revocación: {stopError.Message}", nameof(AuthorizationHubService));
+                }
             }
+
+            Volatile.Write(ref _connectedToken, null);
+        }
+        finally
+        {
+            _connectionSync.Release();
         }
 
         RaiseForceDisconnected();
@@ -730,6 +823,19 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         if (_userSession != null)
         {
             _userSession.SessionChanged -= OnSessionChanged;
+        }
+
+        var startCts = Interlocked.Exchange(ref _startCts, null);
+        if (startCts is not null)
+        {
+            try
+            {
+                startCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            startCts.Dispose();
         }
 
         if (_hubConnection != null)

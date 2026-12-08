@@ -10,7 +10,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -160,7 +160,7 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
 
         var drawer = new CashDrawerService(salesDb, profile);
         var credit = new CustomerCreditService(salesDb, drawer, invService, settings, profile);
-        var sales = new SalesService(salesDb, invService, Mock.Of<IMediator>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
+        var sales = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
         var returns = new SalesReturnService(salesDb, invService, drawer, credit, settings, profile, todayRateProvider: rateProvider.Object);
         var petty = new PettyCashService(salesDb, drawer, invService, settings, monetaryProfileService: profile);
         return (sales, returns, credit, drawer, petty);

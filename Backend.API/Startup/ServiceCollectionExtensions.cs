@@ -177,11 +177,8 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<Core.Interfaces.IBackupService, Backend.API.Services.Backup.DatabaseBackupService>();
         builder.Services.AddHostedService<Backend.API.Jobs.DatabaseBackupBackgroundService>();
 
-        builder.Services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(typeof(Sales.Module.Services.SalesService).Assembly);
-            cfg.RegisterServicesFromAssembly(typeof(Inventory.Module.Services.InventoryService).Assembly);
-        });
+        builder.Services.AddScoped<Core.Events.IDomainEventDispatcher, Core.Events.DomainEventDispatcher>();
+        builder.Services.AddScoped<Core.Events.IDomainEventHandler<Core.Events.SaleMadeEvent>, Inventory.Module.EventHandlers.InventorySaleMadeEventHandler>();
 
         builder.Services.AddHttpClient<BcvScraperService>();
         builder.Services.AddHostedService<Backend.API.Services.CacheMetricsLoggerService>();
@@ -340,6 +337,10 @@ public static class ServiceCollectionExtensions
 
                 policy.SetIsOriginAllowed(origin =>
                 {
+                    // Automatic localhost/LAN origins are a Development-only convenience.
+                    // Outside Development the explicit Cors:AllowedOrigins list is the only source.
+                    if (!builder.Environment.IsDevelopment()) return false;
+
                     if (string.IsNullOrWhiteSpace(origin)) return false;
 
                     if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
@@ -351,8 +352,6 @@ public static class ServiceCollectionExtensions
 
                         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Equals("127.0.0.1") || host.Equals("::1"))
                             return true;
-
-                        if (!builder.Environment.IsDevelopment()) return false;
 
                         if (System.Net.IPAddress.TryParse(host, out var ip))
                         {

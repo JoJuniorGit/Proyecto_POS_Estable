@@ -15,7 +15,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -489,7 +489,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var sales = new SalesService(
             db,
             inv.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             settings.Object,
             monetaryProfileService: profile.Object,
@@ -619,7 +619,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
 
         var drawer = new CashDrawerService(db, profile.Object);
-        var sales = new SalesService(db, inv.Object, Mock.Of<IMediator>(), drawer, settings.Object, monetaryProfileService: profile.Object);
+        var sales = new SalesService(db, inv.Object, Mock.Of<IDomainEventDispatcher>(), drawer, settings.Object, monetaryProfileService: profile.Object);
         var coordinator = new CashAdvanceCoordinator(db, sales, drawer, settings.Object, profile.Object);
 
         var session = await drawer.OpenSessionAsync(0m, bcvRate, openingBalanceUsd: 500m);
@@ -678,7 +678,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         db.Sales.Add(sale);
         await db.SaveChangesAsync();
 
-        var sales = new SalesService(db, inv.Object, Mock.Of<IMediator>(), drawer, settings.Object, monetaryProfileService: profile.Object);
+        var sales = new SalesService(db, inv.Object, Mock.Of<IDomainEventDispatcher>(), drawer, settings.Object, monetaryProfileService: profile.Object);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sales.HoldSaleAsync(sale.Id, new HoldSaleRequestDto
@@ -745,7 +745,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         var sales = new SalesService(
             db,
             inv.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             settings.Object,
             monetaryProfileService: profile.Object,
@@ -967,7 +967,7 @@ public sealed class Lote1FinancialIntegrityUnitTests
         db.Sales.Add(sale);
         await db.SaveChangesAsync();
 
-        var sales = new SalesService(db, inv.Object, Mock.Of<IMediator>(), drawerMock.Object, settings.Object, monetaryProfileService: profile.Object);
+        var sales = new SalesService(db, inv.Object, Mock.Of<IDomainEventDispatcher>(), drawerMock.Object, settings.Object, monetaryProfileService: profile.Object);
 
         int invoice = await sales.CompleteSaleAsync(
             sale.Id,

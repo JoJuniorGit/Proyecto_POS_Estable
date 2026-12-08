@@ -1,6 +1,5 @@
 using Core.DTOs;
 using Core.Entities;
-using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Sales.Module.Entities;
@@ -55,13 +54,14 @@ public partial class CreditService
 
         try
         {
+            var timeZone = await ResolveTimeZoneAsync(cancellationToken);
             var candidateIds = await LoadCandidateCustomerIdsAsync(cancellationToken);
 
             foreach (int customerId in candidateIds)
             {
                 try
                 {
-                    var outcome = await EvaluateCustomerAsync(customerId, cancellationToken);
+                    var outcome = await EvaluateCustomerAsync(customerId, timeZone, cancellationToken);
                     result.OverdueMaterializedCount += outcome.MaterializedCount;
                     result.SuspendedCount += outcome.Suspended;
                     result.ReactivatedCount += outcome.Reactivated;
@@ -136,7 +136,10 @@ public partial class CreditService
             .ToListAsync(cancellationToken);
     }
 
-    private async Task<CustomerMoraOutcome> EvaluateCustomerAsync(int customerId, CancellationToken cancellationToken)
+    private async Task<CustomerMoraOutcome> EvaluateCustomerAsync(
+        int customerId,
+        TimeZoneInfo timeZone,
+        CancellationToken cancellationToken)
     {
         var outcome = new CustomerMoraOutcome();
         var strategy = _context.Database.CreateExecutionStrategy();
@@ -162,7 +165,7 @@ public partial class CreditService
                         cancellationToken);
                 }
 
-                var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
+                var today = ToLocalDate(DateTime.UtcNow, timeZone);
                 var customer = await _context.Customers
                     .FirstOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken);
 
@@ -187,7 +190,7 @@ public partial class CreditService
                 int materialized = 0;
                 foreach (var receivable in openReceivables)
                 {
-                    if (!IsOverdueBeyondGrace(receivable.DueDateUtc, customer.CreditGraceDays, venezuelaToday))
+                    if (!IsOverdueBeyondGrace(receivable.DueDateUtc, customer.CreditGraceDays, today, timeZone))
                     {
                         continue;
                     }

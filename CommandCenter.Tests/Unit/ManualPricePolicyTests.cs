@@ -12,7 +12,7 @@ using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
 using Core.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -347,7 +347,7 @@ public class ManualPricePolicyTests
         var salesService = new SalesService(
             db,
             invMock.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             settingsMock.Object);
 

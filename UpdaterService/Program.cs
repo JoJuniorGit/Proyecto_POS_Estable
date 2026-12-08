@@ -104,49 +104,69 @@ public class Program
 
     public static (string fileName, string[] arguments) ResolveServiceManagerCommand(string action, string serviceName, string? targetDir)
     {
-        // Prioridad 1: AppContext.BaseDirectory/nssm.exe
-        var appDirNssm = Path.Combine(AppContext.BaseDirectory, "nssm.exe");
-        if (File.Exists(appDirNssm))
+        // nssm.exe is only accepted from trusted roots (the updater's own directory or the
+        // explicit --targetDir); the PATH lookup was removed so a planted binary cannot be
+        // executed with service-replacement privileges.
+        string? normalizedTargetDir = NormalizeDirectory(targetDir);
+        var candidates = new List<string> { Path.Combine(AppContext.BaseDirectory, "nssm.exe") };
+        if (normalizedTargetDir != null)
         {
-            return (appDirNssm, new[] { action, serviceName });
+            candidates.Add(Path.Combine(normalizedTargetDir, "nssm.exe"));
+            candidates.Add(Path.Combine(normalizedTargetDir, "tools", "nssm.exe"));
         }
 
-        // Prioridad 2: targetDir/nssm.exe o targetDir/tools/nssm.exe
-        if (!string.IsNullOrWhiteSpace(targetDir) && Directory.Exists(targetDir))
+        foreach (var candidate in candidates)
         {
-            var targetNssm = Path.Combine(targetDir, "nssm.exe");
-            if (File.Exists(targetNssm)) return (targetNssm, new[] { action, serviceName });
+            var fullPath = Path.GetFullPath(candidate);
+            if (!IsUnderRoot(fullPath, AppContext.BaseDirectory) && !IsUnderRoot(fullPath, normalizedTargetDir))
+            {
+                continue;
+            }
 
-            var toolsNssm = Path.Combine(targetDir, "tools", "nssm.exe");
-            if (File.Exists(toolsNssm)) return (toolsNssm, new[] { action, serviceName });
+            if (File.Exists(fullPath))
+            {
+                return (fullPath, new[] { action, serviceName });
+            }
         }
 
-        // Prioridad 3: nssm en PATH si existe
-        if (IsBinaryOnPath("nssm.exe") || IsBinaryOnPath("nssm"))
+        if (string.IsNullOrWhiteSpace(Environment.SystemDirectory) || !File.Exists(ScExePath))
         {
-            return ("nssm", new[] { action, serviceName });
+            throw new InvalidOperationException(
+                $"No se encontró un gestor de servicios confiable: nssm.exe no existe en '{AppContext.BaseDirectory}' ni en '{targetDir}', y sc.exe no existe en '{Environment.SystemDirectory}'.");
         }
 
-        // Fallback documentado: sc.exe nativo de Windows (solo stop/start)
-        Console.WriteLine($"[Updater] [AVISO] Binario nssm.exe no encontrado en '{AppContext.BaseDirectory}' ni en PATH. Usando fallback nativo sc.exe (limitado a inicio y detención).");
-        return ("sc.exe", new[] { action, serviceName });
+        // Documented fallback: the native Windows sc.exe, resolved by absolute path (no PATH lookup).
+        Console.WriteLine($"[Updater] [AVISO] nssm.exe no encontrado en ubicaciones confiables. Usando fallback nativo sc.exe ('{ScExePath}').");
+        return (ScExePath, new[] { action, serviceName });
     }
 
-    private static bool IsBinaryOnPath(string binaryName)
-    {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv)) return false;
+    private static string ScExePath => Path.Combine(Environment.SystemDirectory, "sc.exe");
 
-        foreach (var path in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+    private static string? NormalizeDirectory(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return null;
+
+        try
         {
-            try
-            {
-                var full = Path.Combine(path.Trim(), binaryName);
-                if (File.Exists(full)) return true;
-            }
-            catch { }
+            return Path.GetFullPath(directory);
         }
-        return false;
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsUnderRoot(string fullPath, string? rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(rootDirectory)) return false;
+
+        var root = Path.GetFullPath(rootDirectory);
+        if (!root.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+        {
+            root += Path.DirectorySeparatorChar;
+        }
+
+        return fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
     static string RunCommand(string fileName, params string[] arguments)
@@ -211,7 +231,7 @@ public class Program
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < timeoutMs)
         {
-            var status = RunCommand("sc.exe", "query", serviceName);
+            var status = RunCommand(ScExePath, "query", serviceName);
             if (status.Contains("STOPPED", StringComparison.OrdinalIgnoreCase) ||
                 status.Contains("SERVICE_NOT_FOUND", StringComparison.OrdinalIgnoreCase) ||
                 status.Contains("1060", StringComparison.OrdinalIgnoreCase))

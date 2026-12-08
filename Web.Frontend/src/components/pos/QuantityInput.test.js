@@ -1,6 +1,19 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { shouldSyncQuantityFromProps } from './QuantityInput.jsx';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  applyQuantityDraft,
+  resolveQuantityCommit,
+  shouldCommitQuantity,
+  shouldSyncQuantityFromProps,
+} from './QuantityInput.jsx';
+
+const quantitySource = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'QuantityInput.jsx'),
+  'utf-8'
+);
 
 describe('QuantityInput Fractional vs Non-Fractional Validation Tests', () => {
   test('1. Non-fractional product strictly rejects decimal point (.) and comma (,)', () => {
@@ -129,5 +142,59 @@ describe('QuantityInput Fractional vs Non-Fractional Validation Tests', () => {
       return acc + (i.quantity * lineUnitBsS);
     }, 0);
     assert.strictEqual(newTotalBsS, 270, 'Modal newTotalBsS must update to 270');
+  });
+});
+
+// 14B/S4: teclear no dispara onUpdateQty; el compromiso ocurre una sola vez en blur/Enter.
+describe('QuantityInput serialized quantity updates [14B/S4]', () => {
+  test('9. keystrokes only update the draft, never onUpdateQty', () => {
+    const drafts = [];
+    const commits = [];
+
+    for (const input of ['1', '12', '123']) {
+      const draft = applyQuantityDraft(input, false);
+      assert.ok(draft, `"${input}" must be accepted`);
+      if (draft.notifyDraft) drafts.push(draft.draftQty);
+    }
+
+    assert.deepStrictEqual(drafts, [1, 12, 123]);
+    assert.deepStrictEqual(commits, [], 'no commit may happen per keystroke');
+    assert.doesNotMatch(
+      quantitySource.match(/const handleChange = \(e\) => \{([\s\S]*?)\n  \};/)[1],
+      /onUpdateQty/,
+      'handleChange must not invoke onUpdateQty'
+    );
+  });
+
+  test('10. blur commits the final value once and suppresses duplicates', () => {
+    const commits = [];
+    let lastCommitted = null;
+    const propQty = 1;
+
+    const blur = (localVal) => {
+      const qty = resolveQuantityCommit(localVal, { isFractional: false, currentQty: propQty });
+      if (shouldCommitQuantity(qty, propQty, lastCommitted)) {
+        lastCommitted = qty;
+        commits.push(qty);
+      }
+    };
+
+    blur('123');
+    blur('123');
+
+    assert.deepStrictEqual(commits, [123]);
+  });
+
+  test('11. normalizes fallbacks and fractional values on commit', () => {
+    assert.strictEqual(resolveQuantityCommit('', { isFractional: false, currentQty: 4 }), 4);
+    assert.strictEqual(resolveQuantityCommit('', { isFractional: false, currentQty: 0 }), 1);
+    assert.strictEqual(resolveQuantityCommit('2,8', { isFractional: false, currentQty: 1 }), 2);
+    assert.strictEqual(resolveQuantityCommit('2,5', { isFractional: true, currentQty: 1 }), 2.5);
+    assert.strictEqual(resolveQuantityCommit('1.2345', { isFractional: true, currentQty: 1 }), 1.235);
+  });
+
+  test('12. Enter delegates to the same blur commit path', () => {
+    assert.match(quantitySource, /if \(e\.key === 'Enter'\) \{\s*e\.target\.blur\(\);/);
+    assert.match(quantitySource, /const handleBlur = \(\) => \{[\s\S]*?commitQuantity\(committedQty\);/);
   });
 });
