@@ -57,6 +57,21 @@ public class UserService : IUserService
             var response = await _httpClient.GetAsync("api/auth/me");
             return response.IsSuccessStatusCode;
         }
+        catch (HttpRequestException exception) when (exception.StatusCode is null
+            or System.Net.HttpStatusCode.ServiceUnavailable
+            or System.Net.HttpStatusCode.BadGateway
+            or System.Net.HttpStatusCode.GatewayTimeout
+            or System.Net.HttpStatusCode.RequestTimeout)
+        {
+            // Handoff 04-A (D14): un hub inalcanzable no invalida un token DPAPI válido. La
+            // sesión continúa offline con el RBAC congelado de los claims; un 401/403 sigue
+            // cerrando la sesión en el catch genérico de abajo.
+            return true;
+        }
+        catch (TaskCanceledException)
+        {
+            return true;
+        }
         catch
         {
             return false;

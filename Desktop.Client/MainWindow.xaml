@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="clr-namespace:Desktop.Client.Views"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+        xmlns:sync="clr-namespace:Desktop.Client.Sync;assembly=Desktop.Client.Core"
         xmlns:conv="clr-namespace:Desktop.Client.Converters"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
@@ -362,10 +363,61 @@
              MAIN CONTENT AREA (Wrapped in DialogHost for checkouts)
              ════════════════════════════════════════ -->
         <materialDesign:DialogHost Identifier="RootDialog" OverlayBackground="#730F172A">
-            <!-- The currently active View (e.g. POS or Inventory or Login) -->
-            <!-- Cache de vistas: MainWindow.xaml.cs reutiliza la instancia por ViewModel para
-                 no reconstruir el arbol XAML en cada cambio de vista. -->
-            <ContentControl x:Name="MainContent"/>
+            <Grid>
+                <!-- The currently active View (e.g. POS or Inventory or Login) -->
+                <!-- Cache de vistas: MainWindow.xaml.cs reutiliza la instancia por ViewModel para
+                     no reconstruir el arbol XAML en cada cambio de vista. -->
+                <ContentControl x:Name="MainContent"/>
+
+                <!-- 04-A: indicador de sync del catálogo offline. No captura clicks fuera del chip. -->
+                <Border HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Margin="12"
+                        Padding="10,5"
+                        CornerRadius="12"
+                        Visibility="{Binding SyncStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        ToolTip="{Binding SyncStatus.Detail}"
+                        Cursor="Arrow">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#475569"/>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SyncStatus.State}" Value="{x:Static sync:SyncRunState.Syncing}">
+                                    <Setter Property="Background" Value="#1D4ED8"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SyncStatus.State}" Value="{x:Static sync:SyncRunState.Synced}">
+                                    <Setter Property="Background" Value="#15803D"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SyncStatus.IsPending}" Value="True">
+                                    <Setter Property="Background" Value="#B45309"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SyncStatus.State}" Value="{x:Static sync:SyncRunState.Offline}">
+                                    <Setter Property="Background" Value="#B91C1C"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SyncStatus.State}" Value="{x:Static sync:SyncRunState.Error}">
+                                    <Setter Property="Background" Value="#B91C1C"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="White" Opacity="0.9" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding SyncStatus.StateLabel}"
+                                   Foreground="White"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Margin="7,0,0,0"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding SyncStatus.LastSyncDisplay}"
+                                   Foreground="White"
+                                   Opacity="0.75"
+                                   FontSize="10"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </materialDesign:DialogHost>
 
     </materialDesign:DrawerHost>

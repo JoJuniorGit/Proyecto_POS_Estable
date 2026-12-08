@@ -1,5 +1,6 @@
 using Core.Diagnostics;
 using Desktop.Client.Services;
+using Desktop.Client.Sync;
 using Desktop.Client.ViewModels;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
@@ -138,6 +139,7 @@ public partial class App : Application
         builder.Services.AddSingleton<IClientStateService, ClientStateService>();
         builder.Services.AddSingleton<IClientSettingsStore, ClientSettingsStore>();
         builder.Services.AddSingleton<ISaleRecoveryStore, SaleRecoveryStore>();
+        builder.Services.AddSingleton<ILocalStore>(_ => new SqliteLocalStore());
         builder.Services.AddSingleton<ISubnetScannerService, SubnetScannerService>();
         builder.Services.AddSingleton<IConnectionManager, ConnectionManager>();
         builder.Services.AddSingleton<IDialogService, WpfDialogService>();
@@ -215,17 +217,53 @@ public partial class App : Application
                 sp.GetService<IClientStateService>(),
                 sp.GetService<IConnectionManager>()));
 
-        ConfigureClient(builder.Services.AddHttpClient<IProductService, ProductService>(client =>
+        // Handoff 04-A: cliente de sync dedicado. Sin ResilienceHandler: el coordinador decide el
+        // backoff y no se duplican reintentos sobre el mismo journal (idempotente por ClientChangeId).
+        var syncClient = builder.Services.AddHttpClient("SyncApi", client =>
+        {
+            client.BaseAddress = baseAddressUri;
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        if (isE2E)
+        {
+            syncClient.ConfigurePrimaryHttpMessageHandler<E2EMockHttpMessageHandler>();
+        }
+        else
+        {
+            syncClient.ConfigurePrimaryHttpMessageHandler(CertificatePinning.CreateHttpClientHandler);
+            syncClient.AddHttpMessageHandler<UserSessionHeaderHandler>();
+        }
+
+        builder.Services.AddSingleton<ISyncApiClient>(sp =>
+            new SyncApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient("SyncApi")));
+        builder.Services.AddSingleton<ISyncEngine>(sp =>
+            new SyncEngine(sp.GetRequiredService<ILocalStore>(), sp.GetRequiredService<ISyncApiClient>()));
+        builder.Services.AddSingleton<SyncCoordinator>();
+        builder.Services.AddSingleton<ISyncCoordinator>(sp => sp.GetRequiredService<SyncCoordinator>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<SyncCoordinator>());
+        builder.Services.AddSingleton<SyncStatusViewModel>();
+
+        // 04-A: el catálogo y las categorías conservan el pipeline HTTP pero caen al store local
+        // solo ante fallas de transporte y con snapshot completo.
+        ConfigureClient(builder.Services.AddHttpClient<ProductService>(client =>
         {
             client.BaseAddress = baseAddressUri;
         }));
+        builder.Services.AddSingleton<IProductService>(sp =>
+            new LocalFirstProductService(
+                sp.GetRequiredService<ProductService>(),
+                sp.GetRequiredService<ILocalStore>()));
 
         // 8.179-T2 (S3): cliente tipado del árbol de categorías (filtro de inventario y diálogos) +
         // cliente nombrado que WpfDialogService usa para adjuntarlo al diálogo de producto.
-        ConfigureClient(builder.Services.AddHttpClient<ICategoryService, CategoryService>(client =>
+        ConfigureClient(builder.Services.AddHttpClient<CategoryService>(client =>
         {
             client.BaseAddress = baseAddressUri;
         }));
+        builder.Services.AddSingleton<ICategoryService>(sp =>
+            new LocalFirstCategoryService(
+                sp.GetRequiredService<CategoryService>(),
+                sp.GetRequiredService<ILocalStore>()));
 
         // Paso 15: reporte de rotacion/stock muerto y puente de IDs al dialogo del Paso 9.
         ConfigureClient(builder.Services.AddHttpClient<IInventoryRotationService, InventoryRotationService>(client =>
@@ -275,7 +313,9 @@ public partial class App : Application
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("ExchangeRateApi");
             // 8.143-fix: en E2E no se abre el hub SignalR real; la tasa proviene del mock HTTP.
-            return new ExchangeRateService(httpClient, sp.GetRequiredService<IDispatcherInvoker>(), sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E);
+            var inner = new ExchangeRateService(httpClient, sp.GetRequiredService<IDispatcherInvoker>(), sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E);
+            // 04-A: lectura offline con la última tasa del snapshot; escritura sigue exigiendo hub.
+            return new LocalFirstExchangeRateService(inner, sp.GetRequiredService<ILocalStore>());
         });
 
         // 8.150 (T10, design D7): hub de autorizaciones + cola de notificaciones admin. En E2E no

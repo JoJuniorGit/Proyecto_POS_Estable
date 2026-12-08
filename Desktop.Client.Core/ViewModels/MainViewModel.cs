@@ -34,6 +34,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public UserSession? UserSession { get; }
 
+    /// <summary>Handoff 04-A: chip de estado de sync del catálogo offline.</summary>
+    public SyncStatusViewModel? SyncStatus { get; }
+
     private readonly LoginViewModel? _loginViewModel;
     private PosViewModel? _posViewModel;
     private InventoryViewModel? _inventoryViewModel;
@@ -84,7 +87,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StockCountViewModel? stockCountViewModel = null,
         CreditReceivablesViewModel? creditReceivablesViewModel = null,
         ProfitabilityViewModel? profitabilityViewModel = null,
-        IServiceProvider? serviceProvider = null)
+        IServiceProvider? serviceProvider = null,
+        SyncStatusViewModel? syncStatusViewModel = null)
     {
         UserSession = userSession;
         _loginViewModel = loginViewModel;
@@ -106,6 +110,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _creditReceivablesViewModel = creditReceivablesViewModel;
         _profitabilityViewModel = profitabilityViewModel;
         _serviceProvider = serviceProvider;
+        SyncStatus = syncStatusViewModel
+            ?? serviceProvider?.GetService(typeof(SyncStatusViewModel)) as SyncStatusViewModel;
         _healthPollingService = healthPollingService
             ?? serviceProvider?.GetService(typeof(IHealthPollingService)) as IHealthPollingService;
         _dialogService = dialogService

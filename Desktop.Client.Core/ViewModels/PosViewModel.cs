@@ -6,6 +6,7 @@ using Core.DTOs;
 using Core.Diagnostics;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
+using Desktop.Client.Sync;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -29,6 +30,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
     private readonly IDispatcherInvoker _dispatcherInvoker;
     private readonly ISaleRecoveryStore? _recoveryStore;
     private readonly ISettingsService? _settingsService;
+    private readonly ILocalStore? _localStore;
     private bool _recoveryCheckCompleted;
 
     // 8.185-T4 (S1/S2): regla cash global y toggle de piso vigentes para el Bs.S efectivo de las
@@ -116,7 +118,8 @@ public partial class PosViewModel : ObservableObject, IDisposable
         IDialogService? dialogService = null,
         IDispatcherInvoker? dispatcherInvoker = null,
         ISaleRecoveryStore? recoveryStore = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        ILocalStore? localStore = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _productService = productService ?? throw new ArgumentNullException(nameof(productService));
@@ -130,6 +133,8 @@ public partial class PosViewModel : ObservableObject, IDisposable
         // 8.185-T4 (S1): política global de redondeo para el Bs.S efectivo (opcional: sin servicio
         // rigen los defaults del sistema — ExactMath + piso activo ⇒ techo canónico, S7).
         _settingsService = settingsService;
+        // 04-A: sin snapshot local no hay catálogo ni precios; no se permite iniciar venta offline.
+        _localStore = localStore;
 
         // Sync local property when exchange rate changes globally
         WeakReferenceMessenger.Default.Register<ExchangeRateChangedMessage>(this, (r, m) =>
@@ -451,11 +456,34 @@ public partial class PosViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             Core.Logging.ClientStateLogger.LogError($"Error al iniciar la venta: {ex.Message}", nameof(PosViewModel));
+
+            if (_localStore is not null
+                && OfflineFallback.ShouldFallback(ex)
+                && await IsOfflineWithoutSnapshotAsync())
+            {
+                _dialogService?.ShowError(
+                    "Catálogo local no disponible",
+                    "Este equipo no tiene catálogo local. Vincule el dispositivo con el hub y complete la primera sincronización para operar sin conexión.");
+                return;
+            }
+
             if (_dialogService != null) _dialogService.ShowError("Error de Venta", "No se pudo iniciar la venta. Verifique la conexión con el servidor e intente nuevamente.");
         }
         finally
         {
             IsProcessing = false;
+        }
+    }
+
+    private async Task<bool> IsOfflineWithoutSnapshotAsync()
+    {
+        try
+        {
+            return !(await _localStore!.GetSnapshotStateAsync()).HasSnapshot;
+        }
+        catch
+        {
+            return false;
         }
     }
 
