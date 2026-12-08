@@ -537,19 +537,28 @@ public class AuthorizationService : IAuthorizationService
             // PERF-01: Verificacion intensiva de password (PBKDF2) antes de abrir transaccion SQL
             if (string.IsNullOrWhiteSpace(password) || !PasswordHasher.VerifyPassword(password, user.PasswordHash))
             {
-                // Lote 10 (S5): incremento y bloqueo en UN unico UPDATE atomico. Con el patron
-                // anterior (leer + mutar + SaveChanges) dos intentos paralelos perdian incrementos
-                // y podian evitar el lockout.
+                // Lote 10 (S5): counter increment and lockout in a single atomic UPDATE. The
+                // previous read-mutate-SaveChanges pattern lost increments under parallel
+                // attempts and could bypass the lockout. An expired window restarts the counter
+                // at 1 without re-locking (both SET expressions read the pre-update row).
                 await _db.Users
                     .Where(candidate => candidate.Id == user.Id
                         && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                        .SetProperty(
+                            candidate => candidate.AccessFailedCount,
+                            candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                                ? 1
+                                : candidate.AccessFailedCount + 1)
                         .SetProperty(
                             candidate => candidate.LockoutEndUtc,
-                            candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
-                                ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
-                                : candidate.LockoutEndUtc),
+                            candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                                ? (LoginLockoutPolicy.MaxFailedAttempts <= 1
+                                    ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                                    : (DateTime?)null)
+                                : (candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                                    ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                                    : candidate.LockoutEndUtc)),
                         cancellationToken);
 
                 // Se descarta cualquier mutacion en memoria (ClearExpiredLockout) para que un

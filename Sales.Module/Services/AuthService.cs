@@ -46,16 +46,27 @@ public class AuthService : IAuthService
             return lockedNow;
         }
 
+        // LockoutEndUtc doubles as the window marker: both SET expressions read the pre-update
+        // row, so an expired window restarts the counter at 1 instead of re-locking on the
+        // stale count (immediate lockout only applies when the policy allows a single attempt).
         await _db.Users
             .Where(candidate => candidate.Id == user.Id
                 && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                .SetProperty(
+                    candidate => candidate.AccessFailedCount,
+                    candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                        ? 1
+                        : candidate.AccessFailedCount + 1)
                 .SetProperty(
                     candidate => candidate.LockoutEndUtc,
-                    candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
-                        ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
-                        : candidate.LockoutEndUtc),
+                    candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                        ? (LoginLockoutPolicy.MaxFailedAttempts <= 1
+                            ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                            : (DateTime?)null)
+                        : (candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                            ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                            : candidate.LockoutEndUtc)),
                 cancellationToken);
 
         // La mutacion en memoria solo sirve para el log; el valor autoritativo es el UPDATE.
