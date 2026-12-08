@@ -67,9 +67,9 @@ public sealed class ProductPriceVersionSyncHandler : ISyncEntityHandler
         if (existing is not null)
         {
             return SyncEntityApplyResult.Applied(
+                BuildJournalPayload(existing, product),
                 Canonical(existing, product.SyncId, activated: product.ActivePriceVersionId == existing.Id),
-                Canonical(existing, product.SyncId, activated: product.ActivePriceVersionId == existing.Id),
-                product.SyncId);
+                existing.SyncId);
         }
 
         var active = product.ActivePriceVersion;
@@ -112,10 +112,37 @@ public sealed class ProductPriceVersionSyncHandler : ISyncEntityHandler
         }
 
         return SyncEntityApplyResult.Applied(
+            BuildJournalPayload(version, product),
             Canonical(version, product.SyncId, activate),
-            Canonical(version, product.SyncId, activate),
-            product.SyncId);
+            version.SyncId);
     }
+
+    /// <summary>
+    /// Handoff 04-A: el journal debe llevar la versión completa. Un segundo dispositivo no puede
+    /// reconstruir el precio desde un resumen {versionSyncId, effectiveAtUtc}; ese defecto del
+    /// handoff 02 dejaba los cambios de precio sin efecto en los demás dispositivos.
+    /// </summary>
+    private static JsonElement BuildJournalPayload(ProductPriceVersion version, Product product)
+        => JsonSerializer.SerializeToElement(new
+        {
+            productSyncId = product.SyncId,
+            versionSyncId = version.SyncId,
+            versionNumber = version.VersionNumber,
+            priceUsd = version.PriceUsd,
+            priceRetailUsd = version.PriceRetailUsd,
+            priceWholesaleUsd = version.PriceWholesaleUsd,
+            profitMarginRetail = version.ProfitMarginRetail,
+            profitMarginWholesale = version.ProfitMarginWholesale,
+            roundingRuleUsd = (int?)version.RoundingRuleUsd,
+            roundingRuleCashBs = (int?)version.RoundingRuleCashBs,
+            source = version.Source.ToString(),
+            sourceRefSyncId = version.SourceRefSyncId,
+            batchSyncId = version.BatchSyncId,
+            effectiveAtUtc = version.EffectiveAtUtc,
+            createdAtUtc = version.CreatedAtUtc,
+            hasWholesale = product.HasWholesale,
+            minWholesaleQuantity = product.MinWholesaleQuantity
+        });
 
     private static JsonElement Canonical(ProductPriceVersion version, Guid productSyncId, bool activated)
         => JsonSerializer.SerializeToElement(new

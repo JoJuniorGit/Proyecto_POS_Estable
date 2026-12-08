@@ -300,7 +300,7 @@ public sealed class ProductSyncHandler : ISyncEntityHandler
             }
         }
 
-        return AppliedProduct(product, merged: false, stale: false);
+        return AppliedProduct(product, parent?.SyncId, categorySyncIds, merged: false, stale: false);
     }
 
     private async Task<SyncEntityApplyResult> ApplyDeleteAsync(
@@ -336,8 +336,9 @@ public sealed class ProductSyncHandler : ISyncEntityHandler
         product.IsDeleted = true;
         product.IsActive = false;
         product.UpdatedAt = incomingUpdatedAt;
+        var journalPayload = BuildProductJournalPayload(product, product.ParentProduct?.SyncId, categorySyncIds: null);
         return SyncEntityApplyResult.Applied(
-            CanonicalProduct(product, merged: false, stale: false),
+            journalPayload,
             CanonicalProduct(product, merged: false, stale: false),
             product.SyncId);
     }
@@ -434,7 +435,14 @@ public sealed class ProductSyncHandler : ISyncEntityHandler
             productSyncId = globalProduct.SyncId
         });
 
-        return SyncEntityApplyResult.Applied(result, result, globalProduct.SyncId);
+        // El pull del resto de dispositivos debe reconstruir el producto global completo; el
+        // merge local se aprende por el evento ProductMerge (arriba). Un payload parcial dejaba
+        // precios y flags fuera del journal y el segundo dispositivo no podía aplicarlos.
+        var journalPayload = BuildProductJournalPayload(
+            globalProduct,
+            globalProduct.ParentProduct?.SyncId,
+            categorySyncIds: null);
+        return SyncEntityApplyResult.Applied(journalPayload, result, globalProduct.SyncId);
     }
 
     private static void ApplyMasterFields(
@@ -654,17 +662,81 @@ public sealed class ProductSyncHandler : ISyncEntityHandler
         }
     }
 
-    private static SyncEntityApplyResult AppliedProduct(Product product, bool merged, bool stale)
-        => SyncEntityApplyResult.Applied(
-            CanonicalProduct(product, merged, stale),
+    private static SyncEntityApplyResult AppliedProduct(
+        Product product,
+        Guid? parentProductSyncId,
+        IReadOnlyCollection<Guid>? categorySyncIds,
+        bool merged,
+        bool stale)
+    {
+        var journalPayload = BuildProductJournalPayload(product, parentProductSyncId, categorySyncIds);
+        return SyncEntityApplyResult.Applied(
+            journalPayload,
             CanonicalProduct(product, merged, stale),
             product.SyncId);
+    }
 
     private static SyncEntityApplyResult StaleResult(Product product)
-        => SyncEntityApplyResult.Applied(
-            CanonicalProduct(product, merged: false, stale: true),
+    {
+        var journalPayload = BuildProductJournalPayload(product, product.ParentProduct?.SyncId, categorySyncIds: null);
+        return SyncEntityApplyResult.Applied(
+            journalPayload,
             CanonicalProduct(product, merged: false, stale: true),
             product.SyncId);
+    }
+
+    /// <summary>
+    /// Payload aplicable por cualquier dispositivo (handoff 04-A): maestro completo + versión
+    /// activa. Reemplaza el resumen canónico que se journalizaba antes y perdía precios/flags.
+    /// </summary>
+    private static JsonElement BuildProductJournalPayload(
+        Product product,
+        Guid? parentProductSyncId,
+        IReadOnlyCollection<Guid>? categorySyncIds)
+    {
+        var active = product.ActivePriceVersion;
+        return JsonSerializer.SerializeToElement(new
+        {
+            sku = product.SKU,
+            name = product.Name,
+            description = product.Description,
+            isActive = product.IsActive,
+            isDeleted = product.IsDeleted,
+            isFractional = product.IsFractional,
+            unitOfMeasure = product.UnitOfMeasure.ToString(),
+            hasWholesale = product.HasWholesale,
+            minWholesaleQuantity = product.MinWholesaleQuantity,
+            isCashAdvance = product.IsCashAdvance,
+            isGroupHeader = product.IsGroupHeader,
+            isStockShared = product.IsStockShared,
+            hasIndependentPricing = product.HasIndependentPricing,
+            parentProductSyncId,
+            conversionFactor = product.ConversionFactor,
+            groupKey = product.GroupKey,
+            lowStockThreshold = product.LowStockThreshold,
+            categorySyncIds,
+            updatedAtUtc = product.UpdatedAt ?? product.CreatedAt,
+            prices = active is null
+                ? null
+                : new
+                {
+                    versionSyncId = active.SyncId,
+                    versionNumber = active.VersionNumber,
+                    priceUsd = active.PriceUsd,
+                    priceRetailUsd = active.PriceRetailUsd,
+                    priceWholesaleUsd = active.PriceWholesaleUsd,
+                    profitMarginRetail = active.ProfitMarginRetail,
+                    profitMarginWholesale = active.ProfitMarginWholesale,
+                    roundingRuleUsd = (int?)active.RoundingRuleUsd,
+                    roundingRuleCashBs = (int?)active.RoundingRuleCashBs,
+                    source = active.Source.ToString(),
+                    sourceRefSyncId = active.SourceRefSyncId,
+                    batchSyncId = active.BatchSyncId,
+                    effectiveAtUtc = active.EffectiveAtUtc,
+                    createdAtUtc = active.CreatedAtUtc
+                }
+        });
+    }
 
     private static JsonElement CanonicalProduct(Product product, bool merged, bool stale)
         => JsonSerializer.SerializeToElement(new
