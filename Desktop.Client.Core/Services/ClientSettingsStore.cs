@@ -11,6 +11,15 @@ public class ClientAppSettings
     public string? LastKnownServerMachineName { get; set; }
     public bool AutoDiscoverOnFailure { get; set; } = true;
     public DateTime? LastUpdatedUtc { get; set; }
+
+    /// <summary>
+    /// Identidad del dispositivo vinculado (handoff 05). Sin este valor el Desktop sigue operando
+    /// online pero el sync de catálogo no se inicia y la UI muestra "Sin vincular".
+    /// </summary>
+    public Guid? SyncDeviceId { get; set; }
+
+    /// <summary>Nombre legible que el hub verá en la lista de dispositivos.</summary>
+    public string? SyncDeviceName { get; set; }
 }
 
 public interface IClientSettingsStore

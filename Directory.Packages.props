@@ -10,6 +10,8 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.4" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.4" />
+    <!-- 04-A: store local del Desktop sin EF Core; reutiliza el bundle SQLite pinneado de abajo. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.4" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <!-- 8.148-T2: Npgsql directo para que el harness E2E full-stack cree/dropea pos_e2e_<run>
          (misma versión que resuelve el provider EF Core 10.0.3). -->
