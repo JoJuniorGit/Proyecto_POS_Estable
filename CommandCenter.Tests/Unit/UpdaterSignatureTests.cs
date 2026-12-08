@@ -124,7 +124,7 @@ public class UpdaterSignatureTests : IDisposable
     }
 
     [Fact]
-    public void Verify_EmbeddedPlaceholderPublicKey_RejectsEvenWithValidSignature()
+    public void Verify_EmbeddedReleaseKey_RejectsPackageSignedByUnknownKey()
     {
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
         UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, _releaseKey);
@@ -135,7 +135,7 @@ public class UpdaterSignatureTests : IDisposable
         var result = UpdateSignatureVerifier.Verify(packagePath);
 
         Assert.False(result.IsValid);
-        Assert.Equal(UpdateSignatureStatus.PublicKeyPlaceholder, result.Status);
+        Assert.Equal(UpdateSignatureStatus.SignatureInvalid, result.Status);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public class UpdaterSignatureTests : IDisposable
 
 #if DEBUG
     [Fact]
-    public void Verify_OverrideWithoutDoubleOptIn_IsIgnoredAndEmbeddedPlaceholderRejects()
+    public void Verify_OverrideWithoutDoubleOptIn_IsIgnoredAndUnknownSignerRejected()
     {
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
         UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, _releaseKey);
@@ -163,11 +163,11 @@ public class UpdaterSignatureTests : IDisposable
         var result = UpdateSignatureVerifier.Verify(packagePath);
 
         Assert.False(result.IsValid);
-        Assert.Equal(UpdateSignatureStatus.PublicKeyPlaceholder, result.Status);
+        Assert.Equal(UpdateSignatureStatus.SignatureInvalid, result.Status);
     }
 #else
     [Fact]
-    public void Verify_InRelease_IgnoresEnvVarOverrideEvenWithDoubleOptIn_AndRejectsWithPlaceholder()
+    public void Verify_InRelease_IgnoresEnvVarOverrideEvenWithDoubleOptIn_AndRejectsUnknownSigner()
     {
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
         UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, _releaseKey);
@@ -178,7 +178,7 @@ public class UpdaterSignatureTests : IDisposable
         var result = UpdateSignatureVerifier.Verify(packagePath);
 
         Assert.False(result.IsValid);
-        Assert.Equal(UpdateSignatureStatus.PublicKeyPlaceholder, result.Status);
+        Assert.Equal(UpdateSignatureStatus.SignatureInvalid, result.Status);
     }
 #endif
 }

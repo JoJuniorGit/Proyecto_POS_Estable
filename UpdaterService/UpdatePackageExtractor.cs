@@ -20,6 +20,8 @@ public static class UpdatePackageExtractor
     /// - Preservation of user-owned configuration/secret files only at the package root
     ///   (appsettings.json, appsettings.Production.json, appsettings.Development.json, secrets.json, .env)
     ///   and of every file under the certs/ directory.
+    /// - Pruning of obsolete destination files after a fully successful commit, with a
+    ///   conservative case-insensitive allowlist for user-owned and updater files.
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
     public static void Extract(string packagePath, string targetDir, Action<string>? logAction = null)
@@ -46,6 +48,7 @@ public static class UpdatePackageExtractor
             var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log);
             VerifyStaging(stagingDir, stagedFiles, log);
             CommitStaging(stagingDir, canonicalTargetDir, log);
+            PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log);
         }
         finally
         {
@@ -213,6 +216,112 @@ public static class UpdatePackageExtractor
         }
 
         log("[Updater] Binarios reemplazados con respaldo verificado del contenido previo.");
+    }
+
+    // Destination content that must survive an update even when it is not part of the API package:
+    // installer-created files (secrets.json, appsettings.Production.json, logs/, certs/, nssm.exe),
+    // operator-owned runtime data (backups/, tools/), and the updater itself when it lives under the
+    // same destination. Derived from installer/setup.iss and Configure-PosService.ps1.
+    private static readonly string[] PreservedDirectoryPrefixes =
+    {
+        "logs/",
+        "certs/",
+        "backups/",
+        "tools/",
+        "UpdaterService/"
+    };
+
+    private static void PruneObsoleteFiles(string canonicalTargetDir, List<(string RelativePath, long Length)> stagedFiles, Action<string> log)
+    {
+        // When the updater runs in-place, its own runtime files (host, runtime, deps) are not part
+        // of the API package; pruning them would brick the updater. Skip pruning entirely.
+        string updaterBaseDirectory = Path.GetFullPath(AppContext.BaseDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string normalizedTargetDir = canonicalTargetDir
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(updaterBaseDirectory, normalizedTargetDir, StringComparison.OrdinalIgnoreCase))
+        {
+            log("[Updater] Target directory is the updater's own directory; obsolete-file pruning skipped.");
+            return;
+        }
+
+        // A package that staged no files (malformed, or only preserved entries) must not wipe the
+        // destination: every non-allowlisted file would look obsolete.
+        if (stagedFiles.Count == 0)
+        {
+            log("[Updater] No package files were staged; obsolete-file pruning skipped.");
+            return;
+        }
+
+        var stagedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relativePath, _) in stagedFiles)
+        {
+            stagedPaths.Add(NormalizeRelativePath(relativePath));
+        }
+
+        var enumerationOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            // Never follow junctions/symlinks and never touch hidden/system entries.
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+        };
+
+        int removed = 0;
+        int preserved = 0;
+        foreach (var filePath in Directory.EnumerateFiles(canonicalTargetDir, "*", enumerationOptions))
+        {
+            string relativePath = NormalizeRelativePath(Path.GetRelativePath(canonicalTargetDir, filePath));
+
+            if (stagedPaths.Contains(relativePath))
+            {
+                continue;
+            }
+
+            if (IsPreservedPath(relativePath))
+            {
+                preserved++;
+                log($"[Updater] Preserving non-package file: {relativePath}");
+                continue;
+            }
+
+            try
+            {
+                File.Delete(filePath);
+                removed++;
+                log($"[Updater] Removed obsolete file not present in the update package: {relativePath}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log($"[Updater] WARNING: could not remove obsolete file '{relativePath}': {ex.Message}");
+            }
+        }
+
+        log($"[Updater] Obsolete-file pruning completed: {removed} removed, {preserved} preserved.");
+    }
+
+    private static string NormalizeRelativePath(string relativePath)
+        => relativePath.Replace('\\', '/');
+
+    private static bool IsPreservedPath(string normalizedRelativePath)
+    {
+        foreach (var prefix in PreservedDirectoryPrefixes)
+        {
+            if (normalizedRelativePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        string fileName = Path.GetFileName(normalizedRelativePath);
+        return fileName.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("appsettings.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("secrets.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals(".env", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("updater-public.pem", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("nssm.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("NSSM_LICENSE.txt", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("UpdaterService.", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool RollbackCommit(List<(string Destination, string Backup)> backups, List<string> createdFiles, List<string> createdDirectories, Action<string> log)

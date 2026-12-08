@@ -244,6 +244,82 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void Extract_AfterSuccessfulCommit_DeletesObsoleteDllAbsentFromPackage()
+    {
+        string obsoleteRoot = Path.Combine(_targetDir, "Legacy.Module.dll");
+        string obsoleteNested = Path.Combine(_targetDir, "legacy", "Old.Module.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(obsoleteNested)!);
+        File.WriteAllText(obsoleteRoot, "OBSOLETE-ROOT");
+        File.WriteAllText(obsoleteNested, "OBSOLETE-NESTED");
+
+        string zipPath = Path.Combine(_tempRoot, "package_obsolete_prune.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
+        }
+
+        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+
+        Assert.False(File.Exists(obsoleteRoot), "Un .dll obsoleto ausente del paquete debe eliminarse.");
+        Assert.False(File.Exists(obsoleteNested), "La poda debe alcanzar subdirectorios.");
+        Assert.Equal("NEW-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
+    }
+
+    [Fact]
+    public void Extract_AfterSuccessfulCommit_PreservesFullUserAndUpdaterAllowlist()
+    {
+        var preservedFiles = new[]
+        {
+            "secrets.json",
+            ".env",
+            "appsettings.json",
+            "appsettings.Production.json",
+            "appsettings.Development.json",
+            "appsettings.Custom.json",
+            "certs/server.pfx",
+            "logs/app.log",
+            "tools/helper.exe",
+            "backups/db.bak",
+            "UpdaterService.exe",
+            "UpdaterService.dll",
+            "UpdaterService.deps.json",
+            "UpdaterService.runtimeconfig.json",
+            "updater-public.pem",
+            "nssm.exe",
+            "NSSM_LICENSE.txt"
+        };
+
+        foreach (var relativePath in preservedFiles)
+        {
+            string fullPath = Path.Combine(_targetDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, "PRESERVE-" + relativePath);
+        }
+
+        string obsolete = Path.Combine(_targetDir, "Obsolete.dll");
+        File.WriteAllText(obsolete, "OBSOLETE");
+
+        string zipPath = Path.Combine(_tempRoot, "package_allowlist_prune.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
+        }
+
+        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+
+        foreach (var relativePath in preservedFiles)
+        {
+            string fullPath = Path.Combine(_targetDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(fullPath), $"La poda no debe eliminar '{relativePath}'.");
+            Assert.Equal("PRESERVE-" + relativePath, File.ReadAllText(fullPath));
+        }
+
+        Assert.False(File.Exists(obsolete), "Un archivo no allowlisted sí debe eliminarse.");
+    }
+
+    [Fact]
     public void Extract_WhenCommitFails_RestoresReplacedBinaries_AndLogsRollback()
     {
         string replacementTarget = Path.Combine(_targetDir, "aaa_payload.dll");
@@ -251,6 +327,9 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         string collisionTarget = Path.Combine(_targetDir, "zzz_collision.dll");
         Directory.CreateDirectory(collisionTarget);
+
+        string obsoleteTarget = Path.Combine(_targetDir, "obsolete_keep.dll");
+        File.WriteAllText(obsoleteTarget, "KEEP-ME");
 
         string zipPath = Path.Combine(_tempRoot, "package_commit_failure.zip");
         using (var zipStream = new FileStream(zipPath, FileMode.Create))
@@ -277,6 +356,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         Assert.NotNull(ex);
         Assert.Equal("ORIGINAL-BINARY", File.ReadAllText(replacementTarget));
         Assert.True(Directory.Exists(collisionTarget), "El directorio preexistente no debe ser reemplazado por un archivo.");
+        Assert.True(File.Exists(obsoleteTarget), "Sin commit completo no debe ejecutarse la poda de archivos obsoletos.");
+        Assert.Equal("KEEP-ME", File.ReadAllText(obsoleteTarget));
         Assert.Contains(loggedMessages, m => m.Contains("Restaurando respaldo"));
     }
 
@@ -431,7 +512,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void ProgramMain_RejectsPackageWhenEmbeddedPublicKeyIsPlaceholder_AndDoesNotExtract()
+    public void ProgramMain_RejectsPackageSignedByUnknownKey_AndDoesNotExtract()
     {
         using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
