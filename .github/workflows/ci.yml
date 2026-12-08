@@ -23,7 +23,8 @@ jobs:
     # PostgreSQL preinstalado (servicio detenido), sin service containers.
     runs-on: windows-2025
     # Tope 45 min: cubre restore/build Release + carril batched All (-TestHangSeconds 30, watchdogs
-    # 180s/90s) + pasada de cobertura (--blame-hang-timeout 30s) + auditoría, evitando runners colgados.
+    # 900s por lote All y 90s Wpf) + pasada de cobertura (--blame-hang-timeout 30s) + auditoría,
+    # evitando runners colgados.
     timeout-minutes: 45
 
     steps:
@@ -86,9 +87,12 @@ jobs:
           # 8.147-T2/D15: habilita el smoke nativo de OCR (Tesseract + tessdata vendido);
           # sin la variable el test retorna silenciosamente y la suite queda mock-based.
           TEST_OCR_NATIVE: "1"
-        run: pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild -TestHangSeconds 30
+        run: pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild -TestHangSeconds 30 -BatchTimeoutSeconds 900
 
       - name: Collect Code Coverage
+        # Si el paso de pruebas batched ya falló, la recolección igual corre para que el gate
+        # reporte cobertura real en vez de fallar en cascada por falta de reporte.
+        if: always()
         # 8.9-L5: Run-DotNetTestsBatched.ps1 aun no propaga --collect ni fusiona reportes por lote;
         # se conserva una corrida de cobertura con coverage.runsettings (excluyendo WpfDialogServiceTests,
         # ya verificado en proceso aislado en el paso anterior, para evitar bloqueo por Application.Current

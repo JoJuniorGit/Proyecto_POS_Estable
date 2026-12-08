@@ -147,8 +147,12 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
         {
             var subEntry = archive.CreateEntry("subdir/appsettings.Production.json");
-            using var writer = new StreamWriter(subEntry.Open());
-            writer.Write("{ \"SubConfig\": true }");
+            using (var writer = new StreamWriter(subEntry.Open()))
+            {
+                writer.Write("{ \"SubConfig\": true }");
+            }
+
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
         }
 
         // Act
@@ -171,8 +175,12 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             var symlinkEntry = archive.CreateEntry("link_outside.txt");
             // Unix symlink mode: 0xA1FF0000
             symlinkEntry.ExternalAttributes = (int)(0xA1FF << 16);
-            using var writer = new StreamWriter(symlinkEntry.Open());
-            writer.Write("/etc/passwd");
+            using (var writer = new StreamWriter(symlinkEntry.Open()))
+            {
+                writer.Write("/etc/passwd");
+            }
+
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
         }
 
         var loggedMessages = new System.Collections.Generic.List<string>();
@@ -320,6 +328,37 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void Extract_WhenTargetDirLooksLikeInstallRoot_Throws_AndDoesNotPruneOrMutate()
+    {
+        // Arrange: --targetDir apunta a {app} (contiene el cliente WPF) en lugar de {app}\BackendAPI.
+        string desktopClient = Path.Combine(_targetDir, "Desktop.Client.exe");
+        File.WriteAllText(desktopClient, "DESKTOP-CLIENT");
+        string obsolete = Path.Combine(_targetDir, "Obsolete.Module.dll");
+        File.WriteAllText(obsolete, "OBSOLETE");
+
+        string zipPath = Path.Combine(_tempRoot, "package_valid_backend.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
+        }
+
+        // Act
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            UpdatePackageExtractor.Extract(zipPath, _targetDir));
+
+        // Assert
+        Assert.Contains("raíz de instalación", ex.Message);
+        Assert.Contains("{app}\\BackendAPI", ex.Message);
+        Assert.True(File.Exists(desktopClient), "El cliente WPF no debe eliminarse cuando el target es {app}.");
+        Assert.Equal("DESKTOP-CLIENT", File.ReadAllText(desktopClient));
+        Assert.True(File.Exists(obsolete), "La poda no debe ejecutarse si el target apunta a {app}.");
+        Assert.False(
+            File.Exists(Path.Combine(_targetDir, "Backend.API.dll")),
+            "El paquete no debe commitearse antes de abortar por target inválido.");
+    }
+
+    [Fact]
     public void Extract_WhenCommitFails_RestoresReplacedBinaries_AndLogsRollback()
     {
         string replacementTarget = Path.Combine(_targetDir, "aaa_payload.dll");
@@ -346,6 +385,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             {
                 collidingWriter.Write("SHOULD-NOT-REPLACE-DIRECTORY");
             }
+
+            WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
         }
 
         var loggedMessages = new System.Collections.Generic.List<string>();

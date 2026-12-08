@@ -5,5 +5,11 @@
 # `git diff` entre Windows y ubuntu-latest en el gate de CI sobre Backend.API/wwwroot.
 Backend.API/wwwroot/** text eol=lf
 
+# Entradas web y clave pública del updater: LF fijo para que Windows y Linux generen
+# los mismos bytes (el hash del bundle y la verificación ECDSA dependen de ello).
+Web.Frontend/index.html text eol=lf
+Web.Frontend/src/** text eol=lf
+UpdaterService/Keys/*.pem text eol=lf
+
 # Los hooks de git se ejecutan con sh: deben conservar LF en el working tree
 .githooks/* text eol=lf

@@ -16,6 +16,19 @@
     - WpfUi: runs only WPF UI tests (Lane=WpfUi|FullyQualifiedName~CommandCenter.Tests.WpfDialogServiceTests.).
     - All: runs all discovered tests (optionally narrowed by -Filter).
 
+    Per-batch process-tree watchdog defaults (used when -BatchTimeoutSeconds is 0):
+    - Postgres and All lanes: 900s, because healthy PostgreSQL batches legitimately
+      outlive the generic 180s budget.
+    - WpfUi lane and isolated batches containing a *Wpf* class: 90s.
+    - FastUnit, NoDocker, and any other non-Postgres lane: 180s.
+    The per-test --blame-hang-timeout (default 30s) is unchanged, so a genuinely hung
+    test still dies at 30s; the longer batch budget only covers healthy long batches.
+
+    Lane All routes PostgreSQL units (classes/methods matching *Postgres, the 9 pure
+    PostgresTestLane classes, and the 5 mixed Postgres methods) into dedicated batches
+    capped at 200 tests, so a Postgres-heavy class cannot grow one mega-batch that
+    swallows the rest of the suite.
+
 .EXAMPLE
     pwsh scripts/Run-DotNetTestsBatched.ps1
     powershell -ExecutionPolicy Bypass -File scripts/Run-DotNetTestsBatched.ps1 -Lane NoDocker -MaxBatchSize 1000
@@ -46,6 +59,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $MaxFilterLength = 6000
+# Lane All caps PostgreSQL batches so one Postgres-heavy class cannot monopolize a whole process.
+$PostgresBatchCap = 200
 
 # 9 pure PostgresTestLane classes without "Postgres" in FQN (ANEXO CXIII B3 / ANEXO CXIV).
 $PostgresPureClasses = @(
@@ -478,6 +493,10 @@ function Resolve-BatchTimeoutSeconds {
         }
     }
 
+    if ($SelectedLane -eq 'Postgres' -or $SelectedLane -eq 'All') {
+        return 900
+    }
+
     return 180
 }
 
@@ -861,14 +880,23 @@ $sortedClassNames.Sort([System.StringComparer]::Ordinal)
 $batches = New-Object 'System.Collections.Generic.List[object]'
 $openUnits = New-Object 'System.Collections.Generic.List[object]'
 $openTestCount = 0
+# Lane All keeps PostgreSQL units in their own accumulator so they never mix with the generic stream.
+$openPgUnits = New-Object 'System.Collections.Generic.List[object]'
+$openPgTestCount = 0
 
 foreach ($classFqn in $sortedClassNames) {
     $classEntry = $classMap[$classFqn]
     $isIsolated = $isolatedSet.Contains($classFqn)
+    # Conservative PostgreSQL classification: mixed classes are treated as Postgres so their
+    # Postgres methods never leak into the generic All-lane accumulator.
+    $isPostgresClass = ($classFqn -like '*Postgres*') -or $pgPureSet.Contains($classFqn) -or $mixedMethodsByClass.ContainsKey($classFqn)
 
     $useClassClause = $classEntry.TestCount -le $MaxBatchSize
     if ($useClassClause -and $Lane -eq 'Postgres') {
         $useClassClause = ($classFqn -like '*Postgres*') -or $pgPureSet.Contains($classFqn)
+    }
+    if ($useClassClause -and $Lane -eq 'All' -and $isPostgresClass -and $classEntry.TestCount -gt $PostgresBatchCap) {
+        $useClassClause = $false
     }
 
     $classUnits = New-Object 'System.Collections.Generic.List[object]'
@@ -878,6 +906,7 @@ foreach ($classFqn in $sortedClassNames) {
             Clause        = "FullyQualifiedName~$classFqn."
             TestCount     = $classEntry.TestCount
             IsClassClause = $true
+            IsPostgres    = $isPostgresClass
         }
         $singleFilter = Build-BatchFilter `
             -Units @($singleClassUnit) `
@@ -913,6 +942,7 @@ foreach ($classFqn in $sortedClassNames) {
                 Clause        = "FullyQualifiedName=$m"
                 TestCount     = $mCount
                 IsClassClause = $false
+                IsPostgres    = $isPostgresClass -or ($PostgresMixedMethods -contains $m)
             }
             $singleMethodFilter = Build-BatchFilter `
                 -Units @($methodUnit) `
@@ -943,6 +973,19 @@ foreach ($classFqn in $sortedClassNames) {
                 -MixedMethods $PostgresMixedMethods))
             $openUnits.Clear()
             $openTestCount = 0
+        }
+        if ($openPgUnits.Count -gt 0) {
+            $batches.Add((New-BatchRecord `
+                -Index ($batches.Count + 1) `
+                -Units $openPgUnits.ToArray() `
+                -IsIsolated $false `
+                -SelectedLane $Lane `
+                -ExtraFilter $Filter `
+                -MixedMethodsByClass $mixedMethodsByClass `
+                -PureClasses $PostgresPureClasses `
+                -MixedMethods $PostgresMixedMethods))
+            $openPgUnits.Clear()
+            $openPgTestCount = 0
         }
 
         $isoUnits = New-Object 'System.Collections.Generic.List[object]'
@@ -998,8 +1041,22 @@ foreach ($classFqn in $sortedClassNames) {
     }
 
     foreach ($unit in $classUnits) {
-        if ($openUnits.Count -gt 0) {
-            $candidateList = @($openUnits.ToArray()) + @($unit)
+        # Lane All sends PostgreSQL units to the dedicated capped accumulator; every other lane
+        # keeps the original single-stream behavior.
+        $unitIsPostgres = ($Lane -eq 'All') -and $unit.IsPostgres
+        if ($unitIsPostgres) {
+            $activeUnits = $openPgUnits
+            $activeCount = $openPgTestCount
+            $activeCap = [Math]::Min($PostgresBatchCap, $MaxBatchSize)
+        }
+        else {
+            $activeUnits = $openUnits
+            $activeCount = $openTestCount
+            $activeCap = $MaxBatchSize
+        }
+
+        if ($activeUnits.Count -gt 0) {
+            $candidateList = @($activeUnits.ToArray()) + @($unit)
             $candidateFilter = Build-BatchFilter `
                 -Units $candidateList `
                 -SelectedLane $Lane `
@@ -1008,28 +1065,35 @@ foreach ($classFqn in $sortedClassNames) {
                 -PureClasses $PostgresPureClasses `
                 -MixedMethods $PostgresMixedMethods
 
-            if (($openTestCount + $unit.TestCount -le $MaxBatchSize) -and ($candidateFilter.Length -le $MaxFilterLength)) {
-                $openUnits.Add($unit)
-                $openTestCount += $unit.TestCount
+            if (($activeCount + $unit.TestCount -le $activeCap) -and ($candidateFilter.Length -le $MaxFilterLength)) {
+                $activeUnits.Add($unit)
+                $activeCount += $unit.TestCount
             }
             else {
                 $batches.Add((New-BatchRecord `
                     -Index ($batches.Count + 1) `
-                    -Units $openUnits.ToArray() `
+                    -Units $activeUnits.ToArray() `
                     -IsIsolated $false `
                     -SelectedLane $Lane `
                     -ExtraFilter $Filter `
                     -MixedMethodsByClass $mixedMethodsByClass `
                     -PureClasses $PostgresPureClasses `
                     -MixedMethods $PostgresMixedMethods))
-                $openUnits.Clear()
-                $openUnits.Add($unit)
-                $openTestCount = $unit.TestCount
+                $activeUnits.Clear()
+                $activeUnits.Add($unit)
+                $activeCount = $unit.TestCount
             }
         }
         else {
-            $openUnits.Add($unit)
-            $openTestCount = $unit.TestCount
+            $activeUnits.Add($unit)
+            $activeCount = $unit.TestCount
+        }
+
+        if ($unitIsPostgres) {
+            $openPgTestCount = $activeCount
+        }
+        else {
+            $openTestCount = $activeCount
         }
     }
 }
@@ -1038,6 +1102,18 @@ if ($openUnits.Count -gt 0) {
     $batches.Add((New-BatchRecord `
         -Index ($batches.Count + 1) `
         -Units $openUnits.ToArray() `
+        -IsIsolated $false `
+        -SelectedLane $Lane `
+        -ExtraFilter $Filter `
+        -MixedMethodsByClass $mixedMethodsByClass `
+        -PureClasses $PostgresPureClasses `
+        -MixedMethods $PostgresMixedMethods))
+}
+
+if ($openPgUnits.Count -gt 0) {
+    $batches.Add((New-BatchRecord `
+        -Index ($batches.Count + 1) `
+        -Units $openPgUnits.ToArray() `
         -IsIsolated $false `
         -SelectedLane $Lane `
         -ExtraFilter $Filter `

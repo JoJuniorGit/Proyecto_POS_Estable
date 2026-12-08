@@ -20,6 +20,8 @@ public static class UpdatePackageExtractor
     /// - Preservation of user-owned configuration/secret files only at the package root
     ///   (appsettings.json, appsettings.Production.json, appsettings.Development.json, secrets.json, .env)
     ///   and of every file under the certs/ directory.
+    /// - Rejection, before any mutation, of a target that looks like the install root ({app}) and of
+    ///   packages without Backend.API.dll at their root.
     /// - Pruning of obsolete destination files after a fully successful commit, with a
     ///   conservative case-insensitive allowlist for user-owned and updater files.
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
@@ -47,6 +49,7 @@ public static class UpdatePackageExtractor
         {
             var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log);
             VerifyStaging(stagingDir, stagedFiles, log);
+            EnsureSafeBackendDeployment(canonicalTargetDir, stagedFiles);
             CommitStaging(stagingDir, canonicalTargetDir, log);
             PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log);
         }
@@ -147,6 +150,28 @@ public static class UpdatePackageExtractor
         }
 
         log($"[Updater] Staging verificado ({stagedFiles.Count} archivos).");
+    }
+
+    // Pruning assumes the target is the backend directory ({app}\BackendAPI) and the package is a
+    // backend payload. A wrong --targetDir or package would delete install-root files, so both
+    // are rejected before CommitStaging touches the destination.
+    private static void EnsureSafeBackendDeployment(
+        string canonicalTargetDir,
+        List<(string RelativePath, long Length)> stagedFiles)
+    {
+        if (File.Exists(Path.Combine(canonicalTargetDir, "Desktop.Client.exe")))
+        {
+            throw new InvalidOperationException(
+                $"[Updater] El directorio destino '{canonicalTargetDir}' parece ser la raíz de instalación ({{app}}); la poda espera el directorio del backend ({{app}}\\BackendAPI).");
+        }
+
+        bool containsBackendAssembly = stagedFiles.Any(file =>
+            NormalizeRelativePath(file.RelativePath).Equals("Backend.API.dll", StringComparison.OrdinalIgnoreCase));
+        if (!containsBackendAssembly)
+        {
+            throw new InvalidOperationException(
+                "[Updater] El paquete no contiene 'Backend.API.dll' en su raíz; no parece un paquete del backend. Se aborta antes de reemplazar o podar archivos.");
+        }
     }
 
     private static void CommitStaging(string stagingDir, string canonicalTargetDir, Action<string> log)
