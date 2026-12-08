@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.Services;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -24,6 +25,7 @@ using Xunit;
 
 namespace CommandCenter.Tests;
 
+[Collection(EnvironmentStateCollection.Name)]
 public class AuthenticationTests
 {
     private SalesDbContext GetInMemorySalesDbContext()
@@ -106,7 +108,7 @@ public class AuthenticationTests
             Id = 1,
             Cedula = "V-99999999",
             Name = "Alice Admin",
-            PasswordHash = PasswordHasher.HashPassword(rawPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(rawPassword),
             Role = UserRole.Admin,
             IsActive = true
         };
@@ -140,7 +142,7 @@ public class AuthenticationTests
             Id = 2,
             Cedula = "V-88888888",
             Name = "Bob Cashier",
-            PasswordHash = PasswordHasher.HashPassword("CorrectPassword123"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPassword123"),
             Role = UserRole.Cashier,
             IsActive = true
         };
@@ -287,7 +289,7 @@ public class AuthenticationTests
             Id = 15,
             Cedula = "V-15151515",
             Name = "Web Cashier",
-            PasswordHash = PasswordHasher.HashPassword(rawPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(rawPassword),
             Role = UserRole.Cashier,
             IsActive = true
         };
@@ -334,7 +336,7 @@ public class AuthenticationTests
             Id = 17,
             Cedula = "V-17171717",
             Name = "Web Https Cashier",
-            PasswordHash = PasswordHasher.HashPassword(rawPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(rawPassword),
             Role = UserRole.Cashier,
             IsActive = true
         };
@@ -373,7 +375,7 @@ public class AuthenticationTests
             Id = 16,
             Cedula = "V-16161616",
             Name = "Desktop Admin",
-            PasswordHash = PasswordHasher.HashPassword(rawPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(rawPassword),
             Role = UserRole.Admin,
             IsActive = true
         };
@@ -546,7 +548,7 @@ public class AuthenticationTests
             Username = "cajero_cookie",
             Cedula = "V-18181818",
             Name = "Cookie User",
-            PasswordHash = PasswordHasher.HashPassword(currentPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(currentPassword),
             Role = UserRole.Cashier,
             IsActive = true
         };

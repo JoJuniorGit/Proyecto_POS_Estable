@@ -20713,3 +20713,62 @@ C3. Total combinado codigo + pruebas Lote 16 (36 archivos, excluyendo artefactos
 
 Sin commit (regla del flujo multiagente); el arbol de trabajo conserva intactos todos
 los cambios de Frentes 1-4.
+
+=================================================================================
+ANEXO CXV: LOTE 16B - ENDURECIMIENTO DE RUNNERS DE PRUEBA ANTI-CUELGUE (2026-12-08)
+=================================================================================
+
+A. CAMBIOS PRINCIPALES
+
+A1. Runners .NET con watchdog:
+    - scripts/Run-FocusedTests.ps1 (nuevo): inner-loop focalizado (-Configuration
+      Debug default, --blame-hang-timeout 20s --blame-hang-dump-type none, watchdog
+      duro 90s con taskkill /T /F y lectura de Sequence_*.xml, falla si 0 pruebas
+      coinciden con -Filter y limpia su directorio temporal de .trx).
+    - scripts/Run-DotNetTestsBatched.ps1: carriles FastUnit, WpfUi, NoDocker,
+      Postgres y All; -TestHangSeconds (default 30), -BatchTimeoutSeconds (0 =
+      automatico: 180s general, 90s WpfUi / lotes *Wpf*), -ReportSlowest con .trx
+      temporales, kill del arbol de procesos por lote y limpieza de resultados.
+
+A2. Runner Web con watchdogs:
+    - Web.Frontend/scripts/run-tests-batched.mjs: --test-timeout-ms=15000,
+      --batch-timeout-ms=90000, --concurrency (default min(4, cpus)), --fail-fast,
+      --resume-from; el timeout de lote mata el arbol de procesos e imprime
+      [TIMEOUT] con los archivos afectados.
+    - Web.Frontend/package.json: script test:focused.
+
+A3. Estabilizacion de la suite:
+    - CommandCenter.Tests/xunit.runner.json: maxParallelThreads 4 (antes 0,
+      ilimitado).
+    - EnvironmentStateCollection (nuevo): serializa tests que mutan variables de
+      entorno del proceso.
+    - Fixtures/WpfStaHelper.cs (nuevo): ShutdownDetachedDispatcher sin tocar
+      Application.Current; dialogos WPF se cierran en finally.
+    - Fixtures/TestPasswordHashes.cs (nuevo): cache por proceso de PBKDF2-SHA256
+      600k para seeds de usuarios.
+    - Builders/TestDatabaseFactory.cs: plantillas SQLite en memoria reutilizables
+      (BackupDatabase por contexto) con lock, en vez de EnsureCreated por test.
+    - WpfUiSerialCollection.Name y [Trait("Lane","WpfUi")] para clasificar pruebas
+      de vistas/controles/dialogos WPF.
+
+A4. CI y contrato:
+    - .github/workflows/ci.yml: -TestHangSeconds 30 en Lane All y
+      --blame-hang --blame-hang-timeout 30s --blame-hang-dump-type none en la
+      pasada de cobertura; comentarios de los topes de cada job.
+    - AGENTS.md y docs/coding-guidelines-qa.md: wrappers con watchdog obligatorios,
+      prohibido dotnet test crudo sin --blame-hang-timeout y .NET/Web nunca en
+      paralelo.
+
+B. VERIFICACION (2026-12-08)
+B1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias, 0 errores.
+B2. pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker
+    -MaxBatchSize 1000 -> 10/10 lotes PASS, 5335 pruebas superadas, 0 fallidas,
+    200.40s.
+B3. npm --prefix Web.Frontend test -> 3/3 lotes OK, 1092 pruebas pass, 0 fail.
+
+C. BALANCE NETO
+C1. Tracked (42 archivos): +1736 / -441.
+C2. Nuevos (4 archivos): scripts/Run-FocusedTests.ps1 (+471),
+    Fixtures/TestPasswordHashes.cs (+19), Fixtures/WpfStaHelper.cs (+23),
+    EnvironmentStateCollection.cs (+12) = +525.
+C3. Total combinado (46 archivos): +2261 / -441.

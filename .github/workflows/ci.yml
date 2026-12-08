@@ -22,6 +22,8 @@ jobs:
     # Microsoft.WindowsDesktop.App, ausente en Linux. El runner Windows trae
     # PostgreSQL preinstalado (servicio detenido), sin service containers.
     runs-on: windows-2025
+    # Tope 45 min: cubre restore/build Release + carril batched All (-TestHangSeconds 30, watchdogs
+    # 180s/90s) + pasada de cobertura (--blame-hang-timeout 30s) + auditoría, evitando runners colgados.
     timeout-minutes: 45
 
     steps:
@@ -84,7 +86,7 @@ jobs:
           # 8.147-T2/D15: habilita el smoke nativo de OCR (Tesseract + tessdata vendido);
           # sin la variable el test retorna silenciosamente y la suite queda mock-based.
           TEST_OCR_NATIVE: "1"
-        run: pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild
+        run: pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild -TestHangSeconds 30
 
       - name: Collect Code Coverage
         # 8.9-L5: Run-DotNetTestsBatched.ps1 aun no propaga --collect ni fusiona reportes por lote;
@@ -96,7 +98,7 @@ jobs:
           E2E_POSTGRES_CONNECTION: "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=root"
           SMOKE_DB_SUFFIX: "${{ github.run_id }}_cov"
           TEST_OCR_NATIVE: "1"
-        run: dotnet test CommandCenter.Tests/CommandCenter.Tests.csproj --no-build --configuration Release --filter "FullyQualifiedName!~CommandCenter.Tests.WpfDialogServiceTests." --collect:"XPlat Code Coverage" --settings CommandCenter.Tests/coverage.runsettings --verbosity minimal
+        run: dotnet test CommandCenter.Tests/CommandCenter.Tests.csproj --no-build --configuration Release --filter "FullyQualifiedName!~CommandCenter.Tests.WpfDialogServiceTests." --collect:"XPlat Code Coverage" --settings CommandCenter.Tests/coverage.runsettings --blame-hang --blame-hang-timeout 30s --blame-hang-dump-type none --verbosity minimal
 
       # 8.9-L5 + 8.26-E4: gate de cobertura por capa de DOMINIO (scripts/check-coverage.py),
       # excluye el scaffolding de migraciones (*.Migrations.*) verificado por ejecucion real
@@ -144,6 +146,7 @@ jobs:
     # 8.143: el runner usa Node 24 (npm 12); el lockfile se regeneró con npm 12.1.0 porque
     # las versiones previas (10/11) rechazaban las dependencias opcionales @emnapi/* con EUSAGE.
     runs-on: ubuntu-latest
+    # Tope 20 min: sobrado para npm ci + lint + lotes JS (watchdogs 15s/90s) + audit + build + sync check.
     timeout-minutes: 20
 
     steps:

@@ -65,7 +65,6 @@ public sealed class SalesReturnUnitTests
                 (SalesDb, _salesConnection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
             }
             InventoryDb = TestDatabaseFactory.CreateInventoryDbContext("inv_" + Guid.NewGuid().ToString("N"));
-            InventoryDb.Database.EnsureCreated();
 
             _settingsStore[SettingKeys.Returns.ReturnWindowDays] = returnWindowDays.ToString();
             _settingsStore[SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0";

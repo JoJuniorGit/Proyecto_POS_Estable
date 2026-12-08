@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,9 @@ export const DEFAULT_MAX_BATCH_SIZE = MAX_BATCH_SIZE_LIMIT;
 export const DEFAULT_RESUME_FROM = 1;
 export const DEFAULT_MAX_FILES_PER_BATCH = 80;
 export const DEFAULT_LOADER_PATH = './test/esbuild-jsx-loader.mjs';
+export const DEFAULT_TEST_TIMEOUT_MS = 15000;
+export const DEFAULT_BATCH_TIMEOUT_MS = 90000;
+export const DEFAULT_CONCURRENCY = Math.max(1, Math.min(4, os.cpus().length));
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_SRC_DIR = path.join(PACKAGE_ROOT, 'src');
@@ -56,20 +60,30 @@ function readFlagValue(arg, argv, index, flagPrefix) {
 }
 
 /**
- * Parses CLI flags for the batched web test runner.
+ * Parses CLI flags and optional positional focused test targets for the batched web test runner.
  * @param {string[]} [argv]
- * @returns {{ maxBatchSize: number, resumeFrom: number, failFast: boolean }}
+ * @returns {{ maxBatchSize: number, resumeFrom: number, failFast: boolean, testTimeoutMs: number, batchTimeoutMs: number, concurrency: number, testTargets: string[] }}
  */
 export function parseCliArgs(argv = process.argv.slice(2)) {
   const options = {
     maxBatchSize: DEFAULT_MAX_BATCH_SIZE,
     resumeFrom: DEFAULT_RESUME_FROM,
     failFast: false,
+    testTimeoutMs: DEFAULT_TEST_TIMEOUT_MS,
+    batchTimeoutMs: DEFAULT_BATCH_TIMEOUT_MS,
+    concurrency: DEFAULT_CONCURRENCY,
+    testTargets: [],
   };
 
+  let afterDoubleDash = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--') {
+    if (!afterDoubleDash && arg === '--') {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (afterDoubleDash) {
+      options.testTargets.push(arg);
       continue;
     }
     if (arg === '--fail-fast') {
@@ -88,6 +102,28 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
       const { value, consumedNext } = readFlagValue(arg, argv, i, '--resume-from');
       options.resumeFrom = parsePositiveInt(value, '--resume-from');
       if (consumedNext) i += 1;
+      continue;
+    }
+    if (arg === '--test-timeout-ms' || arg.startsWith('--test-timeout-ms=')) {
+      const { value, consumedNext } = readFlagValue(arg, argv, i, '--test-timeout-ms');
+      options.testTimeoutMs = parsePositiveInt(value, '--test-timeout-ms');
+      if (consumedNext) i += 1;
+      continue;
+    }
+    if (arg === '--batch-timeout-ms' || arg.startsWith('--batch-timeout-ms=')) {
+      const { value, consumedNext } = readFlagValue(arg, argv, i, '--batch-timeout-ms');
+      options.batchTimeoutMs = parsePositiveInt(value, '--batch-timeout-ms');
+      if (consumedNext) i += 1;
+      continue;
+    }
+    if (arg === '--concurrency' || arg.startsWith('--concurrency=')) {
+      const { value, consumedNext } = readFlagValue(arg, argv, i, '--concurrency');
+      options.concurrency = parsePositiveInt(value, '--concurrency');
+      if (consumedNext) i += 1;
+      continue;
+    }
+    if (!arg.startsWith('-')) {
+      options.testTargets.push(arg);
       continue;
     }
     throw new Error(`Unknown argument: ${arg}`);
@@ -246,13 +282,108 @@ function accumulateTotals(totals, summary) {
   totals.todo += summary.todo;
 }
 
-function spawnNodeTestBatch(batch, { packageRoot, discoveryBase, loaderPath, stdout, stderr }) {
+function normalizeTargetCase(value) {
+  return process.platform === 'win32' ? value.toLowerCase() : value;
+}
+
+function filterTargetFiles(files, testTargets, discoveryBase) {
+  if (!Array.isArray(testTargets) || testTargets.length === 0) {
+    return { matchedFiles: files, unmatchedTargets: [] };
+  }
+
+  const baseName = path.basename(discoveryBase);
+  const matchedSet = new Set();
+  const unmatchedTargets = [];
+
+  for (const rawTarget of testTargets) {
+    const trimmed = typeof rawTarget === 'string' ? rawTarget.trim() : '';
+    if (trimmed.length === 0) {
+      unmatchedTargets.push(String(rawTarget ?? ''));
+      continue;
+    }
+
+    let normalized = path.isAbsolute(trimmed)
+      ? path.relative(discoveryBase, trimmed)
+      : trimmed;
+    normalized = normalized.replaceAll('\\', '/').replace(/^\.\//, '');
+    if (baseName && normalized.startsWith(`${baseName}/`)) {
+      normalized = normalized.slice(baseName.length + 1);
+    }
+
+    const needle = normalizeTargetCase(normalized);
+    const hits = files.filter((file) => {
+      const candidate = normalizeTargetCase(file);
+      const fileBase = normalizeTargetCase(path.posix.basename(file));
+      return candidate === needle || fileBase === needle || candidate.includes(needle);
+    });
+
+    if (hits.length === 0) {
+      unmatchedTargets.push(rawTarget);
+    } else {
+      for (const hit of hits) {
+        matchedSet.add(hit);
+      }
+    }
+  }
+
+  return {
+    matchedFiles: files.filter((file) => matchedSet.has(file)),
+    unmatchedTargets,
+  };
+}
+
+function killProcessTree(child) {
+  if (!child || typeof child.pid !== 'number' || child.pid <= 0) {
+    return Promise.resolve();
+  }
+
+  if (process.platform === 'win32') {
+    return new Promise((resolve) => {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      killer.once('error', () => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Process already exited.
+        }
+        resolve();
+      });
+      killer.once('close', () => resolve());
+    });
+  }
+
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Process already exited.
+    }
+  }
+  return Promise.resolve();
+}
+
+function spawnNodeTestBatch(
+  batch,
+  { packageRoot, discoveryBase, loaderPath, stdout, stderr, testTimeoutMs, batchTimeoutMs, concurrency },
+) {
   return new Promise((resolve) => {
     const testArgs =
       discoveryBase === packageRoot
         ? batch.files
         : batch.files.map((file) => path.resolve(discoveryBase, file));
-    const args = ['--import', loaderPath, '--test', ...testArgs];
+    const args = [
+      '--import',
+      loaderPath,
+      '--test',
+      `--test-timeout=${testTimeoutMs}`,
+      `--test-concurrency=${concurrency}`,
+      ...testArgs,
+    ];
     // Clear inherited node:test context so unit tests invoking runBatchedTests can spawn child node --test runs.
     const childEnv = { ...process.env };
     delete childEnv.NODE_TEST_CONTEXT;
@@ -260,9 +391,50 @@ function spawnNodeTestBatch(batch, { packageRoot, discoveryBase, loaderPath, std
       cwd: packageRoot,
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
     });
 
     let stdoutText = '';
+    let settled = false;
+    let timedOut = false;
+    let killPromise = null;
+    let fallbackTimer = null;
+
+    const finish = (code) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+      }
+      resolve({
+        exitCode: timedOut ? 1 : (code ?? 1),
+        stdout: stdoutText,
+        timedOut,
+      });
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      timedOut = true;
+      const fileLines = batch.files.map((file) => `      * ${file}`).join('\n');
+      stderr.write(
+        `[TIMEOUT] Lote ${batch.batchNumber} excedió --batch-timeout-ms=${batchTimeoutMs}ms (PID=${child.pid ?? 'desconocido'}):\n${fileLines}\n`,
+      );
+      killPromise = killProcessTree(child);
+      fallbackTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(1);
+      }, 1500);
+      fallbackTimer.unref();
+    }, batchTimeoutMs);
+
     child.stdout.on('data', (chunk) => {
       const text = chunk.toString();
       stdoutText += text;
@@ -273,10 +445,14 @@ function spawnNodeTestBatch(batch, { packageRoot, discoveryBase, loaderPath, std
     });
     child.on('error', (error) => {
       stderr.write(`Error al iniciar lote ${batch.batchNumber}: ${error.message}\n`);
-      resolve({ exitCode: 1, stdout: stdoutText });
+      finish(1);
     });
     child.on('close', (code) => {
-      resolve({ exitCode: code ?? 1, stdout: stdoutText });
+      if (killPromise) {
+        killPromise.finally(() => finish(code));
+      } else {
+        finish(code);
+      }
     });
   });
 }
@@ -286,6 +462,7 @@ function logConsolidatedSummary({
   batches,
   executedBatches,
   resumeFrom,
+  batchTimeoutMs,
   totals,
   oversizedBatches,
   failedBatches,
@@ -316,9 +493,11 @@ function logConsolidatedSummary({
   if (failedBatches.length > 0) {
     log('Lotes fallidos:');
     for (const failed of failedBatches) {
-      const reason = failed.exceedsHardLimit
-        ? `exit=${failed.exitCode}, actualTests=${failed.summary.tests} > maxLimit=${MAX_BATCH_SIZE_LIMIT}`
-        : `exit=${failed.exitCode}, fail=${failed.summary.fail}, cancelled=${failed.summary.cancelled}`;
+      const reason = failed.timedOut
+        ? `TIMEOUT > ${batchTimeoutMs}ms, exit=${failed.exitCode}`
+        : failed.exceedsHardLimit
+          ? `exit=${failed.exitCode}, actualTests=${failed.summary.tests} > maxLimit=${MAX_BATCH_SIZE_LIMIT}`
+          : `exit=${failed.exitCode}, fail=${failed.summary.fail}, cancelled=${failed.summary.cancelled}`;
       log(`  - Lote ${failed.batchNumber} (${reason}):`);
       for (const file of failed.files) {
         log(`      * ${file}`);
@@ -342,6 +521,10 @@ export async function runBatchedTests(options = {}) {
     resumeFrom = DEFAULT_RESUME_FROM,
     failFast = false,
     maxFilesPerBatch = DEFAULT_MAX_FILES_PER_BATCH,
+    testTimeoutMs = DEFAULT_TEST_TIMEOUT_MS,
+    batchTimeoutMs = DEFAULT_BATCH_TIMEOUT_MS,
+    concurrency = DEFAULT_CONCURRENCY,
+    testTargets = [],
     srcDir = DEFAULT_SRC_DIR,
     packageRoot = PACKAGE_ROOT,
     loaderPath = DEFAULT_LOADER_PATH,
@@ -355,13 +538,37 @@ export async function runBatchedTests(options = {}) {
   validateMaxBatchSize(maxBatchSize, 'maxBatchSize');
   validatePositiveInt(resumeFrom, 'resumeFrom');
   validatePositiveInt(maxFilesPerBatch, 'maxFilesPerBatch');
+  validatePositiveInt(testTimeoutMs, 'testTimeoutMs');
+  validatePositiveInt(batchTimeoutMs, 'batchTimeoutMs');
+  validatePositiveInt(concurrency, 'concurrency');
 
   const discoveryBase = options.packageRoot ?? (options.srcDir ? srcDir : PACKAGE_ROOT);
-  const files = discoverTestFiles(srcDir, discoveryBase);
+  const discoveredFiles = discoverTestFiles(srcDir, discoveryBase);
   const totals = createEmptyTotals();
 
-  if (files.length === 0) {
+  if (discoveredFiles.length === 0) {
     warn(`Error: No se encontraron archivos *.test.js ni *.test.mjs en "${srcDir}".`);
+    return {
+      exitCode: 1,
+      totalFiles: 0,
+      totalBatches: 0,
+      executedBatches: 0,
+      failedBatches: [],
+      oversizedBatches: [],
+      totals,
+      batches: [],
+    };
+  }
+
+  const { matchedFiles: files, unmatchedTargets } = filterTargetFiles(
+    discoveredFiles,
+    testTargets,
+    discoveryBase,
+  );
+  if (unmatchedTargets.length > 0) {
+    warn(
+      `Error: Los siguientes filtros/rutas no coincidieron con ningún archivo de prueba en "${srcDir}": ${unmatchedTargets.join(', ')}`,
+    );
     return {
       exitCode: 1,
       totalFiles: 0,
@@ -381,7 +588,7 @@ export async function runBatchedTests(options = {}) {
 
   const batches = partitionTestFiles(entries, { maxBatchSize, maxFilesPerBatch });
   log(
-    `Plan de ejecución (${files.length} archivos en ${batches.length} lotes, maxBatchSize=${maxBatchSize}, maxFilesPerBatch=${maxFilesPerBatch}):`,
+    `Plan de ejecución (${files.length} archivos en ${batches.length} lotes, maxBatchSize=${maxBatchSize}, maxFilesPerBatch=${maxFilesPerBatch}, testTimeoutMs=${testTimeoutMs}, batchTimeoutMs=${batchTimeoutMs}, concurrency=${concurrency}):`,
   );
   for (const batch of batches) {
     log(`Lote ${batch.batchNumber}/${batches.length}: ${batch.files.length} archivos, ~${batch.estimatedTests} pruebas estimadas`);
@@ -407,7 +614,16 @@ export async function runBatchedTests(options = {}) {
   const executeBatch =
     runBatch ??
     ((batch) =>
-      spawnNodeTestBatch(batch, { packageRoot, discoveryBase, loaderPath, stdout, stderr }));
+      spawnNodeTestBatch(batch, {
+        packageRoot,
+        discoveryBase,
+        loaderPath,
+        stdout,
+        stderr,
+        testTimeoutMs,
+        batchTimeoutMs,
+        concurrency,
+      }));
 
   for (let i = resumeFrom - 1; i < batches.length; i += 1) {
     const batch = batches[i];
@@ -416,7 +632,13 @@ export async function runBatchedTests(options = {}) {
       `\n>>> Ejecutando lote ${batch.batchNumber}/${batches.length} (${batch.files.length} archivos, ~${batch.estimatedTests} pruebas estimadas)`,
     );
 
-    const result = await executeBatch(batch, { packageRoot, loaderPath });
+    const result = await executeBatch(batch, {
+      packageRoot,
+      loaderPath,
+      testTimeoutMs,
+      batchTimeoutMs,
+      concurrency,
+    });
     const summary = parseNodeTestSummary(result?.stdout ?? '');
     accumulateTotals(totals, summary);
 
@@ -442,13 +664,22 @@ export async function runBatchedTests(options = {}) {
       }
     }
 
+    const timedOut = Boolean(result?.timedOut);
+    if (timedOut) {
+      const fileList = batch.files.map((file) => `  - ${file}`).join('\n');
+      warn(
+        `[TIMEOUT] Lote ${batch.batchNumber}/${batches.length} excedió --batch-timeout-ms=${batchTimeoutMs}ms:\n${fileList}`,
+      );
+    }
+
     const exitCode = result?.exitCode ?? 1;
-    const isFailed = exitCode !== 0 || summary.fail > 0 || summary.cancelled > 0 || exceedsHardLimit;
+    const isFailed = exitCode !== 0 || timedOut || summary.fail > 0 || summary.cancelled > 0 || exceedsHardLimit;
     if (isFailed) {
       failedBatches.push({
         batchNumber: batch.batchNumber,
         exitCode: exitCode !== 0 ? exitCode : 1,
         exceedsHardLimit,
+        timedOut,
         files: batch.files,
         summary,
       });
@@ -464,6 +695,7 @@ export async function runBatchedTests(options = {}) {
     batches,
     executedBatches,
     resumeFrom,
+    batchTimeoutMs,
     totals,
     oversizedBatches,
     failedBatches,

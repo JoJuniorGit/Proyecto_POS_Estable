@@ -54,8 +54,16 @@ public class PerformanceTests
                 IsDeleted = false
             });
         }
-        await context.Products.AddRangeAsync(products);
-        await context.SaveChangesAsync();
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            context.Products.AddRange(products);
+            await context.SaveChangesAsync();
+        }
+        finally
+        {
+            context.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
 
         var mockCurrentUserService = new Mock<ICurrentUserService>();
         var service = new InventoryService(context, mockCurrentUserService.Object, CreateMemoryCache());

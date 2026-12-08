@@ -12,6 +12,7 @@ using Backend.API.Controllers;
 using Backend.API.Middleware;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -180,7 +181,7 @@ public class SecurityTests
             Username = "cajero1",
             Cedula = "V-12345678",
             FullName = "Cajero Uno",
-            PasswordHash = PasswordHasher.HashPassword("CorrectPassword123"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPassword123"),
             IsActive = true,
             Role = UserRole.Cashier
         };

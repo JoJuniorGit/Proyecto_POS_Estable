@@ -12,6 +12,7 @@
     "test": "node ./scripts/run-tests-batched.mjs --max-batch-size=1000",
     "test:single": "node --import ./test/esbuild-jsx-loader.mjs --test",
     "test:batched": "node ./scripts/run-tests-batched.mjs",
+    "test:focused": "node ./scripts/run-tests-batched.mjs --test-timeout-ms=15000 --batch-timeout-ms=90000",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "lint": "oxlint",

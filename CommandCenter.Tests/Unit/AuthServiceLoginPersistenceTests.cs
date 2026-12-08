@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.Entities;
 using Core.Interfaces;
 using Core.Security;
@@ -22,7 +23,7 @@ public class AuthServiceLoginPersistenceTests
         using var _ = db;
         using var __ = connection;
 
-        string originalHash = PasswordHasher.HashPassword("ClaveCorrecta123!");
+        string originalHash = TestPasswordHashes.GetOrCreate("ClaveCorrecta123!");
         var user = new User
         {
             Id = 91,

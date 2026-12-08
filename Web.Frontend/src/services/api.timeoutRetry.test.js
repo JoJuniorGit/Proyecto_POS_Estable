@@ -59,22 +59,35 @@ describe('api.js — timeoutMs y reintento de red (13A / S15)', () => {
     assert.deepStrictEqual(seen, [45000, 15000]);
   });
 
-  it('3. a fetch TypeError retries exactly once for a POST carrying Idempotency-Key', async () => {
-    let calls = 0;
-    globalThis.fetch = async () => {
-      calls += 1;
-      if (calls === 1) throw new TypeError('Failed to fetch');
-      return jsonResponse({ invoiceNumber: 12 });
-    };
+  it('3. a fetch TypeError retries exactly once for a POST carrying Idempotency-Key', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError('Failed to fetch');
+        return jsonResponse({ invoiceNumber: 12 });
+      };
 
-    const result = await apiFetch('/api/sales/9/complete', {
-      method: 'POST',
-      body: '{}',
-      headers: { 'Idempotency-Key': 'same-attempt-key' },
-    });
+      const pending = apiFetch('/api/sales/9/complete', {
+        method: 'POST',
+        body: '{}',
+        headers: { 'Idempotency-Key': 'same-attempt-key' },
+      });
 
-    assert.strictEqual(calls, 2);
-    assert.deepStrictEqual(result, { invoiceNumber: 12 });
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      t.mock.timers.tick(999);
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      assert.strictEqual(calls, 1);
+
+      t.mock.timers.tick(1);
+      const result = await pending;
+
+      assert.strictEqual(calls, 2);
+      assert.deepStrictEqual(result, { invoiceNumber: 12 });
+    } finally {
+      t.mock.timers.reset();
+    }
   });
 
   it('4. a fetch TypeError without Idempotency-Key is NOT retried and maps to the Spanish message', async () => {
@@ -95,18 +108,31 @@ describe('api.js — timeoutMs y reintento de red (13A / S15)', () => {
     assert.strictEqual(calls, 1);
   });
 
-  it('5. GET retries a transient TypeError once (idempotent read)', async () => {
-    let calls = 0;
-    globalThis.fetch = async () => {
-      calls += 1;
-      if (calls === 1) throw new TypeError('network down');
-      return jsonResponse([{ id: 1 }]);
-    };
+  it('5. GET retries a transient TypeError once (idempotent read)', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError('network down');
+        return jsonResponse([{ id: 1 }]);
+      };
 
-    const rows = await api.get('/api/products');
+      const pending = api.get('/api/products');
 
-    assert.deepStrictEqual(rows, [{ id: 1 }]);
-    assert.strictEqual(calls, 2);
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      t.mock.timers.tick(999);
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      assert.strictEqual(calls, 1);
+
+      t.mock.timers.tick(1);
+      const rows = await pending;
+
+      assert.deepStrictEqual(rows, [{ id: 1 }]);
+      assert.strictEqual(calls, 2);
+    } finally {
+      t.mock.timers.reset();
+    }
   });
 
   it('6. TimeoutError and AbortError map to the exact Spanish message without retrying', async () => {

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -21,7 +22,8 @@ namespace CommandCenter.Tests.Unit;
 /// seis secciones y no necesitar scroll vertical en el tamaño estándar del diálogo (720px de alto,
 /// apto para 1366×768 a 1080p). El estado de stock se resuelve desde el converter de presentación.
 /// </summary>
-[Collection("WpfUiSerial")]
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class ProductDialogLayoutUiTests
 {
     [Fact]
@@ -69,57 +71,68 @@ public class ProductDialogLayoutUiTests
                 using var vm = new ProductDialogViewModel(
                     productService.Object, exchangeRate.Object, product, session);
                 var dialog = new ProductDialog(vm);
-                var root = (FrameworkElement)dialog.Content;
-                dialog.Content = null;
-                root.DataContext = vm;
-                TextElement.SetFontFamily(root, dialog.FontFamily);
-
-                // Alto de cliente del diálogo por defecto (720 de ventana menos chrome).
-                root.Measure(new Size(1060, 689));
-                root.Arrange(new Rect(0, 0, 1060, 689));
-                root.UpdateLayout();
-
-                var scroll = Assert.IsType<ScrollViewer>(FindByName<ScrollViewer>(root, "FormScroll"));
-                Assert.True(
-                    scroll.ScrollableHeight == 0,
-                    $"El editor desborda verticalmente: extent={scroll.ExtentHeight:0.#}, viewport={scroll.ViewportHeight:0.#}, scrollable={scroll.ScrollableHeight:0.#}.");
-
-                foreach (var section in new[]
+                try
                 {
-                    "Información Básica",
-                    "Categorías",
-                    "Propiedades Especiales",
-                    "Costo y Política de Redondeo",
-                    "Precios de Venta",
-                    "Stock e Inventario",
-                })
-                {
+                    var root = (FrameworkElement)dialog.Content;
+                    dialog.Content = null;
+                    root.DataContext = vm;
+                    TextElement.SetFontFamily(root, dialog.FontFamily);
+
+                    // Alto de cliente del diálogo por defecto (720 de ventana menos chrome).
+                    root.Measure(new Size(1060, 689));
+                    root.Arrange(new Rect(0, 0, 1060, 689));
+                    root.UpdateLayout();
+
+                    var scroll = Assert.IsType<ScrollViewer>(FindByName<ScrollViewer>(root, "FormScroll"));
                     Assert.True(
-                        FindByText(root, section) is not null,
-                        $"Falta la sección '{section}' en el editor de producto.");
+                        scroll.ScrollableHeight == 0,
+                        $"El editor desborda verticalmente: extent={scroll.ExtentHeight:0.#}, viewport={scroll.ViewportHeight:0.#}, scrollable={scroll.ScrollableHeight:0.#}.");
+
+                    foreach (var section in new[]
+                    {
+                        "Información Básica",
+                        "Categorías",
+                        "Propiedades Especiales",
+                        "Costo y Política de Redondeo",
+                        "Precios de Venta",
+                        "Stock e Inventario",
+                    })
+                    {
+                        Assert.True(
+                            FindByText(root, section) is not null,
+                            $"Falta la sección '{section}' en el editor de producto.");
+                    }
+
+                    var stockPill = FindByName<Border>(root, "StockPill");
+                    Assert.NotNull(stockPill);
+                    Assert.Equal(Visibility.Visible, stockPill!.Visibility);
+                    Assert.Equal("low", stockPill.Tag);
+                    Assert.Equal(
+                        Color.FromRgb(0xFF, 0xFB, 0xEB),
+                        Assert.IsType<SolidColorBrush>(stockPill.Background).Color);
+
+                    var stockKpi = FindByName<Border>(root, "StockKpi");
+                    Assert.NotNull(stockKpi);
+                    Assert.Equal(
+                        Color.FromRgb(0xFF, 0xFB, 0xEB),
+                        Assert.IsType<SolidColorBrush>(stockKpi!.Background).Color);
+
+                    var popup = FindLogical<Popup>(root, "CategoryAssignPopup");
+                    Assert.NotNull(popup);
+                    Assert.Same(vm, popup!.DataContext);
                 }
-
-                var stockPill = FindByName<Border>(root, "StockPill");
-                Assert.NotNull(stockPill);
-                Assert.Equal(Visibility.Visible, stockPill!.Visibility);
-                Assert.Equal("low", stockPill.Tag);
-                Assert.Equal(
-                    Color.FromRgb(0xFF, 0xFB, 0xEB),
-                    Assert.IsType<SolidColorBrush>(stockPill.Background).Color);
-
-                var stockKpi = FindByName<Border>(root, "StockKpi");
-                Assert.NotNull(stockKpi);
-                Assert.Equal(
-                    Color.FromRgb(0xFF, 0xFB, 0xEB),
-                    Assert.IsType<SolidColorBrush>(stockKpi!.Background).Color);
-
-                var popup = FindLogical<Popup>(root, "CategoryAssignPopup");
-                Assert.NotNull(popup);
-                Assert.Same(vm, popup!.DataContext);
+                finally
+                {
+                    dialog.Close();
+                }
             }
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

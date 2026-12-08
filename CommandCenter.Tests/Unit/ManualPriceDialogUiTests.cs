@@ -3,6 +3,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Behaviors;
@@ -16,7 +17,8 @@ namespace CommandCenter.Tests.Unit;
 /// El XAML del diálogo debe enganchar el filtro reutilizable de cantidad y propagar la unidad
 /// y la cantidad precargada de una línea fraccionaria del carrito.
 /// </summary>
-[Collection("WpfUiSerial")]
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class ManualPriceDialogUiTests
 {
     [Fact]
@@ -45,20 +47,27 @@ public class ManualPriceDialogUiTests
                 var fractionalVm = new ManualPriceDialogViewModel(
                     50m, fractionalProduct, isSingleMode: true, initialQuantity: 0.750m);
                 var fractionalDialog = new ManualPriceDialog();
-                var fractionalRoot = (FrameworkElement)fractionalDialog.Content;
-                fractionalDialog.Content = null;
-                fractionalRoot.DataContext = fractionalVm;
-                fractionalRoot.Measure(new Size(580, 700));
-                fractionalRoot.Arrange(new Rect(0, 0, 580, fractionalRoot.DesiredSize.Height));
-                fractionalRoot.UpdateLayout();
-                var fractionalInput = Assert.IsType<TextBox>(FindByName<TextBox>(fractionalRoot, "QuantityInput"));
+                try
+                {
+                    var fractionalRoot = (FrameworkElement)fractionalDialog.Content;
+                    fractionalDialog.Content = null;
+                    fractionalRoot.DataContext = fractionalVm;
+                    fractionalRoot.Measure(new Size(580, 700));
+                    fractionalRoot.Arrange(new Rect(0, 0, 580, fractionalRoot.DesiredSize.Height));
+                    fractionalRoot.UpdateLayout();
+                    var fractionalInput = Assert.IsType<TextBox>(FindByName<TextBox>(fractionalRoot, "QuantityInput"));
 
-                Assert.True(QuantityInputBehavior.GetIsEnabled(fractionalInput));
-                Assert.True(QuantityInputBehavior.GetAllowDecimals(fractionalInput));
-                Assert.Equal(3, QuantityInputBehavior.GetMaxDecimalPlaces(fractionalInput));
-                Assert.Equal("0.750", fractionalInput.Text);
-                Assert.Contains("peso / decimal", fractionalVm.QuantityLabel);
-                Assert.Contains("Kg", fractionalVm.QuantityLabel);
+                    Assert.True(QuantityInputBehavior.GetIsEnabled(fractionalInput));
+                    Assert.True(QuantityInputBehavior.GetAllowDecimals(fractionalInput));
+                    Assert.Equal(3, QuantityInputBehavior.GetMaxDecimalPlaces(fractionalInput));
+                    Assert.Equal("0.750", fractionalInput.Text);
+                    Assert.Contains("peso / decimal", fractionalVm.QuantityLabel);
+                    Assert.Contains("Kg", fractionalVm.QuantityLabel);
+                }
+                finally
+                {
+                    fractionalDialog.Close();
+                }
 
                 var unitProduct = new ProductQuickInfoDto
                 {
@@ -69,22 +78,33 @@ public class ManualPriceDialogUiTests
                 };
                 var unitVm = new ManualPriceDialogViewModel(50m, unitProduct, isSingleMode: true);
                 var unitDialog = new ManualPriceDialog();
-                var unitRoot = (FrameworkElement)unitDialog.Content;
-                unitDialog.Content = null;
-                unitRoot.DataContext = unitVm;
-                unitRoot.Measure(new Size(580, 700));
-                unitRoot.Arrange(new Rect(0, 0, 580, unitRoot.DesiredSize.Height));
-                unitRoot.UpdateLayout();
-                var unitInput = Assert.IsType<TextBox>(FindByName<TextBox>(unitRoot, "QuantityInput"));
+                try
+                {
+                    var unitRoot = (FrameworkElement)unitDialog.Content;
+                    unitDialog.Content = null;
+                    unitRoot.DataContext = unitVm;
+                    unitRoot.Measure(new Size(580, 700));
+                    unitRoot.Arrange(new Rect(0, 0, 580, unitRoot.DesiredSize.Height));
+                    unitRoot.UpdateLayout();
+                    var unitInput = Assert.IsType<TextBox>(FindByName<TextBox>(unitRoot, "QuantityInput"));
 
-                Assert.True(QuantityInputBehavior.GetIsEnabled(unitInput));
-                Assert.False(QuantityInputBehavior.GetAllowDecimals(unitInput));
-                Assert.Equal("1", unitInput.Text);
-                Assert.Equal("Cantidad * (entera)", unitVm.QuantityLabel);
+                    Assert.True(QuantityInputBehavior.GetIsEnabled(unitInput));
+                    Assert.False(QuantityInputBehavior.GetAllowDecimals(unitInput));
+                    Assert.Equal("1", unitInput.Text);
+                    Assert.Equal("Cantidad * (entera)", unitVm.QuantityLabel);
+                }
+                finally
+                {
+                    unitDialog.Close();
+                }
             }
             catch (Exception exception)
             {
                 failure = exception;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

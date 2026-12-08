@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
@@ -592,7 +593,7 @@ public class AuthorizationCoordinatorTests
             Username = "usuario80",
             FullName = "Supervisora Ana",
             Role = UserRole.Admin,
-            PasswordHash = Core.Security.PasswordHasher.HashPassword("SuperClave123!")
+            PasswordHash = TestPasswordHashes.GetOrCreate("SuperClave123!")
         });
         await stack.Db.SaveChangesAsync();
         var created = await stack.Coordinator.CreateAsync(Contract(), 70, "Cajero 70", UserRole.Cashier);

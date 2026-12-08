@@ -227,16 +227,32 @@ public class ProductImportExportTests
     [Fact]
     public async Task ExportProductsAsync_ExceedingMaxExportRows_ThrowsArgumentException()
     {
-        var db = CreateInMemoryDbContext();
-        int maxRows = StockKardexService.MaxExportRows;
-        db.Products.AddRange(Enumerable.Range(1, maxRows + 1).Select(index => new Product
+        using var db = CreateInMemoryDbContext();
+        int totalRows = StockKardexService.MaxExportRows + 1;
+        var products = new Product[totalRows];
+        for (int i = 0; i < totalRows; i++)
         {
-            SKU = $"BULK-{index:D6}",
-            Name = $"Producto masivo {index}",
-            IsActive = true,
-            UnitOfMeasure = UnitOfMeasureType.Und
-        }));
-        await db.SaveChangesAsync();
+            int id = i + 1;
+            products[i] = new Product
+            {
+                Id = id,
+                SKU = $"BULK-{id:D6}",
+                Name = $"Producto masivo {id}",
+                IsActive = true,
+                UnitOfMeasure = UnitOfMeasureType.Und
+            };
+        }
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            db.Products.AddRange(products);
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
 
         var service = new InventoryService(db);
 

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -15,6 +16,7 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(WpfUiSerialCollection.Name)]
 public class EditSaleDialogViewModelTests
 {
     private static SaleDto CreateSale(
@@ -353,6 +355,7 @@ public class EditSaleDialogViewModelTests
     }
 
     [Fact]
+    [Trait("Lane", "WpfUi")]
     public void EditSaleDialog_Calculates85PercentSizeAndLoadsInStaWithSearchFocus()
     {
         var size100 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1920, 1040));
@@ -377,6 +380,10 @@ public class EditSaleDialogViewModelTests
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

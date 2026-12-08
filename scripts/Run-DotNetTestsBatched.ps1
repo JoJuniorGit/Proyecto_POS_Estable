@@ -12,11 +12,14 @@
     - NoDocker: excludes FullyQualifiedName~Postgres and the 19 PostgresTestLane tests without
       "Postgres" in their FQN (9 pure classes + 5 methods across 4 mixed classes).
     - Postgres: runs only FullyQualifiedName~Postgres plus those 19 PostgresTestLane tests.
+    - FastUnit: runs only fast unit tests (excludes Postgres, WpfUi, Slow, and .Integration.).
+    - WpfUi: runs only WPF UI tests (Lane=WpfUi|FullyQualifiedName~CommandCenter.Tests.WpfDialogServiceTests.).
     - All: runs all discovered tests (optionally narrowed by -Filter).
 
 .EXAMPLE
     pwsh scripts/Run-DotNetTestsBatched.ps1
     powershell -ExecutionPolicy Bypass -File scripts/Run-DotNetTestsBatched.ps1 -Lane NoDocker -MaxBatchSize 1000
+    pwsh scripts/Run-DotNetTestsBatched.ps1 -Lane FastUnit -ReportSlowest 15
     pwsh scripts/Run-DotNetTestsBatched.ps1 -Lane Postgres -NoBuild -FailFast
 #>
 [CmdletBinding()]
@@ -24,11 +27,14 @@ param(
     [string]$Project = "CommandCenter.Tests/CommandCenter.Tests.csproj",
     [string]$Configuration = "Release",
     [ValidateRange(1, 1000)][int]$MaxBatchSize = 1000,
-    [ValidateSet("NoDocker", "Postgres", "All")][string]$Lane = "NoDocker",
+    [ValidateSet("NoDocker", "Postgres", "All", "FastUnit", "WpfUi")][string]$Lane = "NoDocker",
     [switch]$NoBuild,
     [switch]$FailFast,
     [ValidateRange(1, [int]::MaxValue)][int]$ResumeFromBatch = 1,
     [string]$Filter = "",
+    [ValidateRange(5, 300)][int]$TestHangSeconds = 30,
+    [ValidateRange(0, 3600)][int]$BatchTimeoutSeconds = 0,
+    [ValidateRange(0, 100)][int]$ReportSlowest = 0,
     # BulkPriceUpdateTests isolated to avoid parallel test interference on static InventoryService._productCacheKeys.
     [string[]]$IsolatedClasses = @(
         "CommandCenter.Tests.WpfDialogServiceTests",
@@ -94,6 +100,387 @@ function Resolve-ProjectPath {
     throw "Test project not found at '$InputPath' or '$candidate'."
 }
 
+function Test-IsWindowsPlatform {
+    return ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) -or ($env:OS -eq 'Windows_NT')
+}
+
+function Ensure-ProcessStreamCollector {
+    if ('CcProcessStreamCollector' -as [type]) {
+        return
+    }
+
+    $source = @'
+using System;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+
+public sealed class CcProcessStreamCollector : IDisposable
+{
+    private readonly object _sync = new object();
+    private readonly StringBuilder _stdout = new StringBuilder();
+    private readonly StringBuilder _stderr = new StringBuilder();
+    private readonly ManualResetEvent _outDone = new ManualResetEvent(false);
+    private readonly ManualResetEvent _errDone = new ManualResetEvent(false);
+    private readonly bool _echoToConsole;
+
+    public CcProcessStreamCollector(bool echoToConsole)
+    {
+        _echoToConsole = echoToConsole;
+    }
+
+    public void Attach(Process process)
+    {
+        process.OutputDataReceived += HandleOutput;
+        process.ErrorDataReceived += HandleError;
+    }
+
+    private void HandleOutput(object sender, DataReceivedEventArgs e)
+    {
+        if (e.Data == null)
+        {
+            _outDone.Set();
+            return;
+        }
+        lock (_sync)
+        {
+            _stdout.AppendLine(e.Data);
+            if (_echoToConsole)
+            {
+                Console.Out.WriteLine(e.Data);
+            }
+        }
+    }
+
+    private void HandleError(object sender, DataReceivedEventArgs e)
+    {
+        if (e.Data == null)
+        {
+            _errDone.Set();
+            return;
+        }
+        lock (_sync)
+        {
+            _stderr.AppendLine(e.Data);
+            if (_echoToConsole)
+            {
+                Console.Error.WriteLine(e.Data);
+            }
+        }
+    }
+
+    public void WaitForDrain(int timeoutMs)
+    {
+        _outDone.WaitOne(timeoutMs);
+        _errDone.WaitOne(timeoutMs);
+    }
+
+    public string GetStdout()
+    {
+        lock (_sync)
+        {
+            return _stdout.ToString();
+        }
+    }
+
+    public string GetStderr()
+    {
+        lock (_sync)
+        {
+            return _stderr.ToString();
+        }
+    }
+
+    public void Dispose()
+    {
+        _outDone.Dispose();
+        _errDone.Dispose();
+    }
+}
+'@
+    Add-Type -TypeDefinition $source -Language CSharp
+}
+
+function Join-ProcessArguments {
+    param([string[]]$ArgumentList)
+
+    $quoted = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($arg in $ArgumentList) {
+        if ($null -eq $arg -or $arg.Length -eq 0) {
+            $quoted.Add('""')
+            continue
+        }
+        if ($arg -notmatch '[\s"&|<>()^%]') {
+            $quoted.Add($arg)
+            continue
+        }
+        $escaped = [regex]::Replace($arg, '(\\*)"', '$1$1\"')
+        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+        $quoted.Add('"' + $escaped + '"')
+    }
+
+    return [string]::Join(' ', $quoted)
+}
+
+function Stop-ProcessTree {
+    param([System.Diagnostics.Process]$Process)
+
+    if ($null -eq $Process) {
+        return
+    }
+
+    try {
+        if ($Process.HasExited) {
+            return
+        }
+    }
+    catch {
+        return
+    }
+
+    if (Test-IsWindowsPlatform) {
+        $prevErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & taskkill /PID $($Process.Id) /T /F 2>&1 | Out-Null
+        }
+        finally {
+            $ErrorActionPreference = $prevErrorAction
+        }
+    }
+    else {
+        try {
+            $Process.Kill($true)
+        }
+        catch {
+            try { $Process.Kill() } catch { }
+        }
+    }
+}
+
+function Invoke-ProcessTreeWithTimeout {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string[]]$ArgumentList,
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds,
+        [string]$WorkingDirectory = '',
+        [bool]$StreamLive = $true
+    )
+
+    Ensure-ProcessStreamCollector
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Arguments = Join-ProcessArguments -ArgumentList $ArgumentList
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory)) {
+        $psi.WorkingDirectory = $WorkingDirectory
+    }
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    $collector = New-Object CcProcessStreamCollector ($StreamLive)
+    $collector.Attach($proc)
+
+    $timedOut = $false
+    $exitCode = 1
+    $procId = 0
+
+    try {
+        if (-not $proc.Start()) {
+            throw "Failed to start process '$FilePath'."
+        }
+        $procId = $proc.Id
+        $proc.BeginOutputReadLine()
+        $proc.BeginErrorReadLine()
+
+        $timeoutMs = $TimeoutSeconds * 1000
+        $exited = $proc.WaitForExit($timeoutMs)
+        if (-not $exited) {
+            $timedOut = $true
+            Stop-ProcessTree -Process $proc
+            try { [void]$proc.WaitForExit(3000) } catch { }
+            $collector.WaitForDrain(2000)
+            $exitCode = 124
+        }
+        else {
+            $collector.WaitForDrain(5000)
+            try { [void]$proc.WaitForExit(1000) } catch { }
+            $exitCode = $proc.ExitCode
+        }
+
+        return [PSCustomObject]@{
+            ExitCode  = $exitCode
+            TimedOut  = $timedOut
+            Stdout    = $collector.GetStdout()
+            Stderr    = $collector.GetStderr()
+            ProcessId = $procId
+        }
+    }
+    finally {
+        if ($null -ne $collector) {
+            $collector.Dispose()
+        }
+        if ($null -ne $proc) {
+            $proc.Dispose()
+        }
+    }
+}
+
+function Get-HangingTestsFromSequenceXml {
+    param([string]$ResultsDir)
+
+    $found = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
+    if ([string]::IsNullOrWhiteSpace($ResultsDir) -or -not (Test-Path -LiteralPath $ResultsDir)) {
+        return $found.ToArray()
+    }
+
+    $seqFiles = @(Get-ChildItem -LiteralPath $ResultsDir -Filter 'Sequence_*.xml' -Recurse -File -ErrorAction SilentlyContinue)
+    foreach ($seqFile in $seqFiles) {
+        $rawXml = Get-Content -LiteralPath $seqFile.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+        if ([string]::IsNullOrWhiteSpace($rawXml)) {
+            continue
+        }
+
+        $addedFromFile = $false
+        try {
+            $xmlDoc = New-Object System.Xml.XmlDocument
+            $xmlDoc.LoadXml($rawXml)
+            $testNodes = $xmlDoc.GetElementsByTagName('Test')
+            if ($null -ne $testNodes -and $testNodes.Count -gt 0) {
+                $incomplete = New-Object 'System.Collections.Generic.List[string]'
+                $lastName = ''
+                foreach ($node in $testNodes) {
+                    $nameAttr = $node.GetAttribute('FullyQualifiedName')
+                    if ([string]::IsNullOrWhiteSpace($nameAttr)) {
+                        $nameAttr = $node.GetAttribute('Name')
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($nameAttr)) {
+                        $lastName = $nameAttr.Trim()
+                        $completedAttr = $node.GetAttribute('Completed')
+                        if ($completedAttr -ieq 'False') {
+                            $incomplete.Add($lastName)
+                        }
+                    }
+                }
+
+                if ($incomplete.Count -gt 0) {
+                    foreach ($item in $incomplete) {
+                        if ($seen.Add($item)) {
+                            $found.Add($item)
+                        }
+                    }
+                    $addedFromFile = $true
+                }
+                elseif (-not [string]::IsNullOrWhiteSpace($lastName)) {
+                    if ($seen.Add($lastName)) {
+                        $found.Add($lastName)
+                    }
+                    $addedFromFile = $true
+                }
+            }
+        }
+        catch {
+            $addedFromFile = $false
+        }
+
+        if (-not $addedFromFile) {
+            $regexMatches = [regex]::Matches($rawXml, '<Test\b[^>]*?(?:FullyQualifiedName|Name)\s*=\s*"([^"]+)"')
+            if ($regexMatches.Count -gt 0) {
+                $lastMatch = $regexMatches[$regexMatches.Count - 1].Groups[1].Value.Trim()
+                if (-not [string]::IsNullOrWhiteSpace($lastMatch) -and $seen.Add($lastMatch)) {
+                    $found.Add($lastMatch)
+                }
+            }
+        }
+    }
+
+    return $found.ToArray()
+}
+
+function Get-TrxSlowestResults {
+    param([string]$ResultsDir)
+
+    $items = New-Object 'System.Collections.Generic.List[object]'
+    if ([string]::IsNullOrWhiteSpace($ResultsDir) -or -not (Test-Path -LiteralPath $ResultsDir)) {
+        return $items.ToArray()
+    }
+
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $trxFiles = @(Get-ChildItem -LiteralPath $ResultsDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue)
+    foreach ($trxFile in $trxFiles) {
+        try {
+            $rawTrx = Get-Content -LiteralPath $trxFile.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+            if ([string]::IsNullOrWhiteSpace($rawTrx)) {
+                continue
+            }
+            $xmlDoc = New-Object System.Xml.XmlDocument
+            $xmlDoc.LoadXml($rawTrx)
+            $resultNodes = $xmlDoc.GetElementsByTagName('UnitTestResult')
+            foreach ($node in $resultNodes) {
+                $testName = $node.GetAttribute('testName')
+                if ([string]::IsNullOrWhiteSpace($testName)) {
+                    continue
+                }
+                $durationText = $node.GetAttribute('duration')
+                $outcome = $node.GetAttribute('outcome')
+                if ([string]::IsNullOrWhiteSpace($outcome)) {
+                    $outcome = 'Unknown'
+                }
+
+                $parsedSpan = [System.TimeSpan]::Zero
+                if (-not [string]::IsNullOrWhiteSpace($durationText)) {
+                    [void][System.TimeSpan]::TryParse($durationText, $invariant, [ref]$parsedSpan)
+                }
+
+                $items.Add([PSCustomObject]@{
+                    TestName    = $testName.Trim()
+                    DurationMs  = [math]::Round($parsedSpan.TotalMilliseconds, 2)
+                    DurationSec = [math]::Round($parsedSpan.TotalSeconds, 3)
+                    DurationRaw = if ([string]::IsNullOrWhiteSpace($durationText)) { '00:00:00' } else { $durationText }
+                    Outcome     = $outcome
+                })
+            }
+        }
+        catch {
+            Write-Host "[warn] Could not parse TRX file '$($trxFile.FullName)': $($_.Exception.Message)"
+        }
+    }
+
+    return $items.ToArray()
+}
+
+function Resolve-BatchTimeoutSeconds {
+    param(
+        [int]$RequestedTimeoutSeconds,
+        [string]$SelectedLane,
+        [object]$Batch
+    )
+
+    if ($RequestedTimeoutSeconds -gt 0) {
+        return $RequestedTimeoutSeconds
+    }
+
+    if ($SelectedLane -eq 'WpfUi') {
+        return 90
+    }
+
+    if ($null -ne $Batch -and $Batch.IsIsolated) {
+        foreach ($cls in $Batch.Classes) {
+            if ($cls -like '*Wpf*') {
+                return 90
+            }
+        }
+    }
+
+    return 180
+}
+
 function Build-DiscoveryFilter {
     param(
         [string]$SelectedLane,
@@ -125,6 +512,25 @@ function Build-DiscoveryFilter {
         }
         $laneExpression = [string]::Join('|', $clauses)
     }
+    elseif ($SelectedLane -eq 'WpfUi') {
+        $laneExpression = 'Lane=WpfUi|FullyQualifiedName~CommandCenter.Tests.WpfDialogServiceTests.'
+    }
+    elseif ($SelectedLane -eq 'FastUnit') {
+        $clauses = New-Object 'System.Collections.Generic.List[string]'
+        $clauses.Add('FullyQualifiedName!~Postgres')
+        foreach ($cls in $PureClasses) {
+            $clauses.Add("FullyQualifiedName!~$cls.")
+        }
+        foreach ($method in $MixedMethods) {
+            $clauses.Add("FullyQualifiedName!=$method")
+        }
+        $clauses.Add('Lane!=WpfUi')
+        $clauses.Add('FullyQualifiedName!~CommandCenter.Tests.WpfDialogServiceTests.')
+        $clauses.Add('Lane!=Slow')
+        $clauses.Add('Category!=Slow')
+        $clauses.Add('FullyQualifiedName!~.Integration.')
+        $laneExpression = [string]::Join('&', $clauses)
+    }
 
     $trimmedExtra = if ($null -eq $ExtraFilter) { '' } else { $ExtraFilter.Trim() }
     if (-not [string]::IsNullOrEmpty($laneExpression) -and -not [string]::IsNullOrEmpty($trimmedExtra)) {
@@ -155,34 +561,34 @@ function Invoke-DotNetListTests {
         $argsList.Add($DiscoveryFilter)
     }
 
-    $prevErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $rawOutput = & dotnet @argsList 2>&1
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        $ErrorActionPreference = $prevErrorAction
-    }
+    $result = Invoke-ProcessTreeWithTimeout `
+        -FilePath 'dotnet' `
+        -ArgumentList $argsList.ToArray() `
+        -TimeoutSeconds 120 `
+        -StreamLive $false
 
-    $lines = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($entry in $rawOutput) {
-        if ($entry -is [System.Management.Automation.ErrorRecord]) {
-            $lines.Add($entry.ToString())
-        }
-        else {
-            $lines.Add([string]$entry)
+    $combined = New-Object 'System.Collections.Generic.List[string]'
+    if (-not [string]::IsNullOrEmpty($result.Stdout)) {
+        foreach ($line in ($result.Stdout -split "\r?\n")) {
+            $combined.Add($line)
         }
     }
 
-    if ($exitCode -ne 0) {
-        foreach ($line in $lines) {
+    if ($result.TimedOut) {
+        throw "dotnet test --list-tests timed out after 120s."
+    }
+
+    if ($result.ExitCode -ne 0) {
+        foreach ($line in $combined) {
             Write-Host $line
         }
-        throw "dotnet test --list-tests failed with exit code $exitCode."
+        if (-not [string]::IsNullOrEmpty($result.Stderr)) {
+            [Console]::Error.WriteLine($result.Stderr)
+        }
+        throw "dotnet test --list-tests failed with exit code $($result.ExitCode)."
     }
 
-    return $lines.ToArray()
+    return $combined.ToArray()
 }
 
 function Parse-DiscoveredTests {
@@ -247,7 +653,9 @@ function Build-BatchFilter {
         [object[]]$Units,
         [string]$SelectedLane,
         [string]$ExtraFilter,
-        [hashtable]$MixedMethodsByClass
+        [hashtable]$MixedMethodsByClass,
+        [string[]]$PureClasses = @(),
+        [string[]]$MixedMethods = @()
     )
 
     $clauses = New-Object 'System.Collections.Generic.List[string]'
@@ -283,6 +691,23 @@ function Build-BatchFilter {
             }
         }
     }
+    elseif ($SelectedLane -eq 'WpfUi') {
+        $andGuards.Add('(Lane=WpfUi|FullyQualifiedName~CommandCenter.Tests.WpfDialogServiceTests.)')
+    }
+    elseif ($SelectedLane -eq 'FastUnit') {
+        $andGuards.Add('FullyQualifiedName!~Postgres')
+        foreach ($cls in $PureClasses) {
+            $andGuards.Add("FullyQualifiedName!~$cls.")
+        }
+        foreach ($method in $MixedMethods) {
+            $andGuards.Add("FullyQualifiedName!=$method")
+        }
+        $andGuards.Add('Lane!=WpfUi')
+        $andGuards.Add('FullyQualifiedName!~CommandCenter.Tests.WpfDialogServiceTests.')
+        $andGuards.Add('Lane!=Slow')
+        $andGuards.Add('Category!=Slow')
+        $andGuards.Add('FullyQualifiedName!~.Integration.')
+    }
 
     $trimmedExtra = if ($null -eq $ExtraFilter) { '' } else { $ExtraFilter.Trim() }
     if (-not [string]::IsNullOrEmpty($trimmedExtra)) {
@@ -304,7 +729,9 @@ function New-BatchRecord {
         [bool]$IsIsolated,
         [string]$SelectedLane,
         [string]$ExtraFilter,
-        [hashtable]$MixedMethodsByClass
+        [hashtable]$MixedMethodsByClass,
+        [string[]]$PureClasses = @(),
+        [string[]]$MixedMethods = @()
     )
 
     $classes = New-Object 'System.Collections.Generic.List[string]'
@@ -322,7 +749,9 @@ function New-BatchRecord {
         -Units $Units `
         -SelectedLane $SelectedLane `
         -ExtraFilter $ExtraFilter `
-        -MixedMethodsByClass $MixedMethodsByClass
+        -MixedMethodsByClass $MixedMethodsByClass `
+        -PureClasses $PureClasses `
+        -MixedMethods $MixedMethods
 
     return [PSCustomObject]@{
         Index      = $Index
@@ -454,7 +883,9 @@ foreach ($classFqn in $sortedClassNames) {
             -Units @($singleClassUnit) `
             -SelectedLane $Lane `
             -ExtraFilter $Filter `
-            -MixedMethodsByClass $mixedMethodsByClass
+            -MixedMethodsByClass $mixedMethodsByClass `
+            -PureClasses $PostgresPureClasses `
+            -MixedMethods $PostgresMixedMethods
 
         if ($singleFilter.Length -le $MaxFilterLength) {
             $classUnits.Add($singleClassUnit)
@@ -487,7 +918,9 @@ foreach ($classFqn in $sortedClassNames) {
                 -Units @($methodUnit) `
                 -SelectedLane $Lane `
                 -ExtraFilter $Filter `
-                -MixedMethodsByClass $mixedMethodsByClass
+                -MixedMethodsByClass $mixedMethodsByClass `
+                -PureClasses $PostgresPureClasses `
+                -MixedMethods $PostgresMixedMethods
 
             if ($singleMethodFilter.Length -gt $MaxFilterLength) {
                 throw "Single method filter for '$m' exceeds $MaxFilterLength chars ($($singleMethodFilter.Length))."
@@ -505,7 +938,9 @@ foreach ($classFqn in $sortedClassNames) {
                 -IsIsolated $false `
                 -SelectedLane $Lane `
                 -ExtraFilter $Filter `
-                -MixedMethodsByClass $mixedMethodsByClass))
+                -MixedMethodsByClass $mixedMethodsByClass `
+                -PureClasses $PostgresPureClasses `
+                -MixedMethods $PostgresMixedMethods))
             $openUnits.Clear()
             $openTestCount = 0
         }
@@ -519,7 +954,9 @@ foreach ($classFqn in $sortedClassNames) {
                     -Units $candidateList `
                     -SelectedLane $Lane `
                     -ExtraFilter $Filter `
-                    -MixedMethodsByClass $mixedMethodsByClass
+                    -MixedMethodsByClass $mixedMethodsByClass `
+                    -PureClasses $PostgresPureClasses `
+                    -MixedMethods $PostgresMixedMethods
 
                 if (($isoCount + $unit.TestCount -le $MaxBatchSize) -and ($candidateFilter.Length -le $MaxFilterLength)) {
                     $isoUnits.Add($unit)
@@ -532,7 +969,9 @@ foreach ($classFqn in $sortedClassNames) {
                         -IsIsolated $true `
                         -SelectedLane $Lane `
                         -ExtraFilter $Filter `
-                        -MixedMethodsByClass $mixedMethodsByClass))
+                        -MixedMethodsByClass $mixedMethodsByClass `
+                        -PureClasses $PostgresPureClasses `
+                        -MixedMethods $PostgresMixedMethods))
                     $isoUnits.Clear()
                     $isoUnits.Add($unit)
                     $isoCount = $unit.TestCount
@@ -551,7 +990,9 @@ foreach ($classFqn in $sortedClassNames) {
                 -IsIsolated $true `
                 -SelectedLane $Lane `
                 -ExtraFilter $Filter `
-                -MixedMethodsByClass $mixedMethodsByClass))
+                -MixedMethodsByClass $mixedMethodsByClass `
+                -PureClasses $PostgresPureClasses `
+                -MixedMethods $PostgresMixedMethods))
         }
         continue
     }
@@ -563,7 +1004,9 @@ foreach ($classFqn in $sortedClassNames) {
                 -Units $candidateList `
                 -SelectedLane $Lane `
                 -ExtraFilter $Filter `
-                -MixedMethodsByClass $mixedMethodsByClass
+                -MixedMethodsByClass $mixedMethodsByClass `
+                -PureClasses $PostgresPureClasses `
+                -MixedMethods $PostgresMixedMethods
 
             if (($openTestCount + $unit.TestCount -le $MaxBatchSize) -and ($candidateFilter.Length -le $MaxFilterLength)) {
                 $openUnits.Add($unit)
@@ -576,7 +1019,9 @@ foreach ($classFqn in $sortedClassNames) {
                     -IsIsolated $false `
                     -SelectedLane $Lane `
                     -ExtraFilter $Filter `
-                    -MixedMethodsByClass $mixedMethodsByClass))
+                    -MixedMethodsByClass $mixedMethodsByClass `
+                    -PureClasses $PostgresPureClasses `
+                    -MixedMethods $PostgresMixedMethods))
                 $openUnits.Clear()
                 $openUnits.Add($unit)
                 $openTestCount = $unit.TestCount
@@ -596,7 +1041,9 @@ if ($openUnits.Count -gt 0) {
         -IsIsolated $false `
         -SelectedLane $Lane `
         -ExtraFilter $Filter `
-        -MixedMethodsByClass $mixedMethodsByClass))
+        -MixedMethodsByClass $mixedMethodsByClass `
+        -PureClasses $PostgresPureClasses `
+        -MixedMethods $PostgresMixedMethods))
 }
 
 # Programmatic invariant verification before executing any test process.
@@ -634,34 +1081,103 @@ Write-Host ""
 $passedBatches = 0
 $executedBatches = 0
 $failedBatches = New-Object 'System.Collections.Generic.List[object]'
+$slowestRecords = New-Object 'System.Collections.Generic.List[object]'
 $invariantCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
 for ($idx = $ResumeFromBatch - 1; $idx -lt $totalBatches; $idx++) {
     $batch = $batches[$idx]
     $executedBatches++
     $isoLabel = if ($batch.IsIsolated) { " [ISOLATED]" } else { "" }
+    $effectiveTimeoutSec = Resolve-BatchTimeoutSeconds `
+        -RequestedTimeoutSeconds $BatchTimeoutSeconds `
+        -SelectedLane $Lane `
+        -Batch $batch
 
-    Write-Host "=== [Lote $($batch.Index)/$totalBatches] $($batch.ClassCount) clases, $($batch.TestCount) pruebas, filterLen=$($batch.Filter.Length)$isoLabel ==="
+    Write-Host "=== [Lote $($batch.Index)/$totalBatches] $($batch.ClassCount) clases, $($batch.TestCount) pruebas, filterLen=$($batch.Filter.Length), timeout=${effectiveTimeoutSec}s, blameHang=${TestHangSeconds}s$isoLabel ==="
     $batchWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-    & dotnet test $resolvedProject -c $Configuration --no-build --verbosity minimal -m:1 --filter $batch.Filter
-    $batchExit = $LASTEXITCODE
+    $batchTempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cc-pos-batch-$pid-" + [guid]::NewGuid().ToString('N'))
+    [void][System.IO.Directory]::CreateDirectory($batchTempDir)
+
+    $batchExit = 1
+    $batchTimedOut = $false
+    $hangingTests = @()
+
+    try {
+        $dotnetArgs = New-Object 'System.Collections.Generic.List[string]'
+        $dotnetArgs.Add('test')
+        $dotnetArgs.Add($resolvedProject)
+        $dotnetArgs.Add('-c')
+        $dotnetArgs.Add($Configuration)
+        $dotnetArgs.Add('--no-build')
+        $dotnetArgs.Add('--verbosity')
+        $dotnetArgs.Add('minimal')
+        $dotnetArgs.Add('-m:1')
+        $dotnetArgs.Add('--filter')
+        $dotnetArgs.Add($batch.Filter)
+        $dotnetArgs.Add('--blame-hang')
+        $dotnetArgs.Add('--blame-hang-timeout')
+        $dotnetArgs.Add("${TestHangSeconds}s")
+        $dotnetArgs.Add('--blame-hang-dump-type')
+        $dotnetArgs.Add('none')
+        $dotnetArgs.Add('--results-directory')
+        $dotnetArgs.Add($batchTempDir)
+        if ($ReportSlowest -gt 0) {
+            $dotnetArgs.Add('--logger')
+            $dotnetArgs.Add("trx;LogFileName=batch-$($batch.Index).trx")
+        }
+
+        $procResult = Invoke-ProcessTreeWithTimeout `
+            -FilePath 'dotnet' `
+            -ArgumentList $dotnetArgs.ToArray() `
+            -TimeoutSeconds $effectiveTimeoutSec `
+            -StreamLive $true
+
+        $batchExit = $procResult.ExitCode
+        $batchTimedOut = $procResult.TimedOut
+
+        if ($batchTimedOut) {
+            $hangingTests = @(Get-HangingTestsFromSequenceXml -ResultsDir $batchTempDir)
+            if ($hangingTests.Count -gt 0) {
+                [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Last executed / hanging test(s): $($hangingTests -join ', ')")
+            }
+            else {
+                [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Process tree terminated; no Sequence_*.xml found in '$batchTempDir'.")
+            }
+        }
+
+        if ($ReportSlowest -gt 0) {
+            $trxEntries = @(Get-TrxSlowestResults -ResultsDir $batchTempDir)
+            foreach ($entry in $trxEntries) {
+                $slowestRecords.Add($entry)
+            }
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $batchTempDir) {
+            Remove-Item -LiteralPath $batchTempDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 
     $batchWatch.Stop()
     $durationText = $batchWatch.Elapsed.TotalSeconds.ToString('F2', $invariantCulture)
 
-    if ($batchExit -eq 0) {
+    if (-not $batchTimedOut -and $batchExit -eq 0) {
         $passedBatches++
         Write-Host "[Lote $($batch.Index)/$totalBatches] PASS (${durationText}s)"
     }
     else {
-        Write-Host "[Lote $($batch.Index)/$totalBatches] FAIL (exit=$batchExit, ${durationText}s)"
+        $statusTag = if ($batchTimedOut) { "[TIMEOUT ${effectiveTimeoutSec}s]" } else { "FAIL" }
+        Write-Host "[Lote $($batch.Index)/$totalBatches] $statusTag (exit=$batchExit, ${durationText}s)"
         $failedBatches.Add([PSCustomObject]@{
-            Index     = $batch.Index
-            ExitCode  = $batchExit
-            Duration  = $durationText
-            TestCount = $batch.TestCount
-            Classes   = $batch.Classes
+            Index        = $batch.Index
+            ExitCode     = $batchExit
+            TimedOut     = $batchTimedOut
+            TimeoutSec   = $effectiveTimeoutSec
+            HangingTests = $hangingTests
+            Duration     = $durationText
+            TestCount    = $batch.TestCount
+            Classes      = $batch.Classes
         })
 
         if ($FailFast) {
@@ -684,10 +1200,31 @@ Write-Host "  Batches passed         : $passedBatches"
 Write-Host "  Batches failed         : $($failedBatches.Count)"
 Write-Host "  Total elapsed          : ${totalSeconds}s"
 
+if ($ReportSlowest -gt 0) {
+    Write-Host ""
+    Write-Host "  Top $ReportSlowest Slowest Tests:"
+    if ($slowestRecords.Count -eq 0) {
+        Write-Host "    (No UnitTestResult records found in TRX logs)"
+    }
+    else {
+        $topSlowest = @($slowestRecords | Sort-Object -Property DurationMs -Descending | Select-Object -First $ReportSlowest)
+        $rank = 0
+        foreach ($slow in $topSlowest) {
+            $rank++
+            $secText = $slow.DurationSec.ToString('F3', $invariantCulture)
+            Write-Host ("    {0,2}. {1,8}s | {2,-11} | {3}" -f $rank, $secText, $slow.Outcome, $slow.TestName)
+        }
+    }
+}
+
 if ($failedBatches.Count -gt 0) {
     Write-Host "  Failed batch details:"
     foreach ($fb in $failedBatches) {
-        Write-Host "    - [Lote $($fb.Index)/$totalBatches] exit=$($fb.ExitCode), pruebas=$($fb.TestCount), tiempo=$($fb.Duration)s"
+        $timeoutNote = if ($fb.TimedOut) { " [TIMEOUT $($fb.TimeoutSec)s]" } else { "" }
+        Write-Host "    - [Lote $($fb.Index)/$totalBatches]$timeoutNote exit=$($fb.ExitCode), pruebas=$($fb.TestCount), tiempo=$($fb.Duration)s"
+        if ($fb.HangingTests.Count -gt 0) {
+            Write-Host "      Hanging tests: $($fb.HangingTests -join ', ')"
+        }
         Write-Host "      Clases: $($fb.Classes -join ', ')"
     }
     Write-Host "  Resume command hint: -ResumeFromBatch $($failedBatches[0].Index)"

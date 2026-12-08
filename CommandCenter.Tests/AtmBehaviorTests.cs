@@ -1,11 +1,14 @@
 using System;
 using System.Threading;
 using System.Windows.Controls;
+using CommandCenter.Tests.Fixtures;
 using Desktop.Client.Helpers;
 using Xunit;
 
 namespace CommandCenter.Tests;
 
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class AtmBehaviorTests
 {
     private static void RunOnSta(Action action)
@@ -20,6 +23,10 @@ public class AtmBehaviorTests
             catch (Exception ex)
             {
                 exception = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
         thread.SetApartmentState(ApartmentState.STA);

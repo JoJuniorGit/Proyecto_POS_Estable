@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.Services;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -53,7 +54,7 @@ public class Phase4SecurityHardeningTests
             Cedula = "V-12345678",
             Username = "lockout_user",
             Name = "Lockout Test",
-            PasswordHash = PasswordHasher.HashPassword("CorrectPassword123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPassword123!"),
             Role = UserRole.Cashier,
             IsActive = true,
             AccessFailedCount = 0
@@ -103,7 +104,7 @@ public class Phase4SecurityHardeningTests
             Cedula = "V-87654321",
             Username = "reset_user",
             Name = "Reset Test",
-            PasswordHash = PasswordHasher.HashPassword("CorrectPassword123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPassword123!"),
             Role = UserRole.Cashier,
             IsActive = true,
             AccessFailedCount = 3
@@ -136,7 +137,7 @@ public class Phase4SecurityHardeningTests
             Cedula = "V-10101010",
             Username = "stamp_user",
             Name = "Stamp Test",
-            PasswordHash = PasswordHasher.HashPassword("Pass1234!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("Pass1234!"),
             Role = UserRole.Admin,
             IsActive = true,
             SecurityStamp = initialStamp
@@ -182,7 +183,7 @@ public class Phase4SecurityHardeningTests
             Cedula = "V-20202020",
             Username = "sizelimit_user",
             Name = "SizeLimit Test",
-            PasswordHash = PasswordHasher.HashPassword("Pass1234!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("Pass1234!"),
             Role = UserRole.Cashier,
             IsActive = true,
             SecurityStamp = stamp

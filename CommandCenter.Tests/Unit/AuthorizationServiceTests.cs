@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using CommandCenter.Tests.Integration;
 using Core.Entities;
 using Core.Security;
@@ -118,7 +119,7 @@ public class AuthorizationServiceTests
             FullName = $"Usuario {id}",
             Role = role,
             IsActive = isActive,
-            PasswordHash = password is null ? string.Empty : PasswordHasher.HashPassword(password),
+            PasswordHash = password is null ? string.Empty : TestPasswordHashes.GetOrCreate(password),
             AccessFailedCount = accessFailedCount,
             LockoutEndUtc = lockoutEndUtc,
             MustChangePassword = mustChangePassword

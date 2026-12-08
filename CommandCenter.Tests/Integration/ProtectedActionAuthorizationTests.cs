@@ -8,6 +8,7 @@ using Backend.API.Controllers;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -38,7 +39,7 @@ namespace CommandCenter.Tests.Integration;
 /// 8.151 (R10, design D8): ademas fija el alcance deliberado del PUT /api/sales/{id}/items
 /// (403 por roles del repositorio, sin extensiones de flujo y sin aceptar X-Authorization-Token).
 /// </summary>
-public class ProtectedActionAuthorizationTests
+public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAuthorizationTests.ProtectedActionTestFixture>, IAsyncLifetime
 {
     private const string TestKey = "POS_Test_Super_Secret_Key_At_Least_32_Chars_Long!";
     private const string ForbiddenMessage = "Modificación de precios no autorizada. Se requiere rol de Administrador o Supervisor.";
@@ -50,6 +51,14 @@ public class ProtectedActionAuthorizationTests
     private const decimal CustomLocal = 1234.5m;
     private const decimal ExchangeRate = 50m;
 
+    private readonly ProtectedActionTestFixture _app;
+
+    public ProtectedActionAuthorizationTests(ProtectedActionTestFixture app) => _app = app;
+
+    public Task InitializeAsync() => _app.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
     /// <summary>Mensaje exacto del 403 del PUT (rechazo del servicio por precio custom sin rol elevado).</summary>
     private static string ExpectedPutPriceOverrideMessage =>
         $"Modificación de precio no autorizada para el producto 'Producto {ProductId}'. Se requiere autorización de Administrador o Supervisor.";
@@ -57,7 +66,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_WithValidToken_AddsItemAndConsumesRequest()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
@@ -81,7 +90,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_WithoutToken_ReturnsForbiddenContractWithoutMutation()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
 
@@ -95,7 +104,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_ReusedToken_ReturnsForbiddenWithoutMutation()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
@@ -118,7 +127,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_ContextMismatch_ReturnsForbiddenWithoutMutation()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
@@ -141,7 +150,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_ExpiredTokenWindow_ReturnsForbidden()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
@@ -163,7 +172,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_IdempotentReplayAfterSuccess_ReturnsStoredResponseWithoutDuplicate()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
@@ -186,7 +195,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_TokenApprovedForAnotherSale_IsRejectedWithoutMutationAndStaysUsable()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var approvedSaleId = await app.StartSaleAsync(CashierId);
         var otherSaleId = await app.StartSaleAsync(CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
@@ -213,7 +222,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task PriceOverride_ElevatedUserWithoutToken_Proceeds()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
 
@@ -232,7 +241,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task UpdateSaleItems_NonElevatedWithCustomPrice_ReturnsRoleBasedForbiddenWithoutAuthorizationExtensions()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         await app.MarkSaleOnHoldClaimedByAsync(saleId, CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
@@ -246,7 +255,7 @@ public class ProtectedActionAuthorizationTests
     [Fact]
     public async Task UpdateSaleItems_NonElevatedWithAuthorizationTokenHeader_IgnoresTokenAndKeepsRoleBasedForbidden()
     {
-        await using var app = await ProtectedActionTestApplication.CreateAsync();
+        var app = _app;
         var saleId = await app.StartSaleAsync(CashierId);
         await app.MarkSaleOnHoldClaimedByAsync(saleId, CashierId);
         using var cashier = app.CreateClient(CashierId, UserRole.Cashier, "Cajero 70");
@@ -381,40 +390,28 @@ public class ProtectedActionAuthorizationTests
 
     // ---------------------------------------------------------------- infraestructura
 
-    private sealed class ProtectedActionTestApplication : IAsyncDisposable
+    public sealed class ProtectedActionTestFixture : IAsyncLifetime
     {
-        private readonly SqliteConnection _connection;
-        private readonly WebApplication _application;
+        private SqliteConnection _connection = null!;
+        private WebApplication _application = null!;
 
-        public SalesDbContext Db { get; }
+        public SalesDbContext Db { get; private set; } = null!;
 
-        public SalesService SalesService { get; }
+        public SalesService SalesService { get; private set; } = null!;
 
-        public AuthorizationTokenService TokenService { get; }
+        public AuthorizationTokenService TokenService { get; private set; } = null!;
 
-        private ProtectedActionTestApplication(
-            SqliteConnection connection,
-            WebApplication application,
-            SalesDbContext db,
-            SalesService salesService,
-            AuthorizationTokenService tokenService)
-        {
-            _connection = connection;
-            _application = application;
-            Db = db;
-            SalesService = salesService;
-            TokenService = tokenService;
-        }
-
-        public static async Task<ProtectedActionTestApplication> CreateAsync()
+        public async Task InitializeAsync()
         {
             var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            _connection = connection;
+            Db = db;
             await TestDatabaseFactory.SeedStandardSalesDataAsync(db);
             // Sales.CashierId tiene FK a Users: los solicitantes/elevados deben existir.
             db.Users.AddRange(CreateUser(CashierId, UserRole.Cashier), CreateUser(AdminId, UserRole.Admin));
             await db.SaveChangesAsync();
 
-            var tokenService = new AuthorizationTokenService(
+            TokenService = new AuthorizationTokenService(
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     { "JWT_SETTINGS_KEY", TestKey },
@@ -434,7 +431,7 @@ public class ProtectedActionAuthorizationTests
             var mediator = new Mock<IDomainEventDispatcher>();
             var cashDrawerService = new CashDrawerService(db);
             var settings = new Mock<ISystemSettingsService>();
-            var salesService = new SalesService(
+            SalesService = new SalesService(
                 db,
                 inventory.Object,
                 mediator.Object,
@@ -450,11 +447,11 @@ public class ProtectedActionAuthorizationTests
                 .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>("TestAuth", _ => { });
             builder.Services.AddAuthorization();
             builder.Services.AddSingleton(db);
-            builder.Services.AddSingleton(salesService);
-            builder.Services.AddScoped<ISalesService>(_ => salesService);
+            builder.Services.AddSingleton(SalesService);
+            builder.Services.AddScoped<ISalesService>(_ => SalesService);
             builder.Services.AddScoped<Core.Interfaces.ICurrentUserService, CurrentUserService>();
             builder.Services.AddScoped<Core.Interfaces.IIdempotencyService>(_ => new IdempotencyService(db));
-            builder.Services.AddSingleton<IAuthorizationTokenService>(tokenService);
+            builder.Services.AddSingleton<IAuthorizationTokenService>(TokenService);
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
             builder.Services.AddScoped<IAuthorizationNotifier, SignalRAuthorizationNotifier>();
@@ -476,12 +473,24 @@ public class ProtectedActionAuthorizationTests
                     TimeSpan.FromSeconds(60),
                     inventoryService: authorizationInventory.Object));
 
-            var application = builder.Build();
-            application.UseAuthentication();
-            application.UseAuthorization();
-            application.MapControllers();
-            await application.StartAsync();
-            return new ProtectedActionTestApplication(connection, application, db, salesService, tokenService);
+            _application = builder.Build();
+            _application.UseAuthentication();
+            _application.UseAuthorization();
+            _application.MapControllers();
+            await _application.StartAsync();
+        }
+
+        public async Task ResetAsync()
+        {
+            await Db.SaleItems.ExecuteDeleteAsync();
+            await Db.SalePayments.ExecuteDeleteAsync();
+            await Db.CashTransactions.ExecuteDeleteAsync();
+            await Db.CashDrawerSessions.ExecuteDeleteAsync();
+            await Db.Sales.ExecuteDeleteAsync();
+            await Db.AuthorizationAudits.ExecuteDeleteAsync();
+            await Db.AuthorizationRequests.ExecuteDeleteAsync();
+            await Db.IdempotentRequests.ExecuteDeleteAsync();
+            Db.ChangeTracker.Clear();
         }
 
         public async Task<int> StartSaleAsync(int cashierId)
@@ -523,7 +532,7 @@ public class ProtectedActionAuthorizationTests
             Username = $"usuario{id}",
             FullName = $"Usuario {id}",
             Role = role,
-            PasswordHash = Core.Security.PasswordHasher.HashPassword("ClaveDePrueba123!")
+            PasswordHash = TestPasswordHashes.GetOrCreate("ClaveDePrueba123!")
         };
 
         public HttpClient CreateClient(int userId, UserRole role, string name)
@@ -535,7 +544,7 @@ public class ProtectedActionAuthorizationTests
             return client;
         }
 
-        public async ValueTask DisposeAsync()
+        public async Task DisposeAsync()
         {
             await _application.DisposeAsync();
             await Db.DisposeAsync();

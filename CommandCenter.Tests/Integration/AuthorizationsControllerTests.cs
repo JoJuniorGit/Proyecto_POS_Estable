@@ -13,6 +13,7 @@ using Backend.API.Controllers;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
@@ -42,9 +43,17 @@ namespace CommandCenter.Tests.Integration;
 /// de token, resolucion remota race-safe y fallback local). Corre sobre TestServer con el
 /// pipeline MVC real, autenticacion por headers de prueba y SQLite.
 /// </summary>
-public class AuthorizationsControllerTests
+public class AuthorizationsControllerTests : IClassFixture<AuthorizationsControllerTests.ControllerTestFixture>, IAsyncLifetime
 {
     private const string TestKey = "POS_Test_Super_Secret_Key_At_Least_32_Chars_Long!";
+
+    private readonly ControllerTestFixture _app;
+
+    public AuthorizationsControllerTests(ControllerTestFixture app) => _app = app;
+
+    public Task InitializeAsync() => _app.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static RequestAuthorizationContract CreateContract(int saleId = 445, int productId = 10) => new()
     {
@@ -77,7 +86,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Create_AsCashier_ReturnsPendingRequest()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
 
         using var response = await cashier.PostAsJsonAsync("/api/authorizations", CreateContract());
@@ -99,7 +108,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Create_DuplicatePending_ReturnsExistingRequestAsDeduplicated()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var firstId = await CreateRequestAsync(cashier);
 
@@ -115,7 +124,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Create_AsElevated_ReturnsConflictWithExactMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
 
         using var response = await admin.PostAsJsonAsync("/api/authorizations", CreateContract());
@@ -129,7 +138,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Create_AsDriver_ReturnsForbiddenWithExactMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var driver = app.CreateClient(90, UserRole.Driver, "Conductor 90");
 
         using var response = await driver.PostAsJsonAsync("/api/authorizations", CreateContract());
@@ -143,7 +152,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Create_Unauthenticated_Returns401()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var anonymous = app.CreateAnonymousClient();
 
         using var response = await anonymous.PostAsJsonAsync("/api/authorizations", CreateContract());
@@ -157,7 +166,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task GetStatus_AsRequester_ReturnsRequestWithoutTokenWhilePending()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
 
@@ -173,7 +182,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task GetStatus_AsOtherCashier_Returns404()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var otherCashier = app.CreateClient(71, UserRole.Cashier, "Cajero 71");
         var requestId = await CreateRequestAsync(cashier);
@@ -188,7 +197,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task GetStatus_AfterApproval_RecoversTokenForRequesterOnly()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
         var requestId = await CreateRequestAsync(cashier);
@@ -218,7 +227,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task GetStatus_AfterTokenWindow_DoesNotReturnToken()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
         var requestId = await CreateRequestAsync(cashier);
@@ -244,7 +253,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Resolve_FirstWins_SecondGetsExactRaceMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var firstAdmin = app.CreateClient(2, UserRole.Admin, "Admin Uno");
         using var secondAdmin = app.CreateClient(3, UserRole.Admin, "Admin Dos");
@@ -271,7 +280,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Resolve_AsCashier_Returns403AndLeavesRequestPending()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
 
@@ -287,7 +296,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Resolve_ExpiredRequest_ReturnsConflictWithExactExpiredMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
         var requestId = await CreateRequestAsync(cashier);
@@ -311,7 +320,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Resolve_NotFound_Returns404()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Dos");
 
         using var response = await admin.PostAsJsonAsync(
@@ -328,7 +337,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_AsRequester_ReturnsCancelledStatusAndSingleAudit()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
 
@@ -355,7 +364,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_AsOtherCashier_ReturnsForbiddenWithExactMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var otherCashier = app.CreateClient(71, UserRole.Cashier, "Cajero 71");
         var requestId = await CreateRequestAsync(cashier);
@@ -372,7 +381,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_AfterApproval_ReturnsConflictWithRaceMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         using var admin = app.CreateClient(2, UserRole.Admin, "Admin Uno");
         var requestId = await CreateRequestAsync(cashier);
@@ -392,7 +401,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_ExpiredRequest_ReturnsConflictWithExpiredMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
         var row = await app.Db.AuthorizationRequests.SingleAsync(candidate => candidate.Id == requestId);
@@ -410,7 +419,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_NotFound_Returns404()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
 
         using var response = await cashier.PostAsync("/api/authorizations/99999/cancel", content: null);
@@ -423,7 +432,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Cancel_Unauthenticated_Returns401()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var anonymous = app.CreateAnonymousClient();
 
         using var response = await anonymous.PostAsync("/api/authorizations/99999/cancel", content: null);
@@ -436,7 +445,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_ValidSupervisor_ReturnsTokenAndSupervisorIdentity()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         await app.SeedSupervisorAsync(80, UserRole.Admin, "SuperClave123!");
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
@@ -466,7 +475,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_WrongPassword_ReturnsGenericMessageAndCountsAttempt()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         await app.SeedSupervisorAsync(80, UserRole.Admin, "SuperClave123!");
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
@@ -488,7 +497,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_LockedSupervisor_ReturnsGenericMessageWithoutDisclosure()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         await app.SeedSupervisorAsync(
             81,
             UserRole.Admin,
@@ -512,7 +521,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_MissingCredentials_ReturnsGenericMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
 
@@ -528,7 +537,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_ExpiredRequest_ReturnsConflictWithExpiredMessage()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         await app.SeedSupervisorAsync(82, UserRole.Admin, "SuperClave123!");
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
         var requestId = await CreateRequestAsync(cashier);
@@ -548,7 +557,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task LocalResolve_NotFound_Returns404()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         using var cashier = app.CreateClient(70, UserRole.Cashier, "Cajero 70");
 
         using var response = await cashier.PostAsJsonAsync(
@@ -565,7 +574,7 @@ public class AuthorizationsControllerTests
     [Fact]
     public async Task Lote11_Pending_AdminAndManagerSeeOnlyLiveRequests_CashierIsForbidden()
     {
-        await using var app = await ControllerTestApplication.CreateAsync();
+        var app = _app;
         var now = DateTime.UtcNow;
         var livePending = new AuthorizationRequest
         {
@@ -654,30 +663,20 @@ public class AuthorizationsControllerTests
 
     // ---------------------------------------------------------------- infraestructura
 
-    private sealed class ControllerTestApplication : IAsyncDisposable
+    public sealed class ControllerTestFixture : IAsyncLifetime
     {
-        private readonly SqliteConnection _connection;
-        private readonly WebApplication _application;
+        private SqliteConnection _connection = null!;
+        private WebApplication _application = null!;
 
-        public SalesDbContext Db { get; }
+        public SalesDbContext Db { get; private set; } = null!;
 
-        public AuthorizationTokenService TokenService { get; }
+        public AuthorizationTokenService TokenService { get; private set; } = null!;
 
-        private ControllerTestApplication(
-            SqliteConnection connection,
-            WebApplication application,
-            SalesDbContext db,
-            AuthorizationTokenService tokenService)
-        {
-            _connection = connection;
-            _application = application;
-            Db = db;
-            TokenService = tokenService;
-        }
-
-        public static async Task<ControllerTestApplication> CreateAsync()
+        public async Task InitializeAsync()
         {
             var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+            _connection = connection;
+            Db = db;
             // Lote 10 (S11): ResolveAsync re-valida el resolutor en BD.
             db.Users.AddRange(
                 new User { Id = 2, Cedula = "V-00000002", Name = "Admin Dos", Username = "admin2", FullName = "Admin Dos", Role = UserRole.Admin, IsActive = true },
@@ -685,7 +684,7 @@ public class AuthorizationsControllerTests
                 new User { Id = 70, Cedula = "V-00000070", Name = "Cajero 70", Username = "usuario70", FullName = "Cajero 70", Role = UserRole.Cashier, IsActive = true },
                 new User { Id = 71, Cedula = "V-00000071", Name = "Cajero 71", Username = "usuario71", FullName = "Cajero 71", Role = UserRole.Cashier, IsActive = true });
             await db.SaveChangesAsync();
-            var tokenService = new AuthorizationTokenService(
+            TokenService = new AuthorizationTokenService(
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     { "JWT_SETTINGS_KEY", TestKey },
@@ -702,7 +701,7 @@ public class AuthorizationsControllerTests
                 .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>("TestAuth", _ => { });
             builder.Services.AddAuthorization();
             builder.Services.AddSingleton(db);
-            builder.Services.AddSingleton<IAuthorizationTokenService>(tokenService);
+            builder.Services.AddSingleton<IAuthorizationTokenService>(TokenService);
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
             builder.Services.AddScoped<IAuthorizationNotifier, SignalRAuthorizationNotifier>();
@@ -724,12 +723,21 @@ public class AuthorizationsControllerTests
                     TimeSpan.FromSeconds(60),
                     inventoryService: authorizationInventory.Object));
 
-            var application = builder.Build();
-            application.UseAuthentication();
-            application.UseAuthorization();
-            application.MapControllers();
-            await application.StartAsync();
-            return new ControllerTestApplication(connection, application, db, tokenService);
+            _application = builder.Build();
+            _application.UseAuthentication();
+            _application.UseAuthorization();
+            _application.MapControllers();
+            await _application.StartAsync();
+        }
+
+        public async Task ResetAsync()
+        {
+            await Db.AuthorizationAudits.ExecuteDeleteAsync();
+            await Db.AuthorizationRequests.ExecuteDeleteAsync();
+            await Db.Users
+                .Where(u => u.Id != 1 && u.Id != 2 && u.Id != 3 && u.Id != 70 && u.Id != 71)
+                .ExecuteDeleteAsync();
+            Db.ChangeTracker.Clear();
         }
 
         public HttpClient CreateClient(int userId, UserRole role, string name)
@@ -758,14 +766,14 @@ public class AuthorizationsControllerTests
                 Username = $"usuario{id}",
                 FullName = $"Supervisora {id}",
                 Role = role,
-                PasswordHash = Core.Security.PasswordHasher.HashPassword(password),
+                PasswordHash = TestPasswordHashes.GetOrCreate(password),
                 AccessFailedCount = accessFailedCount,
                 LockoutEndUtc = lockoutEndUtc
             });
             await Db.SaveChangesAsync();
         }
 
-        public async ValueTask DisposeAsync()
+        public async Task DisposeAsync()
         {
             await _application.DisposeAsync();
             await Db.DisposeAsync();

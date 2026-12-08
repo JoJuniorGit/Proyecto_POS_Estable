@@ -9,6 +9,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using CommandCenter.Tests.Fixtures;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Desktop.Client.Views;
@@ -20,6 +21,7 @@ namespace CommandCenter.Tests.Unit;
 /// Enterprise polish contract for the WPF partial pickup dialog: invoice pill geometry,
 /// single notes counter, clean quantity focus and high-contrast table/action chrome.
 /// </summary>
+[Collection(WpfUiSerialCollection.Name)]
 public sealed class PartialDeliveryDialogUiTests
 {
     [Fact]
@@ -77,6 +79,7 @@ public sealed class PartialDeliveryDialogUiTests
     }
 
     [Theory]
+    [Trait("Lane", "WpfUi")]
     [InlineData(96)]
     [InlineData(120)]
     public void Dialog_RendersThePillAndSingleNotesCounterAtTargetDpi(int dpi)
@@ -113,43 +116,54 @@ public sealed class PartialDeliveryDialogUiTests
                 };
 
                 var dialog = new PartialDeliveryDialog { DataContext = viewModel };
-                var root = Assert.IsType<Grid>(dialog.Content);
-                dialog.Content = null;
-                root.DataContext = viewModel;
-                root.Measure(new Size(700, double.PositiveInfinity));
-                root.Arrange(new Rect(0, 0, 700, root.DesiredSize.Height));
-                root.UpdateLayout();
-
-                var invoice = FindVisualChildren<TextBlock>(root)
-                    .FirstOrDefault(text => text.Text == "Factura N° 00289 · DIOni");
-                Assert.NotNull(invoice);
-                var pill = FindAncestor<Border>(invoice);
-                Assert.NotNull(pill);
-                Assert.Equal(24d, pill!.Height, 1);
-                Assert.Equal(12d, pill.CornerRadius.TopLeft, 1);
-                Assert.Equal(new Thickness(10, 0, 10, 0), pill.Padding);
-                Assert.Equal(Color.FromRgb(0xCB, 0xD5, 0xE1), Assert.IsType<SolidColorBrush>(pill.BorderBrush).Color);
-
-                var counters = FindVisualChildren<TextBlock>(root)
-                    .Where(text => text.Visibility == Visibility.Visible && text.Text == "12 / 300")
-                    .ToList();
-                Assert.Single(counters);
-
-                var quantityInput = FindVisualChildren<TextBox>(root)
-                    .FirstOrDefault(textBox => AutomationProperties.GetAutomationId(textBox) == "PartialDelivery_QuantityInput");
-                Assert.NotNull(quantityInput);
-                Assert.Equal(new Thickness(0), quantityInput!.BorderThickness);
-                Assert.Null(quantityInput.FocusVisualStyle);
-                Assert.True(quantityInput.Background is SolidColorBrush { Color.A: 0 });
-
-                if (Environment.GetEnvironmentVariable("PARTIAL_DELIVERY_CAPTURE") == "1")
+                try
                 {
-                    Capture(root, dpi, Path.Combine(ResolveRepositoryRoot(), "artifacts", $"partial-delivery-wpf-{dpi}.png"));
+                    var root = Assert.IsType<Grid>(dialog.Content);
+                    dialog.Content = null;
+                    root.DataContext = viewModel;
+                    root.Measure(new Size(700, double.PositiveInfinity));
+                    root.Arrange(new Rect(0, 0, 700, root.DesiredSize.Height));
+                    root.UpdateLayout();
+
+                    var invoice = FindVisualChildren<TextBlock>(root)
+                        .FirstOrDefault(text => text.Text == "Factura N° 00289 · DIOni");
+                    Assert.NotNull(invoice);
+                    var pill = FindAncestor<Border>(invoice);
+                    Assert.NotNull(pill);
+                    Assert.Equal(24d, pill!.Height, 1);
+                    Assert.Equal(12d, pill.CornerRadius.TopLeft, 1);
+                    Assert.Equal(new Thickness(10, 0, 10, 0), pill.Padding);
+                    Assert.Equal(Color.FromRgb(0xCB, 0xD5, 0xE1), Assert.IsType<SolidColorBrush>(pill.BorderBrush).Color);
+
+                    var counters = FindVisualChildren<TextBlock>(root)
+                        .Where(text => text.Visibility == Visibility.Visible && text.Text == "12 / 300")
+                        .ToList();
+                    Assert.Single(counters);
+
+                    var quantityInput = FindVisualChildren<TextBox>(root)
+                        .FirstOrDefault(textBox => AutomationProperties.GetAutomationId(textBox) == "PartialDelivery_QuantityInput");
+                    Assert.NotNull(quantityInput);
+                    Assert.Equal(new Thickness(0), quantityInput!.BorderThickness);
+                    Assert.Null(quantityInput.FocusVisualStyle);
+                    Assert.True(quantityInput.Background is SolidColorBrush { Color.A: 0 });
+
+                    if (Environment.GetEnvironmentVariable("PARTIAL_DELIVERY_CAPTURE") == "1")
+                    {
+                        Capture(root, dpi, Path.Combine(ResolveRepositoryRoot(), "artifacts", $"partial-delivery-wpf-{dpi}.png"));
+                    }
+                }
+                finally
+                {
+                    dialog.Close();
                 }
             }
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

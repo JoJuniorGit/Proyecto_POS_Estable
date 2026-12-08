@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Microsoft.AspNetCore.Http;
@@ -148,7 +149,7 @@ public class LogoutDeviceIsolationTests
             Username = "V-50250250",
             Name = "Password Rotator",
             FullName = "Password Rotator",
-            PasswordHash = Core.Security.PasswordHasher.HashPassword(currentPassword),
+            PasswordHash = TestPasswordHashes.GetOrCreate(currentPassword),
             Role = UserRole.Cashier,
             IsActive = true,
             MustChangePassword = false,

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -20,7 +21,8 @@ namespace CommandCenter.Tests.Unit;
 /// no solo en el centro. El estilo implícito de MaterialDesign fijaba el ToggleButton transparente
 /// en 52x32, dejando el resto del campo sin hit-test; el template ahora lo estira al ComboBox completo.
 /// </summary>
-[Collection("WpfUiSerial")]
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class UserEditorModalRoleSelectorTests
 {
     [Fact]
@@ -82,6 +84,10 @@ public class UserEditorModalRoleSelectorTests
             catch (Exception exception)
             {
                 failure = exception;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

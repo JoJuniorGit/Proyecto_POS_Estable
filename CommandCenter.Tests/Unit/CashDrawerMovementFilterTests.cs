@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
+using Core.DTOs;
+using Core.Entities;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -10,6 +12,7 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(CurrencyDisplayStateCollection.Name)]
 public class CashDrawerMovementFilterTests
 {
     private static CashTransactionDto Transaction(int id, CashTransactionType type, CashTransactionSource source, string description, int? invoice = null)
@@ -36,8 +39,10 @@ public class CashDrawerMovementFilterTests
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(service => service.CurrentRate).Returns(50m);
 
-        var viewModel = new CashDrawerViewModel(cashDrawer.Object, rate.Object);
+        var session = new UserSession();
+        var viewModel = new CashDrawerViewModel(cashDrawer.Object, rate.Object, userSession: session);
         WeakReferenceMessenger.Default.UnregisterAll(viewModel);
+        session.SetUser(new UserDto { Id = 1, Name = "Admin", Role = UserRole.Admin, IsActive = true });
         await viewModel.LoadSessionAsync();
         return viewModel;
     }
