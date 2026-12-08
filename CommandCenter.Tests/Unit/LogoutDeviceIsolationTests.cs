@@ -218,36 +218,6 @@ public class LogoutDeviceIsolationTests
     }
 
     [Fact]
-    public async Task HardDeleteUser_InvalidatesAllSessions()
-    {
-        using var db = TestDatabaseFactory.CreateSalesDbContext();
-        var target = new User
-        {
-            Id = 504,
-            Cedula = "V-50450450",
-            Username = "V-50450450",
-            Name = "Removed User",
-            FullName = "Removed User",
-            Role = UserRole.Cashier,
-            IsActive = true,
-            SecurityStamp = "stamp-before-deletion"
-        };
-        db.Users.Add(target);
-        await db.SaveChangesAsync();
-
-        var stampValidator = new RecordingSecurityStampValidator(CreateRealValidator(db));
-        var controller = ControllerFactory.CreateUsersController(db, stampValidator: stampValidator);
-
-        var result = await controller.HardDeleteUserAsync(target.Id);
-
-        Assert.IsType<OkObjectResult>(result);
-        Assert.Equal(1, stampValidator.InvalidateSessionsCalls);
-
-        db.ChangeTracker.Clear();
-        Assert.False(await db.Users.AsNoTracking().AnyAsync(u => u.Id == target.Id));
-    }
-
-    [Fact]
     public async Task UpdateUser_RoleReset_InvalidatesAllSessions()
     {
         using var db = TestDatabaseFactory.CreateSalesDbContext();

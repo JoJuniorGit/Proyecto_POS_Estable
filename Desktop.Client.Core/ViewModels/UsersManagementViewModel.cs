@@ -415,46 +415,4 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
             StatusMessage = $"Error: {ex.Message}";
         }
     }
-
-    [RelayCommand]
-    private async Task HardDeleteUserAsync(UserDto? user)
-    {
-        var target = user ?? SelectedUser;
-        if (target == null) return;
-
-        if (target.Cedula == "V-00000000" || target.Name == "Admin")
-        {
-            StatusMessage = "El Administrador principal del sistema no se puede eliminar.";
-            if (_dialogService != null) _dialogService.ShowWarning("Operación No Permitida", StatusMessage);
-            return;
-        }
-
-        if (_userSession.CurrentUser != null && target.Id == _userSession.CurrentUser.Id)
-        {
-            StatusMessage = "No puedes eliminar tu propia cuenta actualmente en sesión.";
-            if (_dialogService != null) _dialogService.ShowWarning("Operación No Permitida", StatusMessage);
-            return;
-        }
-
-        bool confirmed = _dialogService != null
-            ? _dialogService.ShowConfirm(
-                "Confirmar Eliminación Definitiva",
-                $"¿Está seguro de que desea eliminar PERMANENTEMENTE al usuario '{target.Name}' (Usuario: {target.Cedula})?\n\nEsta acción eliminará el usuario de la base de datos de forma definitiva.")
-            : false;
-
-        if (!confirmed) return;
-
-        try
-        {
-            await _userService.PermanentDeleteUserAsync(target.Id);
-            StatusMessage = $"Usuario '{target.Name}' eliminado permanentemente.";
-            IsUserModalOpen = false;
-            ResetForm();
-            await LoadUsersAsync();
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Error: {ex.Message}";
-        }
-    }
 }

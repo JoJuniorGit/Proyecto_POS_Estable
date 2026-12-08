@@ -74,11 +74,6 @@ public class AuthClientContractTests
             .ReactivateUserAsync(5));
         Assert.IsNotType<JsonException>(reactivateEx);
         Assert.Equal(notFoundMessage, reactivateEx.Message);
-
-        var hardDeleteEx = await Assert.ThrowsAsync<Exception>(() => CreateUserService(HttpStatusCode.BadRequest, badRequestBody)
-            .PermanentDeleteUserAsync(5));
-        Assert.IsNotType<JsonException>(hardDeleteEx);
-        Assert.Equal(badRequestMessage, hardDeleteEx.Message);
     }
 
     [Fact]

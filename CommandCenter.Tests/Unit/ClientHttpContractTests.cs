@@ -560,14 +560,6 @@ public class ClientHttpContractTests
         AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/users/5/reactivate", typeof(UsersController), nameof(UsersController.ReactivateUserAsync));
     }
 
-    [Fact]
-    public async Task User_PermanentDeleteUserAsync_DeletesPermanentRoute()
-    {
-        var requests = await CaptureAsync<UserService>(c => new UserService(c), s => s.PermanentDeleteUserAsync(5));
-
-        AssertRequest(Assert.Single(requests), HttpMethod.Delete, "/api/users/5/permanent", typeof(UsersController), nameof(UsersController.HardDeleteUserAsync));
-    }
-
     // ── CashDrawerService ──────────────────────────────────────────────────
 
     [Fact]

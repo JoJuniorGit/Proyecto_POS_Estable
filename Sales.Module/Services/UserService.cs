@@ -364,69 +364,6 @@ public class UserService : IUserService
         }
     }
 
-    public async Task HardDeleteUserAsync(int id, int? currentUserId, CancellationToken cancellationToken = default)
-    {
-        bool isRetry = false;
-        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            if (isRetry)
-            {
-                _db.ChangeTracker.Clear();
-            }
-            isRetry = true;
-
-            await using var tx = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
-
-            await AcquireAdminMutationLockAsync(cancellationToken);
-
-            var user = await _db.Users.FindAsync(new object[] { id }, cancellationToken);
-            if (user == null) throw new KeyNotFoundException("Usuario no encontrado.");
-
-            if (SecurityConstants.IsRootAdmin(user.Cedula, user.Username))
-            {
-                throw new InvalidOperationException("El Administrador principal del sistema no puede ser eliminado.");
-            }
-
-            if (currentUserId.HasValue && id == currentUserId.Value)
-            {
-                throw new InvalidOperationException("No puede eliminar su propia cuenta de usuario en sesión.");
-            }
-
-            if (user.IsActive && user.Role == UserRole.Admin)
-            {
-                await EnsureAnotherActiveAdminExistsAsync(
-                    id,
-                    "No se puede eliminar al último Administrador activo del sistema.",
-                    cancellationToken);
-            }
-
-            if (_db.Database.IsRelational())
-            {
-                await _db.Sales
-                    .Where(s => s.CashierId == id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(s => s.CashierId, (int?)null), cancellationToken);
-            }
-            else
-            {
-                var sales = await _db.Sales
-                    .Where(s => s.CashierId == id)
-                    .ToListAsync(cancellationToken);
-                foreach (var sale in sales)
-                {
-                    sale.CashierId = null;
-                }
-            }
-
-            _db.Users.Remove(user);
-            await _db.SaveChangesAsync(cancellationToken);
-
-            if (tx != null)
-            {
-                await tx.CommitAsync(cancellationToken);
-            }
-        });
-    }
-
     public async Task<string> UnlockUserAsync(int id, int? adminId, CancellationToken cancellationToken = default)
     {
         var user = await _db.Users.FindAsync(new object[] { id }, cancellationToken);

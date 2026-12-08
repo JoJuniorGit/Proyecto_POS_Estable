@@ -10,7 +10,7 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// Lote 14A (S8): UpdateUserAsync, SoftDeleteUserAsync, and HardDeleteUserAsync must never leave
+/// Lote 14A (S8): UpdateUserAsync and SoftDeleteUserAsync must never leave
 /// the system without an active Admin. The guard protects any Admin account (e.g.
 /// installer-created), not only the hardcoded root credentials, and serializes concurrent
 /// mutations via transactional advisory lock (11, 0) on PostgreSQL.
@@ -124,40 +124,6 @@ public class UserServiceLastAdminProtectionTests
         var deleted = await context.Users.AsNoTracking().SingleAsync(user => user.Id == 1);
         var remaining = await context.Users.AsNoTracking().SingleAsync(user => user.Id == 2);
         Assert.False(deleted.IsActive);
-        Assert.True(remaining.IsActive);
-        Assert.Equal(UserRole.Admin, remaining.Role);
-    }
-
-    [Fact]
-    public async Task HardDeleteUserAsync_DeletingLastActiveAdmin_Throws()
-    {
-        using var context = TestDatabaseFactory.CreateSalesDbContext();
-        context.Users.Add(NewAdmin(1, "ADM-COST-8"));
-        await context.SaveChangesAsync();
-        var service = new UserService(context);
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.HardDeleteUserAsync(1, currentUserId: 999));
-
-        Assert.Contains("último Administrador activo", ex.Message);
-        var unchanged = await context.Users.AsNoTracking().SingleAsync(user => user.Id == 1);
-        Assert.True(unchanged.IsActive);
-        Assert.Equal(UserRole.Admin, unchanged.Role);
-    }
-
-    [Fact]
-    public async Task HardDeleteUserAsync_WithAnotherActiveAdmin_HardDeletesOne()
-    {
-        using var context = TestDatabaseFactory.CreateSalesDbContext();
-        context.Users.AddRange(NewAdmin(1, "ADM-COST-9"), NewAdmin(2, "ADM-COST-10"));
-        await context.SaveChangesAsync();
-        var service = new UserService(context);
-
-        await service.HardDeleteUserAsync(1, currentUserId: 999);
-
-        var deleted = await context.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == 1);
-        var remaining = await context.Users.AsNoTracking().SingleAsync(user => user.Id == 2);
-        Assert.Null(deleted);
         Assert.True(remaining.IsActive);
         Assert.Equal(UserRole.Admin, remaining.Role);
     }

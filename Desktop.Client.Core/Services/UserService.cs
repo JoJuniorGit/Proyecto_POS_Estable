@@ -194,18 +194,4 @@ public class UserService : IUserService
         }
         return response.IsSuccessStatusCode;
     }
-
-    public async Task<bool> PermanentDeleteUserAsync(int id)
-    {
-        var response = await _httpClient.DeleteAsync($"api/users/{id}/permanent");
-        if (!response.IsSuccessStatusCode)
-        {
-            string msg = await ExtractErrorMessageAsync(
-                response,
-                "Error al eliminar usuario permanentemente.",
-                treatUnauthorizedAsInvalidCredentials: false);
-            throw new System.Exception(msg);
-        }
-        return response.IsSuccessStatusCode;
-    }
 }

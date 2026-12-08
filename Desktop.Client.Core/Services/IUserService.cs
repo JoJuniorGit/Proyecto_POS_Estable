@@ -14,5 +14,4 @@ public interface IUserService
     Task<UserDto?> UpdateUserAsync(int id, UpdateUserDto dto);
     Task<bool> SoftDeleteUserAsync(int id);
     Task<bool> ReactivateUserAsync(int id);
-    Task<bool> PermanentDeleteUserAsync(int id);
 }
