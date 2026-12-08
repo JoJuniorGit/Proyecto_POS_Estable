@@ -185,6 +185,56 @@ public sealed class SyncSnapshotExchangeRateDto
     public string Source { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// Handoff 03: reporte de reconciliación del stock aplicado por ventas offline. No altera datos;
+/// expone ventas aplicadas, movimientos aplicados, cuarentenas, negativos y diferencias entre el
+/// stock vivo del hub y el derivado de sus movimientos (posibles ajustes absolutos).
+/// </summary>
+public sealed class SyncReconciliationDto
+{
+    public int AppliedSales { get; set; }
+
+    public int ConflictSales { get; set; }
+
+    public int AppliedStockMovements { get; set; }
+
+    public List<SyncReconciliationConflictDto> QuarantinedSales { get; set; } = new();
+
+    public List<SyncReconciliationProductDto> NegativeStockProducts { get; set; } = new();
+
+    public List<SyncReconciliationProductDto> LedgerDifferences { get; set; } = new();
+}
+
+public sealed class SyncReconciliationConflictDto
+{
+    public Guid SaleSyncId { get; set; }
+
+    public int SaleId { get; set; }
+
+    public DateTime Date { get; set; }
+
+    public DateOnly BusinessDay { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class SyncReconciliationProductDto
+{
+    public Guid ProductSyncId { get; set; }
+
+    public string SKU { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public decimal StockQuantity { get; set; }
+
+    /// <summary>Suma de los movimientos del Kardex; null cuando el producto no tiene movimientos.</summary>
+    public decimal? MovementSum { get; set; }
+
+    /// <summary>StockQuantity - MovementSum; solo se informa cuando difiere.</summary>
+    public decimal? Difference { get; set; }
+}
+
 public sealed class SyncDeviceDto
 {
     public Guid Id { get; set; }

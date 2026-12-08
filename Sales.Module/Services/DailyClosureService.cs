@@ -113,6 +113,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var expectedByMethod = await _context.SalePayments
             .AsNoTracking()
             .Where(sp => sp.Sale != null
+                // Handoff 03: una venta en cuarentena no está confirmada; sus pagos no deben
+                // inflar el esperado de caja hasta que se resuelva y aplique.
+                && sp.Sale.Status != SaleStatus.Quarantined
                 && ((sp.CreatedAt >= startUtc && sp.CreatedAt < endUtc)
                     || (sp.CreatedAt < LegacyPaymentTimestampFloor
                         && sp.Sale.Date >= startUtc

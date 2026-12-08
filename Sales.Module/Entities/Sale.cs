@@ -12,7 +12,22 @@ public enum SaleStatus
     Pending,
     Completed,
     Cancelled,
-    OnHold
+    OnHold,
+    /// <summary>
+    /// Handoff 03: venta offline aplicada sin descontar stock por conflicto de negativos (setting
+    /// apagado). Se conserva completa para revisión; no participa de historial ni de cierres.
+    /// </summary>
+    Quarantined
+}
+
+/// <summary>
+/// Handoff 03: estado de aplicación del evento de sync. Null identifica ventas creadas localmente
+/// en el hub (no originadas por un push) y preserva el comportamiento histórico.
+/// </summary>
+public enum SaleSyncStatus
+{
+    Applied = 0,
+    Conflict = 1
 }
 
 /// <summary>
@@ -155,6 +170,23 @@ public class Sale
 
     /// <summary>Identidad global de sync (handoff 01); el int PK local se conserva.</summary>
     public Guid SyncId { get; set; } = Guid.CreateVersion7();
+
+    /// <summary>
+    /// Handoff 03: estado de aplicación del evento offline. Null = venta no originada por sync;
+    /// Applied = aplicada una sola vez (con movimientos); Conflict = en cuarentena sin stock.
+    /// </summary>
+    public SaleSyncStatus? SyncStatus { get; set; }
+
+    /// <summary>
+    /// Handoff 03: SHA-256 del payload canónico validado. Permite distinguir un replay idéntico
+    /// (devuelve el resultado almacenado) de un mismo SyncId con contenido distinto (rejected).
+    /// </summary>
+    [MaxLength(64)]
+    public string? SyncPayloadHash { get; set; }
+
+    /// <summary>Motivo de cuarentena cuando el setting de negativos no permite aplicar el stock.</summary>
+    [MaxLength(500)]
+    public string? SyncConflictReason { get; set; }
 
     public List<SalePayment> Payments { get; set; } = new();
 

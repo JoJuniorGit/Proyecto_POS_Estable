@@ -22,6 +22,12 @@ public sealed record StockDeductionProductInfo
     public string? ParentName { get; init; }
     public string? ParentSKU { get; init; }
 
+    /// <summary>Handoff 03: stock actual del producto destino para el prechequeo de negativos.</summary>
+    public decimal StockQuantity { get; init; }
+
+    /// <summary>Handoff 03: stock reservado del producto destino para el prechequeo de negativos.</summary>
+    public decimal ReservedQuantity { get; init; }
+
     /// <summary>8.177-T1: costo USD del producto destino para el snapshot histórico del movimiento.</summary>
     public decimal CostPriceUSD { get; init; }
 }
@@ -40,7 +46,11 @@ public sealed record ConsolidatedStockDeduction(
     StockMovementReason? ReasonCode = null,
     string? AuthorizedByUserId = null,
     int? SupplierInvoiceId = null,
-    string? Observation = null);
+    string? Observation = null,
+    // Handoff 03: identidad global del movimiento/venta de sync transportada hasta el Kardex.
+    Guid? SyncId = null,
+    Guid? SaleSyncId = null,
+    DateTime? MovementDateUtc = null);
 
 /// <summary>
 /// 8.149-T1 (SRE-01): plan determinista de ejecución para un lote de deducciones de stock.
@@ -100,7 +110,10 @@ public static class StockDeductionConsolidator
                 item.ReasonCode,
                 item.AuthorizedByUserId,
                 item.SupplierInvoiceId,
-                item.Observation));
+                item.Observation,
+                item.SyncId,
+                item.SaleSyncId,
+                item.MovementDateUtc));
 
             if (!string.IsNullOrWhiteSpace(productData.SKU)) skusToInvalidate.Add(productData.SKU);
             if (!string.IsNullOrWhiteSpace(productData.ParentSKU)) skusToInvalidate.Add(productData.ParentSKU);
@@ -120,7 +133,10 @@ public static class StockDeductionConsolidator
                 g.Select(d => d.ReasonCode).FirstOrDefault(value => value.HasValue),
                 g.Select(d => d.AuthorizedByUserId).FirstOrDefault(value => !string.IsNullOrEmpty(value)),
                 g.Select(d => d.SupplierInvoiceId).FirstOrDefault(value => value.HasValue),
-                g.Select(d => d.Observation).FirstOrDefault(value => !string.IsNullOrEmpty(value))))
+                g.Select(d => d.Observation).FirstOrDefault(value => !string.IsNullOrEmpty(value)),
+                g.Select(d => d.SyncId).FirstOrDefault(value => value.HasValue),
+                g.Select(d => d.SaleSyncId).FirstOrDefault(value => value.HasValue),
+                g.Select(d => d.MovementDateUtc).FirstOrDefault(value => value.HasValue)))
             .Where(d => d.QuantityChange != 0) // Un grupo que netea 0 no aplica delta: sin update ni movimiento.
             .OrderBy(d => d.TargetProductId)
             .ThenBy(d => d.Reason, StringComparer.Ordinal)

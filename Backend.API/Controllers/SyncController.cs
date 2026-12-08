@@ -88,4 +88,15 @@ public class SyncController : ControllerBase
 
         return Ok(revoked);
     }
+
+    /// <summary>
+    /// Handoff 03: conciliación read-only de ventas offline aplicadas, movimientos, cuarentenas,
+    /// negativos y diferencias entre el stock vivo y el derivado de los movimientos.
+    /// </summary>
+    [HttpGet("reconciliation")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<SyncReconciliationDto>> ReconciliationAsync(
+        [FromServices] SyncReconciliationService reconciliationService,
+        CancellationToken cancellationToken = default)
+        => Ok(await reconciliationService.GetAsync(cancellationToken));
 }

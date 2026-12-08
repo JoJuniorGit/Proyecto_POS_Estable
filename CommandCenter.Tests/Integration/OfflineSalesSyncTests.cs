@@ -1,0 +1,673 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Backend.API.Services.Sync;
+using CommandCenter.Tests.Builders;
+using Core.Common;
+using Core.Constants;
+using Core.DTOs;
+using Core.Entities;
+using Core.Helpers;
+using Core.Interfaces;
+using MediatR;
+using Inventory.Module.Data;
+using Inventory.Module.Services;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Moq;
+using Sales.Module.Data;
+using Sales.Module.Entities;
+using Sales.Module.Interfaces;
+using Sales.Module.Services;
+using Xunit;
+
+namespace CommandCenter.Tests.Integration;
+
+/// <summary>
+/// Handoff 03: contrato del hub para ventas offline. SQLite en memoria con ambos contextos sobre
+/// la misma conexión para ejercitar transacciones, FKs e idempotencia reales.
+/// </summary>
+public class OfflineSalesSyncTests
+{
+    private const decimal Rate = 50m;
+
+    private static (SalesDbContext Sales, InventoryDbContext Inventory, SqliteConnection Connection) CreateDb()
+    {
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+
+        var salesOptions = new DbContextOptionsBuilder<SalesDbContext>().UseSqlite(connection).Options;
+        var sales = new SalesDbContext(salesOptions);
+        sales.Database.EnsureCreated();
+
+        var inventoryOptions = new DbContextOptionsBuilder<InventoryDbContext>().UseSqlite(connection).Options;
+        var inventory = new InventoryDbContext(inventoryOptions);
+        inventory.Database.GetService<IRelationalDatabaseCreator>().CreateTables();
+
+        return (sales, inventory, connection);
+    }
+
+    private static Mock<ICurrentUserService> CreateUser(int userId = 1)
+    {
+        var user = new Mock<ICurrentUserService>();
+        user.SetupGet(candidate => candidate.UserId).Returns(userId.ToString());
+        user.SetupGet(candidate => candidate.UserRole).Returns(UserRole.Admin);
+        user.SetupGet(candidate => candidate.CanMutateCatalog).Returns(true);
+        return user;
+    }
+
+    private static async Task<SyncDevice> SeedDeviceAsync(InventoryDbContext inventory, int userId = 1)
+    {
+        var device = new SyncDevice
+        {
+            Name = "Offline Sale Device",
+            Platform = "Test",
+            UserId = userId,
+            Status = SyncDeviceStatus.Active
+        };
+        inventory.SyncDevices.Add(device);
+        await inventory.SaveChangesAsync();
+        return device;
+    }
+
+    private static async Task<Product> SeedProductAsync(
+        InventoryDbContext inventory,
+        decimal stock,
+        decimal cost = 5m,
+        string sku = "SALE-1")
+    {
+        var product = new Product
+        {
+            Name = "Producto de venta",
+            SKU = sku,
+            StockQuantity = stock,
+            CostPriceUSD = cost,
+            PriceUSD = 10m,
+            PriceRetailUSD = 10m,
+            PriceWholesaleUSD = 9m,
+            ProfitMarginRetail = 100m,
+            ProfitMarginWholesale = 80m,
+            ProfitPercentage = 100m,
+            IsActive = true
+        };
+        inventory.Products.Add(product);
+        await inventory.SaveChangesAsync();
+        return product;
+    }
+
+    private static void SetSetting(InventoryDbContext inventory, string key, string value)
+    {
+        var existing = inventory.SystemSettings.FirstOrDefault(setting => setting.Key == key);
+        if (existing is null)
+        {
+            inventory.SystemSettings.Add(new SystemSetting { Key = key, Value = value });
+        }
+        else
+        {
+            existing.Value = value;
+        }
+
+        inventory.SaveChanges();
+    }
+
+    private static SyncService CreateSyncService(
+        SalesDbContext sales,
+        InventoryDbContext inventory,
+        ICurrentUserService user)
+    {
+        var inventoryService = new InventoryService(inventory, user);
+        return new SyncService(
+            inventory,
+            new ISyncEntityHandler[]
+            {
+                new SaleSyncHandler(sales, inventory, inventoryService)
+            },
+            user);
+    }
+
+    private static SalesService CreateHistoryService(SalesDbContext sales)
+        => new(
+            sales,
+            new Mock<IInventoryService>().Object,
+            new Mock<IMediator>().Object,
+            new Mock<ICashDrawerService>().Object,
+            new Mock<ISystemSettingsService>().Object);
+
+    private static SyncPushItem BuildSalePushItem(
+        Guid saleSyncId,
+        Guid productSyncId,
+        decimal quantity = 2m,
+        decimal unitPrice = 10m,
+        decimal rate = Rate,
+        DateTime? occurredAt = null,
+        DateOnly? businessDay = null,
+        string paymentMethodName = "Cash",
+        Guid? clientChangeId = null,
+        Guid? movementSyncId = null)
+    {
+        var effectiveOccurredAt = occurredAt ?? DateTime.UtcNow.AddHours(-1);
+        var subtotal = Math.Round(quantity * unitPrice, 4, MidpointRounding.AwayFromZero);
+        var unitPriceBsS = Math.Round(unitPrice * rate, 4, MidpointRounding.AwayFromZero);
+        var subtotalBsS = PricingCalculator.RoundToDigital(quantity * unitPriceBsS);
+        var totalUsd = Math.Round(subtotal, 2, MidpointRounding.AwayFromZero);
+        var totalBsS = PricingCalculator.RoundToDigital(subtotalBsS);
+
+        var payload = new
+        {
+            saleSyncId,
+            occurredAt = effectiveOccurredAt,
+            businessDay = (businessDay ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate(effectiveOccurredAt))
+                .ToString("yyyy-MM-dd"),
+            priceListType = "Retail",
+            saleType = "Merchandise",
+            appliedRate = rate,
+            subtotal,
+            totalUsd,
+            totalBsS,
+            subtotalBsS,
+            roundingAdjustment = 0m,
+            finalPaidAmountBsS = totalBsS,
+            primaryCurrencyCode = "USD",
+            secondaryCurrencyCode = "VES",
+            monetaryMode = "Dual",
+            appliedRateSource = "Manual",
+            items = new[]
+            {
+                new
+                {
+                    productSyncId,
+                    productName = "Producto de venta",
+                    quantity,
+                    unitPrice,
+                    subtotal,
+                    unitPriceBsS,
+                    subtotalBsS,
+                    unitCostUsd = 5m,
+                    roundingRuleCashBs = "ExactMath",
+                    isCustomPrice = false
+                }
+            },
+            payments = new[]
+            {
+                new
+                {
+                    paymentMethodName,
+                    amount = totalUsd,
+                    amountBsS = totalBsS,
+                    exchangeRate = rate,
+                    currencyCode = "Bs.S"
+                }
+            },
+            movements = new[]
+            {
+                new
+                {
+                    syncId = movementSyncId ?? Guid.CreateVersion7(),
+                    productSyncId,
+                    quantityChange = -quantity,
+                    reason = "Sale offline",
+                    movementDate = effectiveOccurredAt
+                }
+            }
+        };
+
+        return new SyncPushItem
+        {
+            ClientChangeId = clientChangeId ?? Guid.CreateVersion7(),
+            EntityType = SyncEntityTypes.Sale,
+            EntitySyncId = saleSyncId,
+            Operation = "Append",
+            Payload = JsonSerializer.SerializeToElement(payload)
+        };
+    }
+
+    private static SyncPushRequest PushRequest(Guid deviceId, SyncPushItem item)
+        => new() { DeviceId = deviceId, Changes = new List<SyncPushItem> { item } };
+
+    private static DateOnly BusinessDayOf(DateTime utc)
+        => Core.Helpers.TimeZoneHelper.GetVenezuelaDate(utc);
+
+    private static DateTime Utc(int year, int month, int day, int hour, int minute)
+        => new(year, month, day, hour, minute, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task OfflineSale_ProductMergedBySku_ResolvesGlobalIdentity()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var hubProduct = await SeedProductAsync(inventory, stock: 10m, sku: "MERGE-1");
+            var user = CreateUser().Object;
+            var inventoryService = new InventoryService(inventory, user);
+            var sync = new SyncService(
+                inventory,
+                new ISyncEntityHandler[]
+                {
+                    new ProductSyncHandler(),
+                    new SaleSyncHandler(sales, inventory, inventoryService)
+                },
+                user);
+
+            var localProductSyncId = Guid.CreateVersion7();
+            var productPush = new SyncPushItem
+            {
+                ClientChangeId = Guid.CreateVersion7(),
+                EntityType = SyncEntityTypes.Product,
+                EntitySyncId = localProductSyncId,
+                Operation = "Upsert",
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    sku = "MERGE-1",
+                    name = "Producto duplicado offline",
+                    updatedAtUtc = DateTime.UtcNow
+                })
+            };
+
+            var merged = await sync.PushAsync(PushRequest(device.Id, productPush));
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(merged.Items).Status);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var saleResponse = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, localProductSyncId, quantity: 1m)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(saleResponse.Items).Status);
+
+            var saleItem = await sales.SaleItems.AsNoTracking().SingleAsync();
+            Assert.Equal(hubProduct.Id, saleItem.ProductId);
+            Assert.Equal(9m, (await inventory.Products.AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == hubProduct.Id)).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_PushOnce_AppearsOnceInHistory()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var occurredAt = Utc(2026, 12, 4, 14, 0);
+            var businessDay = BusinessDayOf(occurredAt);
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId, occurredAt: occurredAt, businessDay: businessDay)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Applied, result.Status);
+
+            var sale = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.Equal(SaleStatus.Completed, sale.Status);
+            Assert.Equal(SaleSyncStatus.Applied, sale.SyncStatus);
+            Assert.NotNull(sale.InvoiceNumber);
+            Assert.Equal(businessDay, sale.BusinessDay);
+
+            var history = CreateHistoryService(sales);
+            var (items, total) = await history.GetSalesHistoryAsync(
+                1,
+                20,
+                businessDay.ToDateTime(TimeOnly.MinValue),
+                businessDay.ToDateTime(TimeOnly.MinValue));
+
+            Assert.Equal(1, total);
+            var historyItem = Assert.Single(items);
+            Assert.Equal(saleSyncId, historyItem.SyncId);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_ReplaySamePayload_NoDuplicate()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId);
+            var first = await sync.PushAsync(PushRequest(device.Id, item));
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(first.Items).Status);
+
+            var replay = await sync.PushAsync(PushRequest(device.Id, item));
+            Assert.Equal(SyncPushStatuses.Duplicate, Assert.Single(replay.Items).Status);
+
+            Assert.Equal(1, await sales.Sales.CountAsync());
+            Assert.Equal(1, await inventory.SyncChanges.CountAsync(change => change.EntityType == SyncEntityTypes.Sale));
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_SameSyncIdDifferentPayload_Rejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var first = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m)));
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(first.Items).Status);
+
+            var tampered = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 3m)));
+
+            var result = Assert.Single(tampered.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("payload distinto", result.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, await sales.Sales.CountAsync());
+            Assert.Equal(8m, (await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id)).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_DeductsStockOnce_WhenRetried()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 3m);
+            await sync.PushAsync(PushRequest(device.Id, item));
+            await sync.PushAsync(PushRequest(device.Id, item));
+
+            var storedProduct = await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+            Assert.Equal(7m, storedProduct.StockQuantity);
+
+            var movement = await inventory.StockMovements.AsNoTracking().SingleAsync();
+            Assert.Equal(-3m, movement.QuantityChange);
+            Assert.Equal(7m, movement.NewStockLevel);
+            Assert.NotEqual(Guid.Empty, movement.SyncId);
+        }
+    }
+
+    [Fact]
+    public async Task NegativeStock_AllowedWhenSettingOn()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 1m);
+            SetSetting(inventory, SettingKeys.AllowNegativeStock, "True");
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 2m)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
+            var storedProduct = await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+            Assert.Equal(-1m, storedProduct.StockQuantity);
+            Assert.Equal(1, await inventory.StockMovements.CountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task NegativeStock_QuarantinedWhenSettingOff()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 1m);
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var item = BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m);
+            var response = await sync.PushAsync(PushRequest(device.Id, item));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Conflict, result.Status);
+
+            var sale = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.Equal(SaleStatus.Quarantined, sale.Status);
+            Assert.Equal(SaleSyncStatus.Conflict, sale.SyncStatus);
+            Assert.Null(sale.InvoiceNumber);
+            Assert.Equal(1m, (await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id)).StockQuantity);
+            Assert.Equal(0, await inventory.StockMovements.CountAsync());
+
+            var reconciliation = await new SyncReconciliationService(sales, inventory).GetAsync();
+            Assert.Equal(1, reconciliation.ConflictSales);
+            Assert.Single(reconciliation.QuarantinedSales);
+
+            // La cuarentena es reversible: con el setting de negativos habilitado, el reintento
+            // del MISMO payload (mismo movement SyncId) aplica la venta.
+            SetSetting(inventory, SettingKeys.AllowNegativeStock, "True");
+            var retry = await sync.PushAsync(PushRequest(device.Id, item));
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(retry.Items).Status);
+
+            var applied = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.Equal(SaleStatus.Completed, applied.Status);
+            Assert.Equal(SaleSyncStatus.Applied, applied.SyncStatus);
+            Assert.Equal(-1m, (await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id)).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task BusinessDay_AssignedLocally_ReconciledByHub()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+
+            // Cierre con corte 2026-12-04 03:00 VET (07:00 UTC) que clausura el día 2026-12-03.
+            var closureBusinessDay = new DateOnly(2026, 12, 3);
+            sales.DailyClosures.Add(new DailyClosure
+            {
+                ClosureDate = Utc(2026, 12, 4, 7, 0),
+                BusinessDay = closureBusinessDay,
+                UsedCutoff = true,
+                ExchangeRate = Rate
+            });
+            await sales.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+            var occurredAt = Utc(2026, 12, 4, 4, 30); // 00:30 VET del día calendario siguiente
+            var saleSyncId = Guid.CreateVersion7();
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    saleSyncId,
+                    product.SyncId,
+                    occurredAt: occurredAt,
+                    businessDay: new DateOnly(2026, 12, 4)))); // el dispositivo se equivoca
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Applied, result.Status);
+            Assert.True(result.Result!.Value.GetProperty("businessDayCorrected").GetBoolean());
+            Assert.Equal("2026-12-03", result.Result.Value.GetProperty("businessDay").GetString());
+
+            var sale = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.Equal(closureBusinessDay, sale.BusinessDay);
+
+            var correction = await inventory.SyncChanges.AsNoTracking()
+                .SingleAsync(change => change.EntityType == SyncEntityTypes.SaleBusinessDayCorrected);
+            Assert.Equal(saleSyncId, correction.EntitySyncId);
+            Assert.Contains("2026-12-03", correction.PayloadJson);
+        }
+    }
+
+    [Fact]
+    public async Task ClosureCutoff_SaleBeforeAfterCutoff_LandsInCorrectDay()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 20m);
+
+            var closureBusinessDay = new DateOnly(2026, 12, 3);
+            sales.DailyClosures.Add(new DailyClosure
+            {
+                ClosureDate = Utc(2026, 12, 4, 7, 0),
+                BusinessDay = closureBusinessDay,
+                UsedCutoff = true,
+                ExchangeRate = Rate
+            });
+            await sales.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+            var beforeId = Guid.CreateVersion7();
+            var afterId = Guid.CreateVersion7();
+
+            var before = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    beforeId,
+                    product.SyncId,
+                    occurredAt: Utc(2026, 12, 4, 6, 30),
+                    businessDay: closureBusinessDay)));
+            var after = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    afterId,
+                    product.SyncId,
+                    occurredAt: Utc(2026, 12, 4, 7, 30),
+                    businessDay: closureBusinessDay.AddDays(1))));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(before.Items).Status);
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(after.Items).Status);
+
+            var storedBefore = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == beforeId);
+            var storedAfter = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == afterId);
+            Assert.Equal(closureBusinessDay, storedBefore.BusinessDay);
+            Assert.Equal(closureBusinessDay.AddDays(1), storedAfter.BusinessDay);
+        }
+    }
+
+    [Fact]
+    public async Task ReceiptOff_NoPrint_NoInvoiceDisplay_HistoryOnly()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            SetSetting(inventory, SettingKeys.Invoicing.Enabled, "False");
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Applied, result.Status);
+            Assert.Equal(JsonValueKind.Null, result.Result!.Value.GetProperty("invoiceNumber").ValueKind);
+
+            var sale = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.NotNull(sale.InvoiceNumber); // consecutivo interno invisible, sin comprobante
+
+            SetSetting(inventory, SettingKeys.Invoicing.Enabled, "True");
+            var second = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId)));
+            var secondResult = Assert.Single(second.Items);
+            Assert.Equal(JsonValueKind.Number, secondResult.Result!.Value.GetProperty("invoiceNumber").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task History_FiltersByBusinessDay_NotByRawDate()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+
+            var closureBusinessDay = new DateOnly(2026, 12, 3);
+            sales.DailyClosures.Add(new DailyClosure
+            {
+                ClosureDate = Utc(2026, 12, 4, 7, 0),
+                BusinessDay = closureBusinessDay,
+                UsedCutoff = true,
+                ExchangeRate = Rate
+            });
+            await sales.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    saleSyncId,
+                    product.SyncId,
+                    occurredAt: Utc(2026, 12, 4, 4, 30), // 00:30 VET del 4/12
+                    businessDay: closureBusinessDay)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
+
+            var history = CreateHistoryService(sales);
+            var (closedDayItems, closedDayCount) = await history.GetSalesHistoryAsync(
+                1,
+                20,
+                new DateTime(2026, 12, 3),
+                new DateTime(2026, 12, 3));
+            var (nextDayItems, nextDayCount) = await history.GetSalesHistoryAsync(
+                1,
+                20,
+                new DateTime(2026, 12, 4),
+                new DateTime(2026, 12, 4));
+
+            Assert.Equal(1, closedDayCount);
+            Assert.Single(closedDayItems);
+            Assert.Equal(0, nextDayCount);
+            Assert.Empty(nextDayItems);
+        }
+    }
+}

@@ -75,8 +75,11 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<ISyncEntityHandler, ProductSyncHandler>();
         builder.Services.AddScoped<ISyncEntityHandler, CategorySyncHandler>();
         builder.Services.AddScoped<ISyncEntityHandler, ProductPriceVersionSyncHandler>();
+        // Handoff 03: venta offline append-only con stock por movimientos y cuarentena.
+        builder.Services.AddScoped<ISyncEntityHandler, SaleSyncHandler>();
         builder.Services.AddScoped<SyncService>();
         builder.Services.AddScoped<SyncAliasService>();
+        builder.Services.AddScoped<SyncReconciliationService>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
         builder.Services.AddScoped<IMonetaryProfileService, MonetaryProfileService>();
         // 8.211-T2a (S4): tasas manuales por par (USD/VES sigue en ExchangeRateHistory).

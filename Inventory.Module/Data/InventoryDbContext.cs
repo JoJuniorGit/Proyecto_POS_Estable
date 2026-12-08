@@ -183,6 +183,12 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_ReasonCode");
         // 8.180-T1: lookup de trazabilidad por sesión de conteo físico.
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.StockCountSessionId).HasDatabaseName("IX_StockMovements_StockCountSessionId");
+        // Handoff 03: identidad global e idempotencia de la venta offline que originó el movimiento.
+        modelBuilder.Entity<StockMovement>().HasIndex(m => m.SyncId)
+            .IsUnique()
+            .HasDatabaseName("IX_StockMovements_SyncId");
+        modelBuilder.Entity<StockMovement>().HasIndex(m => m.SaleSyncId)
+            .HasDatabaseName("IX_StockMovements_SaleSyncId");
 
         modelBuilder.Entity<StockMovementArchive>(entity =>
         {

@@ -10,6 +10,12 @@ public class SaleHistoryDto
     public DateTime Date { get; set; }
 
     /// <summary>
+    /// Handoff 03: identidad interna de sync (no fiscal). Permite reconocer una venta offline
+    /// sin depender del consecutivo de factura, que puede estar apagado.
+    /// </summary>
+    public Guid SyncId { get; set; }
+
+    /// <summary>
     /// Día de negocio local al que pertenece la venta. Es la fecha que usa el historial y la
     /// búsqueda por rango; puede diferir de <see cref="Date"/> cuando la venta ocurrió después
     /// del corte de cierre.

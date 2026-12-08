@@ -484,6 +484,17 @@ public sealed class SyncService
             };
         }
 
+        if (outcome.Status == SyncEntityApplyStatus.Duplicate)
+        {
+            return new SyncPushItemResult
+            {
+                ClientChangeId = item.ClientChangeId,
+                Status = SyncPushStatuses.Duplicate,
+                Sequence = outcome.Sequence,
+                Result = outcome.Result
+            };
+        }
+
         var change = new SyncChange
         {
             DeviceId = deviceId,

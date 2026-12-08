@@ -35,7 +35,10 @@ public partial class InventoryService
             ParentName = p.ParentProduct != null ? p.ParentProduct.Name : null,
             ParentSKU = p.ParentProduct != null ? p.ParentProduct.SKU : null,
             // 8.177-T1: costo del producto destino para el snapshot histórico del Kardex.
-            CostPriceUSD = p.CostPriceUSD
+            CostPriceUSD = p.CostPriceUSD,
+            // Handoff 03: stock y reservas del producto para el prechequeo de stock negativo.
+            StockQuantity = p.StockQuantity,
+            ReservedQuantity = p.ReservedQuantity
         };
 
     public async Task UpdateStockBatchAsync(IEnumerable<StockDeductionRequest> items, string? userId = null, bool allowNegativeStock = false, System.Threading.CancellationToken cancellationToken = default)
@@ -197,7 +200,7 @@ public partial class InventoryService
                     Reason = deduction.Reason,
                     // 8.16-H03: idempotencia estructurada por SaleId (si el caller lo provee).
                     SaleId = deduction.SaleId,
-                    MovementDate = DateTime.UtcNow,
+                    MovementDate = deduction.MovementDateUtc ?? DateTime.UtcNow,
                     UserId = _currentUserService?.UserId ?? userId,
                     // 8.177-T1: defaults centrales de auditoría. Una deducción con SaleId sin
                     // clasificación explícita es Sistema/Venta: así los productores cuyo archivo
@@ -216,7 +219,10 @@ public partial class InventoryService
                     // variante con stock compartido, el destino es el padre).
                     UnitCostUSD = productsData.TryGetValue(deduction.TargetProductId, out var targetInfo)
                         ? targetInfo.CostPriceUSD
-                        : null
+                        : null,
+                    // Handoff 03: identidad global del movimiento y vínculo con la venta de sync.
+                    SyncId = deduction.SyncId ?? Guid.CreateVersion7(),
+                    SaleSyncId = deduction.SaleSyncId
                 });
             }
 

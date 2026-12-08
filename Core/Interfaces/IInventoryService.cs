@@ -90,4 +90,8 @@ public record StockDeductionRequest(
     string? AuthorizedByUserId = null,
     int? SupplierInvoiceId = null,
     string? Observation = null,
-    int? StockCountSessionId = null);
+    int? StockCountSessionId = null,
+    // Handoff 03: identidad global del movimiento, venta de sync y hora real de ocurrencia.
+    Guid? SyncId = null,
+    Guid? SaleSyncId = null,
+    DateTime? MovementDateUtc = null);

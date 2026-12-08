@@ -9,4 +9,7 @@ public static class SyncEntityTypes
     public const string ProductPriceVersion = "ProductPriceVersion";
     public const string Category = "Category";
     public const string ExchangeRate = "ExchangeRate";
+    // Handoff 03: venta append-only aplicada por el hub y corrección del día de negocio.
+    public const string Sale = "Sale";
+    public const string SaleBusinessDayCorrected = "SaleBusinessDayCorrected";
 }

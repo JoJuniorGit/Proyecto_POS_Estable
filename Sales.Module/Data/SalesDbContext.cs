@@ -270,6 +270,19 @@ modelBuilder.Entity<User>().HasData(
             .IsUnique()
             .HasDatabaseName("IX_Sales_SyncId");
 
+        // Handoff 03: trazabilidad de ventas aplicadas por sync (aplicadas/cuarentena).
+        modelBuilder.Entity<Sale>()
+            .Property(s => s.SyncPayloadHash)
+            .HasMaxLength(64);
+
+        modelBuilder.Entity<Sale>()
+            .Property(s => s.SyncConflictReason)
+            .HasMaxLength(500);
+
+        modelBuilder.Entity<Sale>()
+            .HasIndex(s => s.SyncStatus)
+            .HasDatabaseName("IX_Sales_SyncStatus");
+
         modelBuilder.Entity<SaleItem>()
             .HasIndex(i => i.SaleId)
             .HasDatabaseName("IX_SaleItems_SaleId");

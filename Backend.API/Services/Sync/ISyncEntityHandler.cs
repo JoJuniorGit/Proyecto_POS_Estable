@@ -41,7 +41,13 @@ public enum SyncEntityApplyStatus
 {
     Applied = 0,
     Conflict = 1,
-    Rejected = 2
+    Rejected = 2,
+    /// <summary>
+    /// El handler reconoció su propia identidad de negocio (p. ej. SyncId de venta) y el cambio
+    /// ya estaba aplicado con el mismo contenido. El servicio responde duplicate con el resultado
+    /// y la secuencia almacenados, sin reescribir el journal.
+    /// </summary>
+    Duplicate = 3
 }
 
 public sealed class SyncEntityApplyResult
@@ -58,12 +64,24 @@ public sealed class SyncEntityApplyResult
     /// <summary>Identidad global resuelta por el handler (merge por clave natural en el handoff 02).</summary>
     public Guid? EntitySyncId { get; private init; }
 
+    /// <summary>Secuencia del journal original cuando el resultado es <see cref="SyncEntityApplyStatus.Duplicate"/>.</summary>
+    public long? Sequence { get; private init; }
+
     public static SyncEntityApplyResult Applied(JsonElement payload, JsonElement? result = null, Guid? entitySyncId = null)
         => new()
         {
             Status = SyncEntityApplyStatus.Applied,
             Payload = payload,
             Result = result ?? payload,
+            EntitySyncId = entitySyncId
+        };
+
+    public static SyncEntityApplyResult Duplicate(JsonElement? result, long? sequence, Guid? entitySyncId = null)
+        => new()
+        {
+            Status = SyncEntityApplyStatus.Duplicate,
+            Result = result,
+            Sequence = sequence,
             EntitySyncId = entitySyncId
         };
 

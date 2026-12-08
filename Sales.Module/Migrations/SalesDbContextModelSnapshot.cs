@@ -815,12 +815,12 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("TotalExpectedBsS")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<bool>("UsedCutoff")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("UserId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
-
-                    b.Property<bool>("UsedCutoff")
-                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -1421,8 +1421,19 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("SubtotalBsS")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<string>("SyncConflictReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<Guid>("SyncId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SyncPayloadHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("SyncStatus")
+                        .HasColumnType("integer");
 
                     b.Property<decimal>("TotalBsS")
                         .HasColumnType("decimal(18,2)");
@@ -1447,16 +1458,19 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("Date");
 
+                    b.HasIndex("InvoiceNumber")
+                        .IsUnique()
+                        .HasFilter("\"InvoiceNumber\" IS NOT NULL");
+
                     b.HasIndex("SyncId")
                         .IsUnique()
                         .HasDatabaseName("IX_Sales_SyncId");
 
+                    b.HasIndex("SyncStatus")
+                        .HasDatabaseName("IX_Sales_SyncStatus");
+
                     b.HasIndex("BusinessDay", "Date")
                         .HasDatabaseName("IX_Sales_BusinessDay_Date");
-
-                    b.HasIndex("InvoiceNumber")
-                        .IsUnique()
-                        .HasFilter("\"InvoiceNumber\" IS NOT NULL");
 
                     b.HasIndex("Status", "Date");
 

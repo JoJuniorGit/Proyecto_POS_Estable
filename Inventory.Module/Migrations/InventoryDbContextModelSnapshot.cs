@@ -637,11 +637,17 @@ namespace Inventory.Module.Migrations
                     b.Property<int?>("SaleId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SaleSyncId")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("StockCountSessionId")
                         .HasColumnType("integer");
 
                     b.Property<int?>("SupplierInvoiceId")
                         .HasColumnType("integer");
+
+                    b.Property<Guid>("SyncId")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal?>("UnitCostUSD")
                         .HasPrecision(18, 4)
@@ -667,8 +673,15 @@ namespace Inventory.Module.Migrations
                     b.HasIndex("SaleId")
                         .HasDatabaseName("IX_StockMovements_SaleId");
 
+                    b.HasIndex("SaleSyncId")
+                        .HasDatabaseName("IX_StockMovements_SaleSyncId");
+
                     b.HasIndex("StockCountSessionId")
                         .HasDatabaseName("IX_StockMovements_StockCountSessionId");
+
+                    b.HasIndex("SyncId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StockMovements_SyncId");
 
                     b.ToTable("StockMovements");
                 });
