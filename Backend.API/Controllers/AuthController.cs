@@ -101,21 +101,14 @@ public class AuthController : ControllerBase
     {
         var idClaim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
                    ?? User?.FindFirst("sub")?.Value;
-        if (int.TryParse(idClaim, out int uid))
+        if (int.TryParse(idClaim, out int uid) && _claimService != null)
         {
-            if (_stampValidator != null)
+            // 15B/S1: el logout cierra solo la sesion del llamador. Rotar SecurityStamp aqui
+            // revocaba todos los JWT del usuario y expulsaba sus demas terminales; esa rotacion
+            // queda reservada a cambio de clave, baja y revocacion por Admin (S2).
+            var sessionId = Request?.Headers["X-Claim-Session"].ToString();
+            if (!string.IsNullOrWhiteSpace(sessionId))
             {
-                var stampClaim = User?.FindFirst("security_stamp")?.Value;
-                if (string.IsNullOrEmpty(stampClaim)
-                    || await _stampValidator.ValidateStampAsync(uid, stampClaim, forceImmediateCheck: true))
-                {
-                    await _stampValidator.RevokeUserStampAsync(uid);
-                }
-            }
-
-            if (_claimService != null)
-            {
-                var sessionId = Request?.Headers["X-Claim-Session"].ToString();
                 try
                 {
                     await _claimService.ReleaseAllForSessionAsync(uid, sessionId, cancellationToken);

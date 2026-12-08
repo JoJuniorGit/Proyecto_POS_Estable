@@ -82,6 +82,33 @@ public partial class App : Application
         };
     }
 
+    private static void ConfigureCertificateTrustPrompt()
+    {
+        CertificatePinning.ConfigureConfirmationPrompt(info =>
+        {
+            var application = Application.Current;
+            var dispatcher = application?.Dispatcher;
+            if (application is null || dispatcher is null)
+            {
+                return false;
+            }
+
+            // El callback TLS corre en un hilo de red: el diálogo se muestra en el hilo de UI.
+            return dispatcher.Invoke(new Func<bool>(() =>
+            {
+                var dialog = new Views.CertificateTrustDialog(info);
+                var owner = application.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive)
+                            ?? application.MainWindow;
+                if (owner is not null && owner.IsVisible)
+                {
+                    dialog.Owner = owner;
+                }
+
+                return dialog.ShowDialog() == true;
+            }));
+        });
+    }
+
     private void App_DispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
         RecordUnhandledException("UI Exception", "WpfDesktop.DispatcherUnhandledException", e.Exception);
@@ -415,6 +442,10 @@ public partial class App : Application
         {
             Core.Logging.AppLogger.LogStart("WPF Desktop Client initializing...");
             StartupTimeline.Mark("Wpf.OnStartup.Start");
+
+            // 15C/S8: sin este callback la primera conexión TLS a un servidor de LAN se rechaza
+            // (headless/tests); con él, el operador debe aprobar la huella explícitamente.
+            ConfigureCertificateTrustPrompt();
 
             _host = CreateAndStartHost(e.Args);
             await _host.StartAsync();

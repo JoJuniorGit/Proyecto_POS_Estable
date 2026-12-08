@@ -20,6 +20,7 @@ namespace CommandCenter.Tests.Unit;
 /// no solo en el centro. El estilo implícito de MaterialDesign fijaba el ToggleButton transparente
 /// en 52x32, dejando el resto del campo sin hit-test; el template ahora lo estira al ComboBox completo.
 /// </summary>
+[Collection("WpfUiSerial")]
 public class UserEditorModalRoleSelectorTests
 {
     [Fact]

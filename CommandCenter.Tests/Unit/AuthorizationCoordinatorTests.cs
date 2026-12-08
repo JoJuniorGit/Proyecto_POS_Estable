@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;

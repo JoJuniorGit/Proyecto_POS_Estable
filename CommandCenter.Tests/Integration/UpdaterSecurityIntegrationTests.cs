@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
+using CommandCenter.Tests.Unit;
 using UpdaterService;
 using Xunit;
 
@@ -367,6 +369,236 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         Assert.Equal(Path.GetFullPath(targetNssm), fileName, StringComparer.OrdinalIgnoreCase);
         Assert.Equal(new[] { "start", "PosBackendService" }, arguments);
+    }
+
+    [Fact]
+    public void ResolveServiceManagerCommand_RejectsToolsJunctionNssmAndFallsBackToSc()
+    {
+        string scExePath = Path.Combine(Environment.SystemDirectory, "sc.exe");
+        if (!File.Exists(scExePath))
+        {
+            return; // Host sin sc.exe: no hay fallback que afirmar.
+        }
+
+        string outsideNssm = Path.Combine(_outsideDir, "nssm.exe");
+        File.WriteAllText(outsideNssm, "MALICIOUS");
+
+        string toolsJunction = Path.Combine(_targetDir, "tools");
+        if (!TryCreateJunction(toolsJunction, _outsideDir))
+        {
+            return;
+        }
+
+        try
+        {
+            var (fileName, arguments) = UpdaterService.Program.ResolveServiceManagerCommand(
+                "stop",
+                "PosBackendService",
+                _targetDir);
+
+            Assert.NotEqual(Path.Combine(toolsJunction, "nssm.exe"), fileName, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(scExePath, fileName, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(new[] { "stop", "PosBackendService" }, arguments);
+        }
+        finally
+        {
+            TryDeleteJunction(toolsJunction);
+        }
+    }
+
+    [Fact]
+    public void ProgramMain_RejectsTamperedSignedPackage_BeforeStoppingServiceOrExtracting()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        byte[] packageBytes = File.ReadAllBytes(packagePath);
+        packageBytes[^1] ^= 0x01;
+        File.WriteAllBytes(packagePath, packageBytes);
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem());
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void ProgramMain_RejectsPackageWhenEmbeddedPublicKeyIsPlaceholder_AndDoesNotExtract()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        string? originalPem = Environment.GetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideVariable);
+        string? originalOptIn = Environment.GetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideVariable, null);
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable, null);
+
+            int exitCode = UpdaterService.Program.Main(new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideVariable, originalPem);
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable, originalOptIn);
+        }
+    }
+
+    [Fact]
+    public void ProgramMain_RejectsHashSidecarWithoutSignature_AndDoesNotExtract()
+    {
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        File.WriteAllText(packagePath + ".sha256", UpdaterSignatureTestFactory.ComputeSha256(packagePath));
+
+        int exitCode = UpdaterService.Program.Main(new[]
+        {
+            "--serviceName", "PosBackendService",
+            "--targetDir", _targetDir,
+            "--package", packagePath
+        });
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void ProgramMain_WithValidSignatureButMismatchedOperatorHash_RejectsBeforeExtraction()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath,
+                "--hash", new string('0', 64)
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem());
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
+    }
+
+#if !DEBUG
+    [Fact]
+    public void ProgramMain_InRelease_IgnoresEnvVarOverrideEvenWithDoubleOptIn()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        string? originalPem = Environment.GetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideVariable);
+        string? originalOptIn = Environment.GetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(
+                UpdateSignatureVerifier.PublicKeyOverrideVariable,
+                releaseKey.ExportSubjectPublicKeyInfoPem());
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable, "1");
+
+            int exitCode = UpdaterService.Program.Main(new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideVariable, originalPem);
+            Environment.SetEnvironmentVariable(UpdateSignatureVerifier.PublicKeyOverrideOptInVariable, originalOptIn);
+        }
+    }
+#endif
+
+    [Fact]
+    public void ProgramRun_WhenStartCommandFails_ReturnsNonZero()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            controlService: (action, _, _) => !string.Equals(action, "start", StringComparison.OrdinalIgnoreCase),
+            waitForStopped: _ => true,
+            waitForRunning: _ => true);
+
+        Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public void ProgramRun_WhenServiceDoesNotReachRunning_ReturnsNonZero()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            controlService: (_, _, _) => true,
+            waitForStopped: _ => true,
+            waitForRunning: _ => false);
+
+        Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public void ProgramRun_WhenServiceStartsAndReachesRunning_ReturnsZero()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            controlService: (_, _, _) => true,
+            waitForStopped: _ => true,
+            waitForRunning: _ => true);
+
+        Assert.Equal(0, exitCode);
+        Assert.True(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
     }
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)

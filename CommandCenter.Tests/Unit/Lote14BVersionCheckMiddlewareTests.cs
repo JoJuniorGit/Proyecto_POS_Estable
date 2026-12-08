@@ -76,23 +76,55 @@ public class Lote14BVersionCheckMiddlewareTests
     }
 
     [Fact]
-    public async Task VersionCheckMiddleware_MissingHeader_OnProtectedDesktopRoute_StillReturns400()
+    public async Task VersionCheckMiddleware_MissingHeader_OnProtectedDesktopRoute_Returns400ProblemDetails()
     {
         var (nextCalled, context) = await InvokeAsync(_ => { });
 
         Assert.False(nextCalled);
         Assert.Equal((int)HttpStatusCode.BadRequest, context.Response.StatusCode);
+        Assert.Equal("application/problem+json", context.Response.ContentType);
 
         var payload = await ReadJsonAsync(context);
+        Assert.Equal(400, payload.RootElement.GetProperty("status").GetInt32());
         Assert.Equal(
             "El header X-Client-Version es obligatorio para esta ruta.",
-            payload.RootElement.GetProperty("message").GetString());
+            payload.RootElement.GetProperty("detail").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(payload.RootElement.GetProperty("title").GetString()));
     }
 
     [Fact]
-    public async Task VersionCheckMiddleware_MissingHeader_OnAuthRoute_IsAllowed()
+    public async Task VersionCheckMiddleware_MissingHeader_OnAuthRoute_Returns400ProblemDetails()
     {
-        var (nextCalled, _) = await InvokeAsync(_ => { }, path: "/api/auth/login");
+        var (nextCalled, context) = await InvokeAsync(_ => { }, path: "/api/auth/login");
+
+        Assert.False(nextCalled);
+        Assert.Equal((int)HttpStatusCode.BadRequest, context.Response.StatusCode);
+        Assert.Equal("application/problem+json", context.Response.ContentType);
+    }
+
+    [Theory]
+    [InlineData("/api/pairing/claim")]
+    [InlineData("/health")]
+    [InlineData("/api/health")]
+    [InlineData("/api/system/version-check")]
+    [InlineData("/hubs/exchange-rate")]
+    [InlineData("/swagger/index.html")]
+    [InlineData("/openapi/v1.json")]
+    [InlineData("/index.html")]
+    public async Task VersionCheckMiddleware_MissingHeader_OnExemptRoute_IsAllowed(string path)
+    {
+        var (nextCalled, context) = await InvokeAsync(_ => { }, path: path);
+
+        Assert.True(nextCalled);
+        Assert.NotEqual((int)HttpStatusCode.BadRequest, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task VersionCheckMiddleware_MissingHeader_OnOptionsRequest_IsAllowed()
+    {
+        var (nextCalled, _) = await InvokeAsync(
+            request => request.Method = "OPTIONS",
+            path: "/api/sales");
 
         Assert.True(nextCalled);
     }

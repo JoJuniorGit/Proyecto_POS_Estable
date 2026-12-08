@@ -3,9 +3,13 @@
 // muestra en Dual. El perfil se inyecta por el cache local que usa el fallback del hook.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CreditPaymentModal from './CreditPaymentModal.jsx';
+import { resolveCreditPocketProfile } from './creditLogic.js';
 import { resolveCreditCurrencyLabels } from './CreditProfilePanel.jsx';
 import { resolveCreditReturnCurrencyLabels } from './CreditReturnModal.jsx';
 import { resolveCreditStatementCurrencyLabels } from './CreditStatementModal.jsx';
@@ -164,5 +168,47 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
     assert.match(html, /\$ 0,00/);
     assert.match(html, /Bs\.S 0,00/);
     assert.doesNotMatch(html, /Tasa del día/);
+  });
+
+  it('7. resolveCreditPocketProfile resolves COP symbol/code under Dual USD/COP and modals avoid hardcoded Bs.S/VES', () => {
+    const fromBackend = resolveCreditPocketProfile(
+      {
+        isDual: true,
+        primaryCurrencyCode: 'USD',
+        primaryCurrencySymbol: '$',
+        localCurrencyCode: 'COP',
+        localCurrencySymbol: 'COP',
+      },
+      DUAL_USD_COP
+    );
+    assert.deepStrictEqual(fromBackend, {
+      isDual: true,
+      primaryCurrencyCode: 'USD',
+      primaryCurrencySymbol: '$',
+      localCurrencyCode: 'COP',
+      localCurrencySymbol: 'COP',
+      localCurrencyLabel: 'COP',
+      showsUsdPocket: true,
+      showsLocalPocket: true,
+    });
+
+    const fallbackFromProfile = resolveCreditPocketProfile(null, DUAL_USD_COP);
+    assert.strictEqual(fallbackFromProfile.localCurrencyCode, 'COP');
+    assert.strictEqual(fallbackFromProfile.localCurrencySymbol, 'COP');
+    assert.strictEqual(fallbackFromProfile.localCurrencyLabel, 'COP');
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const creditPaymentSource = fs.readFileSync(path.resolve(__dirname, 'CreditPaymentModal.jsx'), 'utf-8');
+    const checkoutSource = fs.readFileSync(path.resolve(__dirname, '../checkout/CheckoutModal.jsx'), 'utf-8');
+
+    assert.match(creditPaymentSource, /resolveCreditPocketProfile\(customerBalances, monetaryProfile\)/);
+    assert.match(creditPaymentSource, /customerCreditCurrency:\s*localPocketCode/);
+    assert.match(creditPaymentSource, /Saldo a Favor \(\$\{localPocketSymbol\}\)/);
+    assert.doesNotMatch(creditPaymentSource, /handleAddCreditMixLine\('VES'\)/);
+
+    assert.match(checkoutSource, /resolveCreditPocketProfile\(customerBalances, monetaryProfile\)/);
+    assert.match(checkoutSource, /customerCreditCurrency:\s*localCreditCode/);
+    assert.match(checkoutSource, /Saldo a Favor \(\$\{localCreditSymbol\}\)/);
+    assert.doesNotMatch(checkoutSource, /handleApplyCreditPocket\('VES'\)/);
   });
 });

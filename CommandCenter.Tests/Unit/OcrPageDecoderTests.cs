@@ -168,6 +168,45 @@ public class OcrPageDecoderTests
         Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
     }
 
+    [Fact]
+    public void ImagePageDecoder_Decode_BmpOs2CoreHeaderDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyBmp = BuildBmpOs2CoreHeader(ImagePageDecoder.MaxImageDimension + 1000, height: 100);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyBmp));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_TiffLittleEndianDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyTiff = BuildTiffHeader(
+            isLittleEndian: true,
+            width: ImagePageDecoder.MaxImageDimension + 1000,
+            height: 100);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyTiff));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_TiffBigEndianDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyTiff = BuildTiffHeader(
+            isLittleEndian: false,
+            width: 100,
+            height: ImagePageDecoder.MaxImageDimension + 1000);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyTiff));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
     [Theory]
     [InlineData(PdfPageDecoder.MaxRenderedDimension + 1, 100)] // lado > 8000 px
     [InlineData(6000, 5000)] // 30 MP > 25 MP aunque cada lado esté bajo el tope
@@ -200,6 +239,64 @@ public class OcrPageDecoderTests
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16, 4), (uint)width);
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(20, 4), (uint)height);
         return bytes;
+    }
+
+    private static byte[] BuildBmpOs2CoreHeader(ushort width, ushort height)
+    {
+        // BITMAPFILEHEADER (14) + BITMAPCOREHEADER (12): bcSize=12, bcWidth (uint16), bcHeight (uint16).
+        var bytes = new byte[26];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(14, 4), 12);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(18, 2), width);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(20, 2), height);
+        return bytes;
+    }
+
+    private static byte[] BuildTiffHeader(bool isLittleEndian, uint width, uint height)
+    {
+        // TIFF header (8) + IFD0 count (2) + 2 entries (24) = 34 bytes (truncated pixel payload).
+        var bytes = new byte[34];
+        if (isLittleEndian)
+        {
+            bytes[0] = (byte)'I';
+            bytes[1] = (byte)'I';
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2, 2), 42);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), 8);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8, 2), 2);
+            WriteTiffShortEntry(bytes.AsSpan(10, 12), isLittleEndian: true, tag: 256, value: (ushort)width);
+            WriteTiffShortEntry(bytes.AsSpan(22, 12), isLittleEndian: true, tag: 257, value: (ushort)height);
+        }
+        else
+        {
+            bytes[0] = (byte)'M';
+            bytes[1] = (byte)'M';
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2, 2), 42);
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(4, 4), 8);
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(8, 2), 2);
+            WriteTiffShortEntry(bytes.AsSpan(10, 12), isLittleEndian: false, tag: 256, value: (ushort)width);
+            WriteTiffShortEntry(bytes.AsSpan(22, 12), isLittleEndian: false, tag: 257, value: (ushort)height);
+        }
+
+        return bytes;
+    }
+
+    private static void WriteTiffShortEntry(Span<byte> entry, bool isLittleEndian, ushort tag, ushort value)
+    {
+        if (isLittleEndian)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(0, 2), tag);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2, 2), 3); // SHORT
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4, 4), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(8, 2), value);
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(0, 2), tag);
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(2, 2), 3); // SHORT
+            BinaryPrimitives.WriteUInt32BigEndian(entry.Slice(4, 4), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(8, 2), value);
+        }
     }
 
     private static void AssertPngPageWithPixels(Core.Interfaces.OcrImage page)

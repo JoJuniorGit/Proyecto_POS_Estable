@@ -16,6 +16,7 @@ namespace CommandCenter.Tests.Unit;
 /// El XAML del diálogo debe enganchar el filtro reutilizable de cantidad y propagar la unidad
 /// y la cantidad precargada de una línea fraccionaria del carrito.
 /// </summary>
+[Collection("WpfUiSerial")]
 public class ManualPriceDialogUiTests
 {
     [Fact]

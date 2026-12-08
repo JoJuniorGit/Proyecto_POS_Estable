@@ -3,14 +3,23 @@
 // aritmética nueva: los precios se formatean con formatPrimary/formatSecondary.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CatalogPage, {
   buildCatalogCurrencyOptions,
+  buildProductsQuery,
   resolveCatalogCurrencySelection,
+  resolveCatalogSearchUpdate,
 } from './CatalogPage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const catalogSource = fs.readFileSync(path.resolve(__dirname, 'CatalogPage.jsx'), 'utf-8');
+const normalizedCatalogSource = catalogSource.replace(/\s+/g, ' ');
 
 const storage = new Map();
 const localStorageMock = {
@@ -114,5 +123,59 @@ describe('8.211-T4b2b2b — catalog currency filter', () => {
 
     assert.match(html, /<option value="USD">USD<\/option>/);
     assert.match(html, /<option value="VES" selected="">Bs\.S<\/option>/);
+  });
+});
+
+describe('CatalogPage — search resets pagination to page 1', () => {
+  it('1. returns null on initial mount or when the search term did not change', () => {
+    assert.strictEqual(resolveCatalogSearchUpdate('', ''), null);
+    assert.strictEqual(resolveCatalogSearchUpdate('harina', 'harina'), null);
+    assert.strictEqual(resolveCatalogSearchUpdate(undefined, ''), null);
+  });
+
+  it('2. resets page to 1 when searching while on page > 1 or clearing an active search', () => {
+    let currentPage = 3;
+    const appliedSearch = '';
+
+    const nextFromPage3 = resolveCatalogSearchUpdate('harina', appliedSearch);
+    assert.deepStrictEqual(nextFromPage3, { debouncedSearch: 'harina', page: 1 });
+
+    currentPage = nextFromPage3.page;
+    assert.strictEqual(currentPage, 1);
+    assert.strictEqual(
+      buildProductsQuery({
+        page: currentPage,
+        pageSize: 25,
+        filter: nextFromPage3.debouncedSearch,
+        sortBy: 'name',
+        isDescending: false,
+        categoryId: '',
+      }),
+      '/api/products?page=1&pageSize=25&filter=harina&sortBy=name&isDescending=false'
+    );
+
+    const clearedFromPage2 = resolveCatalogSearchUpdate('', 'harina');
+    assert.deepStrictEqual(clearedFromPage2, { debouncedSearch: '', page: 1 });
+  });
+
+  it('3. applies debounced search together with setCurrentPage(1) without extra mount resets', () => {
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'const next = resolveCatalogSearchUpdate(search, debouncedSearchRef.current); if (!next) return undefined;'
+      ),
+      'initial mount or unchanged search must short-circuit without resetting pagination'
+    );
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'setDebouncedSearch(next.debouncedSearch); setCurrentPage(next.page);'
+      ),
+      'search debounce must batch debouncedSearch and page=1 together'
+    );
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'clearTimeout(searchTimerRef.current); searchTimerRef.current = null; } setDebouncedSearch(search); setCurrentPage(1);'
+      ),
+      'form submit must cancel any pending timer and immediately apply search at page 1'
+    );
   });
 });

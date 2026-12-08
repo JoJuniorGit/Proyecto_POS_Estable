@@ -20,10 +20,6 @@ public class AuthorizationHub : Hub
     public const string AdminGroup = "role:admin";
 
     private static readonly HubConnectionTracker Tracker = new();
-    // Lote 11 (S3): SignalR puede solapar invocaciones de conexiones distintas. En producción el
-    // DbContext es scoped por invocación, pero las composiciones de test comparten una instancia;
-    // el gate mantiene las lecturas/escrituras del coordinador serializadas sin cambiar contratos.
-    private static readonly System.Threading.SemaphoreSlim CoordinatorGate = new(1, 1);
 
     private readonly IAuthorizationCoordinator _coordinator;
     private readonly IAuthorizationHubRateLimiter? _rateLimiter;
@@ -68,18 +64,10 @@ public class AuthorizationHub : Hub
                 System.Collections.Generic.IReadOnlyList<AuthorizationRequestDto>? pending = null;
                 try
                 {
-                    await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
-                    try
+                    var pendingTask = _coordinator.GetPendingAsync(Context.ConnectionAborted);
+                    if (pendingTask is not null)
                     {
-                        var pendingTask = _coordinator.GetPendingAsync(Context.ConnectionAborted);
-                        if (pendingTask is not null)
-                        {
-                            pending = await pendingTask;
-                        }
-                    }
-                    finally
-                    {
-                        CoordinatorGate.Release();
+                        pending = await pendingTask;
                     }
                 }
                 catch (InvalidOperationException)
@@ -153,21 +141,12 @@ public class AuthorizationHub : Hub
                 Message: $"Demasiadas solicitudes de autorización. Reintente en {requestRetryAfterSeconds} segundos.");
         }
 
-        CreateAuthorizationResult result;
-        await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
-        try
-        {
-            result = await _coordinator.CreateAsync(
-                request,
-                identity.UserId,
-                identity.Name,
-                identity.Role,
-                Context.ConnectionAborted);
-        }
-        finally
-        {
-            CoordinatorGate.Release();
-        }
+        var result = await _coordinator.CreateAsync(
+            request,
+            identity.UserId,
+            identity.Name,
+            identity.Role,
+            Context.ConnectionAborted);
 
         if (result.Request is not null
             && result.Outcome is CreateAuthorizationOutcome.Created or CreateAuthorizationOutcome.Deduplicated)
@@ -204,22 +183,13 @@ public class AuthorizationHub : Hub
                 Message: $"Demasiadas resoluciones de autorización. Reintente en {resolveRetryAfterSeconds} segundos.");
         }
 
-        ResolveAuthorizationResult result;
-        await CoordinatorGate.WaitAsync(Context.ConnectionAborted);
-        try
-        {
-            result = await _coordinator.ResolveAsync(
-                requestId,
-                identity.UserId,
-                identity.Name,
-                approved,
-                reason,
-                Context.ConnectionAborted);
-        }
-        finally
-        {
-            CoordinatorGate.Release();
-        }
+        var result = await _coordinator.ResolveAsync(
+            requestId,
+            identity.UserId,
+            identity.Name,
+            approved,
+            reason,
+            Context.ConnectionAborted);
 
         if (result.Outcome == ResolveAuthorizationOutcome.Resolved && result.Request is not null)
         {

@@ -1,4 +1,5 @@
 using Backend.API.Hubs;
+using Core.Common;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;

@@ -830,13 +830,8 @@ public partial class SalesService
                     throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
                 }
 
-                bool isLocalCashMethod = paymentMethod.IsCash
-                    && string.Equals(
-                        ResolvePaymentMethodCurrency(paymentMethod),
-                        ResolveLocalDrawerCurrency(monetaryProfile),
-                        StringComparison.Ordinal);
                 decimal effectiveLocalCashAmount = explicitLocal ?? PricingCalculator.ToBsS(lineUsd, paymentRate);
-                if (isLocalCashMethod && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
+                if (IsLocalCashMethod(paymentMethod, monetaryProfile) && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
                 {
                     throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
                 }

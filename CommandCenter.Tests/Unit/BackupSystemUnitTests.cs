@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Attributes;
 using Backend.API.Controllers;
+using Backend.API.Jobs;
 using Backend.API.Services.Backup;
 using Core.DTOs;
 using Core.Entities;
@@ -16,8 +17,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -284,5 +287,169 @@ public class BackupSystemUnitTests
             Directory.Delete(tempDir, recursive: true);
             Directory.Delete(outsideDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void RestoreVerify_DisablesPoolingOnTempConnections_AndDoesNotClearAllPools()
+    {
+        const string baseConnString = "Host=localhost;Port=5432;Database=CommandCenterDb;Username=postgres;Password=secret;Pooling=true";
+
+        var maintBuilder = new NpgsqlConnectionStringBuilder(DatabaseBackupService.BuildMaintenanceConnectionString(baseConnString));
+        Assert.False(maintBuilder.Pooling);
+        Assert.Equal("postgres", maintBuilder.Database);
+
+        var restoreBuilder = new NpgsqlConnectionStringBuilder(DatabaseBackupService.BuildRestoreConnectionString(baseConnString));
+        Assert.False(restoreBuilder.Pooling);
+        Assert.Equal(DatabaseBackupService.RestoreTestDatabaseName, restoreBuilder.Database);
+
+        var restoreVerifyPath = Path.Combine(
+            FindRepositoryRoot(),
+            "Backend.API",
+            "Services",
+            "Backup",
+            "DatabaseBackupService.RestoreVerify.cs");
+        var source = File.ReadAllText(restoreVerifyPath);
+
+        Assert.DoesNotContain("ClearAllPools", source, StringComparison.Ordinal);
+        Assert.Contains("DROP DATABASE IF EXISTS", source, StringComparison.Ordinal);
+        Assert.Contains("WITH (FORCE)", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ScheduledTick_24hInterval_TriggersPastPreferredWindow_WhenNoBackupSucceededToday()
+    {
+        var overview = new BackupOverviewDto
+        {
+            Enabled = true,
+            IntervalHours = 24,
+            PreferredLocalTime = "03:00",
+            LastSuccessfulBackupUtc = new DateTime(2026, 12, 6, 3, 2, 0, DateTimeKind.Utc)
+        };
+
+        var backupMock = new Mock<IBackupService>();
+        backupMock.Setup(b => b.GetOverviewAsync(1, 1, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(overview);
+        backupMock.Setup(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Succeeded) });
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 7, 10, 30, 0, TimeSpan.Zero));
+        var job = CreateBackgroundService(backupMock.Object, timeProvider);
+
+        await job.EvaluateScheduledTickAsync();
+
+        backupMock.Verify(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ScheduledTick_24hInterval_WhenAttemptFails_RetriesSameDayUntilSucceeded()
+    {
+        var overview = new BackupOverviewDto
+        {
+            Enabled = true,
+            IntervalHours = 24,
+            PreferredLocalTime = "03:00",
+            LastSuccessfulBackupUtc = new DateTime(2026, 12, 6, 3, 0, 0, DateTimeKind.Utc)
+        };
+
+        var backupMock = new Mock<IBackupService>();
+        backupMock.Setup(b => b.GetOverviewAsync(1, 1, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(overview);
+        backupMock.SetupSequence(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Failed), ErrorSummary = "pg_dump error" })
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Succeeded) });
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 7, 10, 30, 0, TimeSpan.Zero));
+        var job = CreateBackgroundService(backupMock.Object, timeProvider);
+
+        await job.EvaluateScheduledTickAsync();
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(5);
+        await job.EvaluateScheduledTickAsync();
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(5);
+        await job.EvaluateScheduledTickAsync();
+
+        backupMock.Verify(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ScheduledTick_24hInterval_DoesNotRunTwiceSameDay_AfterSucceededExecution()
+    {
+        var overview = new BackupOverviewDto
+        {
+            Enabled = true,
+            IntervalHours = 24,
+            PreferredLocalTime = "03:00",
+            LastSuccessfulBackupUtc = new DateTime(2026, 12, 6, 3, 0, 0, DateTimeKind.Utc)
+        };
+
+        var backupMock = new Mock<IBackupService>();
+        backupMock.Setup(b => b.GetOverviewAsync(1, 1, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(overview);
+        backupMock.Setup(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Succeeded) });
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 7, 10, 30, 0, TimeSpan.Zero));
+        var job = CreateBackgroundService(backupMock.Object, timeProvider);
+
+        await job.EvaluateScheduledTickAsync();
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero);
+        await job.EvaluateScheduledTickAsync();
+
+        backupMock.Verify(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()), Times.Once);
+
+        // Next calendar day runs again once preferred time is reached.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 8, 3, 5, 0, TimeSpan.Zero);
+        await job.EvaluateScheduledTickAsync();
+
+        backupMock.Verify(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    private static DatabaseBackupBackgroundService CreateBackgroundService(IBackupService backupService, TimeProvider timeProvider)
+    {
+        var tzMock = new Mock<ITimeZoneProvider>();
+        tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TimeZoneInfo.Utc);
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => backupService);
+        services.AddScoped(_ => tzMock.Object);
+        var provider = services.BuildServiceProvider();
+
+        var config = new ConfigurationBuilder().Build();
+        return new DatabaseBackupBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            config,
+            NullLogger<DatabaseBackupBackgroundService>.Instance,
+            timeProvider);
+    }
+
+    private sealed class MutableTimeProvider : TimeProvider
+    {
+        public MutableTimeProvider(DateTimeOffset utcNow) => UtcNow = utcNow;
+        public DateTimeOffset UtcNow { get; set; }
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    private static string FindRepositoryRoot([System.Runtime.CompilerServices.CallerFilePath] string callerFilePath = "")
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(callerFilePath), Directory.GetCurrentDirectory() })
+        {
+            if (string.IsNullOrWhiteSpace(start))
+            {
+                continue;
+            }
+
+            var directory = new DirectoryInfo(start);
+            while (directory is not null
+                && !File.Exists(Path.Combine(directory.FullName, "CommandCenter.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            if (directory is not null)
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Repository root with CommandCenter.slnx was not found.");
     }
 }

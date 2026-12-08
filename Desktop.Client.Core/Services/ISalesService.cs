@@ -435,6 +435,12 @@ public sealed class SaleCheckoutUnprocessableException : InvalidOperationExcepti
     public SaleCheckoutUnprocessableException(string message) : base(message) { }
 }
 
+/// <summary>400/422 business validation error returned by checkout-preview.</summary>
+public sealed class CheckoutPreviewValidationException : InvalidOperationException
+{
+    public CheckoutPreviewValidationException(string message) : base(message) { }
+}
+
 public interface ISalesService
 {
     SaleDto? CurrentSale { get; }

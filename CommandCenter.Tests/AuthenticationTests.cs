@@ -2,6 +2,7 @@ using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.Services;
@@ -12,6 +13,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Moq;
 using PasswordHasher = Core.Security.PasswordHasher;
 using Sales.Module.Data;
 using Sales.Module.Services;
@@ -441,6 +446,90 @@ public class AuthenticationTests
         Assert.True(HasSecureCookieAttribute(setCookieHeader), "Sobre HTTPS el borrado de pos_jwt debe llevar Secure (H-05).");
     }
 
+    [Fact]
+    public async Task Logout_DoesNotRotateSecurityStamp_OrInvalidateOtherUserSessions()
+    {
+        using var db = GetInMemorySalesDbContext();
+        var config = GetMockConfiguration();
+        var tokenService = new TokenService(config);
+        var stampValidator = new RecordingSecurityStampValidator();
+
+        var controller = new AuthController(new AuthService(db), tokenService, stampValidator);
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "42"),
+            new Claim("security_stamp", "stamp-before-logout")
+        }, "TestAuth"));
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var result = await controller.LogoutAsync();
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(0, stampValidator.RevokeCalls);
+        Assert.Equal(0, stampValidator.InvalidateSessionsCalls);
+
+        var setCookieHeader = httpContext.Response.Headers["Set-Cookie"].ToString();
+        Assert.Contains("pos_jwt=", setCookieHeader);
+    }
+
+    [Fact]
+    public async Task Logout_ReleasesClaimsOnlyForTheCallerSession()
+    {
+        using var db = GetInMemorySalesDbContext();
+        var claimService = new Mock<Sales.Module.Interfaces.IManagementClaimService>();
+        claimService
+            .Setup(s => s.ReleaseAllForSessionAsync(42, "session-a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+
+        var controller = new AuthController(
+            new AuthService(db),
+            new TokenService(GetMockConfiguration()),
+            claimService: claimService.Object);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers["X-Claim-Session"] = "session-a";
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "42")
+        }, "TestAuth"));
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var result = await controller.LogoutAsync();
+
+        Assert.IsType<OkObjectResult>(result);
+        claimService.Verify(
+            s => s.ReleaseAllForSessionAsync(It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        claimService.Verify(
+            s => s.ReleaseAllForSessionAsync(42, "session-a", It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Logout_WithoutSessionHeader_DoesNotReleaseOtherTerminalClaims()
+    {
+        using var db = GetInMemorySalesDbContext();
+        var claimService = new Mock<Sales.Module.Interfaces.IManagementClaimService>();
+
+        var controller = new AuthController(
+            new AuthService(db),
+            new TokenService(GetMockConfiguration()),
+            claimService: claimService.Object);
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "42")
+        }, "TestAuth"));
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var result = await controller.LogoutAsync();
+
+        Assert.IsType<OkObjectResult>(result);
+        claimService.Verify(
+            s => s.ReleaseAllForSessionAsync(It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -541,7 +630,94 @@ public class AuthenticationTests
         httpContext.Request.Scheme = isHttps ? "https" : "http";
     }
 
+    [Fact]
+    public void TokenService_HonorsIHostEnvironment_IgnoresAspNetCoreEnvironmentVariable()
+    {
+        var originalEnv = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        try
+        {
+            var emptyConfig = new ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>())
+                .Build();
+            var devKeyConfig = new ConfigurationBuilder()
+                .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+                {
+                    { "JWT_SETTINGS_KEY", "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!" }
+                })
+                .Build();
+
+            // Production IHostEnvironment must fail-closed even if ASPNETCORE_ENVIRONMENT=Development
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Development");
+            var prodHost = new StubHostEnvironment(Environments.Production);
+            Assert.Throws<InvalidOperationException>(() => new TokenService(emptyConfig, prodHost));
+            Assert.Throws<InvalidOperationException>(() => new TokenService(devKeyConfig, prodHost));
+
+            // DI registration resolves IHostEnvironment and honors Production
+            var prodServices = new ServiceCollection();
+            prodServices.AddSingleton<IConfiguration>(emptyConfig);
+            prodServices.AddSingleton<IHostEnvironment>(prodHost);
+            prodServices.AddScoped<ITokenService, TokenService>();
+            using var prodProvider = prodServices.BuildServiceProvider();
+            using var prodScope = prodProvider.CreateScope();
+            Assert.Throws<InvalidOperationException>(() => prodScope.ServiceProvider.GetRequiredService<ITokenService>());
+
+            // Development IHostEnvironment allows fallback dev key even if ASPNETCORE_ENVIRONMENT=Production
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Production");
+            var devHost = new StubHostEnvironment(Environments.Development);
+            var devTokenService = new TokenService(emptyConfig, devHost);
+            var token = devTokenService.GenerateToken(new User
+            {
+                Id = 99,
+                Cedula = "V-99999900",
+                Name = "Dev User",
+                Role = UserRole.Admin
+            });
+            Assert.False(string.IsNullOrWhiteSpace(token));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", originalEnv);
+        }
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "CommandCenter.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
     private static bool HasSecureCookieAttribute(string setCookieHeader)
         => System.Text.RegularExpressions.Regex.IsMatch(
             setCookieHeader, @"(?i)(?:^|;\s*)secure(?:;|$)");
+
+    private sealed class RecordingSecurityStampValidator : ISecurityStampValidator
+    {
+        public int RevokeCalls { get; private set; }
+        public int InvalidateSessionsCalls { get; private set; }
+
+        public Task<bool> ValidateStampAsync(
+            int userId,
+            string tokenStamp,
+            bool forceImmediateCheck = false,
+            System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(true);
+
+        public void InvalidateUserStamp(int userId)
+        {
+        }
+
+        public Task RevokeUserStampAsync(int userId)
+        {
+            RevokeCalls++;
+            return Task.CompletedTask;
+        }
+
+        public Task InvalidateUserSessionsAsync(int userId)
+        {
+            InvalidateSessionsCalls++;
+            return Task.CompletedTask;
+        }
+    }
 }

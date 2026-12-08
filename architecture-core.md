@@ -151,18 +151,25 @@ Proyecto_POS_Estable/
 ├── Core/                  # Librería compartida (entidades, DTOs, interfaces)
 ├── Sales.Module/          # Dominio de ventas
 ├── Inventory.Module/      # Dominio de inventario
-├── Logistics.Module/      # Experimental
 ├── Desktop.Client/        # WPF Client (Views, Converters, Themes)
 ├── Desktop.Client.Core/   # MVVM + Resilience (ViewModels, Services)
 ├── UpdaterService/        # Auto-update
 ├── Web.Frontend/          # React Client (pages, components, context)
-├── CommandCenter.Tests/   # Tests unitarios
+├── CommandCenter.Tests/   # Tests unitarios e integración
+├── tests/                 # E2E de la UI WPF (CommandCenter.Wpf.E2ETests)
 ├── installer/             # Inno Setup + scripts
 ├── scripts/               # Build & deploy
 ├── docs/                  # Documentación
-├── CommandCenter.slnx     # Solution
-└── ARCHITECTURE.md        # Este documento
+├── architecture-core.md   # Arquitectura del núcleo
+├── architecture-backend.md
+├── architecture-web.md
+├── architecture-wpf.md
+└── CommandCenter.slnx     # Solution
 ```
+
+Conteos verificados: 9 proyectos en `CommandCenter.slnx`, 32 clases controller en `Backend.API`,
+2 proyectos de test .NET (`CommandCenter.Tests` y `tests/CommandCenter.Wpf.E2ETests`) y 164
+archivos `*.test.js` bajo `Web.Frontend/src`.
 
 ---
 
@@ -174,6 +181,6 @@ Proyecto_POS_Estable/
 | `Sales.Module` | Core | Ventas y caja no funcionan |
 | `Inventory.Module` | Core | Inventario no se actualiza |
 | `Backend.API` | Core, Sales, Inventory | API completa cae |
-| `Desktop.Client` | Core, Backend API | WPF inoperable |
+| `Desktop.Client` | Core, Desktop.Client.Core, Backend API | WPF inoperable |
 | `Web.Frontend` | Backend API | Web inoperable |
 | `PostgreSQL` | Ninguno (infra) | Datos inaccesibles |

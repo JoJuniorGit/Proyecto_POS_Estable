@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
 using Microsoft.EntityFrameworkCore;
@@ -193,5 +194,60 @@ public class SearchAndCacheQuickWinsTests
 
         Assert.Contains("IX_StockMovements_ProductId_MovementDate", invIndexes);
         Assert.Contains("IX_StockMovements_Archive_ProductId_MovementDate", invIndexes);
+    }
+
+    [Fact]
+    public async Task UpdateStockBatchAsync_EvictsOnlyAffectedSkus_PreservingBcvRateCategoriesAndUnrelatedSkus()
+    {
+        var dbName = $"stock_cache_{Guid.NewGuid():N}";
+        using var db = CreateDb(dbName);
+        using var cache = CreateCache();
+
+        var affected = new Product
+        {
+            Id = 101,
+            SKU = "SKU-AFFECTED-1",
+            Name = "Arroz 1kg",
+            PriceRetailUSD = 2m,
+            PriceUSD = 2m,
+            CostPriceUSD = 1m,
+            StockQuantity = 50m,
+            IsActive = true
+        };
+        var unrelated = new Product
+        {
+            Id = 102,
+            SKU = "SKU-UNRELATED-2",
+            Name = "Aceite 1L",
+            PriceRetailUSD = 4m,
+            PriceUSD = 4m,
+            CostPriceUSD = 2m,
+            StockQuantity = 30m,
+            IsActive = true
+        };
+        db.Products.AddRange(affected, unrelated);
+        await db.SaveChangesAsync();
+
+        var opts = new MemoryCacheEntryOptions { Size = 1 };
+        cache.Set("product_sku_SKU-AFFECTED-1", new ProductDto { Id = 101, SKU = "SKU-AFFECTED-1" }, opts);
+        cache.Set("product_quick_SKU-AFFECTED-1", new ProductQuickInfoDto { Id = 101, SKU = "SKU-AFFECTED-1" }, opts);
+        cache.Set("product_sku_SKU-UNRELATED-2", new ProductDto { Id = 102, SKU = "SKU-UNRELATED-2" }, opts);
+        cache.Set("product_quick_SKU-UNRELATED-2", new ProductQuickInfoDto { Id = 102, SKU = "SKU-UNRELATED-2" }, opts);
+        cache.Set("bcv_rate_today", 720m, opts);
+        cache.Set(CacheKeys.AllCategories, new List<CategoryDto> { new(1, "Víveres", null, 0, "Víveres") }, opts);
+        cache.Set(CacheKeys.CategoryNodes, new List<(int, int?)> { (1, null) }, opts);
+
+        var service = new InventoryService(db, cache: cache);
+        await service.UpdateStockBatchAsync(new[] { new StockDeductionRequest(101, -3m, "Venta #999", SaleId: 999) });
+
+        Assert.False(cache.TryGetValue("product_sku_SKU-AFFECTED-1", out _));
+        Assert.False(cache.TryGetValue("product_quick_SKU-AFFECTED-1", out _));
+
+        Assert.True(cache.TryGetValue("product_sku_SKU-UNRELATED-2", out ProductDto? _));
+        Assert.True(cache.TryGetValue("product_quick_SKU-UNRELATED-2", out ProductQuickInfoDto? _));
+        Assert.True(cache.TryGetValue("bcv_rate_today", out decimal cachedRate));
+        Assert.Equal(720m, cachedRate);
+        Assert.True(cache.TryGetValue(CacheKeys.AllCategories, out IReadOnlyList<CategoryDto>? _));
+        Assert.True(cache.TryGetValue(CacheKeys.CategoryNodes, out List<(int, int?)>? _));
     }
 }

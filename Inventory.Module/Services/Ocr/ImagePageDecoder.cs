@@ -8,9 +8,9 @@ namespace Inventory.Module.Services.Ocr;
 /// 8.147-T2: decodifica una imagen (PNG/JPG) a una página normalizada. OpenCvSharp decodifica y
 /// re-codifica a PNG de 3 canales para que el motor OCR y las previews reciban siempre el mismo
 /// formato.
-/// Dimension limits are read from the header before decoding for PNG, JPEG, BMP and WebP so a
-/// decompression bomb is rejected before OpenCV allocates the bitmap. TIFF and any unrecognized
-/// container keep the post-decode check only.
+/// Dimension limits are read from the header before decoding for PNG, JPEG, BMP (including OS/2
+/// core), WebP and TIFF so a decompression bomb is rejected before OpenCV allocates the bitmap.
+/// Any unrecognized container keeps the post-decode check only.
 /// </summary>
 public sealed class ImagePageDecoder
 {
@@ -65,7 +65,8 @@ public sealed class ImagePageDecoder
         => TryReadPng(bytes, out width, out height)
             || TryReadJpeg(bytes, out width, out height)
             || TryReadBmp(bytes, out width, out height)
-            || TryReadWebp(bytes, out width, out height);
+            || TryReadWebp(bytes, out width, out height)
+            || TryReadTiff(bytes, out width, out height);
 
     private static bool TryReadPng(ReadOnlySpan<byte> bytes, out long width, out long height)
     {
@@ -143,8 +144,15 @@ public sealed class ImagePageDecoder
             return false;
         }
 
-        // Only BITMAPINFOHEADER (or newer) is parsed; OS/2 core headers fall back to the decode check.
+        // Support BITMAPCOREHEADER (12 bytes) and BITMAPINFOHEADER+ (>= 40 bytes).
         var dibHeaderSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(14, 4));
+        if (dibHeaderSize == 12)
+        {
+            width = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(18, 2));
+            height = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(20, 2));
+            return width > 0 && height > 0;
+        }
+
         if (dibHeaderSize < 40) return false;
 
         width = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(18, 4)));
@@ -197,4 +205,67 @@ public sealed class ImagePageDecoder
 
         return false;
     }
+
+    private static bool TryReadTiff(ReadOnlySpan<byte> bytes, out long width, out long height)
+    {
+        width = 0;
+        height = 0;
+        if (bytes.Length < 8) return false;
+
+        bool isLittleEndian = bytes[0] == (byte)'I' && bytes[1] == (byte)'I' && bytes[2] == 42 && bytes[3] == 0;
+        bool isBigEndian = bytes[0] == (byte)'M' && bytes[1] == (byte)'M' && bytes[2] == 0 && bytes[3] == 42;
+        if (!isLittleEndian && !isBigEndian) return false;
+
+        uint ifdOffsetRaw = ReadUInt32(bytes.Slice(4, 4), isLittleEndian);
+        if (ifdOffsetRaw < 8 || ifdOffsetRaw > (uint)(bytes.Length - 2)) return false;
+
+        int ifdOffset = (int)ifdOffsetRaw;
+        ushort entryCount = ReadUInt16(bytes.Slice(ifdOffset, 2), isLittleEndian);
+        int maxAvailableEntries = (bytes.Length - ifdOffset - 2) / 12;
+        int entriesToScan = Math.Min(entryCount, maxAvailableEntries);
+
+        for (var i = 0; i < entriesToScan; i++)
+        {
+            int entryOffset = ifdOffset + 2 + (i * 12);
+            ushort tag = ReadUInt16(bytes.Slice(entryOffset, 2), isLittleEndian);
+            if (tag != 256 && tag != 257) continue;
+
+            ushort type = ReadUInt16(bytes.Slice(entryOffset + 2, 2), isLittleEndian);
+            uint count = ReadUInt32(bytes.Slice(entryOffset + 4, 4), isLittleEndian);
+            if (count != 1) continue;
+
+            long value;
+            if (type == 3)
+            {
+                value = ReadUInt16(bytes.Slice(entryOffset + 8, 2), isLittleEndian);
+            }
+            else if (type == 4)
+            {
+                uint raw = ReadUInt32(bytes.Slice(entryOffset + 8, 4), isLittleEndian);
+                if (raw > int.MaxValue) continue;
+                value = raw;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (tag == 256) width = value;
+            else height = value;
+
+            if (width > 0 && height > 0) return true;
+        }
+
+        return width > 0 && height > 0;
+    }
+
+    private static ushort ReadUInt16(ReadOnlySpan<byte> bytes, bool isLittleEndian)
+        => isLittleEndian
+            ? BinaryPrimitives.ReadUInt16LittleEndian(bytes)
+            : BinaryPrimitives.ReadUInt16BigEndian(bytes);
+
+    private static uint ReadUInt32(ReadOnlySpan<byte> bytes, bool isLittleEndian)
+        => isLittleEndian
+            ? BinaryPrimitives.ReadUInt32LittleEndian(bytes)
+            : BinaryPrimitives.ReadUInt32BigEndian(bytes);
 }

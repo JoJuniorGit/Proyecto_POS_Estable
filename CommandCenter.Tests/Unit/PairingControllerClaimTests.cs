@@ -1,6 +1,8 @@
 using System;
 using System.Net;
-using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.DTOs;
 using Backend.API.Services;
@@ -36,9 +38,10 @@ public class PairingControllerClaimTests
     [Fact]
     public void ClaimPairingToken_ExpiredToken_IsRejected()
     {
-        var discovery = new NetworkDiscoveryService();
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var discovery = new NetworkDiscoveryService(clock);
         string token = ReadPairingToken(discovery);
-        BackdatePairingToken(discovery, token, TimeSpan.FromMinutes(11));
+        clock.Advance(TimeSpan.FromMinutes(11));
 
         var result = CreateController(discovery, IPAddress.Loopback)
             .ClaimPairingToken(new ClaimPairingRequest { Token = token });
@@ -65,6 +68,20 @@ public class PairingControllerClaimTests
     }
 
     [Fact]
+    public void ClaimPairingToken_LinkLocalRemoteAddress_PassesPrivateNetworkGate()
+    {
+        var discovery = new NetworkDiscoveryService();
+        string token = ReadPairingToken(discovery);
+
+        var result = CreateController(discovery, IPAddress.Parse("169.254.10.20"))
+            .ClaimPairingToken(new ClaimPairingRequest { Token = token });
+
+        // 15B/S5: 169.254/16 cuenta como LAN; el rechazo restante es por HTTPS, no por red.
+        var unavailable = Assert.IsType<ObjectResult>(result);
+        Assert.Equal((int)HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+    }
+
+    [Fact]
     public void ClaimPairingToken_BlankToken_Returns400()
     {
         var discovery = new NetworkDiscoveryService();
@@ -75,12 +92,48 @@ public class PairingControllerClaimTests
         AssertRejected(result);
     }
 
-    private static PairingController CreateController(NetworkDiscoveryService discovery, IPAddress remoteIp)
+    [Fact]
+    public async Task GetPairingInfo_WithTlsCertificate_ExposesNormalizedThumbprintInPayloadAndQr()
+    {
+        using var certificate = CreateCertificate();
+        var expectedThumbprint = Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        var discovery = new NetworkDiscoveryService();
+
+        var controller = CreateController(
+            discovery,
+            IPAddress.Loopback,
+            httpsRuntimeInfo: new HttpsRuntimeInfo(Enabled: true, HttpPort: 5000, HttpsPort: 5001),
+            tlsCertificateInfo: new TlsCertificateInfo(certificate));
+
+        var ok = Assert.IsType<OkObjectResult>(await controller.GetPairingInfo());
+        var info = Assert.IsType<ServerPairingInfo>(ok.Value);
+
+        Assert.NotNull(info.CertThumbprint);
+        Assert.Equal(64, info.CertThumbprint!.Length);
+        Assert.Matches("^[0-9A-F]{64}$", info.CertThumbprint);
+        Assert.Equal(expectedThumbprint, info.CertThumbprint);
+        Assert.Contains($"&thumbprint={expectedThumbprint}", info.QrPayload, StringComparison.Ordinal);
+    }
+
+    private static X509Certificate2 CreateCertificate()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=pairing-test", ecdsa, HashAlgorithmName.SHA256);
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private static PairingController CreateController(
+        NetworkDiscoveryService discovery,
+        IPAddress remoteIp,
+        HttpsRuntimeInfo? httpsRuntimeInfo = null,
+        TlsCertificateInfo? tlsCertificateInfo = null)
     {
         var controller = new PairingController(
             discovery,
             new ConfigurationBuilder().Build(),
-            new HttpsRuntimeInfo(Enabled: false, HttpPort: 5000, HttpsPort: 5001));
+            httpsRuntimeInfo ?? new HttpsRuntimeInfo(Enabled: false, HttpPort: 5000, HttpsPort: 5001),
+            stampValidator: null,
+            tlsCertificateInfo: tlsCertificateInfo);
 
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = remoteIp;
@@ -105,25 +158,10 @@ public class PairingControllerClaimTests
         Assert.Contains("emparejamiento", problem.Detail);
     }
 
-    /// <summary>
-    /// Envejece el token dentro del diccionario privado del servicio: el TTL real es de 10
-    /// minutos y no hay reloj inyectable, así que se reescribe CreatedUtc por reflexión.
-    /// </summary>
-    private static void BackdatePairingToken(NetworkDiscoveryService discovery, string token, TimeSpan age)
+    private sealed class ManualTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        var field = typeof(NetworkDiscoveryService)
-            .GetField("_pairingTokens", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(field);
-
-        object entries = field!.GetValue(discovery)!;
-        var indexer = entries.GetType().GetProperty("Item", new[] { typeof(string) });
-        Assert.NotNull(indexer);
-
-        object entry = indexer!.GetValue(entries, new object[] { token })!;
-        Assert.NotNull(entry);
-
-        var createdUtc = entry.GetType().GetProperty("CreatedUtc");
-        Assert.NotNull(createdUtc);
-        createdUtc!.SetValue(entry, DateTime.UtcNow - age);
+        private DateTimeOffset _utcNow = utcNow;
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
     }
 }

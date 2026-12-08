@@ -20197,3 +20197,379 @@ B4. Benchmark en vivo de scripts/start.bat (modo rapido con binarios vigentes):
     - Tiempo total de arranque hasta sistema operativo: 7961 ms (~8.0s vs ~28-35s previo).
     - Puertos y procesos verificados activos: :5000 (HTTP), :5001 (HTTPS), :5173 (Vite) y
       Desktop.Client.exe.
+
+
+ANEXO CX: LOTE 15 — CIERRE DE 10 HALLAZGOS RESIDUALES DE AUDITORIA (2026-12-07)
+=================================================================================
+
+A. CAMBIOS PRINCIPALES (10 hallazgos residuales cerrados)
+A1. Backend e Infraestructura:
+    - DatabaseBackupService.RestoreVerify.cs: eliminacion de NpgsqlConnection.ClearAllPools() en
+      DropTempDatabaseAsync manteniendo Pooling = false (BuildMaintenanceConnectionString /
+      BuildRestoreConnectionString) y DROP DATABASE IF EXISTS ... WITH (FORCE) para no cortar
+      conexiones activas de otras cajas. Test en BackupSystemUnitTests.cs.
+    - GlobalExceptionHandlerMiddleware.cs: guarda context.Response.HasStarted antes de fijar
+      ContentType, StatusCode o escribir cuerpo ProblemDetails/ResourceLocked, preservando el
+      logging estructurado sin excepciones secundarias ante fallos a mitad de stream. Test en
+      GlobalExceptionHandlerMiddlewareTests.cs.
+    - ReservationExpiryJob.cs: paginacion acotada por cursor (ExpiryDate, Id) en
+      RunExpiryCycleAsync (pageSize = 100, maxPagesPerCycle = 200) para evitar inanicion cuando
+      existen >100 reservas corruptas consecutivas fallando al cancelar. Test en
+      Phase3ConcurrencyAndReservationTests.cs.
+    - TokenService.cs: uso de IHostEnvironment.IsDevelopment() (con fallback fail-closed a
+      produccion cuando hostEnvironment es null) en lugar de leer ASPNETCORE_ENVIRONMENT. Test en
+      AuthenticationTests.cs.
+A2. Modulo de Inventario:
+    - InventoryService.Import.cs: ordenamiento en BulkImportProductsAsync procesando productos
+      padre/normales antes que variantes y preservando el numero de fila original
+      (Fila {rowNumber}: ) en mensajes de error. Tests SQLite en ProductVariantsTests.cs.
+    - InventoryService.ProductCrud.cs: creacion de producto y asignacion de categorias envueltas
+      en transaccion relacional via CreateExecutionStrategy().ExecuteAsync(...), respetando
+      transacciones ambientales y proveedores no relacionales (InMemory). Tests SQLite en
+      CategoryServiceTests.cs.
+A3. Cliente Desktop WPF:
+    - CheckoutViewModel.cs, CheckoutViewModel.Payments.cs, CheckoutViewModel.CustomerCredit.cs:
+      resolucion uniforme de tasa mediante ResolvePreviewRate() en visualizacion, pagos, credito y
+      finalizacion. Tests en CheckoutPreviewClientGateTests.cs.
+    - AuthorizationHubService.cs: implementacion idempotente de Dispose/DisposeAsync con
+      DisposeCoreAsync liberando el SemaphoreSlim _connectionSync y protegiendo operaciones
+      concurrentes frente a ObjectDisposedException. Tests en AuthorizationHubServiceTests.cs.
+A4. Cliente Web Frontend:
+    - Web.Frontend/src/pages/PosPage.jsx: wrapper togglePriceListSafely para la tecla F7
+      capturando rechazos y errores sincronos via setError sin generar unhandledRejection. Tests en
+      Web.Frontend/src/pages/PosPage.hotkeys.test.js.
+    - Web.Frontend/src/pages/CatalogPage.jsx: reinicio atomico a pagina 1
+      (resolveCatalogSearchUpdate) al cambiar el termino de busqueda (debounce 300ms y submit) sin
+      afectar montaje inicial ni otros filtros. Tests en Web.Frontend/src/pages/CatalogPage.test.js.
+
+B. EVIDENCIA DE VERIFICACION
+B1. Compilacion Release: dotnet build CommandCenter.slnx -c Release -p:TreatWarningsAsErrors=true
+    -> 0 warnings, 0 errors.
+B2. Pruebas .NET (CommandCenter.Tests, Release):
+    - Carril PostgreSQL 18 real (scripts/test-postgres-lane.ps1 -Cleanup, filtro
+      FullyQualifiedName~Postgres): 137/137 superadas (0 fallidas, 0 omitidas, 5m 45s).
+    - WpfDialogServiceTests en proceso aislado: 5/5 superadas (0 fallidas, 0 omitidas, 159 ms).
+    - Suite sin ~Postgres ni WpfDialogServiceTests (sin TEST_POSTGRES_CONNECTION): 5203/5222
+      superadas; los 19 fallos corresponden exclusivamente a tests que invocan
+      PostgresTestLane.RequireResolution() sin el token Postgres en su nombre completo
+      (SupplierInvoiceMigrationSmokeTests, SupplierInvoiceApplyIntegrationTests,
+      StockCountProductScopeMigrationTests, ProfitabilityHttpRbacTests,
+      ProfitabilityFoundationMigrationSmokeTests, ProfitabilityExportHttpTests,
+      HistoryImmutabilityTests, CustodyPartialDeliveryMigrationSmokeTests,
+      CashDrawerMethodBalanceMigrationTests, CashAdvanceEnvelopeTests,
+      ProductConcurrencyTokenTests, DatabaseProbeTests, BulkPriceConcurrencyTests).
+    - Nota de riesgo preexistente: al ejecutar CommandCenter.Tests completo en un solo proceso,
+      WpfDialogServiceTests.ShowConfirm_ReturnsFalse_WhenApplicationCurrentIsNull se bloquea por
+      Application.Current residual creado en un hilo STA previo de los tests de UI WPF
+      preexistentes (ManualPriceDialogUiTests, UserEditorModalRoleSelectorTests,
+      CustomerCreditWpfTests).
+B3. Web.Frontend:
+    - npm run lint (oxlint): 0 warnings, 0 errors (333 archivos, 76 reglas).
+    - npm test: 1064/1064 superadas (239 suites, 0 fallidas, 0 omitidas).
+    - Bundle Backend.API/wwwroot no regenerado en este lote.
+
+=================================================================================
+ANEXO CXI: LOTE 15B - SESIONES POR DISPOSITIVO, DESACOPLAMIENTO WPF Y LIMPIEZA (2026-12-08)
+=================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Frente 1 - Logout por dispositivo, header de version e IPs locales (S1-S7):
+    - Backend.API/Controllers/AuthController.cs: LogoutAsync dejo de rotar el SecurityStamp y de
+      emitir ForceDisconnect global; ahora solo libera los claims de la sesion del header
+      X-Claim-Session y borra la cookie pos_jwt. ChangePasswordAsync conserva
+      InvalidateUserSessionsAsync (rotacion del sello + desconexion total). El cleanup de
+      AuthContext.jsx al montar la app queda no destructivo para las demas terminales.
+    - Backend.API/Middleware/VersionCheckMiddleware.cs: una ruta /api/ no exenta sin
+      X-Client-Version responde 400 con ProblemDetails (application/problem+json; detail
+      "El header X-Client-Version es obligatorio para esta ruta."). Exenciones: /health,
+      /api/health, /api/system/version-check, /api/pairing/claim, /hubs/, /swagger, /openapi,
+      OPTIONS, rutas fuera de /api/ y cliente Web embebido (X-Client-Platform: Web o
+      Sec-Fetch-Site: same-origin).
+    - Core/Helpers/PrivateNetworkAddress.cs (nuevo): unica politica C# de red local (loopback,
+      10/8, 172.16/12, 192.168/16, 169.254/16 e IPv4 mapeadas a IPv6), consumida por
+      ServiceCollectionExtensions.IsOriginAllowed (CORS) y PairingController.ClaimPairingToken.
+    - Web.Frontend/src/utils/privateNetwork.js (nuevo): espejo JS de la misma politica, usado por
+      Web.Frontend/src/services/api.js como isAllowedApiHost (incluye 169.254.x.x).
+    - Backend.API/Controllers/HealthController.cs: GetDiskFreeMb y GetDiskTotalMb unificados en
+      GetDiskSpaceMb() -> (long? FreeMb, long? TotalMb); el DTO publico conserva
+      double DiskFreeMb/DiskTotalMb (null -> 0).
+A2. Frente 2 - Desacoplamiento WPF, contrato 426 y docs (S8-S10):
+    - Desktop.Client.Core.csproj y Desktop.Client.csproj: sin ProjectReference a Sales.Module.
+    - Desktop.Client.Core/Services/CreditClientDtos.cs: sin using Sales.Module.Entities; el
+      contrato compartido vive en Desktop.Client.Services.Contracts.
+    - Desktop.Client.Core/ViewModels/AuthorizationWaitViewModel.cs: sin using Sales.Module.DTOs;
+    - Core/Common/AuthorizationMessages.cs (nuevo): constantes de mensajes de autorizacion
+      compartidas entre backend y WPF, movidas fuera de Sales.Module.
+    - Desktop.Client.Core/Services/VersionCheckService.cs: el 426 parsea minimumClientVersion y
+      updateServerUrl del cuerpo y reporta IsCompatible = false; cuerpo ausente o malformado
+      conserva los defaults sin lanzar.
+    - architecture-core.md: arbol real (sin Logistics.Module, con tests/ y los
+      architecture-*.md), conteos verificados (9 proyectos, 32 controllers, 2 proyectos de test
+      .NET, 163 archivos *.test.js) y dependencia Desktop.Client corregida.
+A3. Frente 3 - Pruebas transversales (S11):
+    - CommandCenter.Tests/Unit/LogoutDeviceIsolationTests.cs (nuevo): a nivel de datos demuestra
+      que el logout en el dispositivo A conserva el SecurityStamp persistido, que
+      ValidateStampAsync del JWT B sigue en true, que el validador no recibe RevokeUserStampAsync
+      ni InvalidateUserSessionsAsync, que la cookie pos_jwt se borra y que ReleaseAllForSessionAsync
+      solo se invoca para la sesion A. Ademas cubre ChangePassword (rota el sello e invalida el
+      JWT previo) y SoftDelete/HardDelete/cambio de rol de UsersController (invalidacion total).
+    - CommandCenter.Tests/AuthenticationTests.cs, Lote14BVersionCheckMiddlewareTests.cs,
+      CorsPolicyTests.cs, PairingControllerClaimTests.cs, PrivateNetworkAddressTests.cs y
+      VersionCheckServiceContractTests.cs: cobertura 15B ya existente de T1/T2; se verifico en la
+      compuerta sin duplicar casos.
+
+B. EVIDENCIA DE VERIFICACION (2026-12-08)
+B1. dotnet build CommandCenter.slnx -c Release -m:1
+    -> Compilacion correcta. 0 Advertencia(s), 0 Errores (exit 0).
+B2. dotnet test CommandCenter.Tests/CommandCenter.Tests.csproj -c Release --filter
+    "FullyQualifiedName~AuthenticationTests|FullyQualifiedName~LogoutDeviceIsolationTests|FullyQualifiedName~VersionHandshakeTests|FullyQualifiedName~Lote14BVersionCheckMiddlewareTests|FullyQualifiedName~CorsPolicyTests|FullyQualifiedName~PairingControllerClaimTests|FullyQualifiedName~PrivateNetworkAddressTests|FullyQualifiedName~VersionCheckServiceContractTests|FullyQualifiedName~AuthorizationWaitViewModelTests|FullyQualifiedName~AuthorizationHubServiceTests|FullyQualifiedName~AuthorizationCoordinatorTests|FullyQualifiedName~AuthorizationsControllerTests|FullyQualifiedName~HealthController"
+    -> Superadas: 234, Fallidas: 0, Omitidas: 0, Total: 234 (17 s).
+B3. Web.Frontend:
+    - npm --prefix Web.Frontend test -> tests 1079, suites 242, pass 1079, fail 0, skipped 0,
+      cancelled 0 (23.6 s).
+    - npm --prefix Web.Frontend run lint -> 0 warnings, 0 errors (337 archivos, 76 reglas).
+    - npm --prefix Web.Frontend run build -> built in 1.18s (exit 0).
+B4. Desacoplamiento WPF contra la salida Release recien compilada:
+    - Get-ChildItem Desktop.Client/bin/Release/net10.0-windows -Filter *.dll | Where-Object {
+      $_.Name -match 'Sales\.Module|EntityFrameworkCore|Npgsql' } -> vacio.
+    - Get-ChildItem Desktop.Client.Core -Recurse -Include *.cs | Select-String -Pattern
+      'using Sales\.Module' -> vacio.
+B5. Nota: un primer intento de build/test de este lote observo errores de compilacion en
+    CommandCenter.Tests/Unit/Lote15ACheckoutRateImmunityTests.cs y
+    CommandCenter.Tests/Unit/SearchAndCacheQuickWinsTests.cs (archivos de la sesion concurrente,
+    ajenos a 15B); no se modificaron. Tras la actualizacion de esa sesion, la compilacion y la
+    suite filtrada quedaron 0/0 y 234/234.
+
+Sin commit (instruccion del mantenedor); el arbol conserva los cambios pendientes de 15A y de
+la sesion concurrente.
+
+
+=================================================================================
+ANEXO CXII: LOTE 15A — OPERACION CRITICA DE CAJA, BACKUPS Y RENDIMIENTO (2026-12-07)
+=================================================================================
+(Nota de numeracion: asignado originalmente como CXI; registrado como CXII tras
+ANEXO CXI de Lote 15B incorporado concurrentemente en este archivo.)
+
+A. CAMBIOS PRINCIPALES
+A1. Frente 1 - Backups programados, cache selectiva y concurrencia del Hub:
+    - Backend.API/Jobs/DatabaseBackupBackgroundService.cs: inyeccion opcional de
+      TimeProvider? timeProvider = null y seam internal EvaluateScheduledTickAsync; el
+      intervalo de 24h dispara cuando localTimeNow >= prefTime && !succeededToday
+      (NormalizeUtc) y marca _lastScheduledBackupDateLocal solo tras Status == Succeeded.
+    - installer/Configure-PosService.ps1, scripts/backup-postgres.ps1: retiro de la
+      tarea programada legacy 03:00 ("Sistema POS - Backup PostgreSQL") al instalar o
+      reconfigurar; backup-postgres.ps1 documentado como utilidad manual bajo demanda.
+    - Inventory.Module/Services/InventoryService.StockDeduction.cs: UpdateStockBatchAsync
+      invalida unicamente plan.SkusToInvalidate via InvalidateProductSkuCache(sku), sin
+      llamar InvalidateAllProductCaches() (preserva bcv_rate_today y categorias).
+    - Backend.API/Hubs/AuthorizationHub.cs: eliminacion de static SemaphoreSlim
+      CoordinatorGate para permitir ejecucion concurrente de solicitudes y resoluciones.
+    - CommandCenter.Tests/Integration/AuthorizationHubIntegrationTests.cs: sincronizacion
+      aislada de SQLite :memory: dentro de HubTestApplication (SynchronizedSecurityStamp
+      Validator y SynchronizedAuthorizationCoordinator).
+A2. Frente 2 - Checkout WPF inmune a cambio de tasa y errores 400/422 de preview:
+    - Desktop.Client.Core/Services/ISalesService.cs, SalesService.cs: nueva excepcion
+      CheckoutPreviewValidationException lanzada ante HTTP 400/422 en GetCheckoutPreviewAsync
+      mediante ApiErrorParser.FromBody.
+    - Desktop.Client.Core/ViewModels/CheckoutViewModel.Payments.cs, CheckoutViewModel.cs,
+      CheckoutViewModel.CustomerCredit.cs, CheckoutViewModel.Exchange.cs: contrato de
+      pierna nativa unica (Amount=0 para metodos locales y AmountBsS=0 para metodos USD),
+      uso uniforme de ResolvePreviewRate(), separacion de CheckoutPaymentItem.AmountUsd y
+      exposicion del mensaje real 400/422 en ValidationHelperMessage en lugar de
+      "Verifique la conexión".
+A3. Frente 3 - Checkout Web, credito multimoneda Dual USD/COP y cliente generico exacto:
+    - Web.Frontend/src/utils/customer.js (nuevo): deteccion exacta de cliente generico
+      (GENERIC_CUSTOMER_DOCUMENT = 'V-00000000', GENERIC_CUSTOMER_NAME_PREFIXES =
+      ['consumidor final', 'cliente general'], hasGenericCustomerMarker, isDefaultCustomer,
+      isDefaultSaleCustomer), evitando falsos positivos como "Comercial General C.A.".
+    - Web.Frontend/src/components/checkout/PaymentForm.jsx, CheckoutModal.jsx,
+      CustomerSelectorCard.jsx: resolvePaymentMethodCurrencyMode, buildPaymentFormEntry,
+      isUsdCheckoutPayment, mapCheckoutPaymentToPayload (pierna nativa unica),
+      resolvePreviewFailureError (400/422) y validacion de custodia con isDefaultCustomer.
+    - Web.Frontend/src/components/credit/creditLogic.js, CreditPaymentModal.jsx:
+      resolveCreditPocketProfile para bolsillos multi-moneda (bajo Dual USD/COP emite
+      customerCreditCurrency: 'COP' y simbolos/etiquetas COP sin hardcodear VES/Bs.S).
+A4. Frente 4 - Cobertura de pruebas automatizadas y compuerta de verificacion:
+    - CommandCenter.Tests/CheckoutUxTests.cs, CheckoutPreviewClientGateTests.cs,
+      CheckoutUxEffectivePricePaymentsTests.cs: actualizacion de espejos BuildPreview/
+      BuildEffectivePreview y aserciones al contrato de pierna nativa unica; nuevos tests
+      de carga nativa local/USD y propagacion de HTTP 400/422 via SalesService -> VM.
+    - CommandCenter.Tests/Unit/Lote15ACheckoutRateImmunityTests.cs (nuevo): pagos en Bs.S
+      y USD capturados a tasa 700 pasan CalculatePreviewAsync y CompleteSaleAsync tras
+      actualizar la tasa oficial BCV a 720 sin error de inconsistencia.
+    - CommandCenter.Tests/Unit/BackupSystemUnitTests.cs: 3 tests para EvaluateScheduledTickAsync
+      (ventana vencida 24h, reintento mismo dia tras Failed, sin doble corrida tras Succeeded).
+    - CommandCenter.Tests/Unit/SearchAndCacheQuickWinsTests.cs: test de invalidacion
+      selectiva en UpdateStockBatchAsync preservando bcv_rate_today, AllCategories,
+      CategoryNodes y SKUs no afectados.
+    - CommandCenter.Tests/Integration/AuthorizationHubIntegrationTests.cs: test de
+      concurrencia simultanea RequestAuthorization + ResolveAuthorization sin bloqueo global.
+    - Web.Frontend/src/components/checkout/CheckoutPreviewGate.test.js: actualizacion del
+      caso #8 y casos #10-12 (pierna nativa 700->720, 400/422 preview, credito COP).
+    - Web.Frontend/src/components/credit/DualSecondaryCurrencyCreditWeb.test.js: caso #7
+      (resolveCreditPocketProfile Dual USD/COP y wiring de CreditPaymentModal/CheckoutModal).
+    - Web.Frontend/src/utils/customer.test.js (nuevo): validacion de "Comercial General C.A."
+      habilitado para credito/custodia frente a "Cliente General", V-00000000 y
+      "Consumidor Final" bloqueados.
+
+B. EVIDENCIA DE VERIFICACION (2026-12-08)
+B1. Compilacion Release:
+    - dotnet build CommandCenter.slnx -c Release -m:1 -p:TreatWarningsAsErrors=true
+      -> Compilacion correcta. 0 Advertencia(s), 0 Errores.
+B2. Pruebas .NET (CommandCenter.Tests, Release, --no-build):
+    - Suite focalizada Lote 15A (Backup, SearchAndCache/StockDeduction, AuthorizationHub,
+      Lote15ACheckoutRateImmunity, Checkout, PaymentValidation, SalePaymentCurrencySnapshot,
+      SalesServiceUnitTests, SalesCheckoutControllerPins, CustomerCreditWpf; sin ~Postgres ni
+      WpfDialogServiceTests): 322/322 superadas (0 fallidas, 0 omitidas, 10 s).
+    - AuthorizationHubIntegrationTests aislado: 14/14 superadas (0 fallidas, 0 omitidas, 7 s).
+    - SalesServiceUnitTests aislado: 25/25 superadas (0 fallidas, 0 omitidas, 4 s).
+    - WpfDialogServiceTests aislado: 5/5 superadas (0 fallidas, 0 omitidas, 53 ms).
+    - Regresion completa sin ~Postgres, sin los 19 tests que requieren PostgresTestLane
+      sin token Postgres en su FQN y sin WpfDialogServiceTests: 5246/5247 superadas;
+      unico fallo en paralelo: SalesHistoryViewModel_WhenSelectedSaleChanges_PreloadsImmediately_
+      ThenLoadsFullDetails (contencion de threadpool sobre Task.Delay(400) con debounce de
+      200ms; confirmado 25/25 superadas en corrida aislada de SalesServiceUnitTests).
+B3. Web.Frontend:
+    - npm --prefix Web.Frontend test -> 1076/1076 superadas (241 suites, 0 fallidas, 0 omitidas, 26.8 s).
+    - npm --prefix Web.Frontend run lint -> 0 warnings, 0 errors (337 archivos, 76 reglas).
+    - npm --prefix Web.Frontend run build -> vite build exitoso en 1.60 s (2241 modulos;
+      regenero Backend.API/wwwroot/).
+B4. Nota conocida preexistente (fuera de alcance): SalesService.Checkout.cs:499 valida
+    paymentMethod.IsCash && !allowsFractionalCash && amountLocal % 1 != 0 sin distinguir si la
+    moneda del metodo es local; por ello, un pago en efectivo USD cuyo equivalente Bs.S resulte
+    fraccionario en Dual USD/VES activaria ese guard preexistente (los metodos USD no-efectivo
+    como Zelle o equivalentes Bs.S enteros operan sin friccion).
+
+
+=================================================================================
+ANEXO CXIII: LOTE 15C - FIRMA DE ACTUALIZACIONES Y PINNING TLS SIN TOFU (2026-12-08)
+=================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Frente 1 - Firma criptografica de paquetes (S1-S5):
+    - UpdaterService/UpdateSignatureVerifier.cs (nuevo): verificacion fail-closed del
+      manifiesto <paquete>.sig.json con ECDsa P-256 + SHA-256 y payload canonico
+      v1\n{version}\n{fileName}\n{sha256}\n{issuedAtUtc}; el hash real del .zip se compara
+      con CryptographicOperations.FixedTimeEquals; el placeholder, el manifiesto ausente y
+      la firma invalida abortan. UPDATER_PUBLIC_KEY_PEM solo se acepta con
+      UPDATER_ALLOW_PUBLIC_KEY_OVERRIDE=1 (doble opt-in de pruebas/staging) y nunca acepta
+      el placeholder.
+    - UpdaterService/Program.cs: Step 0 de firma antes de detener el servicio o extraer;
+      --hash y el sidecar .sha256 quedan como comprobacion adicional del operador.
+    - UpdaterService/VerifiedPackageCopy.cs: la copia temporal que consume el extractor se
+      re-verifica con el SHA-256 firmado.
+    - UpdaterService/Keys/updater-public.pem: placeholder
+      PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY embebido como recurso; hasta el reemplazo
+      por la clave de release el updater rechaza todo paquete.
+    - scripts/Sign-UpdatePackage.ps1 (nuevo): -GenerateKeyPair (P-256 fuera del repo,
+      PKCS#8 privada + SPKI publica) y firma de <paquete>.zip.sig.json; sin OpenSSL.
+    - .gitignore: bloqueo de *.private.pem y updater-signing-key*.pem.
+    - scripts/actualizar_servicio_y_sistema.bat: invoca UpdaterService.exe con .zip +
+      .sig.json, valida el exit code y elimina la copia directa de publish\BackendAPI.
+    - docs/INSTALLATION-advanced.md: esquema ECDsa P-256, custodia/rotacion de la clave
+      privada y flujo real del updater.
+A2. Frente 2 - Thumbprint TLS y pinning sin TOFU silencioso (S6-S9):
+    - Backend.API/Services/TlsCertificateInfo.cs (nuevo): SHA-256 en 64 hex mayusculas y
+      formato AB:CD:... para comparacion visual.
+    - Backend.API/Services/NetworkDiscoveryService.cs y Controllers/PairingController.cs:
+      certThumbprint en ServerPairingInfo y en el QR (&thumbprint=...), solo con TLS.
+    - Desktop.Client.Core/Services/CertificatePinning.cs: Case A (huella esperada del QR se evalua primero con
+      FixedTimeEquals y si existe pin previo ambos deben coincidir; persiste solo en coincidencia exacta), Case B (confirmacion explicita;
+      sin handler o cancelada rechaza sin persistir) y Case C (sin huella esperada, pin existente manda aun con
+      SslPolicyErrors.None, reportando esperado vs recibido).
+    - Desktop.Client.Core/Services/SubnetScannerService.cs e IConnectionManager.cs: el
+      descubrimiento solo observa el certificado; la conexion aplica Case A/B con la huella
+      del QR.
+    - Desktop.Client/Views/CertificateTrustDialog.xaml(.cs) (nuevo), PairingQrDialog.xaml y
+      PairingQrViewModel.cs: dialogo de confianza y huella formateada.
+    - Web.Frontend/src/pages/SettingsPairing.jsx: formatCertThumbprint y visualizacion;
+      buildPairingPayload conserva pair y thumbprint.
+    - Compatibilidad Moq: ICertificateAwareNetworkDiscoveryService opcional y parametros
+      opcionales en PairingController para no romper mocks existentes.
+A3. Frente 3 - Matriz obligatoria y compuerta (S10-S12):
+    - CommandCenter.Tests/Unit/UpdaterSignatureTests.cs: paquete valido, 1 byte alterado,
+      firma con clave privada foranea, .sig.json ausente, fileName distinto, placeholder
+      embebido, placeholder por override y override sin doble opt-in ignorado.
+    - CommandCenter.Tests/Integration/UpdaterSecurityIntegrationTests.cs: Program.Main
+      rechaza paquete alterado, placeholder, .sha256 sin firma y hash de operador distinto
+      antes de detener el servicio o extraer (directorio destino vacio).
+    - CommandCenter.Tests/Unit/VerifiedPackageCopyTests.cs: copia verificada usable tras
+      borrar el original, hash distinto/malformado y hash en minusculas.
+    - CommandCenter.Tests/Unit/CertificatePinningTests.cs: los 5 casos S10.2 (match persiste,
+      mismatch rechaza sin persistir, manual sin confirmacion rechaza sin persistir, manual
+      aprobado persiste, pin existente + certificado distinto rechaza) y cadena valida sin
+      pin.
+    - CommandCenter.Tests/CertificatePinningPersistenceTests.cs: contrato estricto sin TOFU
+      (primer contacto LAN sin prompt rechaza y no persiste) y cobertura DPAPI/mismatch.
+    - CommandCenter.Tests/Unit/PairingControllerClaimTests.cs: certThumbprint de 64 hex
+      mayusculas y QR con thumbprint; claim single-use, expiracion y gate de red.
+    - CommandCenter.Tests/Unit/SubnetScannerTlsTests.cs: callback request-aware y locator de
+      repo-root.
+    - CommandCenter.Tests/Unit/PairingQrViewModelTests.cs y PairingQrDialogUiTests.cs: QR,
+      payload y layout WPF del emparejamiento.
+
+B. EVIDENCIA DE VERIFICACION (2026-12-08)
+B1. dotnet build CommandCenter.slnx -c Release -m:1
+    -> Compilacion correcta. 0 Advertencia(s), 0 Errores (exit 0).
+B2. Filtro afectado 15C de la correccion (CertificatePinningTests,
+    CertificatePinningPersistenceTests, ServerConnectionViewModel, PairingControllerClaimTests,
+    SubnetScanner, ConnectionManager, PairingQr):
+    -> Superadas: 73, Fallidas: 0, Omitidas: 0, Total: 73 (1 s). Incluye
+       SubnetScannerTlsTests (locator de repo-root con salida local),
+       ServerConnectionViewModelTests (huella esperada en Test y Save, escape mal formado) y
+       los casos N1 de precedencia huella esperada vs pin persistido.
+B3. Suite completa no-Docker (CommandCenter.Tests, Release, --no-build):
+    - Corrida de descubrimiento con FullyQualifiedName!~Postgres y
+      !~WpfDialogServiceTests: 5310 total, 5291 superadas, 19 fallidas, 0 omitidas
+      (1 m 7 s). Las 19 fallidas son exclusivamente PostgresTestLane.RequireResolution()
+      sin TEST_POSTGRES_CONNECTION ni appsettings.Development.json:
+      CommandCenter.Tests.Integration.SupplierInvoiceMigrationSmokeTests.Migration_AddsSupplierSchema_WithoutChangingExistingProducts
+      CommandCenter.Tests.Integration.SupplierInvoiceApplyIntegrationTests.ConfirmAsync_AfterXminRetryWithSharedProduct_AppliesAllLinesOnFreshInstance
+      CommandCenter.Tests.Integration.StockCountProductScopeMigrationTests.Migration_BackfillsLegacySessions_AndCreatesRestrictedBridge
+      CommandCenter.Tests.Integration.ProfitabilityHttpRbacTests.PaymentMethodFees_CrudSoftDeleteAndProfitabilityFilterPropagation
+      CommandCenter.Tests.Integration.ProfitabilityHttpRbacTests.ProfitabilityAndFeeRoutes_EnforceTheRoleMatrix
+      CommandCenter.Tests.Integration.ProfitabilityFoundationMigrationSmokeTests.Migration_AddsProfitabilitySchema_AndBackfillsHistoricalSales
+      CommandCenter.Tests.Integration.ProfitabilityExportHttpTests.Export_RendersCsvBomXlsxTabsAndNativePdf
+      CommandCenter.Tests.Integration.ProfitabilityExportHttpTests.Export_EnforcesRoleMatrixAndRejectsInvalidFormats
+      CommandCenter.Tests.Integration.HistoryImmutabilityTests.CompletedSaleSnapshot_AfterRateChange_RemainsUnchanged
+      CommandCenter.Tests.Integration.CustodyPartialDeliveryMigrationSmokeTests.Migration_AddsCustodySchema_AndBackfillsDeliveredOnly
+      CommandCenter.Tests.Integration.CashDrawerMethodBalanceMigrationTests.Migration_IsIdempotent_AndCreatesTheMethodBalanceSchema
+      CommandCenter.Tests.Integration.CashAdvanceEnvelopeTests.Envelope_SaleFailure_NoDrawerTransactionPersists
+      CommandCenter.Tests.Integration.CashAdvanceEnvelopeTests.Envelope_DrawerFailure_RollsBackSaleAndTransactions
+      CommandCenter.Tests.Integration.CashAdvanceEnvelopeTests.Envelope_CommitsBothSaleAndDrawerMovementsAtomically
+      CommandCenter.Tests.Unit.ProductConcurrencyTokenTests.UpdateProductFromDto_StaleToken_Conflicts
+      CommandCenter.Tests.Unit.DatabaseProbeTests.RunAsync_WithValidConnectionString_ReturnsOk
+      CommandCenter.Tests.Unit.DatabaseProbeTests.RunAsync_WithInvalidCredentials_ReturnsConfigurationError
+      CommandCenter.Tests.Unit.BulkPriceConcurrencyTests.BulkUpdatePricesAsync_SameIdempotencyKey_AppliesRelativeOperationOnce
+      CommandCenter.Tests.Unit.BulkPriceConcurrencyTests.BulkUpdatePricesAsync_StaleTrackedProduct_ThrowsDbUpdateConcurrencyExceptionAndKeepsWriterValue
+    - Corrida limpia (mismas exclusiones + los 19 FQN exactos): 5291/5291 superadas,
+      0 fallidas, 0 omitidas (1 m 10 s).
+    - WpfDialogServiceTests en proceso aislado: 5/5 superadas (0 fallidas, 0 omitidas, 45 ms).
+    - Carril PostgreSQL no ejecutado: esta maquina no tiene TEST_POSTGRES_CONNECTION ni
+      ConnectionStrings:DefaultConnection en Backend.API/appsettings.Development.json.
+B4. Web.Frontend:
+    - npm --prefix Web.Frontend test -> tests 1084, suites 243, pass 1084, fail 0,
+      skipped 0, cancelled 0 (25.7 s).
+    - npm --prefix Web.Frontend run lint -> 0 warnings, 0 errors (338 archivos, 76 reglas).
+    - npm --prefix Web.Frontend run build -> built in 1.94s (exit 0); regenero
+      Backend.API/wwwroot (salida generada).
+B5. Prueba del thumbprint en WPF y Web:
+    - WPF: PairingQrDialog.xaml enlaza FormattedCertThumbprint (AutomationId
+      PairingQr_CertThumbprint) y PairingQrViewModel agrega &thumbprint= al payload del QR;
+      PairingQrDialogUiTests y PairingQrViewModelTests en verde dentro del filtro 73/73.
+    - Web: SettingsPairing.jsx muestra formatCertThumbprint(pairingInfo.certThumbprint) y
+      SettingsPairing.test.js (5 casos: formato en pares, preservacion de pair/thumbprint,
+      fallback y render sin thumbprint) paso dentro de 1084/1084.
+    - Backend: PairingControllerClaimTests.GetPairingInfo_WithTlsCertificate_ExposesNormalizedThumbprintInPayloadAndQr
+      valida 64 hex mayusculas y &thumbprint= en el QR.
+
+C. CHECKLIST DE RELEASE
+C1. La clave publica embebida es PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY; el updater
+    rechaza todo paquete hasta que la clave publica de release la reemplace.
+C2. Generacion del par fuera del repo:
+    pwsh -File scripts/Sign-UpdatePackage.ps1 -GenerateKeyPair -PrivateKeyPath <outside-repo>\private.pem -PublicKeyPath <outside-repo>\public.pem
+    Luego embeber public.pem como UpdaterService/Keys/updater-public.pem y nunca commitear
+    la clave privada.
+
+Sin commit (instruccion del mantenedor); el arbol conserva 15A/15B y los cambios de la
+sesion concurrente.

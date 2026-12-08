@@ -1,15 +1,24 @@
 using System;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Core.Configuration;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace Backend.API.Middleware;
 
 public class VersionCheckMiddleware
 {
+    // 15B/S4: RFC 7807 body for the missing-header rejection; camelCase matches the API contract.
+    private static readonly JsonSerializerOptions ProblemJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
     private readonly RequestDelegate _next;
 
     public VersionCheckMiddleware(RequestDelegate next)
@@ -21,12 +30,14 @@ public class VersionCheckMiddleware
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        // Exempt non-API requests, Swagger, OpenAPI, SignalR hubs, version-check, health, and static files
+        // Exempt non-API requests, Swagger, OpenAPI, SignalR hubs, version-check, health,
+        // the QR claim route and static files
         if (context.Request.Method == "OPTIONS" ||
             !path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("/health", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/system/version-check", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/pairing/claim", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/hubs/", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/openapi", StringComparison.OrdinalIgnoreCase))
@@ -49,15 +60,20 @@ public class VersionCheckMiddleware
         
         if (string.IsNullOrWhiteSpace(clientVersionHeader))
         {
-            if (!path.StartsWith("/api/pairing", StringComparison.OrdinalIgnoreCase) && 
-                !path.StartsWith("/api/auth", StringComparison.OrdinalIgnoreCase))
+            // 15B/S4: no fallback to MinimumClientVersion; a non-embedded /api caller must
+            // declare its version so the server can decide compatibility explicitly.
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            context.Response.ContentType = "application/problem+json";
+
+            var problem = new ProblemDetails
             {
-                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(JsonSerializer.Serialize(new { message = "El header X-Client-Version es obligatorio para esta ruta." }));
-                return;
-            }
-            clientVersionHeader = settings.MinimumClientVersion;
+                Status = (int)HttpStatusCode.BadRequest,
+                Title = "Header requerido",
+                Detail = "El header X-Client-Version es obligatorio para esta ruta."
+            };
+
+            await context.Response.WriteAsync(JsonSerializer.Serialize(problem, ProblemJsonOptions));
+            return;
         }
 
         bool isVersionOk = false;

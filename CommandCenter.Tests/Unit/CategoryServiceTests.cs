@@ -11,7 +11,10 @@ using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Moq;
 using Xunit;
 
@@ -329,6 +332,182 @@ public class CategoryServiceTests
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             CreateProductAsync(inventory, "CAT-2", "Producto Inválido", new[] { 999 }));
+    }
+
+    [Fact]
+    public async Task CreateProductFromDtoAsync_WhenCategoryAssignmentFails_RollsBackProductAndStockMovement()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        await using var connScope = connection;
+        await using var dbScope = db;
+
+        var category = new Category { Name = "Alimentos", NormalizedName = "ALIMENTOS" };
+        db.Categories.Add(category);
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER TR_ProductCategories_FailInsert BEFORE INSERT ON ProductCategories BEGIN SELECT RAISE(ABORT, 'forced category failure'); END;");
+
+        var inventory = new InventoryService(db);
+        var request = new CreateProductDto
+        {
+            Name = "Producto Huérfano Bloqueado",
+            SKU = "CAT-ATOMIC-01",
+            PriceRetailUSD = 5.00m,
+            PriceUSD = 5.00m,
+            CostPriceUSD = 2.50m,
+            ProfitMarginRetail = 100m,
+            StockQuantity = 10m,
+            IsActive = true,
+            CategoryIds = new[] { category.Id }
+        };
+
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            inventory.CreateProductFromDtoAsync(request, CancellationToken.None));
+
+        db.ChangeTracker.Clear();
+
+        Assert.Empty(await db.Products.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.StockMovements.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.ProductCategories.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateProductFromDtoAsync_WithRetryingExecutionStrategyAndTransientCategoryFailure_RetriesAndCommitsAtomically()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+
+        var schemaOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using (var schemaDb = new InventoryDbContext(schemaOptions))
+        {
+            await schemaDb.Database.EnsureCreatedAsync();
+            schemaDb.Categories.Add(new Category { Name = "Lácteos", NormalizedName = "LÁCTEOS" });
+            await schemaDb.SaveChangesAsync();
+        }
+
+        var interceptor = new FailOnceOnProductCategorySaveInterceptor();
+        var options = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseSqlite(connection)
+            .ReplaceService<IExecutionStrategyFactory, RetryOnceExecutionStrategyFactory>()
+            .AddInterceptors(interceptor)
+            .Options;
+
+        await using var db = new InventoryDbContext(options);
+        int categoryId = await db.Categories.AsNoTracking().Select(c => c.Id).SingleAsync();
+        var inventory = new InventoryService(db);
+
+        var created = await inventory.CreateProductFromDtoAsync(new CreateProductDto
+        {
+            Name = "Queso Retry Atómico",
+            SKU = "CAT-RETRY-01",
+            PriceRetailUSD = 4.00m,
+            PriceUSD = 4.00m,
+            CostPriceUSD = 2.00m,
+            ProfitMarginRetail = 100m,
+            StockQuantity = 7m,
+            IsActive = true,
+            CategoryIds = new[] { categoryId }
+        }, CancellationToken.None);
+
+        Assert.Equal(1, interceptor.FailuresThrown);
+        Assert.Single(created.Categories);
+        Assert.Equal(categoryId, created.Categories[0].Id);
+
+        db.ChangeTracker.Clear();
+        Assert.Single(await db.Products.AsNoTracking().ToListAsync());
+        Assert.Single(await db.StockMovements.AsNoTracking().ToListAsync());
+        Assert.Single(await db.ProductCategories.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateProductFromDtoAsync_WithAmbientTransaction_ParticipatesAndRollsBackWithEnclosingUnitOfWork()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        await using var connScope = connection;
+        await using var dbScope = db;
+
+        var category = new Category { Name = "Bebidas", NormalizedName = "BEBIDAS" };
+        db.Categories.Add(category);
+        await db.SaveChangesAsync();
+
+        var inventory = new InventoryService(db);
+
+        await using (var ambient = await db.Database.BeginTransactionAsync())
+        {
+            var created = await inventory.CreateProductFromDtoAsync(new CreateProductDto
+            {
+                Name = "Jugo Transaccional",
+                SKU = "CAT-AMB-01",
+                PriceRetailUSD = 3.00m,
+                PriceUSD = 3.00m,
+                CostPriceUSD = 1.50m,
+                ProfitMarginRetail = 100m,
+                StockQuantity = 5m,
+                IsActive = true,
+                CategoryIds = new[] { category.Id }
+            }, CancellationToken.None);
+
+            Assert.Single(created.Categories);
+            await ambient.RollbackAsync();
+        }
+
+        db.ChangeTracker.Clear();
+        Assert.Empty(await db.Products.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.StockMovements.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.ProductCategories.AsNoTracking().ToListAsync());
+    }
+
+    private sealed class SimulatedCategoryTransientException : Exception
+    {
+        public SimulatedCategoryTransientException() : base("simulated transient category failure") { }
+    }
+
+    private sealed class RetryOnceExecutionStrategy : ExecutionStrategy
+    {
+        public RetryOnceExecutionStrategy(ExecutionStrategyDependencies dependencies)
+            : base(dependencies, maxRetryCount: 3, maxRetryDelay: TimeSpan.FromMilliseconds(10))
+        {
+        }
+
+        protected override bool ShouldRetryOn(Exception exception) => exception is SimulatedCategoryTransientException;
+    }
+
+    private sealed class RetryOnceExecutionStrategyFactory : IExecutionStrategyFactory
+    {
+        private readonly ExecutionStrategyDependencies _dependencies;
+
+        public RetryOnceExecutionStrategyFactory(ExecutionStrategyDependencies dependencies)
+        {
+            _dependencies = dependencies;
+        }
+
+        public IExecutionStrategy Create() => new RetryOnceExecutionStrategy(_dependencies);
+    }
+
+    private sealed class FailOnceOnProductCategorySaveInterceptor : SaveChangesInterceptor
+    {
+        private int _failedOnce;
+
+        public int FailuresThrown { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context != null
+                && eventData.Context.ChangeTracker.Entries<ProductCategory>().Any(e => e.State == EntityState.Added)
+                && Interlocked.Exchange(ref _failedOnce, 1) == 0)
+            {
+                FailuresThrown++;
+                throw new SimulatedCategoryTransientException();
+            }
+
+            return new ValueTask<InterceptionResult<int>>(result);
+        }
     }
 
     [Fact]

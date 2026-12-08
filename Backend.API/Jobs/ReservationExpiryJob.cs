@@ -70,37 +70,67 @@ public class ReservationExpiryJob : BackgroundService
     /// </summary>
     public async Task<int> RunExpiryCycleAsync(CancellationToken cancellationToken = default)
     {
+        const int pageSize = 100;
+        const int maxPagesPerCycle = 200;
+
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
         var now = DateTime.UtcNow;
-
-        var expiredIds = await dbContext.StockReservations
-            .AsNoTracking()
-            .Where(r => !r.IsConfirmed && r.ExpiryDate <= now)
-            .OrderBy(r => r.ExpiryDate)
-            .Select(r => r.Id)
-            .Take(100)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (expiredIds.Count == 0)
-        {
-            return 0;
-        }
-
         int releasedCount = 0;
-        foreach (var reservationId in expiredIds)
+        DateTime? lastExpiryDate = null;
+        int lastId = 0;
+
+        for (int pageIndex = 0; pageIndex < maxPagesPerCycle; pageIndex++)
         {
-            try
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var page = await FetchExpiredPageAsync(
+                dbContext,
+                now,
+                lastExpiryDate,
+                lastId,
+                pageSize,
+                cancellationToken).ConfigureAwait(false);
+
+            if (page.Count == 0)
             {
-                await inventoryService.CancelReservationAsync(reservationId, cancellationToken).ConfigureAwait(false);
-                releasedCount++;
+                break;
             }
-            catch (Exception ex)
+
+            foreach (var reservation in page)
             {
-                _logger.LogWarning(ex, "[RESERVATION_EXPIRY] Fallo al liberar la reserva expirada #{ReservationId}.", reservationId);
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await inventoryService.CancelReservationAsync(reservation.Id, cancellationToken).ConfigureAwait(false);
+                    releasedCount++;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[RESERVATION_EXPIRY] Fallo al liberar la reserva expirada #{ReservationId}.", reservation.Id);
+                }
+            }
+
+            var tail = page[^1];
+            if (lastExpiryDate.HasValue &&
+                (tail.ExpiryDate < lastExpiryDate.Value ||
+                 (tail.ExpiryDate == lastExpiryDate.Value && tail.Id <= lastId)))
+            {
+                break;
+            }
+
+            lastExpiryDate = tail.ExpiryDate;
+            lastId = tail.Id;
+
+            if (page.Count < pageSize)
+            {
+                break;
             }
         }
 
@@ -111,5 +141,44 @@ public class ReservationExpiryJob : BackgroundService
         }
 
         return releasedCount;
+    }
+
+    private static Task<System.Collections.Generic.List<ExpiredReservationCursorItem>> FetchExpiredPageAsync(
+        InventoryDbContext dbContext,
+        DateTime now,
+        DateTime? lastExpiryDate,
+        int lastId,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.StockReservations
+            .AsNoTracking()
+            .Where(r => !r.IsConfirmed && r.ExpiryDate <= now);
+
+        if (lastExpiryDate.HasValue)
+        {
+            var cursorDate = lastExpiryDate.Value;
+            var cursorId = lastId;
+            query = query.Where(r =>
+                r.ExpiryDate > cursorDate ||
+                (r.ExpiryDate == cursorDate && r.Id > cursorId));
+        }
+
+        return query
+            .OrderBy(r => r.ExpiryDate)
+            .ThenBy(r => r.Id)
+            .Select(r => new ExpiredReservationCursorItem
+            {
+                Id = r.Id,
+                ExpiryDate = r.ExpiryDate
+            })
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    private sealed class ExpiredReservationCursorItem
+    {
+        public int Id { get; init; }
+        public DateTime ExpiryDate { get; init; }
     }
 }

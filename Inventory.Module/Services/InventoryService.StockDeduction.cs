@@ -258,11 +258,11 @@ public partial class InventoryService
                 await tx.CommitAsync(cancellationToken);
             }
 
+            // Invalidar solo los SKUs afectados para no purgar bcv_rate_today, categorías ni todo el catálogo en cada venta.
             foreach (var sku in plan.SkusToInvalidate)
             {
                 InvalidateProductSkuCache(sku);
             }
-            InvalidateAllProductCaches();
         }, cancellationToken);
     }
 

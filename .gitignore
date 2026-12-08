@@ -431,6 +431,10 @@ desktop.ini
 Thumbs.db
 
 
+# Claves privadas de firma de actualizaciones (nunca versionar; ver scripts/Sign-UpdatePackage.ps1)
+*.private.pem
+updater-signing-key*.pem
+
 # Local build tooling / code-signing (no versionados; 8.54)
 tools/local/
 build.local.env

@@ -567,8 +567,8 @@ public partial class SalesService
         // Validación de integridad: el efectivo VES solo acepta montos enteros (sin centavos).
         // 8.211-T3c3c1 (S4/S5): Single y Dual con secundaria no-VES aceptan la unidad menor
         // (montos fraccionarios); el legado Dual USD/VES conserva la regla histórica.
-        if (method != null
-            && method.IsCash
+        // Solo aplica al método de efectivo en moneda local (efectivo USD puede convertir a Bs.S fraccionarios).
+        if (IsLocalCashMethod(method, monetaryProfile)
             && !AllowsFractionalLocalCash(monetaryProfile)
             && resolvedAmountBsS % 1 != 0)
         {
@@ -582,6 +582,14 @@ public partial class SalesService
 
     private static (decimal AmountUsd, decimal AmountBsS) ResolveConsistentPaymentAmounts(decimal amountUsd, decimal amountBsS, decimal rate)
         => PaymentValidationHelper.ResolveConsistentPaymentAmounts(amountUsd, amountBsS, rate);
+
+    private static bool IsLocalCashMethod(PaymentMethod? method, MonetaryProfileSnapshot monetaryProfile)
+        => method != null
+            && method.IsCash
+            && string.Equals(
+                ResolvePaymentMethodCurrency(method),
+                ResolveLocalDrawerCurrency(monetaryProfile),
+                StringComparison.Ordinal);
 
     // 8.211-T3b1 (S6/S8): moneda congelada del abono. La autoridad es la moneda PERSISTIDA del
     // método; el nombre solo se usa como fallback legacy; un método ausente cae a la moneda local.

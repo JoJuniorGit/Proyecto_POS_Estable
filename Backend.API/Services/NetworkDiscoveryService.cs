@@ -28,6 +28,7 @@ public class ServerPairingInfo
     public string PrimaryHttpUrl { get; set; } = string.Empty;
     public string PrimaryHttpsUrl { get; set; } = string.Empty;
     public bool IsHttpsEnabled { get; set; }
+    public string? CertThumbprint { get; set; }
     public List<NetworkInterfaceInfo> NetworkInterfaces { get; set; } = new();
     public string QrPayload { get; set; } = string.Empty;
 }
@@ -39,7 +40,17 @@ public interface INetworkDiscoveryService
     bool TryClaimPairingToken(string? token);
 }
 
-public class NetworkDiscoveryService : INetworkDiscoveryService
+/// <summary>
+/// 15C/S6: capacidad opcional para incluir la huella TLS activa en el payload de emparejamiento.
+/// Se mantiene separada de <see cref="INetworkDiscoveryService"/> para no romper mocks ni
+/// implementaciones existentes que solo conocen las tres coordenadas de red.
+/// </summary>
+public interface ICertificateAwareNetworkDiscoveryService
+{
+    ServerPairingInfo GetPairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint);
+}
+
+public class NetworkDiscoveryService : INetworkDiscoveryService, ICertificateAwareNetworkDiscoveryService
 {
     private static readonly string[] VirtualKeywords = new[]
     {
@@ -54,6 +65,10 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
     private const int PairingTokenTtlMinutes = 10;
     private const int PairingTokenKeyBytes = 24;
     private readonly ConcurrentDictionary<string, PairingTokenEntry> _pairingTokens = new();
+    private readonly TimeProvider _timeProvider;
+
+    public NetworkDiscoveryService(TimeProvider? timeProvider = null)
+        => _timeProvider = timeProvider ?? TimeProvider.System;
 
     private sealed class PairingTokenEntry
     {
@@ -65,7 +80,7 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
 
     private void PrunePairingTokens()
     {
-        var cutoff = DateTime.UtcNow - TimeSpan.FromMinutes(PairingTokenTtlMinutes);
+        var cutoff = _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromMinutes(PairingTokenTtlMinutes);
         foreach (var kvp in _pairingTokens)
         {
             if (kvp.Value.CreatedUtc < cutoff)
@@ -78,7 +93,7 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
     private string GetOrCreatePairingToken()
     {
         PrunePairingTokens();
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         // Reutilizar el token vigente y sin usar: si el cajero reabre el dialogo QR o el cliente
         // reintenta GET /info, el QR mostrado sigue siendo válido.
@@ -102,7 +117,7 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
         PrunePairingTokens();
         if (!_pairingTokens.TryGetValue(token, out var entry)) return false;
 
-        if (DateTime.UtcNow - entry.CreatedUtc > TimeSpan.FromMinutes(PairingTokenTtlMinutes)) return false;
+        if (_timeProvider.GetUtcNow().UtcDateTime - entry.CreatedUtc > TimeSpan.FromMinutes(PairingTokenTtlMinutes)) return false;
 
         // Consumo único (single-use): solo un dispositivo puede reclamar el token.
         if (entry.Used) return false;
@@ -116,6 +131,12 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
     }
 
     public ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true)
+        => CreatePairingInfo(httpPort, httpsPort, isHttpsEnabled, certThumbprint: null);
+
+    public ServerPairingInfo GetPairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint)
+        => CreatePairingInfo(httpPort, httpsPort, isHttpsEnabled, certThumbprint);
+
+    private ServerPairingInfo CreatePairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint)
     {
         var machineName = Environment.MachineName;
         var interfaces = GetPhysicalIPv4Interfaces();
@@ -140,6 +161,17 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
         // publica un QR remoto cuando falta TLS: el claim remoto se rechaza por política.
         var pairingToken = isHttpsEnabled ? GetOrCreatePairingToken() : string.Empty;
 
+        // 15C/S6: la huella viaja en el QR para que el cliente fije el certificado (Case A).
+        var qrPayload = string.Empty;
+        if (isHttpsEnabled)
+        {
+            qrPayload = $"{httpsUrl}/?paired=true&pair={pairingToken}";
+            if (!string.IsNullOrWhiteSpace(certThumbprint))
+            {
+                qrPayload += $"&thumbprint={certThumbprint}";
+            }
+        }
+
         return new ServerPairingInfo
         {
             ServerName = machineName,
@@ -150,8 +182,9 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
             PrimaryHttpUrl = httpUrl,
             PrimaryHttpsUrl = httpsUrl,
             IsHttpsEnabled = isHttpsEnabled,
+            CertThumbprint = isHttpsEnabled ? certThumbprint : null,
             NetworkInterfaces = interfaces,
-            QrPayload = isHttpsEnabled ? $"{httpsUrl}/?paired=true&pair={pairingToken}" : string.Empty
+            QrPayload = qrPayload
         };
     }
 

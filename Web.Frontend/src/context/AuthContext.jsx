@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
-import { resetClaimSessionId } from '../utils/claimSession';
+import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession';
 import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
 const AuthContext = createContext(null);
@@ -160,6 +160,19 @@ function readStoredProfile() {
   }
 }
 
+/**
+ * Builds the logout request carrying the claim session captured before the local cleanup
+ * rotates it. api.js spreads caller headers after its default X-Claim-Session, so this value
+ * wins; an absent id is omitted rather than sent as a literal "undefined".
+ */
+export function buildLogoutRequest(claimSessionId) {
+  const headers = {};
+  if (claimSessionId) {
+    headers['X-Claim-Session'] = claimSessionId;
+  }
+  return { signal: AbortSignal.timeout(5000), headers };
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredProfile);
   const bootRunIdRef = useRef(0);
@@ -180,13 +193,16 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+    // The backend releases only the claims of the id it receives; capture it before the local
+    // cleanup below calls resetClaimSessionId(), which would make api.js send a fresh one.
+    const claimSessionId = getClaimSessionId();
     runShutdownCleanups();
     // Clear local state first so the UI returns to login even if the network is down.
     clearLocalSession();
 
     let serverLogoutSucceeded = false;
     try {
-      await api.post('/api/auth/logout', null, { signal: AbortSignal.timeout(5000) });
+      await api.post('/api/auth/logout', null, buildLogoutRequest(claimSessionId));
       serverLogoutSucceeded = true;
     } catch {
       serverLogoutSucceeded = false;

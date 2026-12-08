@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text;
 using Core.Entities;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Backend.API.Services;
@@ -18,14 +19,17 @@ public class TokenService : ITokenService
 
     public int ExpiryMinutes => _expiryMinutes;
 
-    public TokenService(IConfiguration configuration)
+    public TokenService(IConfiguration configuration, IHostEnvironment? hostEnvironment = null)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
+
         var jwtKey = configuration["JWT_SETTINGS_KEY"]
                   ?? configuration["JwtSettings:Key"]
                   ?? Environment.GetEnvironmentVariable("JWT_SETTINGS_KEY");
 
-        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
-        bool isDevelopment = string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase);
+        // El entorno lo decide el host (IHostEnvironment), nunca ASPNETCORE_ENVIRONMENT;
+        // sin host se asume produccion (fail-closed).
+        bool isDevelopment = hostEnvironment?.IsDevelopment() ?? false;
 
         if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
         {

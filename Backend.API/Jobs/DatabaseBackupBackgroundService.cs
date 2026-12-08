@@ -21,6 +21,7 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DatabaseBackupBackgroundService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     private DateTime? _lastScheduledBackupDateLocal;
     private DateTime? _lastScheduledVerifyDateLocal;
@@ -28,11 +29,13 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
     public DatabaseBackupBackgroundService(
         IServiceScopeFactory scopeFactory,
         IConfiguration configuration,
-        ILogger<DatabaseBackupBackgroundService> logger)
+        ILogger<DatabaseBackupBackgroundService> logger,
+        TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory;
         _configuration = configuration;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,7 +84,7 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
             return;
         }
 
-        var nowUtc = DateTime.UtcNow;
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         bool hasBackup = overview.LastSuccessfulBackupUtc.HasValue;
 
         if (BackupScheduleCalculator.IsBackupCatchUpDue(nowUtc, overview.LastSuccessfulBackupUtc, overview.IntervalHours))
@@ -107,7 +110,7 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
         }
     }
 
-    private async Task EvaluateScheduledTickAsync(CancellationToken stoppingToken)
+    internal async Task EvaluateScheduledTickAsync(CancellationToken stoppingToken = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var backupService = scope.ServiceProvider.GetRequiredService<IBackupService>();
@@ -119,7 +122,7 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
             return;
         }
 
-        var nowUtc = DateTime.UtcNow;
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var tz = tzProvider != null
             ? await tzProvider.GetTimeZoneInfoAsync(stoppingToken)
             : TimeZoneHelper.GetTimeZone(null);
@@ -130,11 +133,11 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
         if (overview.IntervalHours == 24)
         {
             var localTimeNow = TimeOnly.FromDateTime(nowLocal);
-            bool reachedPreferredWindow = localTimeNow >= prefTime && localTimeNow < prefTime.AddMinutes(5);
-            bool notRunToday = _lastScheduledBackupDateLocal != nowLocal.Date &&
-                               (!overview.LastSuccessfulBackupUtc.HasValue ||
-                                TimeZoneInfo.ConvertTimeFromUtc(overview.LastSuccessfulBackupUtc.Value, tz).Date < nowLocal.Date);
-            backupDue = reachedPreferredWindow && notRunToday;
+            bool reachedPreferredTime = localTimeNow >= prefTime;
+            bool succeededToday = _lastScheduledBackupDateLocal == nowLocal.Date ||
+                                  (overview.LastSuccessfulBackupUtc.HasValue &&
+                                   TimeZoneInfo.ConvertTimeFromUtc(NormalizeUtc(overview.LastSuccessfulBackupUtc.Value), tz).Date >= nowLocal.Date);
+            backupDue = reachedPreferredTime && !succeededToday;
         }
         else
         {
@@ -143,8 +146,11 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
 
         if (backupDue)
         {
-            _lastScheduledBackupDateLocal = nowLocal.Date;
-            await TryExecuteBackupAsync(backupService, BackupOperationType.ScheduledBackup, stoppingToken);
+            var result = await TryExecuteBackupAsync(backupService, BackupOperationType.ScheduledBackup, stoppingToken);
+            if (result?.Status == nameof(BackupExecutionStatus.Succeeded))
+            {
+                _lastScheduledBackupDateLocal = nowLocal.Date;
+            }
         }
 
         var verifyDay = BackupScheduleCalculator.ParseDayOfWeek(overview.WeeklyVerifyDayOfWeek);
@@ -194,4 +200,11 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
             _logger.LogInformation("[BACKUP_JOB] Verificación {OpType} omitida: ya existe una ejecución en curso.", opType);
         }
     }
+
+    private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
 }

@@ -132,6 +132,7 @@ public class HealthController : ControllerBase
         var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) =
             await ResolveLastBackupAsync(cancellationToken);
         var (convStatus, convVersion, convError) = Backend.API.Startup.StartupDiagnostics.GetConvergence();
+        var (diskFreeMb, diskTotalMb) = GetDiskSpaceMb();
 
         return Ok(new HealthDetailsDto
         {
@@ -141,8 +142,8 @@ public class HealthController : ControllerBase
             BcvTodayRate = bcvToday,
             BcvLatestRate = bcvLatest,
             BcvFreshToday = bcvToday.HasValue,
-            DiskFreeMb = GetDiskFreeMb(),
-            DiskTotalMb = GetDiskTotalMb(),
+            DiskFreeMb = diskFreeMb ?? 0,
+            DiskTotalMb = diskTotalMb ?? 0,
             CertExpiryUtc = certExpiryUtc,
             LastBackupUtc = lastBackupUtc,
             LastBackupAgeMinutes = lastBackupAgeMinutes,
@@ -183,39 +184,29 @@ public class HealthController : ControllerBase
         }
     }
 
-    private double GetDiskFreeMb()
+    /// <summary>
+    /// 15B/S7: una sola lectura del disco para el DTO (contrato publico double intacto via null -> 0).
+    /// </summary>
+    private (long? FreeMb, long? TotalMb) GetDiskSpaceMb()
     {
         try
         {
             var drive = new DriveInfo(_environment.ContentRootPath);
-            return Math.Round(drive.AvailableFreeSpace / 1024d / 1024d, 0);
+            return (
+                (long)Math.Round(drive.AvailableFreeSpace / 1024d / 1024d, 0),
+                (long)Math.Round(drive.TotalSize / 1024d / 1024d, 0));
         }
         catch (Exception ex)
         {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener espacio libre en disco: {ex.Message}");
-            return 0;
-        }
-    }
-
-    private double GetDiskTotalMb()
-    {
-        try
-        {
-            var drive = new DriveInfo(_environment.ContentRootPath);
-            return Math.Round(drive.TotalSize / 1024d / 1024d, 0);
-        }
-        catch (Exception ex)
-        {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener tamaño total de disco: {ex.Message}");
-            return 0;
+            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener el espacio en disco: {ex.Message}");
+            return (null, null);
         }
     }
 
     /// <summary>
     /// Alinea la carpeta inspeccionada con la que usa el respaldo real: primero el ajuste
     /// persistido (<see cref="SettingKeys.Backup.Directory"/>) y, si no existe, el default de
-    /// <see cref="BackupOptions"/> de la sección "Backup". Nunca cae a la ruta legacy
-    /// C:\Backups\CommandCenter.
+    /// <see cref="BackupOptions"/> de la sección "Backup". Nunca cae a una ruta fija legacy.
     /// </summary>
     private async Task<(DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh)> ResolveLastBackupAsync(
         CancellationToken cancellationToken)

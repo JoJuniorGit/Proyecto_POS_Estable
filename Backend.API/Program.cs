@@ -104,6 +104,9 @@ try
         httpPort,
         httpsPort));
 
+    // 15C/S6: huella del certificado TLS activo para el pinning por QR/emparejamiento.
+    builder.Services.AddSingleton(new Backend.API.Services.TlsCertificateInfo(httpsCert));
+
     if (reverseProxyEnabled)
     {
         AppLogger.LogStart($"HTTPS delegado al reverse proxy en el puerto {reverseProxyPort}; Kestrel escucha solo en loopback:{httpPort}.");

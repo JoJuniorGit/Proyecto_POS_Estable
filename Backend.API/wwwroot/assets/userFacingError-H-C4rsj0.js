@@ -1,1 +1,0 @@
-var e=[/failed to fetch/i,/networkerror/i,/network request failed/i,/load failed/i];function t(t,n){let r=typeof t==`string`?t:t?.message;return r?e.some(e=>e.test(r))?`No se pudo conectar con el servidor. Verifique la conexión e intente nuevamente.`:r:n}export{t};

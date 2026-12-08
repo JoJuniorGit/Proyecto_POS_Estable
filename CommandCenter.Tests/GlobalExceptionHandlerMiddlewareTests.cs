@@ -436,6 +436,42 @@ public class GlobalExceptionHandlerMiddlewareTests
         Assert.Equal(499, context.Response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("IOException")]
+    [InlineData("Exception")]
+    [InlineData("OperationCanceledException")]
+    [InlineData("ResourceLockedException")]
+    public async Task Middleware_WhenResponseHasStarted_LogsWithoutModifyingHeadersStatusOrBody(string exceptionKind)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/backups/1/download";
+        context.Request.Method = "GET";
+
+        var startedFeature = new StartedResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(startedFeature);
+        context.Features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(startedFeature.Body));
+
+        Exception thrown = exceptionKind switch
+        {
+            "IOException" => new IOException("Broken pipe during file stream."),
+            "OperationCanceledException" => new OperationCanceledException("Client disconnected mid-stream."),
+            "ResourceLockedException" => new Sales.Module.Exceptions.ResourceLockedException("Sale", 1, 2, "Cajero", "Caja 1", "Edit", DateTime.UtcNow, DateTime.UtcNow.AddMinutes(5), false, "Locked mid-stream"),
+            _ => new InvalidDataException("Mid-stream failure.")
+        };
+
+        var middleware = new GlobalExceptionHandlerMiddleware(_ => throw thrown);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Null(context.Response.ContentType);
+        Assert.False(startedFeature.AttemptedWrite);
+        Assert.Equal(0, startedFeature.Body.Length);
+
+        await AppLogger.FlushAsync();
+        Assert.True(File.Exists(AppLogger.WarnLogPath));
+    }
+
     private sealed class CanceledLifetimeFeature : IHttpRequestLifetimeFeature
     {
         private readonly CancellationToken _aborted;
@@ -452,5 +488,49 @@ public class GlobalExceptionHandlerMiddlewareTests
         }
 
         public void Abort() { }
+    }
+
+    private sealed class StartedResponseFeature : IHttpResponseFeature
+    {
+        private int _statusCode = StatusCodes.Status200OK;
+        private readonly ThrowOnWriteStream _body = new();
+
+        public int StatusCode
+        {
+            get => _statusCode;
+            set => throw new InvalidOperationException("StatusCode cannot be set after response has started.");
+        }
+
+        public string? ReasonPhrase { get; set; }
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary { IsReadOnly = true };
+        public Stream Body { get => _body; set => throw new InvalidOperationException("Body cannot be replaced after response has started."); }
+        public bool HasStarted => true;
+        public bool AttemptedWrite => _body.AttemptedWrite;
+
+        public void OnStarting(Func<object, Task> callback, object state) { }
+        public void OnCompleted(Func<object, Task> callback, object state) { }
+    }
+
+    private sealed class ThrowOnWriteStream : MemoryStream
+    {
+        public bool AttemptedWrite { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            AttemptedWrite = true;
+            throw new InvalidOperationException("Cannot write to body after failure when response has started.");
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            AttemptedWrite = true;
+            throw new InvalidOperationException("Cannot write to body after failure when response has started.");
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            AttemptedWrite = true;
+            throw new InvalidOperationException("Cannot write to body after failure when response has started.");
+        }
     }
 }

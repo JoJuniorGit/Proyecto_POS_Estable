@@ -4,7 +4,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Desktop.Client.Services;
-using Sales.Module.DTOs;
 
 namespace Desktop.Client.ViewModels;
 

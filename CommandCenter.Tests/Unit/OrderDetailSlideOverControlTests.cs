@@ -14,6 +14,7 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection("WpfUiSerial")]
 public class OrderDetailSlideOverControlTests
 {
     [Fact]

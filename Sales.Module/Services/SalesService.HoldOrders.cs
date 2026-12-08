@@ -179,8 +179,7 @@ public partial class SalesService
                         EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, pMethodForValidation);
                     }
 
-                    if (pMethodForValidation != null
-                        && pMethodForValidation.IsCash
+                    if (IsLocalCashMethod(pMethodForValidation, monetaryProfile)
                         && !allowsFractionalLocalCash
                         && resolvedAmountBsS % 1 != 0)
                     {

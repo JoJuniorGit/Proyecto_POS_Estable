@@ -99,12 +99,8 @@ public sealed partial class DatabaseBackupService
             int serverMajor = await QueryServerMajorVersionAsync(connString, cancellationToken);
             var pgRestore = await _toolLocator.ResolveToolAsync("pg_restore.exe", settings.PostgresBinPath, serverMajor, cancellationToken);
 
-            var maintBuilder = new NpgsqlConnectionStringBuilder(connString)
-            {
-                Database = "postgres",
-                Pooling = false
-            };
-            maintenanceConnString = maintBuilder.ConnectionString;
+            var maintBuilder = BuildMaintenanceConnectionString(connString);
+            maintenanceConnString = maintBuilder;
 
             await DropTempDatabaseAsync(maintenanceConnString, cancellationToken);
             await CreateTempDatabaseAsync(maintenanceConnString, cancellationToken);
@@ -136,15 +132,11 @@ public sealed partial class DatabaseBackupService
             }
 
             // Capa 3: Sanidad SQL (migración más reciente + tablas críticas).
-            var restoreBuilder = new NpgsqlConnectionStringBuilder(connString)
-            {
-                Database = RestoreTestDatabaseName,
-                Pooling = false
-            };
+            var restoreConnString = BuildRestoreConnectionString(connString);
 
             var (verifiedMigrationId, tableCounts) = await RunSqlSanityChecksAsync(
                 connString,
-                restoreBuilder.ConnectionString,
+                restoreConnString,
                 cancellationToken);
 
             sw.Stop();
@@ -209,9 +201,22 @@ public sealed partial class DatabaseBackupService
         }
     }
 
+    internal static string BuildMaintenanceConnectionString(string baseConnectionString) =>
+        new NpgsqlConnectionStringBuilder(baseConnectionString)
+        {
+            Database = "postgres",
+            Pooling = false
+        }.ConnectionString;
+
+    internal static string BuildRestoreConnectionString(string baseConnectionString) =>
+        new NpgsqlConnectionStringBuilder(baseConnectionString)
+        {
+            Database = RestoreTestDatabaseName,
+            Pooling = false
+        }.ConnectionString;
+
     private static async Task DropTempDatabaseAsync(string maintenanceConnString, CancellationToken cancellationToken)
     {
-        NpgsqlConnection.ClearAllPools();
         await using var conn = new NpgsqlConnection(maintenanceConnString);
         await conn.OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{RestoreTestDatabaseName}\" WITH (FORCE);", conn);

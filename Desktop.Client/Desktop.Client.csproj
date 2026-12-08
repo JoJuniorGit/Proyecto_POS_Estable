@@ -2,7 +2,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
-    <ProjectReference Include="..\Sales.Module\Sales.Module.csproj" />
     <ProjectReference Include="..\Desktop.Client.Core\Desktop.Client.Core.csproj" />
   </ItemGroup>
 

@@ -1,4 +1,5 @@
 import { getClaimSessionId, getClaimTerminalLabel } from '../utils/claimSession';
+import { isPrivateOrLoopbackHost as isAllowedApiHost } from '../utils/privateNetwork';
 
 // 14B/S5: versión real inyectada por Vite (vite.config.js -> Directory.Build.props).
 // El typeof evita ReferenceError en tests/dev donde el define no está disponible.
@@ -15,25 +16,6 @@ export { CLIENT_VERSION };
  * 5. Modo desarrollo Vite (puerto 5173 u otros) -> http://${hostname}:5000 o https://${hostname}:5001 según protocolo.
  * 6. Fallback general: window.location.origin o http://${hostname}:5000.
  */
-function isAllowedApiHost(hostname) {
-  if (!hostname) return false;
-  const h = hostname.toLowerCase();
-  // Loopback
-  if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
-  // Mismo host del documento (origen de servido)
-  if (typeof window !== 'undefined' && window.location?.hostname && h === window.location.hostname.toLowerCase()) return true;
-  // Rango IP privado LAN (red de despliegue del POS): verifica si es una IP privada pura.
-  const ipMatch = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (ipMatch) {
-    const [a, b] = [Number(ipMatch[1]), Number(ipMatch[2])];
-    if (a === 10) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 169 && b === 254) return true;
-    return false;
-  }
-  return false;
-}
 
 /**
  * 8.9-M4: reclama el secreto efímero de emparejamiento (single-use) incrustado en el QR.

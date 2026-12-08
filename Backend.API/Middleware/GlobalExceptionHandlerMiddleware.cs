@@ -51,8 +51,6 @@ public class GlobalExceptionHandlerMiddleware
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         var requestPath = $"{context.Request.Method} {context.Request.Path}";
-        // 8B-B2: RFC 7807 — el cuerpo ya es un problem+json (WriteProblemDetailsAsync).
-        context.Response.ContentType = "application/problem+json";
 
         // 1. PostgreSQL specific exceptions (H-API-6 / H-API-20)
         var postgresEx = FindException<PostgresException>(exception);
@@ -202,7 +200,10 @@ public class GlobalExceptionHandlerMiddleware
         // 3. Request cancellation, client aborted: do not alarm
         if (exception is OperationCanceledException)
         {
-            context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
             return;
         }
 
@@ -317,6 +318,12 @@ public class GlobalExceptionHandlerMiddleware
         if (exception is Sales.Module.Exceptions.ResourceLockedException lockedEx)
         {
             AppLogger.LogWarn($"Handled ResourceLockedException (409) in Request: {requestPath} - {lockedEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            if (context.Response.HasStarted)
+            {
+                return;
+            }
+
+            context.Response.ContentType = "application/problem+json";
             context.Response.StatusCode = StatusCodes.Status409Conflict;
             var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
             var payload = new Dictionary<string, object?>
@@ -391,6 +398,13 @@ public class GlobalExceptionHandlerMiddleware
         string requestPath,
         string? sqlState = null)
     {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
+        // 8B-B2: RFC 7807 — el cuerpo es un problem+json.
+        context.Response.ContentType = "application/problem+json";
         context.Response.StatusCode = statusCode;
         var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
 

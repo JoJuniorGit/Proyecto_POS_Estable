@@ -161,13 +161,13 @@ public class AtmBehaviorTests
             AtmBehavior.SetValue(tb, 30.00m);
             AtmBehavior.FormatAndDisplay(tb, 30.00m);
 
-            Assert.Equal("30.00%", tb.Text);
+            Assert.Equal("30.00", tb.Text);
 
             tb.SelectAll();
             AtmBehavior.ProcessDigit(tb, 1);
 
             Assert.Equal(0.01m, AtmBehavior.GetValue(tb));
-            Assert.Equal("0.01%", tb.Text);
+            Assert.Equal("0.01", tb.Text);
         });
     }
 }

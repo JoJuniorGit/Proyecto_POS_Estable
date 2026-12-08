@@ -52,29 +52,20 @@ public sealed class PdfPageDecoder
         // plataformas que soporta; se silencia CA1416 localmente para no marcar Inventory.Module
         // (net10.0) como Windows-only ni forzar guardas de plataforma en los llamadores.
 #pragma warning disable CA1416
-        int pageCount;
-        try
+        // DoS guard: read page count and sizes in one PDFium pass, then reject pages that would
+        // rasterize beyond the per-side and total pixel limits before allocating bitmaps.
+        // PDFtoImage reports page sizes in points (72 DPI).
+        var pageSizes = ReadPageSizes(fileBytes);
+        int pageCount = pageSizes.Count;
+        if (pageCount <= 0)
         {
-            pageCount = Conversion.GetPageCount(fileBytes);
-        }
-        catch (PdfException exception)
-        {
-            throw new ArgumentException("Los bytes no corresponden a un PDF válido.", nameof(fileBytes), exception);
+            throw new ArgumentException("No se pudieron leer las dimensiones de las páginas del PDF.", nameof(fileBytes));
         }
 
         if (pageCount > MaxPages)
         {
             throw new ArgumentException(
                 $"El PDF tiene {pageCount} páginas; el máximo permitido es {MaxPages}.", nameof(fileBytes));
-        }
-
-        // DoS guard: reject pages that would rasterize beyond the per-side and total pixel
-        // limits before PDFtoImage allocates the bitmap. PDFtoImage reports page sizes in
-        // points (72 DPI), so the rendered size is derived from the configured DPI.
-        var pageSizes = ReadPageSizes(fileBytes);
-        if (pageSizes.Count < pageCount)
-        {
-            throw new ArgumentException("No se pudieron leer las dimensiones de las páginas del PDF.", nameof(fileBytes));
         }
 
         for (var page = 0; page < pageCount; page++)

@@ -1,8 +1,11 @@
 import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
 
 import { bsToUsd } from '../../utils/money.js';
+import { formatNumberEs } from '../../utils/formatters';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
+import { resolveUserFacingError } from '../../utils/userFacingError';
+import { isDefaultSaleCustomer } from '../../utils/customer';
 import Modal from '../ui/Modal';
 import ConfirmModal from '../ui/ConfirmModal';
 import PaymentForm from './PaymentForm';
@@ -21,6 +24,7 @@ import {
   creditOverLimitMessage,
   creditStatusLabel,
   formatDueDateDisplay,
+  resolveCreditPocketProfile,
 } from '../credit/creditLogic';
 import { creditSaleReceiptFileName, saveReceiptBlob } from '../credit/receipts';
 import { useCart } from '../../context/CartContext';
@@ -36,7 +40,7 @@ import {
   getReturnsForSale,
 } from '../../services/salesReturnApi';
 
-import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
 import { AlertTriangle, ArrowLeftRight, Check, Download, Loader2, PackageCheck, Wallet } from 'lucide-react';
 import './CheckoutModal.css';
@@ -55,6 +59,107 @@ export function buildCheckoutAttemptSignature({ kind, saleId, exchangeRate, paym
   });
 }
 
+/**
+ * Identifies whether a checkout payment entry represents a USD-denominated payment
+ * (e.g. Zelle, Efectivo USD, or USD Customer Credit pocket).
+ * @param {object | null | undefined} payment
+ * @returns {boolean}
+ */
+export function isUsdCheckoutPayment(payment) {
+  if (!payment || typeof payment !== 'object') return false;
+  const explicitCurrency = normalizeCurrencyCode(
+    payment.customerCreditCurrency ?? payment.currency ?? payment.methodCurrency
+  );
+  if (explicitCurrency) {
+    return explicitCurrency === 'USD';
+  }
+  return !(Number(payment.amountBsS) > 0) && Number(payment.amountUsd) > 0;
+}
+
+/**
+ * Maps a UI payment item to the backend wire contract sending ONLY the native leg
+ * entered by the cashier so rate changes never cause cross-leg inconsistency rejections.
+ * @param {object} payment
+ */
+export function mapCheckoutPaymentToPayload(payment) {
+  const isUsd = isUsdCheckoutPayment(payment);
+  const nativeAmountUsd = isUsd ? (Number(payment?.amountUsd) || 0) : 0;
+  const nativeAmountBsS = isUsd ? 0 : (Number(payment?.amountBsS) || 0);
+
+  return {
+    paymentMethodId: payment?.isCustomerCredit ? 0 : payment?.methodId,
+    ...(payment?.customerCreditCurrency ? { customerCreditCurrency: payment.customerCreditCurrency } : {}),
+    amount: nativeAmountUsd,
+    amountBsS: nativeAmountBsS,
+    amountLocal: nativeAmountBsS,
+    referenceNumber: payment?.reference,
+  };
+}
+
+function extractBodyValidationMessage(body) {
+  if (!body) return '';
+  if (typeof body === 'string') return body.trim();
+  if (typeof body !== 'object') return '';
+
+  const direct = body.message || body.Message || body.detail || body.Detail;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+
+  if (Array.isArray(body.errors) && body.errors.length > 0) {
+    return body.errors.join('; ').trim();
+  }
+  if (body.errors && typeof body.errors === 'object') {
+    const joined = Object.values(body.errors).flat().filter(Boolean).join('; ').trim();
+    if (joined) return joined;
+  }
+
+  const title = body.title || body.Title;
+  return typeof title === 'string' && title.trim() ? title.trim() : '';
+}
+
+/**
+ * Classifies checkout-preview failures so HTTP 400/422 business validation errors surface
+ * the real server message instead of a misleading "Verifique la conexión" notice.
+ * @param {any} err
+ * @returns {{ isBusinessError: boolean, message: string | null }}
+ */
+export function resolvePreviewFailureError(err) {
+  if (!err) return { isBusinessError: false, message: null };
+
+  const status = Number(err.status);
+  const isNetwork = err.isNetworkError === true
+    || status === 0
+    || err.name === 'TimeoutError'
+    || err.name === 'AbortError'
+    || err.name === 'NetworkError';
+  if (isNetwork) {
+    return { isBusinessError: false, message: null };
+  }
+
+  const rawMsg = typeof err.message === 'string' ? err.message.trim() : '';
+  const bodyMsg = extractBodyValidationMessage(err.body);
+  const effectiveMsg = (!rawMsg || /^Error \d{3}:/i.test(rawMsg)) && bodyMsg
+    ? bodyMsg
+    : (rawMsg || bodyMsg);
+
+  const translated = effectiveMsg ? resolveUserFacingError(effectiveMsg, '') : '';
+  if (translated && translated !== effectiveMsg) {
+    return { isBusinessError: false, message: null };
+  }
+
+  if (status === 400 || status === 422) {
+    return {
+      isBusinessError: true,
+      message: effectiveMsg || 'El servidor rechazó la validación del cobro. Revise los montos o la tasa aplicada.',
+    };
+  }
+
+  if (effectiveMsg) {
+    return { isBusinessError: true, message: effectiveMsg };
+  }
+
+  return { isBusinessError: false, message: null };
+}
+
 export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, overrideSale }) {
   const previousPayments = overrideSale
     ? (overrideSale.payments || []).map((p) => ({
@@ -65,14 +170,7 @@ export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, ov
       }))
     : [];
 
-  const currentPayments = (payments || []).map((p) => ({
-    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
-    amount: p.amountUsd,
-    amountBsS: p.amountBsS,
-    amountLocal: p.amountBsS,
-    referenceNumber: p.reference,
-  }));
+  const currentPayments = (payments || []).map(mapCheckoutPaymentToPayload);
 
   return {
     saleId,
@@ -363,7 +461,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const authCtx = useOptionalAuthorization();
   // 8.211-T4b2b1 (S9): los totales grandes usan la moneda local del perfil; la referencia
   // primaria (USD en Dual) solo se muestra cuando el régimen es bimonetario.
-  const { mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { profile: monetaryProfile, mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
 
   const [methods, setMethods] = useState([]);
@@ -376,6 +474,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const [preview, setPreview] = useState(null);
   const [previewSignature, setPreviewSignature] = useState(null);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [previewError, setPreviewError] = useState(null);
   // T5 (Paso 11/12): modo de cobro Contado/Crédito y estado del perfil crediticio del cliente.
   const [paymentMode, setPaymentMode] = useState('cash');
   const [creditProfile, setCreditProfile] = useState(null);
@@ -457,6 +556,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setPayments([]);
     setIsPendingPickup(false);
     setError(null);
+    setPreviewError(null);
     setSelectedSaleCustomer(null);
     // T5: reabrir el modal siempre arranca en Contado, sin perfil ni comprobante pendientes.
     setPaymentMode('cash');
@@ -491,9 +591,6 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     return () => { cancelled = true; };
   }, [isOpen]);
 
-  const paidBsS = payments.reduce((acc, p) => acc + p.amountBsS, 0);
-  const paidUsd = payments.reduce((acc, p) => acc + p.amountUsd, 0);
-
   // Previsualización canónica del backend: redondeo fiscal, saldo, vuelto y estado de pago total
   const previewRequest = useMemo(
     () => buildCheckoutPreviewRequest({ saleId: activeSale?.id, exchangeRate: rateToUse, payments, overrideSale }),
@@ -503,6 +600,12 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // 8.168 (CLEAN-05-RES): priorizar saldos restantes canónicos de checkout-preview cuando está sincronizado.
   const hasFreshPreview = preview != null && !previewFailed && previewSignature === previewRequestSignature;
+  const paidBsS = !isExchangeMode && !overrideSale && hasFreshPreview && typeof preview.totalPaidBsS === 'number'
+    ? preview.totalPaidBsS
+    : payments.reduce((acc, p) => acc + p.amountBsS, 0);
+  const paidUsd = !isExchangeMode && !overrideSale && hasFreshPreview && typeof preview.totalPaidUSD === 'number'
+    ? preview.totalPaidUSD
+    : payments.reduce((acc, p) => acc + p.amountUsd, 0);
   const baseRemainingBsS = hasFreshPreview && typeof preview.remainingBalanceBsS === 'number'
     ? Math.max(0, preview.remainingBalanceBsS)
     : Math.max(0, targetTotalBsS - paidBsS);
@@ -514,20 +617,24 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     if (!isOpen || !previewRequest.saleId || creditSuccess) {
       setPreview(null);
       setPreviewSignature(null);
+      setPreviewError(null);
       return;
     }
 
     let cancelled = false;
     setPreviewFailed(false);
+    setPreviewError(null);
     getCheckoutPreview(previewRequest.saleId, previewRequest.exchangeRate, previewRequest.payments)
       .then((res) => {
         if (!cancelled) {
           if (!res) {
             setPreviewFailed(true);
+            setPreviewError(null);
             setPreview(null);
             setPreviewSignature(null);
           } else {
             setPreviewFailed(false);
+            setPreviewError(null);
             setPreview(res);
             setPreviewSignature(previewRequestSignature);
           }
@@ -536,7 +643,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       .catch((err) => {
         console.error('[CheckoutModal] Error al obtener previsualización de cobro:', err);
         if (!cancelled) {
+          const { message } = resolvePreviewFailureError(err);
           setPreviewFailed(true);
+          setPreviewError(message);
           setPreview(null);
           setPreviewSignature(null);
         }
@@ -547,8 +656,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   const hasValidPayments = payments.length > 0 && payments.every((p) => (p.amountBsS > 0 || p.amountUsd > 0));
 
-  const custName = (activeSale?.customerName || '').toLowerCase();
-  const isDefaultCust = !activeSale?.customerId || activeSale?.customer?.isDefault || custName.includes('consumidor final') || custName.includes('general');
+  const isDefaultCust = isDefaultSaleCustomer(activeSale);
   const hasRegisteredCustomer = Boolean(activeSale?.customerId) && !isDefaultCust;
 
   // 8.5-WEB1: Zero-trust en el redondeo fiscal. El ajuste canónico proviene EXCLUSIVAMENTE del
@@ -685,23 +793,29 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
   };
 
-  const isDualCredit = customerBalances ? Boolean(customerBalances.isDual) : isDual;
+  const creditPocket = resolveCreditPocketProfile(customerBalances, monetaryProfile);
+  const localCreditCode = creditPocket.localCurrencyCode;
+  const localCreditSymbol = creditPocket.localCurrencySymbol;
+  const localCreditLabel = creditPocket.localCurrencyLabel;
+  const primaryCreditCode = creditPocket.primaryCurrencyCode;
+  const primaryCreditSymbol = creditPocket.primaryCurrencySymbol;
   const appliedCreditUsd = payments
-    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'USD')
+    .filter((p) => p.isCustomerCredit && normalizeCurrencyCode(p.customerCreditCurrency) === 'USD')
     .reduce((acc, p) => acc + p.amountUsd, 0);
   const appliedCreditLocal = payments
-    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'VES')
+    .filter((p) => p.isCustomerCredit && normalizeCurrencyCode(p.customerCreditCurrency) === localCreditCode)
     .reduce((acc, p) => acc + p.amountBsS, 0);
   const availableCreditUsd = Math.max(0, Number(customerBalances?.balanceUsd || 0) - appliedCreditUsd);
   const availableCreditLocal = Math.max(0, Number(customerBalances?.balanceLocal || 0) - appliedCreditLocal);
   const showCustomerCreditBanner = hasRegisteredCustomer
     && customerBalances?.isEligible !== false
-    && (Number(customerBalances?.balanceUsd || 0) > 0 || (isDualCredit && Number(customerBalances?.balanceLocal || 0) > 0));
+    && ((creditPocket.showsUsdPocket && Number(customerBalances?.balanceUsd || 0) > 0)
+      || (creditPocket.showsLocalPocket && Number(customerBalances?.balanceLocal || 0) > 0));
 
   const handleApplyCreditPocket = (currency) => {
     setError(null);
     if (currency === 'USD') {
-      if (availableCreditUsd <= 0 || rateToUse <= 0) return;
+      if (!creditPocket.showsUsdPocket || availableCreditUsd <= 0 || rateToUse <= 0) return;
       const typed = Number(String(creditUsdText || '').replace(',', '.')) || 0;
       const maxCoverUsd = remainingBsS > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
       const applyUsd = typed > 0
@@ -709,7 +823,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         : Math.min(availableCreditUsd, Math.round(maxCoverUsd * 100) / 100);
       if (applyUsd <= 0) return;
       if (applyUsd > availableCreditUsd + 0.0001) {
-        setError(`El cliente solo dispone de $ ${availableCreditUsd.toFixed(2)} en el bolsillo USD.`);
+        setError(`El cliente solo dispone de ${primaryCreditSymbol} ${availableCreditUsd.toFixed(2)} en el bolsillo ${primaryCreditCode}.`);
         return;
       }
       const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, Math.round(applyUsd * rateToUse * 100) / 100);
@@ -718,7 +832,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         methodId: 0,
         isCustomerCredit: true,
         customerCreditCurrency: 'USD',
-        methodName: 'Saldo a Favor ($)',
+        methodName: `Saldo a Favor (${primaryCreditSymbol})`,
         isCash: false,
         amountUsd: applyUsd,
         amountBsS: applyBsS > 0 ? applyBsS : Math.round(applyUsd * rateToUse * 100) / 100,
@@ -728,23 +842,23 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       return;
     }
 
-    if (!isDualCredit || availableCreditLocal <= 0 || rateToUse <= 0) return;
+    if (!creditPocket.showsLocalPocket || availableCreditLocal <= 0 || rateToUse <= 0) return;
     const typed = Number(String(creditLocalText || '').replace(',', '.')) || 0;
     const applyBsS = typed > 0
       ? Math.round(typed * 100) / 100
       : Math.min(availableCreditLocal, Math.round(remainingBsS * 100) / 100);
     if (applyBsS <= 0) return;
     if (applyBsS > availableCreditLocal + 0.01) {
-      setError(`El cliente solo dispone de Bs.S ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
+      setError(`El cliente solo dispone de ${localCreditSymbol} ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
       return;
     }
     const applyUsd = Math.round(bsToUsd(applyBsS, rateToUse) * 10000) / 10000;
     setPayments((prev) => [...prev, {
-      uid: `cred-ves-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      uid: `cred-${localCreditCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       methodId: 0,
       isCustomerCredit: true,
-      customerCreditCurrency: 'VES',
-      methodName: 'Saldo a Favor (Bs.S)',
+      customerCreditCurrency: localCreditCode,
+      methodName: `Saldo a Favor (${localCreditSymbol})`,
       isCash: false,
       amountUsd: applyUsd,
       amountBsS: applyBsS,
@@ -759,6 +873,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     ? 'Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Use el selector de la parte superior.'
     : null;
 
+  const previewBusinessError = previewFailed && previewError ? previewError : null;
+  const previewConnectionError = previewFailed && !previewError;
+
   const noPaymentsNotice = isExchangeMode
     ? (exchangeView.surplusBlockedByGeneral
         ? null
@@ -768,16 +885,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                 ? 'Agregue el pago de la diferencia restante para completar el cambio.'
                 : null)))
     : (effectiveCreditMode
-        ? (previewFailed
+        ? (previewConnectionError
             ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
             : null)
         : (!hasValidPayments
             ? 'Agregue al menos un método de pago presionando "+ Agregar Pago" para procesar el cobro.'
-            : (previewFailed
+            : (previewConnectionError
                 ? 'No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
                 : (!overrideSale && !isFullLiquidation ? 'El monto acumulado aún no cubre el 100% del total de la venta.' : null))));
 
-  const displayError = error || pendingPickupError;
+  const displayError = error || pendingPickupError || previewBusinessError;
 
   const handleAddPayment = (newPayment) => {
     setPayments((prev) => [...prev, newPayment]);
@@ -792,14 +909,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     );
   };
 
-  const buildRawPayments = () => payments.map((p) => ({
-    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
-    amount: p.amountUsd,
-    amountBsS: p.amountBsS,
-    amountLocal: p.amountBsS,
-    referenceNumber: p.reference,
-  }));
+  const buildRawPayments = () => payments.map(mapCheckoutPaymentToPayload);
 
   /**
    * T5 (S2/S4/S5): cierre a crédito. Solo se envía el abono inicial (si existe); el remanente
@@ -921,13 +1031,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           customUnitPriceUsd: item.isCustomPrice ? (item.unitPrice ?? item.unitPriceUSD ?? null) : null,
           customUnitPriceLocal: item.isCustomPrice ? (item.unitPriceBsS ?? null) : null,
         })),
-        payments: payments.map((p) => ({
-          paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-          customerCreditCurrency: p.customerCreditCurrency || null,
-          amount: p.amountUsd,
-          amountLocal: p.amountBsS,
-          reference: p.reference || null,
-        })),
+        payments: payments.map((p) => {
+          const mapped = mapCheckoutPaymentToPayload(p);
+          return {
+            paymentMethodId: mapped.paymentMethodId,
+            customerCreditCurrency: mapped.customerCreditCurrency || null,
+            amount: mapped.amount,
+            amountLocal: mapped.amountLocal,
+            reference: mapped.referenceNumber || null,
+          };
+        }),
       };
 
       const attemptSignature = JSON.stringify({
@@ -1235,7 +1348,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
       {isExchangeMode && (
         <div className="sr-card" style={{ marginBottom: '12px' }}>
-          <p className="sr-card-label">Crédito por Devolución Aplicado (Bs.S)</p>
+          <p className="sr-card-label">Crédito por Devolución Aplicado ({localCreditLabel})</p>
           <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
             <span>Total Nuevo Carrito:</span>
             <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
@@ -1246,7 +1359,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           </div>
           {exchangeView.surplusBsS > 0.009 ? (
             <div className="checkout-summary-row" style={{ color: '#059669' }}>
-              <span>Excedente a Saldo a Favor (Bolsillo Bs.S):</span>
+              <span>Excedente a Saldo a Favor (Bolsillo {localCreditLabel}):</span>
               <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
             </div>
           ) : (
@@ -1360,37 +1473,39 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             </span>
           </div>
           <div className="adv-pocket-grid">
-            <div className="adv-pocket-box">
-              <div className="adv-pocket-meta">
-                <span className="adv-pocket-label">Bolsillo USD</span>
-                <span className="adv-pocket-val">{formatPrimary(availableCreditUsd)}</span>
-              </div>
-              <div className="adv-pocket-actions">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  className="adv-mini-input"
-                  placeholder="Máx"
-                  value={creditUsdText}
-                  onChange={(e) => setCreditUsdText(e.target.value)}
-                  disabled={isProcessing}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
-                  onClick={() => handleApplyCreditPocket('USD')}
-                >
-                  Aplicar $
-                </button>
-              </div>
-            </div>
-
-            {isDualCredit && (
+            {creditPocket.showsUsdPocket && (
               <div className="adv-pocket-box">
                 <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo Bs.S</span>
-                  <span className="adv-pocket-val">{formatSecondary(availableCreditLocal)}</span>
+                  <span className="adv-pocket-label">Bolsillo {primaryCreditCode}</span>
+                  <span className="adv-pocket-val">{primaryCreditSymbol} {formatNumberEs(availableCreditUsd)}</span>
+                </div>
+                <div className="adv-pocket-actions">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className="adv-mini-input"
+                    placeholder="Máx"
+                    value={creditUsdText}
+                    onChange={(e) => setCreditUsdText(e.target.value)}
+                    disabled={isProcessing}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
+                    onClick={() => handleApplyCreditPocket('USD')}
+                  >
+                    Aplicar {primaryCreditSymbol}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {creditPocket.showsLocalPocket && (
+              <div className="adv-pocket-box">
+                <div className="adv-pocket-meta">
+                  <span className="adv-pocket-label">Bolsillo {localCreditLabel}</span>
+                  <span className="adv-pocket-val">{localCreditSymbol} {formatNumberEs(availableCreditLocal)}</span>
                 </div>
                 <div className="adv-pocket-actions">
                   <input
@@ -1406,9 +1521,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                     type="button"
                     className="btn btn-primary btn-sm"
                     disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
-                    onClick={() => handleApplyCreditPocket('VES')}
+                    onClick={() => handleApplyCreditPocket(localCreditCode)}
                   >
-                    Aplicar Bs.S
+                    Aplicar {localCreditSymbol}
                   </button>
                 </div>
               </div>
@@ -1422,6 +1537,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           <PaymentForm
             methods={methods}
             remainingBsS={remainingBsS}
+            remainingUsd={effectiveRemainingUsd}
             exchangeRate={rateToUse}
             onAddPayment={handleAddPayment}
           />

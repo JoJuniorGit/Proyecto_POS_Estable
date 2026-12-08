@@ -4,9 +4,11 @@ import {
   DEFAULT_IDLE_TIMEOUT_MS,
   WEB_SESSION_FLAG,
   bootstrapWebSession,
+  buildLogoutRequest,
   createInactivityWatcher,
   resolveIdleTimeoutMs,
 } from './AuthContext.jsx';
+import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession.js';
 
 describe('resolveIdleTimeoutMs', () => {
   it('uses the 30 minute default for missing, invalid or non-positive values', () => {
@@ -187,5 +189,25 @@ describe('createInactivityWatcher', () => {
     harness.watcher.stop();
     assert.strictEqual(harness.clearCalls, 1);
     assert.strictEqual(harness.listeners.size, 0);
+  });
+});
+
+describe('buildLogoutRequest', () => {
+  it('sends the claim session id captured before the local reset', () => {
+    const captured = getClaimSessionId();
+    const request = buildLogoutRequest(captured);
+    const fresh = resetClaimSessionId();
+
+    assert.notStrictEqual(captured, fresh);
+    assert.strictEqual(request.headers['X-Claim-Session'], captured);
+    assert.notStrictEqual(request.headers['X-Claim-Session'], fresh);
+    assert.ok(request.signal);
+  });
+
+  it('omits the header instead of crashing when no claim session id exists', () => {
+    const request = buildLogoutRequest(undefined);
+
+    assert.deepStrictEqual(request.headers, {});
+    assert.ok(request.signal);
   });
 });

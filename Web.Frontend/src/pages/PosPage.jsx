@@ -45,6 +45,17 @@ export function clearProductRefCache() {
   productRefCache.clear();
 }
 
+export async function togglePriceListSafely({ currentSale, changePriceList, setError } = {}) {
+  const nextType = currentSale?.priceListType === 'Wholesale' ? 'Retail' : 'Wholesale';
+  try {
+    return await changePriceList?.(nextType);
+  } catch (err) {
+    console.error('[PosPage] Error al cambiar lista de precios con F7:', err);
+    setError?.(err?.message || 'No se pudo cambiar la lista de precios.');
+    return null;
+  }
+}
+
 export default function PosPage(props) {
   return (
     <RoleGuard view="pos">
@@ -77,6 +88,7 @@ function PosPageContent({
     selectedItemId,
     setSelectedItemId,
     error,
+    setError,
   } = useCartState();
   const { pendingExchange, clearExchange } = useExchangeReturn() || {};
 
@@ -132,10 +144,7 @@ function PosPageContent({
     onManualPrice: () => {
       setIsManualPriceOpen(true);
     },
-    onTogglePriceList: () => {
-      const nextType = currentSale?.priceListType === 'Wholesale' ? 'Retail' : 'Wholesale';
-      changePriceList(nextType);
-    },
+    onTogglePriceList: () => togglePriceListSafely({ currentSale, changePriceList, setError }),
     onClearCart: () => {
       if (items.length > 0) {
         setIsConfirmClearOpen(true);

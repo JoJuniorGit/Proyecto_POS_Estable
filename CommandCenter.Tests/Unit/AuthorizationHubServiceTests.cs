@@ -9,10 +9,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
+using Core.Common;
 using Desktop.Client.Services;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using Sales.Module.DTOs;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -456,6 +456,50 @@ public class AuthorizationHubServiceTests
 
         Assert.Null(await Record.ExceptionAsync(async () => await service.DisposeAsync()));
         Assert.Null(Record.Exception(() => service.Dispose()));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_DisposesConnectionSemaphoreAndRemainsIdempotent()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var service = new AuthorizationHubService(httpClient, enableRealtime: false);
+
+        await service.DisposeAsync();
+
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+        Assert.Null(await Record.ExceptionAsync(async () => await service.DisposeAsync()));
+        Assert.Null(Record.Exception(() => service.Dispose()));
+    }
+
+    [Fact]
+    public async Task Dispose_FollowedByDisposeAsync_DisposesConnectionSemaphoreWithoutThrowing()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var session = new UserSession();
+        var service = new AuthorizationHubService(httpClient, session, enableRealtime: true);
+
+        Assert.Null(Record.Exception(() => service.Dispose()));
+        Assert.Null(await Record.ExceptionAsync(async () => await service.DisposeAsync()));
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_ConcurrentWithSessionChangesAndForceDisconnect_IsIdempotentAndDoesNotThrow()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var session = new UserSession { Token = "admin-jwt" };
+        var service = new AuthorizationHubService(httpClient, session, enableRealtime: true);
+
+        var exception = await Record.ExceptionAsync(() => Task.WhenAll(
+            service.DisposeAsync().AsTask(),
+            service.DisposeAsync().AsTask(),
+            Task.Run(() => service.Dispose()),
+            Task.Run(() => session.Logout()),
+            service.StopAfterForceDisconnectAsync()));
+
+        Assert.Null(exception);
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+        Assert.Null(await Record.ExceptionAsync(() => service.StopAfterForceDisconnectAsync()));
     }
 
     // ── AddItemAsync: header del token de autorizacion ────────────────────

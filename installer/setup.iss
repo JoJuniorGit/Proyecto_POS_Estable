@@ -46,6 +46,8 @@ Source: "..\publish\BackendAPI\wwwroot\*.br"; DestDir: "{app}\BackendAPI\wwwroot
 Source: "..\publish\BackendAPI\wwwroot\*.gz"; DestDir: "{app}\BackendAPI\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
 ; Publicación Autónoma Cliente WPF Desktop (.NET Self-Contained)
 Source: "..\publish\DesktopClient\*"; DestDir: "{app}\DesktopClient"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Publicación Autónoma UpdaterService (.NET Self-Contained) para actualizaciones firmadas desde la instalación
+Source: "..\publish\UpdaterService\*"; DestDir: "{app}\UpdaterService"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NSSM ejecutable y Licencia (Opcional: Si está presente se empaqueta, si no se usa el fallback sc.exe)
 #if FileExists("nssm.exe")
 Source: "nssm.exe"; DestDir: "{app}\BackendAPI"; Flags: ignoreversion
@@ -59,6 +61,7 @@ Source: "Configure-PosService.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\scripts\create-https-cert.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\scripts\backup-postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\scripts\Restore-CommandCenterBackup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\scripts\actualizar_servicio_y_sistema.bat"; DestDir: "{app}\tools"; Flags: ignoreversion
 #if DirExists("..\publish\tools\postgres")
 Source: "..\publish\tools\postgres\*"; DestDir: "{app}\tools\postgres"; Flags: ignoreversion
 #endif

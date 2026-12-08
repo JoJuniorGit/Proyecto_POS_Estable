@@ -231,7 +231,17 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         // la respuesta es la fuente canónica del redondeo fiscal y del estado de pago total.
         var _request = new { ExchangeRate = exchangeRate, Payments = payments };
         var _response = await _httpClient.PostAsJsonAsync($"api/sales/{saleId}/checkout-preview", _request);
-        _response.EnsureSuccessStatusCode();
+        if (!_response.IsSuccessStatusCode)
+        {
+            if (_response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            {
+                var errorContent = await _response.Content.ReadAsStringAsync();
+                var message = ApiErrorParser.FromBody(errorContent, $"Error de validación del servidor ({(int)_response.StatusCode}).");
+                throw new CheckoutPreviewValidationException(message);
+            }
+
+            _response.EnsureSuccessStatusCode();
+        }
         return await _response.Content.ReadFromJsonAsync<CheckoutPreviewClientDto>()
             ?? throw new System.Exception("Failed to load checkout preview.");
     }

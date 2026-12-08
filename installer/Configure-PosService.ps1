@@ -34,7 +34,7 @@ param(
     [string]$JwtSecretKey = "",
     [string]$HttpsCertPassword = "",
     [switch]$RotateJwt = $false,
-    # 8.29-A1: backups automáticos por defecto; -SkipScheduledBackup los omite/elimina.
+    # Switch legacy conservado por compatibilidad; la programación automática ahora vive únicamente en Backend.API.
     [switch]$SkipScheduledBackup = $false
 )
 
@@ -498,33 +498,20 @@ try {
 }
 
 # ---------------------------------------------------------------------
-# 4.3 (8.29-A6) Backup diario: agenda una tarea programada que ejecuta
-# backup-postgres.ps1 todos los días a las 03:00. ACTIVO POR DEFECTO en toda
-# instalación; -SkipScheduledBackup lo omite o elimina si ya existía.
+# 4.3 Limpieza de tarea programada legacy de backup PostgreSQL
+#     (la fuente única de respaldos programados es DatabaseBackupBackgroundService
+#     en %ProgramData%\CommandCenterPOS\Backups con retención de 90 días, diario JSONL,
+#     verificación semanal y visibilidad en /api/health/details).
 # ---------------------------------------------------------------------
-$taskName = "Sistema POS - Backup PostgreSQL"
-$backupScript = Join-Path $InstallDir "tools\backup-postgres.ps1"
-
-if ($SkipScheduledBackup) {
-    if (Test-Path $backupScript) {
-        $existingTask = Get-ScheduledTask -TaskName $taskName -TaskPath "\" -ErrorAction SilentlyContinue
-        if ($null -ne $existingTask) {
-            Unregister-ScheduledTask -TaskName $taskName -TaskPath "\" -Confirm:$false | Out-Null
-            Log "Backup desactivado: tarea programada '$taskName' eliminada." "WARN"
-        }
+$legacyBackupTaskName = "Sistema POS - Backup PostgreSQL"
+try {
+    $existingBackupTask = Get-ScheduledTask -TaskName $legacyBackupTaskName -ErrorAction SilentlyContinue
+    if ($null -ne $existingBackupTask) {
+        $existingBackupTask | Unregister-ScheduledTask -Confirm:$false | Out-Null
+        Log "Tarea programada legacy eliminada: '$legacyBackupTaskName' (los respaldos automáticos los gestiona Backend.API)." "INFO"
     }
-} else {
-    if (Test-Path $backupScript) {
-        try {
-            $taskTr = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$backupScript`""
-            & schtasks.exe /Create /TN $taskName /SC DAILY /ST 03:00 /RU SYSTEM /RL HIGHEST /TR $taskTr /F | Out-Null
-            Log "Tarea programada asegurada: $taskName (diaria 03:00)." "SUCCESS"
-        } catch {
-            Log "Aviso al crear la tarea de backup: $($_.Exception.Message)" "WARN"
-        }
-    } else {
-        Log "AVISO: backup-postgres.ps1 no encontrado en tools; no se agenda backup." "WARN"
-    }
+} catch {
+    Log "Aviso al limpiar la tarea programada legacy '$legacyBackupTaskName': $($_.Exception.Message)" "WARN"
 }
 
 # ---------------------------------------------------------------------

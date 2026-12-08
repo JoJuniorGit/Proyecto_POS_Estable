@@ -18,25 +18,57 @@ public partial class InventoryService : IProductManagementService, IReservationS
     public async Task<ProductDto> CreateProductFromDtoAsync(CreateProductDto request, System.Threading.CancellationToken cancellationToken = default)
     {
         EnsureCatalogMutationPermission();
+        ArgumentNullException.ThrowIfNull(request);
 
         // 8.184-T2 (S5): whitelist zero-trust de las reglas de redondeo por artículo ANTES de crear
         // (los enums viajan como enteros; un valor fuera del catálogo no debe llegar a la columna).
         ValidateRoundingRuleValue(request.RoundingRuleUsd, nameof(request.RoundingRuleUsd));
         ValidateRoundingRuleValue(request.RoundingRuleCashBs, nameof(request.RoundingRuleCashBs));
 
-        // 8.179-T1 (S3): validar las categorías ANTES de crear para no dejar un producto a medias.
-        var categoryIds = await ValidateCategoryIdsAsync(request.CategoryIds, cancellationToken);
-
-        decimal initialPriceBsS = Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
-        var product = request.ToEntity(initialPriceBsS);
-        var created = await CreateProductAsync(product, cancellationToken);
-
-        if (categoryIds.Count > 0)
+        async Task<ProductDto> CreateWithCategoriesAsync(System.Threading.CancellationToken ct)
         {
-            await ReplaceProductCategoriesAsync(created.Id, categoryIds, cancellationToken);
+            // 8.179-T1 (S3): validar las categorías ANTES de crear para no dejar un producto a medias.
+            var categoryIds = await ValidateCategoryIdsAsync(request.CategoryIds, ct);
+
+            decimal initialPriceBsS = Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
+            var product = request.ToEntity(initialPriceBsS);
+            var created = await CreateProductAsync(product, ct);
+
+            if (categoryIds.Count > 0)
+            {
+                await ReplaceProductCategoriesAsync(created.Id, categoryIds, ct);
+            }
+
+            return created.ToDto(canViewCost: true, await LoadCategoryRefsAsync(created.Id, ct));
         }
 
-        return created.ToDto(canViewCost: true, await LoadCategoryRefsAsync(created.Id, cancellationToken));
+        if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction != null)
+        {
+            return await CreateWithCategoriesAsync(cancellationToken);
+        }
+
+        bool isRetryAttempt = false;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            if (isRetryAttempt)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            isRetryAttempt = true;
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var createdDto = await CreateWithCategoriesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return createdDto;
+            }
+            catch
+            {
+                await transaction.RollbackAsync(System.Threading.CancellationToken.None);
+                throw;
+            }
+        }, cancellationToken);
     }
 
     public async Task UpdateProductFromDtoAsync(int id, UpdateProductDto request, System.Threading.CancellationToken cancellationToken = default)

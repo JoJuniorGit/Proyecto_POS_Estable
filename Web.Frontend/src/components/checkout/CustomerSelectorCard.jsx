@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { User, Search, UserPlus, X, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import useDebounce from '../../hooks/useDebounce';
+import { isDefaultCustomer } from '../../utils/customer';
 import './CustomerSelectorCard.css';
 
 const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
@@ -30,12 +31,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   const containerRef = useRef(null);
   const blurTimeoutRef = useRef(null);
 
-  const custName = (currentCustomer?.name || currentCustomer?.customerName || '').toLowerCase();
-  const isDefaultCust = !currentCustomer?.id || 
-    currentCustomer?.isDefault || 
-    currentCustomer?.cedulaOrRif === 'V-00000000' ||
-    custName.includes('consumidor final') || 
-    custName.includes('general');
+  const isDefaultCust = isDefaultCustomer(currentCustomer);
 
   // Cancelar y guardar/plegar automáticamente la lista de clientes
   const handleCancelAndCollapse = () => {
@@ -50,7 +46,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
     setLoadingCustomers(true);
     try {
       const data = await getCustomers(q);
-      setCustomers((data || []).filter(c => !c.isDefault && c.cedulaOrRif !== 'V-00000000'));
+      setCustomers((data || []).filter((c) => !isDefaultCustomer(c)));
     } catch (err) {
       console.error('[CustomerSelectorCard] Error al buscar clientes:', err);
     } finally {

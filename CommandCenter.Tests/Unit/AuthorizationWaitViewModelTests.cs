@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.Entities;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
-using Sales.Module.DTOs;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;

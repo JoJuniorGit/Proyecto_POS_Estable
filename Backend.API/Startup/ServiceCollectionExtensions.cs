@@ -321,6 +321,7 @@ public static class ServiceCollectionExtensions
 
         var allowedOriginsConfig = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
         var allowedOriginsSet = new HashSet<string>(allowedOriginsConfig, StringComparer.OrdinalIgnoreCase);
+        bool isDevelopment = builder.Environment.IsDevelopment();
 
         builder.Services.AddCors(options =>
         {
@@ -335,37 +336,7 @@ public static class ServiceCollectionExtensions
                     return;
                 }
 
-                policy.SetIsOriginAllowed(origin =>
-                {
-                    // Automatic localhost/LAN origins are a Development-only convenience.
-                    // Outside Development the explicit Cors:AllowedOrigins list is the only source.
-                    if (!builder.Environment.IsDevelopment()) return false;
-
-                    if (string.IsNullOrWhiteSpace(origin)) return false;
-
-                    if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
-                    {
-                        var host = uri.Host;
-                        int port = uri.Port;
-                        bool isAllowedPort = port == 5000 || port == 5001 || port == 5173 || port == 80 || port == 443 || port == 4173;
-                        if (!isAllowedPort) return false;
-
-                        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Equals("127.0.0.1") || host.Equals("::1"))
-                            return true;
-
-                        if (System.Net.IPAddress.TryParse(host, out var ip))
-                        {
-                            var bytes = ip.GetAddressBytes();
-                            if (bytes.Length == 4)
-                            {
-                                if (bytes[0] == 10) return true;
-                                if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-                                if (bytes[0] == 192 && bytes[1] == 168) return true;
-                            }
-                        }
-                    }
-                    return false;
-                })
+                policy.SetIsOriginAllowed(origin => IsOriginAllowed(origin, allowedOriginsSet, isDevelopment))
                 .AllowAnyMethod()
                 .AllowAnyHeader()
                 .AllowCredentials();
@@ -415,5 +386,41 @@ public static class ServiceCollectionExtensions
         });
 
         return builder;
+    }
+
+    internal static bool IsOriginAllowed(
+        string? origin,
+        IReadOnlySet<string> configuredOrigins,
+        bool isDevelopment)
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return false;
+
+        if (configuredOrigins.Count > 0)
+        {
+            return configuredOrigins.Contains(origin)
+                || configuredOrigins.Any(o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Automatic localhost/LAN origins are a Development-only convenience.
+        // Outside Development the explicit Cors:AllowedOrigins list is the only source.
+        if (!isDevelopment) return false;
+
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            int port = uri.Port;
+            bool isAllowedPort = port == 5000 || port == 5001 || port == 5173 || port == 80 || port == 443 || port == 4173;
+            if (!isAllowedPort) return false;
+
+            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // Uri.Host keeps IPv6 literals bracketed ([::1], [::ffff:10.0.0.5]).
+            if (System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip))
+            {
+                return Core.Helpers.PrivateNetworkAddress.IsPrivateOrLoopback(ip);
+            }
+        }
+        return false;
     }
 }

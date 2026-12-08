@@ -1,0 +1,1 @@
+import{G as e,j as t,n,t as r}from"./AccessDenied-rQtXz8C_.js";var i=e();function a({view:e,message:a,children:o}){let{user:s}=t();return n(s?.role,e)?o:(0,i.jsx)(r,{message:a})}export{a as t};

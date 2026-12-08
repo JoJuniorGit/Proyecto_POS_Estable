@@ -494,9 +494,10 @@ public partial class SalesService
                     // 8.211-T3c3b2 (S7/S8): el método debe pertenecer al perfil monetario activo.
                     EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
 
-                    // Validación de integridad: en Dual el efectivo solo acepta montos enteros
-                    // (política histórica Bs.S). Single usa la unidad menor de su moneda primaria.
-                    if (paymentMethod.IsCash && !allowsFractionalCash && amountLocal % 1 != 0)
+                    // Validación de integridad: en Dual el efectivo local solo acepta montos enteros
+                    // (política histórica Bs.S). Single usa la unidad menor de su moneda primaria;
+                    // el efectivo en divisa extranjera (USD) no se bloquea por centavos de contravalor local.
+                    if (IsLocalCashMethod(paymentMethod, monetaryProfile) && !allowsFractionalCash && amountLocal % 1 != 0)
                     {
                         throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
                     }

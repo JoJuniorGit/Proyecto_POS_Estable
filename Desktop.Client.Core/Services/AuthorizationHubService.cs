@@ -38,6 +38,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     private readonly UserSession? _userSession;
     private readonly HubConnection? _hubConnection;
     private readonly SemaphoreSlim _connectionSync = new(1, 1);
+    private readonly TaskCompletionSource _disposeCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _connectedToken;
     private CancellationTokenSource? _startCts;
     private int _isDisposed;
@@ -383,6 +384,8 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
     internal string? ConnectedToken => Volatile.Read(ref _connectedToken);
 
+    internal SemaphoreSlim ConnectionSyncSemaphore => _connectionSync;
+
     internal void CancelInFlightStart()
     {
         var cts = Volatile.Read(ref _startCts);
@@ -412,9 +415,12 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             return;
         }
 
-        await _connectionSync.WaitAsync().ConfigureAwait(false);
+        bool lockTaken = false;
         try
         {
+            await _connectionSync.WaitAsync().ConfigureAwait(false);
+            lockTaken = true;
+
             if (Volatile.Read(ref _isDisposed) != 0)
             {
                 return;
@@ -436,9 +442,22 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
             Volatile.Write(ref _connectedToken, updatedToken);
         }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
         finally
         {
-            _connectionSync.Release();
+            if (lockTaken)
+            {
+                try
+                {
+                    _connectionSync.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 
@@ -539,6 +558,11 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         ArgumentNullException.ThrowIfNull(connectAsync);
         ArgumentNullException.ThrowIfNull(getState);
 
+        if (Volatile.Read(ref _isDisposed) != 0)
+        {
+            return false;
+        }
+
         if (Interlocked.CompareExchange(ref _signalRStartInProgress, 1, 0) != 0)
         {
             return false;
@@ -595,7 +619,7 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
                     return true;
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
+                catch (OperationCanceledException) when (Volatile.Read(ref _isDisposed) != 0 || ct.IsCancellationRequested)
                 {
                     return false;
                 }
@@ -709,11 +733,19 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     /// </summary>
     internal async Task StopAfterForceDisconnectAsync(CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
         CancelInFlightStart();
 
-        await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool lockTaken = false;
         try
         {
+            await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+            lockTaken = true;
+
             if (Volatile.Read(ref _isDisposed) == 0 && _hubConnection is { } connection)
             {
                 var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
@@ -725,9 +757,23 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
             Volatile.Write(ref _connectedToken, null);
         }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+        {
+            Volatile.Write(ref _connectedToken, null);
+            return;
+        }
         finally
         {
-            _connectionSync.Release();
+            if (lockTaken)
+            {
+                try
+                {
+                    _connectionSync.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
 
         RaiseForceDisconnected();
@@ -813,53 +859,97 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _isDisposed) != 0, this);
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
         {
-            return;
+            return new ValueTask(_disposeCompleted.Task);
         }
 
-        if (_userSession != null)
-        {
-            _userSession.SessionChanged -= OnSessionChanged;
-        }
+        return new ValueTask(DisposeCoreAsync());
+    }
 
-        var startCts = Interlocked.Exchange(ref _startCts, null);
-        if (startCts is not null)
+    private async Task DisposeCoreAsync()
+    {
+        try
         {
+            if (_userSession != null)
+            {
+                _userSession.SessionChanged -= OnSessionChanged;
+            }
+
+            var startCts = Interlocked.Exchange(ref _startCts, null);
+            if (startCts is not null)
+            {
+                try
+                {
+                    startCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                startCts.Dispose();
+            }
+
+            bool lockTaken = false;
             try
             {
-                startCts.Cancel();
+                await _connectionSync.WaitAsync().ConfigureAwait(false);
+                lockTaken = true;
+
+                if (_hubConnection != null)
+                {
+                    try
+                    {
+                        await _hubConnection.StopAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        ClientStateLogger.LogWarning($"Aviso al detener conexión SignalR: {ex.Message}", nameof(AuthorizationHubService));
+                    }
+
+                    try
+                    {
+                        await _hubConnection.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        ClientStateLogger.LogWarning($"Aviso al disponer conexión SignalR: {ex.Message}", nameof(AuthorizationHubService));
+                    }
+                }
+
+                Volatile.Write(ref _connectedToken, null);
             }
             catch (ObjectDisposedException)
             {
             }
-            startCts.Dispose();
-        }
+            finally
+            {
+                if (lockTaken)
+                {
+                    try
+                    {
+                        _connectionSync.Release();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
 
-        if (_hubConnection != null)
+                try
+                {
+                    _connectionSync.Dispose();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
+        finally
         {
-            try
-            {
-                await _hubConnection.StopAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                ClientStateLogger.LogWarning($"Aviso al detener conexión SignalR: {ex.Message}", nameof(AuthorizationHubService));
-            }
-
-            try
-            {
-                await _hubConnection.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                ClientStateLogger.LogWarning($"Aviso al disponer conexión SignalR: {ex.Message}", nameof(AuthorizationHubService));
-            }
+            _disposeCompleted.TrySetResult();
+            GC.SuppressFinalize(this);
         }
-
-        GC.SuppressFinalize(this);
     }
 
     public void Dispose()
