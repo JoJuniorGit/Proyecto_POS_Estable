@@ -20120,3 +20120,75 @@ B6. Sin TEST_POSTGRES_CONNECTION el carril PostgreSQL falla explicito (contrato 
 C. COMMITS
 C1. 7e740d36 feat(8.215): ventas offline append-only, stock idempotente y reconciliacion.
 C2. este commit docs(8.215): ANEXO CVIII y tarea ODD.
+ANEXO CIX - DESKTOP WPF OFFLINE: STORE LOCAL Y CATALOGO (HANDOFF 04-A) - 2026-12-08
+
+A. DECISIONES Y ALCANCE
+A1. Se implementa la sub-sesion 04-A del handoff 04: store local SQLite, cliente de sync,
+    snapshot/deltas de catalogo, catalogo y tasa offline-first, tolerancia de sesion sin hub y
+    UI de estado. Las sub-sesiones 04-B (ventas offline) y 04-C (edicion de catalogo/facturas)
+    quedan planificadas y no se implementan en este ANEXO.
+A2. El store usa Microsoft.Data.Sqlite directo (sin EF Core ni migraciones), con esquema
+    idempotente en %LOCALAPPDATA%\ProyectoPOS\offline\local.db, WAL, busy_timeout y decimales
+    persistidos como TEXT invariante. La ruta es inyectable para tests.
+A3. Esquema: productos, categorias y vinculos, price_versions, settings, exchange_rates, alias
+    local->global y outbox append-only. El snapshot reemplaza el catalogo en una sola transaccion
+    y solo despues de validar el Checksum canonico compartido (SyncSnapshotChecksum). Un mismatch
+    no toca el store y reporta error; el cursor de pull queda en ServerSequence.
+A4. Deltas por cursor: Product (upsert/delete + precios), Category, ProductPriceVersion
+    (append + activacion LWW por EffectiveAtUtc/CreatedAtUtc), SystemSetting (LWW), ExchangeRate
+    (append + tasa vigente) y ProductMerge (alias). Los cambios propios se ignoran por
+    ClientChangeId presente en el outbox; Sale/SaleBusinessDayCorrected quedan para 04-B.
+A5. Offline-first sin regresiones: LocalFirstProductService, LocalFirstCategoryService y
+    LocalFirstExchangeRateService delegan en los servicios HTTP y solo caen al store ante fallas
+    de transporte (conexion, timeout, 502/503/504/408) y con snapshot completo. Los errores de
+    negocio (400/401/403/404/409/500) se propagan. Guardar tasa y sincronizar BCV exigen hub.
+A6. Sesion: un token DPAPI valido se conserva si el hub no responde por red/timeout; un 401/403
+    sigue cerrando la sesion. Sin token valido el login sigue requiriendo el hub.
+A7. SyncCoordinator hosted: un ciclo a la vez, backoff exponencial con jitter, cancelacion al
+    cerrar, eventos de estado (Unlinked/Idle/Syncing/Synced/Offline/Error), ultima sync, error y
+    pendientes. Purga outbox confirmado (applied/duplicate) con retencion de 7 dias.
+A8. UI: SyncStatusViewModel traduce el estado a un chip no bloqueante en MainWindow (online,
+    offline, sincronizando, pendientes, sin vincular) con tooltip de detalle. Las actualizaciones
+    se marshalean con BeginInvoke; el handler no hace I/O ni usa Invoke sincronico.
+A9. Defecto 02 corregido: los cambios de Product y ProductPriceVersion originados en el push de
+    un dispositivo se journalizaban con un resumen canonico sin precios. Ahora se journaliza el
+    payload aplicable completo (precios, margenes, reglas, flags, categorias, version activa) y
+    el evento de version usa el SyncId de la version como identidad.
+A10. Registro/revocacion de SyncDevice pertenece al handoff 05: el cliente opera con
+     SyncDeviceId de client_settings cuando exista; sin el, el estado es Unlinked y no hay sync.
+A11. Sin snapshot local no se permite iniciar venta: el POS muestra el mensaje de vinculo y
+     primera sincronizacion. La venta offline real (carrito/checkout local, caja, dia de negocio)
+     se entrega en 04-B; la edicion offline de catalogo y precios en 04-C.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+B2. dotnet test con PostgreSQL 16.4 real (binarios portables, puerto 5433,
+    TEST_POSTGRES_CONNECTION): 4831 superadas, 0 fallos, 0 omitidas (2 m 13 s).
+B3. Tests nuevos (11): LocalStore_PersistsSnapshot_AfterRestart,
+    Snapshot_Roundtrip_ReconstructsCatalogAndPrices_WithChecksum,
+    Snapshot_ChecksumMismatch_LeavesStoreUntouched,
+    SyncPull_AppliesCatalogDeltas_AndAdvancesCursor, SyncPull_SkipsOwnChanges,
+    SyncCoordinator_Backoff_OnHubUnavailable, SyncCoordinator_PurgesAcknowledgedOutbox,
+    ViewModel_ConnectionStatus_DoesNotBlockUiThread, OnlineMode_ExistingFlows_Unchanged,
+    UserService_CheckSessionStatus_PreservesCachedSession_OnTransportFailure_ButNotOn401,
+    CatalogPush_Roundtrip_PreservesPricesForOtherDevices.
+B4. Tests de regresion preexistentes: suite completa verde, incluidos CatalogSyncTests,
+    OfflineSalesSyncTests, HealthPollingServiceTests y los tests de ViewModel/checkout.
+
+C. COMMITS
+C1. f9f5f0c5 fix(8.216): journal de sync con payload completo de producto y precio.
+C2. 51963395 feat(8.216): store local SQLite y motor de sync del desktop.
+C3. f0e5a237 feat(8.216): catalogo y tasa offline-first con estado de sync en la UI.
+C4. este commit docs(8.216): ANEXO CIX, tarea ODD y mapa de paridad.
+
+D. LIMITES Y PENDIENTES
+D1. Venta offline completa, caja/dia de negocio y cuarentena local: 04-B.
+D2. Alta/edicion de producto, versiones de precio locales y facturas de proveedor offline: 04-C.
+D3. Registro y revocacion de dispositivos por internet: handoff 05.
+D4. El push real del outbox no se ejerce en 04-A (no hay cambios que encolar); el coordinador ya
+    deja el contador de pendientes y la purga listos para 04-B/04-C.
+D5. Los IDs int del catalogo offline son locales y disjuntos de los del hub; mezclar IDs
+    online/offline dentro de una misma sesion queda fuera de 04-A y se resuelve con el carrito
+    local de 04-B. El costo local no existe (el snapshot no expone costo).
+D6. Operaciones sensibles (usuarios, settings globales, tasa manual, precios masivos) siguen
+    exigiendo online.
