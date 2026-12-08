@@ -20046,3 +20046,77 @@ C. COMMITS
 C1. 4cad5fc6 feat(8.214): versiones de precio append-only y tasa historica.
 C2. 568dcd9f feat(8.214): snapshot de catalogo, dedupe por SKU y handlers de sync.
 C3. este commit docs(8.214): ANEXO CVII y tarea ODD.
+
+ANEXO CVIII - VENTAS OFFLINE, HISTORIAL Y NUMERACION (HANDOFF 03) - 2026-12-08
+================================================================================
+
+A. ALCANCE
+A1. Venta append-only: POST /api/sync/push acepta EntityType=Sale, Operation=Append. El hub
+    valida el payload contra entitySyncId, resuelve productos por SyncId del hub (con alias de
+    ProductMerge cuando el producto nacio offline y se fusiono por SKU) y medios de pago por
+    nombre activo. Persiste Sale, SaleItems y SalePayments completos; no edita ni borra ventas.
+A2. Idempotencia: Sale.SyncPayloadHash guarda el SHA-256 del payload canonico validado. Mismo
+    SyncId + mismo payload devuelve el resultado almacenado (duplicate + secuencia); mismo
+    SyncId + payload distinto responde rejected (mismatch). Una venta comprometida sin journal
+    (caida entre commits) se repara en el replay sin volver a tocar stock.
+A3. Validacion Zero-Trust: occurredAt obligatorio (futuro acotado a la hora del servidor),
+    businessDay yyyy-MM-dd obligatorio, saleType Merchandise/Service (CashAdvance rechazado en
+    v1), precios/cantidades en rango, subtotal = suma de lineas (qty x unitPrice), totales USD y
+    Bs.S coherentes, pagos que cubren ambos dominios con la tolerancia dual del checkout y
+    finalPaidAmountBsS = suma de pagos. Movimientos, si vienen, deben netear -cantidad vendida
+    por producto; si faltan, el hub los deriva. Los snapshots de precio/tasa se conservan como
+    historicos: el hub valida aritmetica, no reprecian contra el catalogo actual.
+A4. Stock por movimientos: StockMovement suma SyncId (uuid unico, backfill) y SaleSyncId. La
+    venta aplica los movimientos una sola vez; Product.StockQuantity es la proyeccion viva y el
+    reporte la compara contra la suma del ledger activo + archivo. Un movimiento SyncId repetido
+    en otra venta se rechaza. Inventory.AllowNegativeStock=true permite negativos.
+A5. Cuarentena: con el setting apagado y resultado negativo, la venta completa queda persistida
+    como SaleStatus.Quarantined + SaleSyncStatus.Conflict, sin movimientos, sin factura y fuera
+    de historial/cierres/reportes contables. El reintento del mismo payload re-evalua stock y
+    setting; si ya es aplicable, la venta pasa a Completed/Applied. El reporte de reconciliacion
+    lista las cuarentenas.
+A6. Dia de negocio: el hub recalcula con el ultimo cierre (orden por Id): venta anterior al corte
+    pertenece al dia cerrado; posterior, al siguiente; sin cierres, fecha local de occurredAt. Si
+    difiere del declarado, persiste el corregido, lo devuelve en el resultado y emite
+    SaleBusinessDayCorrected (journal) para el historial local del dispositivo.
+A7. Numeracion: InvoiceNumber se asigna en el hub (secuencia factura_number_seq en PostgreSQL,
+    max+1 en SQLite/tests). Con Invoicing.Enabled=false el resultado del push no expone numero y
+    el hub no encola impresion; el consecutivo interno sigue existiendo. Facturacion encendida
+    conserva el contrato actual.
+A8. Historial: SaleHistoryDto incorpora SyncId (identidad interna no fiscal); la lista sigue
+    filtrando y ordenando por BusinessDay + Date descendente. Los estados pendiente/confirmada y
+    la deduplicacion visual de reintentos son de los clientes offline (handoffs 04/06); el hub
+    garantiza aplicacion unica y resultado estable.
+A9. Reconciliacion: GET /api/sync/reconciliation (Admin/Manager, read-only) devuelve ventas
+    aplicadas, ventas en cuarentena con motivo, movimientos de sync aplicados, productos con
+    stock negativo y diferencias entre StockQuantity y la suma de movimientos (activo + archivo)
+    de productos con movimientos de sync. "Ultimo snapshot" se materializa como el ledger de
+    movimientos porque el hub no persiste snapshots por dispositivo.
+A10. Migraciones: 20261208200828_AddOfflineSaleApplication (SyncStatus, SyncPayloadHash,
+    SyncConflictReason + indice) y 20261208200835_AddOfflineStockMovements (SaleSyncId, SyncId
+    con backfill gen_random_uuid() e indices; el backfill evita Guid.Empty repetido).
+A11. Desviaciones documentadas: (a) se conserva la politica del handoff 0 de cierres por sesion
+    de caja (varios turnos por dia) en lugar de un unico cierre por BusinessDay, para no romper
+    SRE-10; (b) CashAdvance offline queda fuera de v1 (D12); (c) anulaciones avanzadas no se
+    agregan porque el flujo actual no las expone desde el dispositivo; (d) el E2E manual
+    multi-dispositivo pertenece a los handoffs 04/06/08: aqui se cubre el mismo flujo por push
+    de integracion (venta, reintento, payload alterado, stock, historial).
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+B2. dotnet test con PostgreSQL 16.4 real (binarios portables, puerto 5433,
+    TEST_POSTGRES_CONNECTION): 4820 superadas, 0 fallos, 0 omitidas (2 m 07 s).
+B3. OfflineSalesSyncTests 11/11: push once/historial, replay, mismatch de payload, stock una vez,
+    negativos permitidos/cuarentena reversible, dia de negocio reconciliado, corte antes/despues,
+    facturacion off sin numero expuesto, historial por BusinessDay y merge por SKU.
+B4. OfflineSalesMigrationTests 1/1 sobre PostgreSQL real: migracion desde AddSyncCore, backfill
+    de SyncId unico y no nulo en movimientos existentes e indices.
+B5. OfflineSalesPostgresTests 1/1 sobre PostgreSQL real: aplicacion de la venta con nextval,
+    transaccion Sales/Inventory, replay y stock descontado una vez.
+B6. Sin TEST_POSTGRES_CONNECTION el carril PostgreSQL falla explicito (contrato preexistente,
+    nunca silent-pass); el resto de la suite pasa igual. El SDK .NET 10 no estaba instalado en
+    la maquina; se uso el SDK 10.0.404 instalado localmente en el perfil del usuario.
+
+C. COMMITS
+C1. 7e740d36 feat(8.215): ventas offline append-only, stock idempotente y reconciliacion.
+C2. este commit docs(8.215): ANEXO CVIII y tarea ODD.
