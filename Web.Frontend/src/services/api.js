@@ -284,15 +284,62 @@ export function resolveRequestTimeoutMs(endpoint, explicitTimeoutMs, method = 'G
     : API_TIMEOUT_MS;
 }
 
-function createRequestSignal(signal, timeoutMs) {
-  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
-    return signal;
+const TIMEOUT_ERROR_MESSAGE = 'The request timed out.';
+
+function createTimeoutError() {
+  if (typeof DOMException === 'function') {
+    return new DOMException(TIMEOUT_ERROR_MESSAGE, 'TimeoutError');
   }
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  if (signal && typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([signal, timeoutSignal]);
+  const error = new Error(TIMEOUT_ERROR_MESSAGE);
+  error.name = 'TimeoutError';
+  return error;
+}
+
+/**
+ * Builds the per-request AbortSignal without AbortSignal.any/timeout, which older Android
+ * WebViews lack. The returned cleanup clears the timer and detaches the caller listener;
+ * callers must invoke it after the response body is consumed or the request fails.
+ */
+export function createRequestSignal(timeoutMs, callerSignal) {
+  const controller = new AbortController();
+
+  const abortFromCaller = () => {
+    if (controller.signal.aborted) return;
+    if (callerSignal && callerSignal.reason !== undefined) {
+      controller.abort(callerSignal.reason);
+    } else {
+      controller.abort();
+    }
+  };
+
+  let timer = null;
+  if (callerSignal?.aborted) {
+    abortFromCaller();
+  } else {
+    if (callerSignal) {
+      callerSignal.addEventListener('abort', abortFromCaller, { once: true });
+    }
+    timer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(createTimeoutError());
+      }
+    }, timeoutMs);
   }
-  return signal || timeoutSignal;
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', abortFromCaller);
+    }
+  };
+
+  return { signal: controller.signal, cleanup };
 }
 
 function isRetryableMethod(config) {
@@ -399,111 +446,120 @@ export async function apiFetch(endpoint, options = {}) {
 
   const timeoutMs = resolveRequestTimeoutMs(endpoint, explicitTimeoutMs, config.method);
 
-  let response;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      response = await fetch(url, { ...config, signal: createRequestSignal(callerSignal, timeoutMs) });
-    } catch (err) {
-      // 13A.5 / S15: una caída transitoria de red reintenta UNA vez con la MISMA Idempotency-Key.
-      if (!noRetry && isTransientFetchTypeError(err) && attempt < MAX_RETRIES && isRetryableMethod(config)) {
-        await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
-        continue;
-      }
-      throw mapNetworkError(err);
-    }
-    if (attempt === MAX_RETRIES || !shouldRetry(config, response, { noRetry, retryOn503 })) break;
-    await new Promise((resolve) => setTimeout(resolve, STATUS_RETRY_DELAY_MS));
-  }
-
-  // 204 No Content — no hay body que parsear
-  if (response.status === 204) {
-    return _includeMeta
-      ? { data: null, totalCount: 0, notPickedCount: 0, partialCount: 0 }
-      : null;
-  }
-
-  if (!response.ok) {
-    if (response.status === 401 && !endpoint.includes('api/auth/login')) {
+  let cleanupRequestSignal = () => {};
+  try {
+    let response;
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const requestSignal = createRequestSignal(timeoutMs, callerSignal);
+      cleanupRequestSignal = requestSignal.cleanup;
       try {
-        // 8.5-WEB4: limpiar el perfil guardado (PII) al revocar la sesión por 401.
-        localStorage.removeItem('pos_user');
-        localStorage.removeItem('pos_token');
-        sessionStorage.clear();
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('pos_unauthorized'));
-        }
+        response = await fetch(url, { ...config, signal: requestSignal.signal });
       } catch (err) {
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('Error clearing storage on 401:', err);
+        // 13A.5 / S15: una caída transitoria de red reintenta UNA vez con la MISMA Idempotency-Key.
+        if (!noRetry && isTransientFetchTypeError(err) && attempt < MAX_RETRIES && isRetryableMethod(config)) {
+          requestSignal.cleanup();
+          await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
+          continue;
         }
+        throw mapNetworkError(err);
       }
+      if (attempt === MAX_RETRIES || !shouldRetry(config, response, { noRetry, retryOn503 })) break;
+      requestSignal.cleanup();
+      await new Promise((resolve) => setTimeout(resolve, STATUS_RETRY_DELAY_MS));
     }
 
-    let errorMessage = response.status === 401
-      ? 'Cédula o contraseña incorrecta.'
-      : `Error ${response.status}: ${response.statusText}`;
-    let errorBody = null;
+    // 204 No Content — no hay body que parsear
+    if (response.status === 204) {
+      return _includeMeta
+        ? { data: null, totalCount: 0, notPickedCount: 0, partialCount: 0 }
+        : null;
+    }
 
-    try {
-      const rawBody = await response.text();
-      if (rawBody) {
-        errorBody = rawBody;
+    if (!response.ok) {
+      if (response.status === 401 && !endpoint.includes('api/auth/login')) {
         try {
-          const jsonErr = JSON.parse(rawBody);
-          errorBody = jsonErr;
-          if (jsonErr.requiresPasswordChange) {
-            const err = new ApiError(jsonErr.message || 'Debe cambiar su contraseña antes de continuar.', response.status, jsonErr);
-            err.requiresPasswordChange = true;
-            throw err;
+          // 8.5-WEB4: limpiar el perfil guardado (PII) al revocar la sesión por 401.
+          localStorage.removeItem('pos_user');
+          localStorage.removeItem('pos_token');
+          sessionStorage.clear();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pos_unauthorized'));
           }
-          if (jsonErr.message) errorMessage = jsonErr.message;
-          else if (jsonErr.Message) errorMessage = jsonErr.Message;
-          else if (jsonErr.detail) errorMessage = jsonErr.detail;
-          else if (jsonErr.Detail) errorMessage = jsonErr.Detail;
-          else if (Array.isArray(jsonErr.errors) && jsonErr.errors.length > 0) {
-            errorMessage = jsonErr.errors.join('; ');
-          } else if (jsonErr.errors && typeof jsonErr.errors === 'object') {
-            errorMessage = Object.values(jsonErr.errors).flat().join('; ');
-          } else if (jsonErr.title) errorMessage = jsonErr.title;
-          else if (jsonErr.Title) errorMessage = jsonErr.Title;
-        } catch (e) {
-          if (e.requiresPasswordChange) throw e;
-          // 8.9-M15: descartar cuerpos que contengan marcas HTML/markup ('<' o '>') para
-          // nunca volcar HTML crudo u otro contenido no estructurado a la UI.
-          if (!/</.test(rawBody) && !/>/.test(rawBody) && rawBody.length < 300) {
-            errorMessage = rawBody;
+        } catch (err) {
+          if (typeof console !== 'undefined' && console.warn) {
+            console.warn('Error clearing storage on 401:', err);
           }
         }
       }
-    } catch (e) {
-      if (e.requiresPasswordChange) throw e;
+
+      let errorMessage = response.status === 401
+        ? 'Cédula o contraseña incorrecta.'
+        : `Error ${response.status}: ${response.statusText}`;
+      let errorBody = null;
+
+      try {
+        const rawBody = await response.text();
+        if (rawBody) {
+          errorBody = rawBody;
+          try {
+            const jsonErr = JSON.parse(rawBody);
+            errorBody = jsonErr;
+            if (jsonErr.requiresPasswordChange) {
+              const err = new ApiError(jsonErr.message || 'Debe cambiar su contraseña antes de continuar.', response.status, jsonErr);
+              err.requiresPasswordChange = true;
+              throw err;
+            }
+            if (jsonErr.message) errorMessage = jsonErr.message;
+            else if (jsonErr.Message) errorMessage = jsonErr.Message;
+            else if (jsonErr.detail) errorMessage = jsonErr.detail;
+            else if (jsonErr.Detail) errorMessage = jsonErr.Detail;
+            else if (Array.isArray(jsonErr.errors) && jsonErr.errors.length > 0) {
+              errorMessage = jsonErr.errors.join('; ');
+            } else if (jsonErr.errors && typeof jsonErr.errors === 'object') {
+              errorMessage = Object.values(jsonErr.errors).flat().join('; ');
+            } else if (jsonErr.title) errorMessage = jsonErr.title;
+            else if (jsonErr.Title) errorMessage = jsonErr.Title;
+          } catch (e) {
+            if (e.requiresPasswordChange) throw e;
+            // 8.9-M15: descartar cuerpos que contengan marcas HTML/markup ('<' o '>') para
+            // nunca volcar HTML crudo u otro contenido no estructurado a la UI.
+            if (!/</.test(rawBody) && !/>/.test(rawBody) && rawBody.length < 300) {
+              errorMessage = rawBody;
+            }
+          }
+        }
+      } catch (e) {
+        if (e.requiresPasswordChange) throw e;
+      }
+      throw new ApiError(errorMessage, response.status, errorBody);
     }
-    throw new ApiError(errorMessage, response.status, errorBody);
-  }
 
-  // Intentar parsear como JSON, si falla retornar texto plano
-  const contentType = response.headers.get('content-type');
-  const data = responseType === 'blob'
-    ? await response.blob()
-    : contentType && contentType.includes('application/json')
-      ? await response.json()
-      : await response.text();
+    // Intentar parsear como JSON, si falla retornar texto plano
+    const contentType = response.headers.get('content-type');
+    const data = responseType === 'blob'
+      ? await response.blob()
+      : contentType && contentType.includes('application/json')
+        ? await response.json()
+        : await response.text();
 
-  if (_includeMeta) {
-    const readCountHeader = (name) => {
-      const value = Number(response.headers.get(name) || 0);
-      return Number.isFinite(value) ? value : 0;
-    };
-    return {
-      data,
-      totalCount: readCountHeader('X-Total-Count'),
-      // S2: chip counts travel only on the pending-pickups response; defaults keep
-      // the previous getWithMeta destructuring source-compatible elsewhere.
-      notPickedCount: readCountHeader('X-Not-Picked-Count'),
-      partialCount: readCountHeader('X-Partial-Count'),
-    };
+    if (_includeMeta) {
+      const readCountHeader = (name) => {
+        const value = Number(response.headers.get(name) || 0);
+        return Number.isFinite(value) ? value : 0;
+      };
+      return {
+        data,
+        totalCount: readCountHeader('X-Total-Count'),
+        // S2: chip counts travel only on the pending-pickups response; defaults keep
+        // the previous getWithMeta destructuring source-compatible elsewhere.
+        notPickedCount: readCountHeader('X-Not-Picked-Count'),
+        partialCount: readCountHeader('X-Partial-Count'),
+      };
+    }
+    return data;
+  } finally {
+    cleanupRequestSignal();
   }
-  return data;
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   CONNECTION_INTERRUPTED_MESSAGE,
   api,
   apiFetch,
+  createRequestSignal,
   isUncertainRequestError,
   mapNetworkError,
   resolveRequestTimeoutMs,
@@ -22,16 +23,13 @@ function jsonResponse(payload, status = 200) {
 
 describe('api.js — timeoutMs y reintento de red (13A / S15)', () => {
   let originalFetch;
-  let originalTimeout;
 
   beforeEach(() => {
     originalFetch = globalThis.fetch;
-    originalTimeout = AbortSignal.timeout;
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    AbortSignal.timeout = originalTimeout;
   });
 
   it('1. resolveRequestTimeoutMs honors the per-call override and the financial defaults', () => {
@@ -45,18 +43,68 @@ describe('api.js — timeoutMs y reintento de red (13A / S15)', () => {
     assert.strictEqual(resolveRequestTimeoutMs('/api/products'), 15000);
   });
 
-  it('2. apiFetch passes the endpoint timeout to AbortSignal.timeout', async () => {
-    const seen = [];
-    AbortSignal.timeout = (ms) => {
-      seen.push(ms);
-      return new AbortController().signal;
-    };
-    globalThis.fetch = async () => jsonResponse({ ok: true });
+  it('2. apiFetch applies the resolved timeout and aborts with TimeoutError', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      // Helper contract: the timer aborts with the TimeoutError identity, and cleanup clears it.
+      const timed = createRequestSignal(15000, null);
+      t.mock.timers.tick(14999);
+      assert.strictEqual(timed.signal.aborted, false);
+      t.mock.timers.tick(1);
+      assert.strictEqual(timed.signal.aborted, true);
+      assert.strictEqual(timed.signal.reason?.name, 'TimeoutError');
+      timed.cleanup();
 
-    await apiFetch('/api/sales/9/complete', { method: 'POST', body: '{}' });
-    await apiFetch('/api/products', { method: 'GET' });
+      const cleared = createRequestSignal(15000, null);
+      cleared.cleanup();
+      t.mock.timers.tick(15001);
+      assert.strictEqual(cleared.signal.aborted, false);
 
-    assert.deepStrictEqual(seen, [45000, 15000]);
+      // Caller cancellation propagates its reason through the request signal.
+      const caller = new AbortController();
+      const combined = createRequestSignal(15000, caller.signal);
+      caller.abort();
+      assert.strictEqual(combined.signal.aborted, true);
+      assert.strictEqual(combined.signal.reason?.name, 'AbortError');
+      combined.cleanup();
+
+      // apiFetch plumbing: heavy financial POST uses 45 s, regular reads use 15 s.
+      let longAborted = false;
+      globalThis.fetch = (url, config) => new Promise((resolve, reject) => {
+        config.signal.addEventListener('abort', () => {
+          longAborted = true;
+          reject(config.signal.reason);
+        }, { once: true });
+      });
+
+      const longCall = apiFetch('/api/sales/9/complete', { method: 'POST', body: '{}' });
+      t.mock.timers.tick(14999);
+      assert.strictEqual(longAborted, false);
+      t.mock.timers.tick(1);
+      assert.strictEqual(longAborted, false);
+      t.mock.timers.tick(29999);
+      assert.strictEqual(longAborted, false);
+      t.mock.timers.tick(1);
+      assert.strictEqual(longAborted, true);
+      await assert.rejects(longCall, (err) => err.name === 'TimeoutError');
+
+      let shortAborted = false;
+      globalThis.fetch = (url, config) => new Promise((resolve, reject) => {
+        config.signal.addEventListener('abort', () => {
+          shortAborted = true;
+          reject(config.signal.reason);
+        }, { once: true });
+      });
+
+      const shortCall = apiFetch('/api/products', { method: 'GET' });
+      t.mock.timers.tick(14999);
+      assert.strictEqual(shortAborted, false);
+      t.mock.timers.tick(1);
+      assert.strictEqual(shortAborted, true);
+      await assert.rejects(shortCall, (err) => err.name === 'TimeoutError');
+    } finally {
+      t.mock.timers.reset();
+    }
   });
 
   it('3. a fetch TypeError retries exactly once for a POST carrying Idempotency-Key', async (t) => {
