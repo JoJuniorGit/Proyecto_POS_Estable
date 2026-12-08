@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "test": "node --import ./test/esbuild-jsx-loader.mjs --test \"src/**/*.test.js\"",
+    "test": "node ./scripts/run-tests-batched.mjs --max-batch-size=1000",
+    "test:single": "node --import ./test/esbuild-jsx-loader.mjs --test",
+    "test:batched": "node ./scripts/run-tests-batched.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "lint": "oxlint",

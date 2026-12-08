@@ -168,7 +168,7 @@ Proyecto_POS_Estable/
 ```
 
 Conteos verificados: 9 proyectos en `CommandCenter.slnx`, 32 clases controller en `Backend.API`,
-2 proyectos de test .NET (`CommandCenter.Tests` y `tests/CommandCenter.Wpf.E2ETests`) y 164
+2 proyectos de test .NET (`CommandCenter.Tests` y `tests/CommandCenter.Wpf.E2ETests`) y 166
 archivos `*.test.js` bajo `Web.Frontend/src`.
 
 ---

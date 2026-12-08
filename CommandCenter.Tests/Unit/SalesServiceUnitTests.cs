@@ -593,7 +593,13 @@ public class SalesServiceUnitTests
         Assert.True(dispatcherInvoked);
 
         // 2. Esperar debounce de 200ms + llamada a la API
-        await Task.Delay(400);
+        var detailWaitWatch = System.Diagnostics.Stopwatch.StartNew();
+        while ((vm.IsDetailDebouncing || vm.IsDetailFetching || vm.SelectedSaleItems.Count == 0)
+               && vm.DetailErrorMessage == null
+               && detailWaitWatch.ElapsedMilliseconds < 2500)
+        {
+            await Task.Delay(25);
+        }
 
         Assert.NotEmpty(vm.SelectedSaleItems);
         Assert.Single(vm.SelectedSaleItems);

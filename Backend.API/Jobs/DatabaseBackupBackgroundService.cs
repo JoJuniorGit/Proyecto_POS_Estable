@@ -17,6 +17,8 @@ namespace Backend.API.Jobs;
 public sealed class DatabaseBackupBackgroundService : BackgroundService
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(1);
+    internal const int MaxWeeklyVerifyAttemptsPerDay = 3;
+    internal static readonly TimeSpan WeeklyVerifyRetryCooldown = TimeSpan.FromMinutes(15);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
@@ -25,6 +27,9 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
 
     private DateTime? _lastScheduledBackupDateLocal;
     private DateTime? _lastScheduledVerifyDateLocal;
+    private DateTime? _weeklyVerifyAttemptDateLocal;
+    private int _weeklyVerifyAttemptsToday;
+    private DateTime? _lastWeeklyVerifyAttemptUtc;
 
     public DatabaseBackupBackgroundService(
         IServiceScopeFactory scopeFactory,
@@ -156,18 +161,69 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
         var verifyDay = BackupScheduleCalculator.ParseDayOfWeek(overview.WeeklyVerifyDayOfWeek);
         var verifyTime = BackupScheduleCalculator.ParseLocalTime(overview.WeeklyVerifyLocalTime, new TimeOnly(3, 0));
         var nowLocalTime = TimeOnly.FromDateTime(nowLocal);
+
+        if (_weeklyVerifyAttemptDateLocal != nowLocal.Date)
+        {
+            _weeklyVerifyAttemptDateLocal = nowLocal.Date;
+            _weeklyVerifyAttemptsToday = 0;
+            _lastWeeklyVerifyAttemptUtc = null;
+        }
+
         bool inWeeklyVerifyWindow = nowLocal.DayOfWeek == verifyDay &&
-                                    nowLocalTime >= verifyTime &&
-                                    nowLocalTime < verifyTime.AddMinutes(5);
+                                    nowLocalTime >= verifyTime;
         bool notVerifiedToday = _lastScheduledVerifyDateLocal != nowLocal.Date &&
                                 (!overview.LastSuccessfulRestoreVerifyUtc.HasValue ||
-                                 TimeZoneInfo.ConvertTimeFromUtc(overview.LastSuccessfulRestoreVerifyUtc.Value, tz).Date < nowLocal.Date);
+                                 TimeZoneInfo.ConvertTimeFromUtc(NormalizeUtc(overview.LastSuccessfulRestoreVerifyUtc.Value), tz).Date < nowLocal.Date);
+        bool retriesAvailableToday = _weeklyVerifyAttemptsToday < MaxWeeklyVerifyAttemptsPerDay;
+        bool cooldownElapsed = !_lastWeeklyVerifyAttemptUtc.HasValue ||
+                               (nowUtc - _lastWeeklyVerifyAttemptUtc.Value) >= WeeklyVerifyRetryCooldown;
 
-        if (inWeeklyVerifyWindow && notVerifiedToday && overview.LastSuccessfulBackupUtc.HasValue)
+        if (inWeeklyVerifyWindow &&
+            notVerifiedToday &&
+            retriesAvailableToday &&
+            cooldownElapsed &&
+            overview.LastSuccessfulBackupUtc.HasValue)
         {
-            _lastScheduledVerifyDateLocal = nowLocal.Date;
-            await TryExecuteVerifyAsync(backupService, BackupOperationType.WeeklyRestoreVerify, stoppingToken);
+            await ExecuteWeeklyVerifyAttemptAsync(backupService, nowLocal.Date, stoppingToken);
         }
+    }
+
+    private async Task ExecuteWeeklyVerifyAttemptAsync(
+        IBackupService backupService,
+        DateTime currentDateLocal,
+        CancellationToken stoppingToken)
+    {
+        try
+        {
+            var (result, skippedInProgress) = await TryExecuteVerifyAsync(
+                backupService,
+                BackupOperationType.WeeklyRestoreVerify,
+                stoppingToken);
+
+            if (result?.Status == nameof(BackupExecutionStatus.Succeeded))
+            {
+                _lastScheduledVerifyDateLocal = currentDateLocal;
+            }
+            else if (!skippedInProgress)
+            {
+                RecordFailedWeeklyVerifyAttempt();
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            RecordFailedWeeklyVerifyAttempt();
+            throw;
+        }
+    }
+
+    private void RecordFailedWeeklyVerifyAttempt()
+    {
+        _weeklyVerifyAttemptsToday++;
+        _lastWeeklyVerifyAttemptUtc = _timeProvider.GetUtcNow().UtcDateTime;
     }
 
     private async Task<BackupExecutionLogDto?> TryExecuteBackupAsync(
@@ -186,18 +242,20 @@ public sealed class DatabaseBackupBackgroundService : BackgroundService
         }
     }
 
-    private async Task TryExecuteVerifyAsync(
+    private async Task<(BackupExecutionLogDto? Result, bool SkippedInProgress)> TryExecuteVerifyAsync(
         IBackupService backupService,
         BackupOperationType opType,
         CancellationToken stoppingToken)
     {
         try
         {
-            await backupService.RunRestoreVerificationAsync(opType, triggerUserId: null, stoppingToken);
+            var result = await backupService.RunRestoreVerificationAsync(opType, triggerUserId: null, stoppingToken);
+            return (result, false);
         }
         catch (BackupOperationInProgressException)
         {
             _logger.LogInformation("[BACKUP_JOB] Verificación {OpType} omitida: ya existe una ejecución en curso.", opType);
+            return (null, true);
         }
     }
 

@@ -174,4 +174,42 @@ public class CashDrawerServiceUnitTests
         Assert.Equal(4242, item.InvoiceNumber);
         Assert.Equal(700, item.SaleId);
     }
+
+    [Fact]
+    public async Task AddTransactionAsync_OnEmptyDbWithZeroSessions_ThrowsInvalidOperationException()
+    {
+        var (service, _) = CreateService();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.AddTransactionAsync(
+                sessionId: 999999,
+                type: CashTransactionType.Income,
+                source: CashTransactionSource.CashIn,
+                amountLocal: 100m,
+                amountUsd: 2m,
+                exchangeRate: 50m,
+                description: "Sin sesiones"));
+
+        Assert.Contains("no existe", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddTransactionAsync_OnClosedSession_ThrowsInvalidOperationException()
+    {
+        var (service, _) = CreateService();
+        var session = await service.OpenSessionAsync(500m, 50m);
+        await service.CloseSessionAsync(500m, 50m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.AddTransactionAsync(
+                sessionId: session.Id,
+                type: CashTransactionType.Income,
+                source: CashTransactionSource.CashIn,
+                amountLocal: 100m,
+                amountUsd: 2m,
+                exchangeRate: 50m,
+                description: "Sesión cerrada"));
+
+        Assert.Contains("sesión de caja cerrada", ex.Message);
+    }
 }

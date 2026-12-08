@@ -327,19 +327,7 @@ public class AuthService : IAuthService
             return null;
         }
 
-        return ToUserDto(user);
-    }
-
-    private static UserDto ToUserDto(User user)
-    {
-        return new UserDto
-        {
-            Id = user.Id,
-            Cedula = user.Cedula,
-            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
-            Role = user.Role,
-            IsActive = user.IsActive
-        };
+        return UserDto.FromEntity(user);
     }
 
     private static string ObfuscateCedula(string? cedula)

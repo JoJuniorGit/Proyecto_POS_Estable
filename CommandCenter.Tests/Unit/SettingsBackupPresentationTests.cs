@@ -190,5 +190,53 @@ public class SettingsBackupPresentationTests
 
         Assert.Equal("✓ Guardado", vm.ManualPricePolicyStatus);
     }
+
+    [Fact]
+    public async Task RunManualBackupAndVerify_When503Throws_SetsErrorAndRefreshesHistory()
+    {
+        _backupService
+            .Setup(service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateOverview());
+        _backupService
+            .Setup(service => service.RunManualBackupAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("El respaldo falló por falta de espacio."));
+        _backupService
+            .Setup(service => service.VerifyLatestBackupAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("La prueba de restauración falló."));
+
+        using var vm = CreateViewModel();
+
+        await vm.RunManualBackupCommand.ExecuteAsync(null);
+        Assert.Equal("El respaldo falló por falta de espacio.", vm.BackupErrorMessage);
+        Assert.Equal(string.Empty, vm.BackupFeedbackMessage);
+        Assert.False(vm.IsBackupBusy);
+        Assert.Single(vm.BackupHistory);
+
+        await vm.VerifyLatestBackupCommand.ExecuteAsync(null);
+        Assert.Equal("La prueba de restauración falló.", vm.BackupErrorMessage);
+        Assert.Equal(string.Empty, vm.BackupFeedbackMessage);
+        Assert.False(vm.IsBackupBusy);
+
+        _backupService.Verify(
+            service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task RunManualBackup_WhenRefreshAlsoFails_PreservesPrimaryErrorMessage()
+    {
+        _backupService
+            .Setup(service => service.RunManualBackupAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Error primario del respaldo."));
+        _backupService
+            .Setup(service => service.GetOverviewAsync(1, SettingsViewModel.BackupHistoryPageSize, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Error secundario al refrescar."));
+
+        using var vm = CreateViewModel();
+        await vm.RunManualBackupCommand.ExecuteAsync(null);
+
+        Assert.Equal("Error primario del respaldo.", vm.BackupErrorMessage);
+        Assert.False(vm.IsBackupBusy);
+    }
 }
 

@@ -338,33 +338,25 @@ public class ErrorContractTests
     }
 
     [Fact]
-    public async Task CashDrawerController_AddTransaction_CashierRole_ReturnsProblemDetails403()
+    public void CashDrawerController_AddTransaction_CashierRole_ReturnsProblemDetails403()
     {
-        var mockCashDrawer = new Mock<ICashDrawerService>();
-        var mockUser = new Mock<ICurrentUserService>();
-        mockUser.Setup(u => u.UserRole).Returns(Core.Entities.UserRole.Cashier);
+        var method = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.AddTransactionAsync));
 
-        var controller = CreateCashDrawerController(mockCashDrawer, mockUser);
-        controller.ControllerContext = new ControllerContext
-        {
-            HttpContext = new DefaultHttpContext { User = CashierUser() }
-        };
+        Assert.NotNull(method);
+        Assert.Null(Attribute.GetCustomAttribute(method!, typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute)));
 
-        var request = new AddTransactionRequest
-        {
-            SessionId = 1,
-            AmountLocal = 100m,
-            Type = CashTransactionType.Income,
-            Source = CashTransactionSource.CashIn,
-            ExchangeRate = 50m
-        };
+        var authorize = (Microsoft.AspNetCore.Authorization.AuthorizeAttribute?)Attribute.GetCustomAttribute(
+            method!,
+            typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute));
+        Assert.NotNull(authorize);
+        Assert.Equal("Admin,Manager", authorize!.Roles);
 
-        var result = await controller.AddTransactionAsync(request, CancellationToken.None);
-
-        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result.Result);
-        Assert.Equal(StatusCodes.Status403Forbidden, objectResult.StatusCode);
-        var problemDetails = Assert.IsType<ProblemDetails>(objectResult.Value);
-        Assert.Equal(403, problemDetails.Status);
+        var allowedRoles = authorize.Roles?.Split(',', StringSplitOptions.TrimEntries) ?? Array.Empty<string>();
+        Assert.Contains("Admin", allowedRoles);
+        Assert.Contains("Manager", allowedRoles);
+        Assert.DoesNotContain("Cashier", allowedRoles);
+        Assert.DoesNotContain("Driver", allowedRoles);
+        Assert.NotNull(Attribute.GetCustomAttribute(method!, typeof(RequireSecurityStampValidationAttribute)));
     }
 
     [Fact]

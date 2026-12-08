@@ -26,10 +26,7 @@ public class CategoryService : ICategoryService
     public async Task<List<CategoryDto>> GetCategoriesAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient.GetAsync("api/categories", cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<List<CategoryDto>>(cancellationToken: cancellationToken)
                ?? new List<CategoryDto>();
@@ -39,10 +36,7 @@ public class CategoryService : ICategoryService
     {
         ArgumentNullException.ThrowIfNull(request);
         using var response = await _httpClient.PostAsJsonAsync("api/categories", request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await ReadRequiredAsync(response, cancellationToken);
     }
@@ -51,10 +45,7 @@ public class CategoryService : ICategoryService
     {
         ArgumentNullException.ThrowIfNull(request);
         using var response = await _httpClient.PutAsJsonAsync($"api/categories/{id}", request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await ReadRequiredAsync(response, cancellationToken);
     }
@@ -62,19 +53,10 @@ public class CategoryService : ICategoryService
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient.DeleteAsync($"api/categories/{id}", cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
     }
 
     private static async Task<CategoryDto> ReadRequiredAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
         await response.Content.ReadFromJsonAsync<CategoryDto>(cancellationToken: cancellationToken)
         ?? throw new InvalidOperationException("La API de categorías devolvió una respuesta vacía.");
-
-    private static async Task<Exception> CreateErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        return new Exception(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode}"));
-    }
 }

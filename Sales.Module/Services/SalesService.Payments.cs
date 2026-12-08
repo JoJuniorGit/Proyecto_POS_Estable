@@ -191,9 +191,13 @@ public partial class SalesService
                 }
             }
 
-            RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/payments", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale)), actingUserId);
-
-            await _context.SaveChangesAsync(cancellationToken);
+            var resultDto = await PersistHoldPaymentWithIdempotencyAsync(
+                sale!,
+                idempotencyKey,
+                idempotencyPayloadHash,
+                $"/api/sales/{saleId}/payments",
+                actingUserId,
+                cancellationToken);
 
             if (dbTransaction != null)
             {
@@ -201,7 +205,7 @@ public partial class SalesService
             }
 
             await NotifyHoldOrdersChangedAsync();
-            return MapToDto(sale);
+            return resultDto;
         }
         catch (Exception ex)
         {
@@ -453,9 +457,13 @@ public partial class SalesService
                     }
                 }
 
-                RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/payments/batch", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale!)), actingUserId);
-
-                await _context.SaveChangesAsync(cancellationToken);
+                var resultDto = await PersistHoldPaymentWithIdempotencyAsync(
+                    sale!,
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    $"/api/sales/{saleId}/payments/batch",
+                    actingUserId,
+                    cancellationToken);
 
                 if (dbTransaction != null)
                 {
@@ -463,7 +471,7 @@ public partial class SalesService
                 }
 
                 await NotifyHoldOrdersChangedAsync();
-                return MapToDto(sale!);
+                return resultDto;
             }
             catch (Exception ex)
             {
@@ -479,6 +487,32 @@ public partial class SalesService
                 dbTransaction?.Dispose();
             }
         }, cancellationToken);
+    }
+
+    private async Task<SaleDto> PersistHoldPaymentWithIdempotencyAsync(
+        Sale sale,
+        string? idempotencyKey,
+        byte[]? idempotencyPayloadHash,
+        string requestPath,
+        int? actingUserId,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        // Save payments first so the DB/InMemory assigns real SalePayment.Id values before serializing the replay.
+        await _context.SaveChangesAsync(cancellationToken);
+
+        var resultDto = MapToDto(sale);
+        if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
+        {
+            RegisterIdempotencyRecord(
+                idempotencyKey,
+                idempotencyPayloadHash,
+                requestPath,
+                JsonSerializer.Serialize(resultDto),
+                actingUserId);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return resultDto;
     }
 
     // Cálculo y validación compartidos de un abono individual (tasa anclada BCV, montos,

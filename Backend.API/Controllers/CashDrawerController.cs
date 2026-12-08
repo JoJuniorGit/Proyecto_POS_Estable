@@ -275,15 +275,6 @@ public class CashDrawerController : ControllerBase
             return this.ApiBadRequest("Acceso denegado: los orígenes Opening y Closing están reservados al proceso interno de apertura y cierre de caja y no pueden usarse en transacciones manuales.");
         }
 
-        if (request.Source == CashTransactionSource.CashIn || request.Source == CashTransactionSource.CashOut || request.Source == CashTransactionSource.ManualAdjustment)
-        {
-            if (_currentUserService.UserRole.HasValue && 
-                (_currentUserService.UserRole.Value == Core.Entities.UserRole.Cashier || _currentUserService.UserRole.Value == Core.Entities.UserRole.Driver))
-            {
-                return this.ApiForbidden("Acceso denegado: Únicamente los usuarios administradores pueden realizar operaciones manuales de ingreso (CASH IN) o retiro (CASH OUT) en la caja.");
-            }
-        }
-
         if (request.AmountLocal <= 0)
         {
             return this.ApiBadRequest("El monto de la transacción debe ser mayor a cero.");

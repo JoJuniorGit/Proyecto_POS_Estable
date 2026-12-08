@@ -1,5 +1,44 @@
 import { api } from './api.js';
 
+export function extractBackupLogFromError(error) {
+  return error?.backupLog ?? error?.body?.backupLog ?? error?.body?.BackupLog ?? null;
+}
+
+export function extractBackupErrorMessage(error, fallback = 'No se pudo completar la operación de respaldo.') {
+  const backupLog = extractBackupLogFromError(error);
+  const candidates = [
+    backupLog?.errorSummary,
+    backupLog?.ErrorSummary,
+    error?.body?.detail,
+    error?.body?.Detail,
+    error?.body?.message,
+    error?.body?.Message,
+    error?.body?.title,
+    error?.body?.Title,
+    error?.message,
+  ];
+  const match = candidates.find((candidate) => typeof candidate === 'string' && candidate.trim().length > 0);
+  return match ? match.trim() : fallback;
+}
+
+async function executeBackupCommand(endpoint, fallbackMessage) {
+  try {
+    return await api.post(endpoint, null, { retryOn503: false, noRetry: true });
+  } catch (err) {
+    const backupLog = extractBackupLogFromError(err);
+    const message = extractBackupErrorMessage(err, fallbackMessage);
+    if (err && typeof err === 'object') {
+      if (backupLog && !err.backupLog) {
+        err.backupLog = backupLog;
+      }
+      if (message && err.message !== message) {
+        err.message = message;
+      }
+    }
+    throw err;
+  }
+}
+
 export const backupsApi = {
   getOverview({ page = 1, pageSize = 15, includeDiskFallback = false } = {}, signal) {
     const params = new URLSearchParams({
@@ -15,11 +54,11 @@ export const backupsApi = {
   },
 
   runManualBackup() {
-    return api.post('/api/admin/backups/run', null);
+    return executeBackupCommand('/api/admin/backups/run', 'No se pudo ejecutar el respaldo manual.');
   },
 
   verifyLatestBackup() {
-    return api.post('/api/admin/backups/verify-latest', null);
+    return executeBackupCommand('/api/admin/backups/verify-latest', 'No se pudo verificar la restauración.');
   },
 
   downloadBackupBlob(id) {

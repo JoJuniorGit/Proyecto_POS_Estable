@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Database, Download, Loader2, Play, ShieldCheck } from 'lucide-react';
-import { backupsApi, buildBackupAlertSummary, formatBackupBytes } from '../../services/backupsApi';
+import {
+  backupsApi,
+  buildBackupAlertSummary,
+  extractBackupErrorMessage,
+  formatBackupBytes,
+} from '../../services/backupsApi';
 import './BackupsSection.css';
 
 const VERIFY_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -28,7 +33,7 @@ export default function BackupsSection({ isAdmin }) {
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
-  const loadOverview = useCallback(async (signal) => {
+  const loadOverview = useCallback(async (signal, { suppressError = false } = {}) => {
     if (!isAdmin) return;
     try {
       const data = await backupsApi.getOverview({ page: 1, pageSize: 12 }, signal);
@@ -43,7 +48,7 @@ export default function BackupsSection({ isAdmin }) {
         weeklyVerifyLocalTime: data.weeklyVerifyLocalTime || '03:00',
       });
     } catch (err) {
-      if (err?.name !== 'AbortError') {
+      if (err?.name !== 'AbortError' && !suppressError) {
         setError(err?.message || 'No se pudo cargar el estado de respaldos.');
       }
     }
@@ -86,7 +91,8 @@ export default function BackupsSection({ isAdmin }) {
         setError(res?.errorSummary || 'El respaldo manual falló.');
       }
     } catch (err) {
-      setError(err?.message || 'No se pudo ejecutar el respaldo.');
+      setError(extractBackupErrorMessage(err, 'No se pudo ejecutar el respaldo.'));
+      await loadOverview(undefined, { suppressError: true });
     } finally {
       setBusy(false);
     }
@@ -105,7 +111,8 @@ export default function BackupsSection({ isAdmin }) {
         setError(res?.errorSummary || 'La prueba de restauración falló.');
       }
     } catch (err) {
-      setError(err?.message || 'No se pudo ejecutar la verificación.');
+      setError(extractBackupErrorMessage(err, 'No se pudo ejecutar la verificación.'));
+      await loadOverview(undefined, { suppressError: true });
     } finally {
       setBusy(false);
     }

@@ -85,7 +85,7 @@ public class AuthController : ControllerBase
             Response.Cookies.Append("pos_jwt", token, cookieOptions);
         }
 
-        var userDto = ToUserDto(user);
+        var userDto = UserDto.FromEntity(user);
         userDto.CanDirectOverrideManualPrice = await ResolveCanDirectOverrideAsync(user.Role, cancellationToken);
 
         return Ok(new LoginResultDto
@@ -205,17 +205,5 @@ public class AuthController : ControllerBase
         }
 
         return role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
-    }
-
-    private static UserDto ToUserDto(Core.Entities.User user)
-    {
-        return new UserDto
-        {
-            Id = user.Id,
-            Cedula = user.Cedula,
-            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
-            Role = user.Role,
-            IsActive = user.IsActive
-        };
     }
 }

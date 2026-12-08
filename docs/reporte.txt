@@ -20573,3 +20573,143 @@ C2. Generacion del par fuera del repo:
 
 Sin commit (instruccion del mantenedor); el arbol conserva 15A/15B y los cambios de la
 sesion concurrente.
+
+
+=================================================================================
+ANEXO CXIV: LOTE 16 — CIERRE DE AUDITORIA V0.1 (2026-12-08)
+=================================================================================
+
+A. CAMBIOS PRINCIPALES (10 HALLAZGOS EN FRENTES 1-4)
+A1. Frente 1 - Respaldos, TimeZone y Resiliencia UI/API (H1-H5):
+    - Backend.API/Jobs/DatabaseBackupBackgroundService.cs: la verificacion semanal
+      solo marca _lastScheduledVerifyDateLocal = nowLocal.Date cuando Status == Succeeded;
+      reintenta en ventana abierta (nowLocal.DayOfWeek == verifyDay && nowLocalTime >=
+      verifyTime) hasta MaxWeeklyVerifyAttemptsPerDay = 3 con WeeklyVerifyRetryCooldown
+      de 15 min sobre TimeProvider; BackupOperationInProgressException no consume
+      intentos; reinicio limpio al cambio de dia/semana; seam EvaluateScheduledTickAsync.
+    - Backend.API/Controllers/BackupsController.cs: POST /api/admin/backups/run y
+      verify-latest devuelven HTTP 503 Service Unavailable (ProblemDetails con
+      extensions["backupLog"] y detail/message desde ErrorSummary) cuando Status == Failed.
+    - Backend.API/Services/Backup/DatabaseBackupService.cs: GetOverviewAsync(..., bool
+      includeDiskFallback = false, ...) solo entra al espejo en disco (backup-history.jsonl)
+      cuando !dbLoaded && includeDiskFallback; sin fallback retorna History vacio y
+      HistorySource = "DatabaseUnavailable".
+    - Core/Helpers/TimeZoneHelper.cs y Backend.API/Controllers/SettingsController.cs:
+      agregado TryGetValidTimeZone(string?, out TimeZoneInfo?) sin fallback (Caracas
+      preservado solo en GetTimeZone para valores legados en BD); POST /api/settings/timezone
+      acepta SetTimeZoneRequest? anulable, rechaza null/blanco/invalido ("Europe/Nowhere")
+      con 400 ProblemDetails y persiste el Id recortado con 200 OK.
+    - Web.Frontend/src/services/api.js, backupsApi.js,
+      Web.Frontend/src/components/settings/BackupsSection.jsx,
+      Desktop.Client.Core/Services/BackupClientService.cs y
+      ViewModels/SettingsViewModel.Backups.cs: apiFetch admite retryOn503 = true y
+      noRetry = false; backupsApi desactiva reintentos en 503 para run/verify, exporta
+      extractBackupLogFromError y extractBackupErrorMessage; BackupsSection muestra el
+      fallo y recarga el resumen con suppressError: true; WPF parsea
+      backupLog.errorSummary/ProblemDetails en 503 y refresca el resumen en catch.
+
+A2. Frente 2 - Idempotencia, Autorizacion/Caja y Consolidacion DTO (H6-H9):
+    - Sales.Module/Services/SalesService.Payments.cs: PersistHoldPaymentWithIdempotencyAsync
+      persiste primero los nuevos SalePayment en la transaccion activa para asignar Id > 0,
+      luego serializa MapToDto(sale), inserta IdempotentRequest y vuelve a guardar antes
+      del commit (aplica a AddPaymentToHoldSaleAsync y AddPaymentsBatchToHoldSaleAsync).
+    - Backend.API/Controllers/CashDrawerController.cs: eliminada la rama muerta de rol
+      Cashier/Driver en AddTransactionAsync (cubierta por [Authorize(Roles = "Admin,Manager")]).
+    - Sales.Module/Services/CashDrawerService.cs: AddTransactionAsync exige siempre
+      targetSession != null && targetSession.Status == CashDrawerStatus.Open (eliminado
+      el bypass AnyAsync() en BD vacia).
+    - Core/DTOs/UserDto.cs, Sales.Module/Services/AuthService.cs, UserService.cs y
+      Backend.API/Controllers/AuthController.cs: unificado UserDto.FromEntity(User).
+
+A3. Frente 3 - Guardia de Carrera Web y Helper HTTP WPF (H10):
+    - Web.Frontend/src/context/CartContext.jsx: exportado updateCustomerWithGuard(...)
+      protegido por cartRequestIdRef contra respuestas fuera de orden.
+    - Desktop.Client.Core/Services/HttpResponseExtensions.cs (nuevo): helper
+      EnsureSuccessWithApiErrorAsync(this HttpResponseMessage, ...) que lanza Exception con
+      ApiErrorParser.FromBody(...); consumido en ProductService.cs, CategoryService.cs,
+      InventoryRotationService.cs, StockKardexClientService.cs y SalesService.cs.
+
+A4. Frente 4 - Matriz de Pruebas y Compuerta QA:
+    - CommandCenter.Tests/Unit/SecurityTests.cs: actualizado
+      Cashier_Cannot_Execute_Manual_CashIn_Or_CashOut para verificar
+      [Authorize(Roles = "Admin,Manager")] y [RequireSecurityStampValidation] en
+      CashDrawerController.AddTransactionAsync.
+    - CommandCenter.Tests/Unit/ErrorContractTests.cs: actualizado
+      CashDrawerController_AddTransaction_CashierRole_ReturnsProblemDetails403 para
+      validar el contrato [Authorize(Roles = "Admin,Manager")] y
+      [RequireSecurityStampValidation] en CashDrawerController.AddTransactionAsync.
+    - CommandCenter.Tests/Unit/MutationalEndpointsIdempotencyTests.cs: sembrado de
+      CashDrawerSession abierta en AddTransaction_WithIdempotencyKey_* y nuevos tests
+      AddPayment_WithIdempotencyKey_ReplayReturnsPersistedPaymentIdGreaterThanZero y
+      AddPaymentsBatch_WithIdempotencyKey_ReplayReturnsPersistedPaymentIdsGreaterThanZero.
+    - CommandCenter.Tests/Unit/BackupSystemUnitTests.cs: cobertura semanal de reintentos
+      (hasta 3/dia, cooldown 15m con MutableTimeProvider, reset semanal,
+      BackupOperationInProgressException sin consumir intentos, parada tras exito),
+      BackupsController 503 con backupLog, GetOverviewAsync(includeDiskFallback: false/true)
+      y BackupClientService 503.
+    - CommandCenter.Tests/Unit/SettingsBackupPresentationTests.cs: cobertura de
+      RunManualBackupCommand/VerifyLatestBackupCommand ante 503 con refresco de historial
+      y preservacion del error primario si falla el refresco.
+    - CommandCenter.Tests/Unit/Phase6ArchitecturalHygieneTests.cs: cobertura de
+      TimeZoneHelper.TryGetValidTimeZone (con fallback legacy intacto en GetTimeZone) y
+      SettingsController.SetTimeZoneAsync (400 ProblemDetails para null/blanco/invalido,
+      200 OK con persistencia recortada).
+    - CommandCenter.Tests/Unit/CashDrawerServiceUnitTests.cs: cobertura de
+      AddTransactionAsync rechazando BD vacia (sessionId = 999999) y sesion cerrada.
+    - CommandCenter.Tests/Unit/UserSerializationTests.cs: cobertura de UserDto.FromEntity
+      (ArgumentNullException, fallback Blank Name -> FullName, preservacion de Name).
+    - CommandCenter.Tests/Unit/HttpResponseExtensionsTests.cs (nuevo): cobertura de
+      EnsureSuccessWithApiErrorAsync (null, 2xx sin consumir body, ProblemDetails,
+      fallback por defecto y personalizado, propagacion de CancellationToken).
+    - Web.Frontend/src/context/CartContext.customerGuard.test.js (nuevo): cobertura de
+      updateCustomerWithGuard (early return sin saleId, carrera A vs B sin sobrescribir,
+      rechazo obsoleto vs rechazo activo).
+    - Web.Frontend/src/services/backupsApi.test.js: cobertura de apiFetch({ retryOn503:
+      false, noRetry: true }), runManualBackup/verifyLatestBackup en 503 con backupLog y
+      extractBackupErrorMessage/extractBackupLogFromError.
+    - Web.Frontend/src/components/settings/BackupsSection.test.js (nuevo): render SSR
+      admin/no-admin y cableado de captura de error 503 con refresco suppressError: true.
+
+B. EVIDENCIA DE VERIFICACION SECUENCIAL (2026-12-08)
+B1. dotnet build CommandCenter.slnx -c Release -m:1 -p:TreatWarningsAsErrors=true
+    -> Compilacion correcta. 0 Advertencia(s), 0 Errores (exit 0).
+B2. Tests focalizados Lote 16 (CommandCenter.Tests, Release, --no-build):
+    - Filtro: BackupSystemUnitTests | SettingsBackupPresentationTests |
+      Phase6ArchitecturalHygieneTests | CashDrawerServiceUnitTests | UserSerializationTests |
+      HttpResponseExtensionsTests | SecurityTests | ErrorContractTests |
+      MutationalEndpointsIdempotencyTests | CashDrawerBalanceAuthorizationTests
+    -> Superadas: 116, Fallidas: 0, Omitidas: 0, Total: 116 (4 s).
+B3. Suite completa no-Docker (CommandCenter.Tests, Release, --no-build):
+    - Corrida limpia excluyendo ~Postgres, ~WpfDialogServiceTests y los 19 FQN
+      dependientes de PostgresTestLane sin token Postgres en su nombre (misma lista
+      documentada en ANEXO CXIII):
+      -> Superadas: 5329, Fallidas: 0, Omitidas: 0, Total: 5329 (1 m 10 s).
+    - WpfDialogServiceTests en proceso aislado:
+      -> Superadas: 5, Fallidas: 0, Omitidas: 0, Total: 5 (47 ms).
+    - Carril PostgreSQL no ejecutado en esta estacion (sin TEST_POSTGRES_CONNECTION ni
+      ConnectionStrings:DefaultConnection).
+B4. Web.Frontend (secuencial tras .NET):
+    - npm --prefix Web.Frontend test -> tests 1092, suites 245, pass 1092, fail 0,
+      skipped 0, cancelled 0 (27.2 s).
+    - npm --prefix Web.Frontend run lint -> 0 warnings, 0 errors (340 archivos, 76 reglas,
+      99 ms).
+    - npm --prefix Web.Frontend run build -> 2241 modules transformed, built in 1.43s
+      (exit 0); regenero Backend.API/wwwroot/.
+
+C. BALANCE NETO LEAN (git diff --numstat + archivos nuevos de Lote 16)
+C1. Produccion (23 archivos modificados + 1 nuevo HttpResponseExtensions.cs, excluyendo
+    salida generada de Vite en Backend.API/wwwroot/ y docs/reporte.txt):
+    - Modificados: +467 / -338 (neto +129 lineas; incluye -218 lineas consolidadas via
+      HttpResponseExtensions y -13 en mapeos duplicados de UserDto).
+    - Nuevo (Desktop.Client.Core/Services/HttpResponseExtensions.cs): +38 lineas.
+    - Total produccion (24 archivos): +505 / -338 (neto +167 lineas).
+C2. Pruebas (9 archivos modificados + 3 nuevos):
+    - Modificados: +771 / -64 (neto +707 lineas).
+    - Nuevos: HttpResponseExtensionsTests.cs (+117), CartContext.customerGuard.test.js
+      (+136), BackupsSection.test.js (+38) = +291 lineas.
+    - Total pruebas (12 archivos): +1062 / -64 (neto +998 lineas).
+C3. Total combinado codigo + pruebas Lote 16 (36 archivos, excluyendo artefactos
+    generados Backend.API/wwwroot/ y docs/reporte.txt): +1567 / -402 (neto +1165 lineas).
+
+Sin commit (regla del flujo multiagente); el arbol de trabajo conserva intactos todos
+los cambios de Frentes 1-4.

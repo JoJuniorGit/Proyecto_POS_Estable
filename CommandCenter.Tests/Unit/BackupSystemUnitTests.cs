@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Attributes;
@@ -12,9 +15,12 @@ using Backend.API.Services.Backup;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
+using Desktop.Client.Services;
 using Inventory.Module.Data;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -401,6 +407,234 @@ public class BackupSystemUnitTests
         await job.EvaluateScheduledTickAsync();
 
         backupMock.Verify(b => b.RunBackupAsync(BackupOperationType.ScheduledBackup, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ScheduledTick_WeeklyVerify_WhenAttemptFails_RetriesUpTo3TimesWith15MinCooldownAndResetsNextWeek()
+    {
+        var overview = new BackupOverviewDto
+        {
+            Enabled = true,
+            IntervalHours = 24,
+            PreferredLocalTime = "23:30",
+            WeeklyVerifyDayOfWeek = nameof(DayOfWeek.Monday),
+            WeeklyVerifyLocalTime = "03:00",
+            LastSuccessfulBackupUtc = new DateTime(2026, 12, 7, 1, 0, 0, DateTimeKind.Utc),
+            LastSuccessfulRestoreVerifyUtc = null
+        };
+
+        var backupMock = new Mock<IBackupService>();
+        backupMock.Setup(b => b.GetOverviewAsync(1, 1, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(overview);
+        backupMock.Setup(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Failed), ErrorSummary = "restore failed" });
+
+        // 2026-12-07 is Monday.
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 7, 3, 5, 0, TimeSpan.Zero));
+        var job = CreateBackgroundService(backupMock.Object, timeProvider);
+
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Once);
+
+        // Within 15-minute cooldown -> skipped.
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(10);
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Once);
+
+        // Cooldown elapsed -> attempt 2.
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(5);
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+        // Cooldown elapsed -> attempt 3 (daily cap = 3).
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(15);
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Exactly(3));
+
+        // 4th attempt same day blocked even after cooldown.
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(30);
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Exactly(3));
+
+        // Next Monday boundary resets attempt counter cleanly.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 14, 3, 5, 0, TimeSpan.Zero);
+        await job.EvaluateScheduledTickAsync();
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Exactly(4));
+    }
+
+    [Fact]
+    public async Task ScheduledTick_WeeklyVerify_InProgressExceptionDoesNotConsumeAttempts_AndStopsAfterSuccess()
+    {
+        var overview = new BackupOverviewDto
+        {
+            Enabled = true,
+            IntervalHours = 24,
+            PreferredLocalTime = "23:30",
+            WeeklyVerifyDayOfWeek = nameof(DayOfWeek.Monday),
+            WeeklyVerifyLocalTime = "03:00",
+            LastSuccessfulBackupUtc = new DateTime(2026, 12, 7, 1, 0, 0, DateTimeKind.Utc),
+            LastSuccessfulRestoreVerifyUtc = null
+        };
+
+        var backupMock = new Mock<IBackupService>();
+        backupMock.Setup(b => b.GetOverviewAsync(1, 1, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(overview);
+        backupMock.SetupSequence(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new BackupOperationInProgressException("busy"))
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Failed), ErrorSummary = "err 1" })
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Failed), ErrorSummary = "err 2" })
+            .ReturnsAsync(new BackupExecutionLogDto { Status = nameof(BackupExecutionStatus.Succeeded) });
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 7, 3, 5, 0, TimeSpan.Zero));
+        var job = CreateBackgroundService(backupMock.Object, timeProvider);
+
+        // 1. InProgress -> does not record cooldown or consume one of the 3 attempts.
+        await job.EvaluateScheduledTickAsync();
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(1);
+        await job.EvaluateScheduledTickAsync(); // Failed attempt #1 (ran immediately without waiting 15m).
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(15);
+        await job.EvaluateScheduledTickAsync(); // Failed attempt #2.
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(15);
+        await job.EvaluateScheduledTickAsync(); // Attempt #3 -> Succeeded.
+        timeProvider.UtcNow = timeProvider.UtcNow.AddMinutes(20);
+        await job.EvaluateScheduledTickAsync(); // Must not run again same day after success.
+
+        backupMock.Verify(b => b.RunRestoreVerificationAsync(BackupOperationType.WeeklyRestoreVerify, null, It.IsAny<CancellationToken>()), Times.Exactly(4));
+    }
+
+    [Fact]
+    public async Task BackupsController_RunAndVerify_WhenStatusFailed_Return503ProblemDetailsWithBackupLog()
+    {
+        var mockService = new Mock<IBackupService>();
+        var admin = new Mock<ICurrentUserService>();
+        admin.SetupGet(u => u.CanMutateSettings).Returns(true);
+        admin.SetupGet(u => u.UserId).Returns("1");
+
+        var failedRun = new BackupExecutionLogDto
+        {
+            Id = 10,
+            OperationType = nameof(BackupOperationType.ManualBackup),
+            Status = nameof(BackupExecutionStatus.Failed),
+            ErrorSummary = "pg_dump exited with code 1"
+        };
+        var failedVerify = new BackupExecutionLogDto
+        {
+            Id = 11,
+            OperationType = nameof(BackupOperationType.ManualRestoreVerify),
+            Status = nameof(BackupExecutionStatus.Failed),
+            ErrorSummary = "pg_restore verification failed"
+        };
+
+        mockService.Setup(s => s.RunBackupAsync(BackupOperationType.ManualBackup, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(failedRun);
+        mockService.Setup(s => s.RunRestoreVerificationAsync(BackupOperationType.ManualRestoreVerify, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(failedVerify);
+
+        var controller = new BackupsController(mockService.Object, admin.Object);
+
+        var runResult = Assert.IsType<ObjectResult>((await controller.RunManualBackupAsync()).Result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, runResult.StatusCode);
+        var runProblem = Assert.IsType<ProblemDetails>(runResult.Value);
+        Assert.Equal("pg_dump exited with code 1", runProblem.Detail);
+        Assert.Equal("pg_dump exited with code 1", runProblem.Extensions["message"]?.ToString());
+        var attachedRunLog = Assert.IsType<BackupExecutionLogDto>(runProblem.Extensions["backupLog"]);
+        Assert.Equal(10, attachedRunLog.Id);
+        Assert.Equal("Failed", attachedRunLog.Status);
+
+        var verifyResult = Assert.IsType<ObjectResult>((await controller.VerifyLatestBackupAsync()).Result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, verifyResult.StatusCode);
+        var verifyProblem = Assert.IsType<ProblemDetails>(verifyResult.Value);
+        Assert.Equal("pg_restore verification failed", verifyProblem.Detail);
+        var attachedVerifyLog = Assert.IsType<BackupExecutionLogDto>(verifyProblem.Extensions["backupLog"]);
+        Assert.Equal(11, attachedVerifyLog.Id);
+        Assert.Equal("Failed", attachedVerifyLog.Status);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_WhenDatabaseFails_OnlyReadsDiskJournalWhenIncludeDiskFallbackTrue()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_fallback_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var journal = new BackupHistoryJournal();
+            await journal.AppendSafeAsync(tempDir, new BackupExecutionLogDto
+            {
+                Id = 0,
+                OperationType = nameof(BackupOperationType.ManualBackup),
+                Status = nameof(BackupExecutionStatus.Succeeded),
+                StartedAtUtc = DateTime.UtcNow.AddMinutes(-5),
+                CompletedAtUtc = DateTime.UtcNow.AddMinutes(-4),
+                FileName = "commandcenter_disk.dump"
+            });
+
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            // Intentionally skip EnsureCreated() so BackupExecutionLogs queries fail.
+            var options = new DbContextOptionsBuilder<InventoryDbContext>()
+                .UseSqlite(connection)
+                .Options;
+            using var db = new InventoryDbContext(options);
+
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Backup:Directory"] = tempDir })
+                .Build();
+            var settingsMock = new Mock<ISystemSettingsService>();
+            settingsMock.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            var tzMock = new Mock<ITimeZoneProvider>();
+            tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TimeZoneInfo.Utc);
+
+            var service = new DatabaseBackupService(
+                db,
+                settingsMock.Object,
+                config,
+                tzMock.Object,
+                new Mock<IPostgresToolLocator>().Object,
+                new Mock<IBackupProcessRunner>().Object,
+                journal,
+                NullLogger<DatabaseBackupService>.Instance);
+
+            var noFallback = await service.GetOverviewAsync(includeDiskFallback: false);
+            Assert.Equal("DatabaseUnavailable", noFallback.HistorySource);
+            Assert.Empty(noFallback.History);
+            Assert.Equal(0, noFallback.TotalHistoryCount);
+            Assert.Null(noFallback.LastSuccessfulBackupUtc);
+
+            var withFallback = await service.GetOverviewAsync(includeDiskFallback: true);
+            Assert.Equal("DiskJournal", withFallback.HistorySource);
+            Assert.Equal(1, withFallback.TotalHistoryCount);
+            var entry = Assert.Single(withFallback.History);
+            Assert.Equal("commandcenter_disk.dump", entry.FileName);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BackupClientService_RunAndVerify_On503_ParsesBackupLogErrorSummaryAndProblemDetails()
+    {
+        var handler = new MockHttpMessageHandler((req, _) =>
+        {
+            var payload = req.RequestUri!.AbsolutePath.EndsWith("/run", StringComparison.Ordinal)
+                ? """{"status":503,"detail":"Fallback detail","backupLog":{"id":5,"status":"Failed","errorSummary":"Error de pg_dump en disco"}}"""
+                : """{"status":503,"detail":"La prueba de restauración falló en pg_restore."}""";
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            });
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000/") };
+        var client = new BackupClientService(httpClient);
+
+        var runEx = await Assert.ThrowsAsync<InvalidOperationException>(() => client.RunManualBackupAsync());
+        Assert.Equal("Error de pg_dump en disco", runEx.Message);
+
+        var verifyEx = await Assert.ThrowsAsync<InvalidOperationException>(() => client.VerifyLatestBackupAsync());
+        Assert.Equal("La prueba de restauración falló en pg_restore.", verifyEx.Message);
     }
 
     private static DatabaseBackupBackgroundService CreateBackgroundService(IBackupService backupService, TimeProvider timeProvider)

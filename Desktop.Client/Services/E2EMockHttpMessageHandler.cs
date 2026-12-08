@@ -565,8 +565,27 @@ public class E2EMockHttpMessageHandler : HttpMessageHandler
             decimal rate = _sale.AppliedRate > 0m ? _sale.AppliedRate : 1m;
             decimal totalUsd = Round2(_sale.Items.Sum(i => i.Quantity * i.UnitPrice));
             decimal totalBsS = Round2(_sale.Items.Sum(i => i.Quantity * Ceil2(i.UnitPrice * rate)));
-            decimal paidUsd = Round2(request.Payments.Sum(p => p.Amount));
-            decimal paidBsS = Round2(request.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : p.AmountLocal));
+            decimal paidUsd = 0m;
+            decimal paidBsS = 0m;
+            foreach (var payment in request.Payments)
+            {
+                decimal pUsd = payment.Amount;
+                decimal pBsS = payment.AmountBsS > 0m ? payment.AmountBsS : payment.AmountLocal;
+
+                if (pUsd <= 0m && pBsS > 0m && rate > 0m)
+                {
+                    pUsd = Round2(pBsS / rate);
+                }
+                else if (pBsS <= 0m && pUsd > 0m && rate > 0m)
+                {
+                    pBsS = Round2(pUsd * rate);
+                }
+
+                paidUsd += Round2(pUsd);
+                paidBsS += Round2(pBsS);
+            }
+            paidUsd = Round2(paidUsd);
+            paidBsS = Round2(paidBsS);
             decimal remainingUsd = Math.Max(0m, totalUsd - paidUsd);
             decimal remainingBsS = Math.Max(0m, totalBsS - paidBsS);
             bool isFullyPaid = remainingUsd <= 0.05m;

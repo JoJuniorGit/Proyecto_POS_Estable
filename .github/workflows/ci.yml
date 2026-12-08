@@ -69,11 +69,11 @@ jobs:
           & $psql -U postgres -h localhost -c 'CREATE DATABASE pos_test'
           if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear la base pos_test.' }
 
-      - name: Run Test Suite & Collect Code Coverage
+      - name: Run Test Suite (Batched)
         # 8.9-L2: TEST_POSTGRES_CONNECTION es un contrato de CI; sin ella PostgresRealIntegrationTests
         # falla en pipelines (GITHUB_ACTIONS=true), nunca hace silent-pass.
-        # 8.9-L5: coverage.runsettings restringe la medicion a las capas criticas de dominio
-        # (Sales.Module, Inventory.Module, Core) segun politica Rev 8.2.
+        # Run-DotNetTestsBatched.ps1 particiona en lotes <= 1000 pruebas y aisla WpfDialogServiceTests.
+        shell: pwsh
         env:
           TEST_POSTGRES_CONNECTION: "Host=localhost;Port=5432;Database=pos_test;Username=postgres;Password=root"
           # 8.151-W5: el E2E de WebSockets vive en CommandCenter.Tests y usa el harness
@@ -84,7 +84,19 @@ jobs:
           # 8.147-T2/D15: habilita el smoke nativo de OCR (Tesseract + tessdata vendido);
           # sin la variable el test retorna silenciosamente y la suite queda mock-based.
           TEST_OCR_NATIVE: "1"
-        run: dotnet test CommandCenter.Tests/CommandCenter.Tests.csproj --no-build --configuration Release --collect:"XPlat Code Coverage" --settings CommandCenter.Tests/coverage.runsettings --verbosity normal
+        run: pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild
+
+      - name: Collect Code Coverage
+        # 8.9-L5: Run-DotNetTestsBatched.ps1 aun no propaga --collect ni fusiona reportes por lote;
+        # se conserva una corrida de cobertura con coverage.runsettings (excluyendo WpfDialogServiceTests,
+        # ya verificado en proceso aislado en el paso anterior, para evitar bloqueo por Application.Current
+        # residual y usando sufijo smoke propio para no colisionar con las BDs smoke del paso batched).
+        env:
+          TEST_POSTGRES_CONNECTION: "Host=localhost;Port=5432;Database=pos_test;Username=postgres;Password=root"
+          E2E_POSTGRES_CONNECTION: "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=root"
+          SMOKE_DB_SUFFIX: "${{ github.run_id }}_cov"
+          TEST_OCR_NATIVE: "1"
+        run: dotnet test CommandCenter.Tests/CommandCenter.Tests.csproj --no-build --configuration Release --filter "FullyQualifiedName!~CommandCenter.Tests.WpfDialogServiceTests." --collect:"XPlat Code Coverage" --settings CommandCenter.Tests/coverage.runsettings --verbosity minimal
 
       # 8.9-L5 + 8.26-E4: gate de cobertura por capa de DOMINIO (scripts/check-coverage.py),
       # excluye el scaffolding de migraciones (*.Migrations.*) verificado por ejecucion real
@@ -153,9 +165,8 @@ jobs:
         run: npm run lint
         working-directory: Web.Frontend
 
-      - name: Run Frontend Tests
-        run: npm test
-        working-directory: Web.Frontend
+      - name: Run Frontend Tests (Batched)
+        run: npm --prefix Web.Frontend test
 
       # RFC/DoD 7 : sin dependencias vulnerables conocidas en dependencias directas/transitivas.
       - name: Vulnerable Dependencies Audit (npm)

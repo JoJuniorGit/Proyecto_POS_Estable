@@ -305,7 +305,9 @@ function isRetryableMethod(config) {
   );
 }
 
-function shouldRetry(config, response) {
+function shouldRetry(config, response, { noRetry = false, retryOn503 = true } = {}) {
+  if (noRetry) return false;
+  if (response.status === 503 && retryOn503 === false) return false;
   if (!RETRYABLE_STATUS.has(response.status)) return false;
   return isRetryableMethod(config);
 }
@@ -372,6 +374,8 @@ export async function apiFetch(endpoint, options = {}) {
     _includeMeta,
     responseType = 'auto',
     timeoutMs: explicitTimeoutMs,
+    noRetry = false,
+    retryOn503 = true,
     ...restOptions
   } = options;
   const config = {
@@ -401,13 +405,13 @@ export async function apiFetch(endpoint, options = {}) {
       response = await fetch(url, { ...config, signal: createRequestSignal(callerSignal, timeoutMs) });
     } catch (err) {
       // 13A.5 / S15: una caída transitoria de red reintenta UNA vez con la MISMA Idempotency-Key.
-      if (isTransientFetchTypeError(err) && attempt < MAX_RETRIES && isRetryableMethod(config)) {
+      if (!noRetry && isTransientFetchTypeError(err) && attempt < MAX_RETRIES && isRetryableMethod(config)) {
         await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
         continue;
       }
       throw mapNetworkError(err);
     }
-    if (attempt === MAX_RETRIES || !shouldRetry(config, response)) break;
+    if (attempt === MAX_RETRIES || !shouldRetry(config, response, { noRetry, retryOn503 })) break;
     await new Promise((resolve) => setTimeout(resolve, STATUS_RETRY_DELAY_MS));
   }
 

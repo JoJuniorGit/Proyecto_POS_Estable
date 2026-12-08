@@ -44,6 +44,20 @@ public class UserDto
     public UserRole Role { get; set; }
     public bool IsActive { get; set; }
     public bool CanDirectOverrideManualPrice { get; set; }
+
+    public static UserDto FromEntity(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return new UserDto
+        {
+            Id = user.Id,
+            Cedula = user.Cedula,
+            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
+            Role = user.Role,
+            IsActive = user.IsActive
+        };
+    }
 }
 
 public class CreateUserDto

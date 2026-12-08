@@ -64,6 +64,26 @@ public class Lote15ACheckoutRateImmunityTests
         return (salesService, previewService, rate => currentRate = rate);
     }
 
+    private static async Task WaitForPreviewSettledAsync(CheckoutViewModel vm, int timeoutMs = 2500)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMs)
+        {
+            var pending = vm.PendingPreview;
+            if (pending != null)
+            {
+                await pending;
+            }
+
+            if (vm.IsPreviewFresh && ReferenceEquals(vm.PendingPreview, pending))
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+    }
+
     [Fact]
     public async Task LocalBsSPayment_AddedAtRate700_AfterRateUpdatesTo720_PassesPreviewAndComplete()
     {
@@ -97,7 +117,7 @@ public class Lote15ACheckoutRateImmunityTests
         var mockClientSales = new Mock<Desktop.Client.Services.ISalesService>();
         mockClientSales
             .Setup(s => s.GetCheckoutPreviewAsync(sale.Id, It.IsAny<decimal>(), It.IsAny<IEnumerable<ClientSalePaymentDto>>()))
-            .ReturnsAsync((int id, decimal rate, IEnumerable<ClientSalePaymentDto> payments) =>
+            .Returns(async (int id, decimal rate, IEnumerable<ClientSalePaymentDto> payments) =>
             {
                 var req = new CheckoutPreviewRequest
                 {
@@ -111,7 +131,7 @@ public class Lote15ACheckoutRateImmunityTests
                         ReferenceNumber = p.ReferenceNumber
                     }).ToList()
                 };
-                var res = previewService.CalculatePreviewAsync(id, req).GetAwaiter().GetResult();
+                var res = await previewService.CalculatePreviewAsync(id, req);
                 return new CheckoutPreviewClientDto
                 {
                     TotalUSD = res.TotalUSD,
@@ -133,7 +153,7 @@ public class Lote15ACheckoutRateImmunityTests
             mockClientSales.Object,
             currentExchangeRate: 700m);
         WeakReferenceMessenger.Default.UnregisterAll(vm);
-        await (vm.PendingPreview ?? Task.CompletedTask);
+        await WaitForPreviewSettledAsync(vm);
 
         // La tasa BCV oficial cambia de 700 a 720 mientras el cajero cobra: el primer abono de
         // 3500 Bs.S viaja con Amount=0; el preview del servidor ancla a 720 y reporta 3700 Bs.S restantes.
@@ -142,13 +162,13 @@ public class Lote15ACheckoutRateImmunityTests
         vm.SelectedMethod = clientMethod;
         vm.AmountBsSText = "3500.00";
         vm.AddPaymentCommand.Execute(null);
-        await (vm.PendingPreview ?? Task.CompletedTask);
+        await WaitForPreviewSettledAsync(vm);
 
         Assert.Equal(3700.00m, vm.RemainingBalanceLocal);
 
         vm.AmountBsSText = "3700.00";
         vm.AddPaymentCommand.Execute(null);
-        await (vm.PendingPreview ?? Task.CompletedTask);
+        await WaitForPreviewSettledAsync(vm);
 
         Assert.All(vm.Payments, p => Assert.Equal(0m, p.Dto.Amount));
         Assert.True(vm.IsFullLiquidation);
@@ -368,5 +388,40 @@ public class Lote15ACheckoutRateImmunityTests
                 AmountBsS = 365.50m
             },
             actingUserId: 1));
+    }
+
+    [Fact]
+    public async Task E2EMockHttpMessageHandler_BuildCheckoutPreview_DerivesMissingLegForLocalAndUsdSingleLegPayments()
+    {
+        using var handler = new E2EMockHttpMessageHandler();
+        using var http = new System.Net.Http.HttpClient(handler) { BaseAddress = new Uri("http://localhost:5000") };
+
+        using var addResponse = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(
+            http,
+            "/api/sales/1/items",
+            new { productId = 1, quantity = 2m });
+        addResponse.EnsureSuccessStatusCode();
+
+        using var previewResponse = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(
+            http,
+            "/api/sales/1/checkout-preview",
+            new
+            {
+                exchangeRate = 50.00m,
+                payments = new object[]
+                {
+                    new { paymentMethodId = 1, amount = 0m, amountBsS = 75.00m, amountLocal = 75.00m },
+                    new { paymentMethodId = 2, amount = 1.50m, amountBsS = 0m, amountLocal = 0m }
+                }
+            });
+        previewResponse.EnsureSuccessStatusCode();
+
+        var preview = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<CheckoutPreviewClientDto>(previewResponse.Content);
+        Assert.NotNull(preview);
+        Assert.Equal(3.00m, preview!.TotalUSD);
+        Assert.Equal(150.00m, preview.TotalBsS);
+        Assert.Equal(3.00m, preview.TotalPaidUSD);
+        Assert.Equal(150.00m, preview.TotalPaidBsS);
+        Assert.True(preview.IsFullyPaid);
     }
 }

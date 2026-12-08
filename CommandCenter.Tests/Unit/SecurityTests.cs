@@ -146,43 +146,27 @@ public class SecurityTests
     }
 
     [Fact]
-    public async Task Cashier_Cannot_Execute_Manual_CashIn_Or_CashOut()
+    public void Cashier_Cannot_Execute_Manual_CashIn_Or_CashOut()
     {
-        using var salesDb = GetSalesDbContext("Security_CashDrawer_403_" + Guid.NewGuid());
-        var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
-        var mockSettings = new Mock<ISystemSettingsService>();
-        var mockCurrentUserService = new Mock<ICurrentUserService>();
+        var method = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.AddTransactionAsync));
 
-        mockCurrentUserService.Setup(u => u.UserRole).Returns(UserRole.Cashier);
-        mockCurrentUserService.Setup(u => u.UserId).Returns("5");
+        Assert.NotNull(method);
+        Assert.Null(Attribute.GetCustomAttribute(method!, typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute)));
 
-        using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        var authorize = (Microsoft.AspNetCore.Authorization.AuthorizeAttribute?)Attribute.GetCustomAttribute(
+            method!,
+            typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute));
+        Assert.NotNull(authorize);
+        Assert.Equal("Admin,Manager", authorize!.Roles);
 
-        var mockSalesService = new Mock<ISalesService>();
-        var coordinator = new CashAdvanceCoordinator(salesDb, mockSalesService.Object, mockCashDrawer.Object, mockSettings.Object);
-        var controller = ControllerFactory.CreateCashDrawerController(
-            mockCashDrawer.Object,
-            mockSettings.Object,
-            salesDb,
-            mockCurrentUserService.Object,
-            inventoryDb,
-            coordinator);
-
-        var request = new AddTransactionRequest
-        {
-            SessionId = 1,
-            Type = CashTransactionType.Income,
-            Source = CashTransactionSource.CashIn,
-            AmountLocal = 500m,
-            ExchangeRate = 50m,
-            Description = "Ingreso manual no autorizado"
-        };
-
-        var actionResult = await controller.AddTransactionAsync(request, CancellationToken.None);
-        var objResult = actionResult.Result as ObjectResult;
-
-        Assert.NotNull(objResult);
-        Assert.Equal(StatusCodes.Status403Forbidden, objResult.StatusCode);
+        var allowedRoles = authorize.Roles?.Split(',', StringSplitOptions.TrimEntries) ?? Array.Empty<string>();
+        Assert.Contains("Admin", allowedRoles);
+        Assert.Contains("Manager", allowedRoles);
+        Assert.DoesNotContain("Cashier", allowedRoles);
+        Assert.DoesNotContain("Driver", allowedRoles);
+        Assert.NotNull(Attribute.GetCustomAttribute(
+            method!,
+            typeof(Backend.API.Attributes.RequireSecurityStampValidationAttribute)));
     }
 
     [Fact]

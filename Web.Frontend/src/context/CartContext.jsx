@@ -58,6 +58,41 @@ export function resolveEffectiveTotalUSD(sale, totalBsS, rateToUse, canonicalTot
   return Number.isFinite(canonical) ? canonical : 0;
 }
 
+/**
+ * Guarded customer update shared by CartContext and unit tests.
+ * Monotonic requestIdRef prevents out-of-order responses from overwriting newer cart state.
+ */
+export async function updateCustomerWithGuard({
+  saleId,
+  customerId,
+  requestIdRef,
+  updateCustomerRequest = updateSaleCustomer,
+  setCurrentSale = () => {},
+  setLoading = () => {},
+  setError = () => {},
+}) {
+  if (!saleId) return undefined;
+  const reqId = ++requestIdRef.current;
+  setLoading(true);
+  setError(null);
+  try {
+    const updatedSale = await updateCustomerRequest(saleId, customerId);
+    if (reqId !== requestIdRef.current) return null;
+    setCurrentSale(updatedSale);
+    return updatedSale;
+  } catch (err) {
+    console.error('[CartContext] Error actualizando cliente:', err);
+    if (reqId === requestIdRef.current) {
+      setError(err?.message || 'Error al actualizar el cliente de la venta');
+    }
+    return undefined;
+  } finally {
+    if (reqId === requestIdRef.current) {
+      setLoading(false);
+    }
+  }
+}
+
 export function CartProvider({ children }) {
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
@@ -507,21 +542,18 @@ const resetCart = useCallback(async () => {
   const flushSaleState = useCallback(() => persistSaleState(), [persistSaleState]);
 
   // Actualizar cliente de la venta
-  const updateCustomer = useCallback(async (customerId) => {
-    if (!currentSale?.id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const updatedSale = await updateSaleCustomer(currentSale.id, customerId);
-      setCurrentSale(updatedSale);
-      return updatedSale;
-    } catch (err) {
-      console.error('[CartContext] Error actualizando cliente:', err);
-      setError(err.message || 'Error al actualizar el cliente de la venta');
-    } finally {
-      setLoading(false);
-    }
-  }, [currentSale?.id]);
+  const updateCustomer = useCallback(
+    (customerId) =>
+      updateCustomerWithGuard({
+        saleId: currentSale?.id,
+        customerId,
+        requestIdRef: cartRequestIdRef,
+        setCurrentSale,
+        setLoading,
+        setError,
+      }),
+    [currentSale?.id]
+  );
 
 const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
   const subtotalUSD = useMemo(

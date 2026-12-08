@@ -76,6 +76,13 @@ public class BackupsController : ControllerBase
                 BackupOperationType.ManualBackup,
                 int.TryParse(_currentUserService.UserId, out var uid) ? uid : null,
                 cancellationToken);
+            if (string.Equals(result.Status, nameof(BackupExecutionStatus.Failed), StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildBackupFailedResult(
+                    result,
+                    "Error al ejecutar respaldo de base de datos",
+                    "No se pudo completar el respaldo manual.");
+            }
             return Ok(result);
         }
         catch (BackupOperationInProgressException ex)
@@ -98,12 +105,34 @@ public class BackupsController : ControllerBase
                 BackupOperationType.ManualRestoreVerify,
                 int.TryParse(_currentUserService.UserId, out var uid) ? uid : null,
                 cancellationToken);
+            if (string.Equals(result.Status, nameof(BackupExecutionStatus.Failed), StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildBackupFailedResult(
+                    result,
+                    "Error al verificar restauración del respaldo",
+                    "La prueba de restauración falló.");
+            }
             return Ok(result);
         }
         catch (BackupOperationInProgressException ex)
         {
             return this.ApiConflict(ex.Message);
         }
+    }
+
+    private ObjectResult BuildBackupFailedResult(BackupExecutionLogDto result, string title, string fallbackDetail)
+    {
+        var detail = string.IsNullOrWhiteSpace(result.ErrorSummary) ? fallbackDetail : result.ErrorSummary;
+        var objectResult = this.ApiProblem(
+            message: detail,
+            statusCode: Microsoft.AspNetCore.Http.StatusCodes.Status503ServiceUnavailable,
+            title: title,
+            detail: detail);
+        if (objectResult.Value is ProblemDetails problemDetails)
+        {
+            problemDetails.Extensions["backupLog"] = result;
+        }
+        return objectResult;
     }
 
     [HttpGet("{id:int}/download")]

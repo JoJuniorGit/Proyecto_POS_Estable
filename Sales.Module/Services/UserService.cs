@@ -51,14 +51,7 @@ public class UserService : IUserService
 
         if (user == null) return null;
 
-        return new UserDto
-        {
-            Id = user.Id,
-            Cedula = user.Cedula,
-            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
-            Role = user.Role,
-            IsActive = user.IsActive
-        };
+        return UserDto.FromEntity(user);
     }
 
     public async Task<string?> GetUserNameByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -281,16 +274,7 @@ public class UserService : IUserService
                 await tx.CommitAsync(cancellationToken);
             }
 
-            var userDto = new UserDto
-            {
-                Id = user.Id,
-                Cedula = user.Cedula,
-                Name = user.Name,
-                Role = user.Role,
-                IsActive = user.IsActive
-            };
-
-            return (userDto, credentialsOrRoleChanged);
+            return (UserDto.FromEntity(user), credentialsOrRoleChanged);
         });
     }
 

@@ -576,13 +576,13 @@ public class CashDrawerService : ICashDrawerService
                     var targetSession = await _context.CashDrawerSessions
                         .AsNoTracking()
                         .FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken);
-                    if (targetSession != null && targetSession.Status != CashDrawerStatus.Open)
-                    {
-                        throw new InvalidOperationException("No se pueden registrar movimientos en una sesión de caja cerrada.");
-                    }
-                    if (targetSession == null && await _context.CashDrawerSessions.AsNoTracking().AnyAsync(cancellationToken))
+                    if (targetSession == null)
                     {
                         throw new InvalidOperationException("La sesión de caja indicada no existe.");
+                    }
+                    if (targetSession.Status != CashDrawerStatus.Open)
+                    {
+                        throw new InvalidOperationException("No se pueden registrar movimientos en una sesión de caja cerrada.");
                     }
                 }
 

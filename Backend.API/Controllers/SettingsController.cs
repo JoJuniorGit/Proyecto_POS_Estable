@@ -120,16 +120,27 @@ public class SettingsController : ControllerBase
 
     [HttpPost("timezone")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult> SetTimeZoneAsync([FromBody] SetTimeZoneRequest request, CancellationToken cancellationToken = default)
+    public async Task<ActionResult> SetTimeZoneAsync([FromBody] SetTimeZoneRequest? request, CancellationToken cancellationToken = default)
     {
         if (!_currentUserService.CanMutateSettings)
         {
             return this.ApiForbidden("Su rol no tiene permisos para actualizar la zona horaria.");
         }
 
-        await _settingsService.SetSettingAsync("SelectedTimeZoneId", request.Id);
+        var timeZoneId = request?.Id?.Trim();
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return this.ApiBadRequest("El identificador de zona horaria es obligatorio.");
+        }
+
+        if (!Core.Helpers.TimeZoneHelper.TryGetValidTimeZone(timeZoneId, out _))
+        {
+            return this.ApiBadRequest("La zona horaria especificada no es válida.");
+        }
+
+        await _settingsService.SetSettingAsync("SelectedTimeZoneId", timeZoneId);
         _timeZoneProvider.Invalidate();
-        return Ok(new TimeZoneSettingResponseDto { Id = request.Id });
+        return Ok(new TimeZoneSettingResponseDto { Id = timeZoneId });
     }
 
     [HttpGet("cash-advance-commission")]
@@ -694,7 +705,7 @@ public class SetExchangeRateRequest
 
 public class SetTimeZoneRequest
 {
-    public string Id { get; set; } = string.Empty;
+    public string? Id { get; set; }
 }
 
 public class SetCurrencyFormatRequest

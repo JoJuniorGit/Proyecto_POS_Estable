@@ -43,30 +43,83 @@ public sealed class BackupClientService : IBackupClientService
             ?? new BackupSettingsDto();
     }
 
-    public async Task<BackupExecutionLogDto> RunManualBackupAsync(CancellationToken cancellationToken = default)
+    public Task<BackupExecutionLogDto> RunManualBackupAsync(CancellationToken cancellationToken = default) =>
+        PostBackupCommandAsync("api/admin/backups/run", "al ejecutar respaldo", cancellationToken);
+
+    public Task<BackupExecutionLogDto> VerifyLatestBackupAsync(CancellationToken cancellationToken = default) =>
+        PostBackupCommandAsync("api/admin/backups/verify-latest", "al verificar restauración", cancellationToken);
+
+    private async Task<BackupExecutionLogDto> PostBackupCommandAsync(
+        string endpoint,
+        string actionDescription,
+        CancellationToken cancellationToken)
     {
-        using var response = await _httpClient.PostAsync("api/admin/backups/run", content: null, cancellationToken);
+        using var response = await _httpClient.PostAsync(endpoint, content: null, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode} al ejecutar respaldo."));
+            throw new InvalidOperationException(
+                ParseBackupError(body, $"Error HTTP {(int)response.StatusCode} {actionDescription}."));
         }
 
         return await response.Content.ReadFromJsonAsync<BackupExecutionLogDto>(cancellationToken: cancellationToken)
             ?? new BackupExecutionLogDto();
     }
 
-    public async Task<BackupExecutionLogDto> VerifyLatestBackupAsync(CancellationToken cancellationToken = default)
+    private static string ParseBackupError(string? body, string fallback)
     {
-        using var response = await _httpClient.PostAsync("api/admin/backups/verify-latest", content: null, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        if (string.IsNullOrWhiteSpace(body))
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode} al verificar restauración."));
+            return fallback;
         }
 
-        return await response.Content.ReadFromJsonAsync<BackupExecutionLogDto>(cancellationToken: cancellationToken)
-            ?? new BackupExecutionLogDto();
+        if (body.TrimStart().StartsWith('<'))
+        {
+            return fallback;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                TryGetPropertyIgnoreCase(doc.RootElement, "backupLog", out var backupLog) &&
+                backupLog.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                TryGetPropertyIgnoreCase(backupLog, "errorSummary", out var summary) &&
+                summary.ValueKind == System.Text.Json.JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(summary.GetString()))
+            {
+                return summary.GetString()!;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Fall through to standard ProblemDetails parser.
+        }
+
+        return ApiErrorParser.FromBody(body, fallback);
+    }
+
+    private static bool TryGetPropertyIgnoreCase(
+        System.Text.Json.JsonElement element,
+        string propertyName,
+        out System.Text.Json.JsonElement value)
+    {
+        if (element.TryGetProperty(propertyName, out value))
+        {
+            return true;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     public async Task DownloadBackupAsync(int id, string destinationPath, CancellationToken cancellationToken = default)

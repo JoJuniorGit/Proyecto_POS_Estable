@@ -310,6 +310,7 @@ public partial class SettingsViewModel
         catch (Exception ex)
         {
             BackupErrorMessage = ex.Message;
+            await TryRefreshBackupOverviewSafeAsync();
         }
         finally
         {
@@ -346,10 +347,29 @@ public partial class SettingsViewModel
         catch (Exception ex)
         {
             BackupErrorMessage = ex.Message;
+            await TryRefreshBackupOverviewSafeAsync();
         }
         finally
         {
             IsBackupBusy = false;
+        }
+    }
+
+    private async Task TryRefreshBackupOverviewSafeAsync()
+    {
+        if (_backupService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var overview = await _backupService.GetOverviewAsync(page: 1, pageSize: BackupHistoryPageSize);
+            ApplyBackupOverview(overview);
+        }
+        catch
+        {
+            // Preserve the primary backup/verify error message if refreshing history also fails.
         }
     }
 

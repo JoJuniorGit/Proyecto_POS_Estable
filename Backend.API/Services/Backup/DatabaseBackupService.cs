@@ -201,40 +201,45 @@ public sealed partial class DatabaseBackupService : IBackupService
         string historySource = "Database";
 
         bool dbLoaded = false;
-        if (!includeDiskFallback)
+        try
         {
-            try
-            {
-                lastBackupUtc = await _db.BackupExecutionLogs.AsNoTracking()
-                    .Where(b => BackupOperationTypes.Contains(b.OperationType) && b.Status == BackupExecutionStatus.Succeeded)
-                    .OrderByDescending(b => b.CompletedAtUtc)
-                    .Select(b => b.CompletedAtUtc)
-                    .FirstOrDefaultAsync(cancellationToken);
+            lastBackupUtc = await _db.BackupExecutionLogs.AsNoTracking()
+                .Where(b => BackupOperationTypes.Contains(b.OperationType) && b.Status == BackupExecutionStatus.Succeeded)
+                .OrderByDescending(b => b.CompletedAtUtc)
+                .Select(b => b.CompletedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
 
-                lastVerifyUtc = await _db.BackupExecutionLogs.AsNoTracking()
-                    .Where(b => VerifyOperationTypes.Contains(b.OperationType) && b.Status == BackupExecutionStatus.Succeeded)
-                    .OrderByDescending(b => b.CompletedAtUtc)
-                    .Select(b => b.CompletedAtUtc)
-                    .FirstOrDefaultAsync(cancellationToken);
+            lastVerifyUtc = await _db.BackupExecutionLogs.AsNoTracking()
+                .Where(b => VerifyOperationTypes.Contains(b.OperationType) && b.Status == BackupExecutionStatus.Succeeded)
+                .OrderByDescending(b => b.CompletedAtUtc)
+                .Select(b => b.CompletedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
 
-                totalCount = await _db.BackupExecutionLogs.AsNoTracking().CountAsync(cancellationToken);
-                var rows = await _db.BackupExecutionLogs.AsNoTracking()
-                    .OrderByDescending(b => b.StartedAtUtc)
-                    .ThenByDescending(b => b.Id)
-                    .Skip((page - 1) * pageSize)
-                    .Take(pageSize)
-                    .ToListAsync(cancellationToken);
+            totalCount = await _db.BackupExecutionLogs.AsNoTracking().CountAsync(cancellationToken);
+            var rows = await _db.BackupExecutionLogs.AsNoTracking()
+                .OrderByDescending(b => b.StartedAtUtc)
+                .ThenByDescending(b => b.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
 
-                history = rows.Select(r => ToDto(r, settings.Directory)).ToList();
-                dbLoaded = true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[BACKUP] Falló consulta a BackupExecutionLogs; usando espejo JSONL en disco.");
-            }
+            history = rows.Select(r => ToDto(r, settings.Directory)).ToList();
+            dbLoaded = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                includeDiskFallback
+                    ? "[BACKUP] Falló consulta a BackupExecutionLogs; usando espejo JSONL en disco."
+                    : "[BACKUP] Falló consulta a BackupExecutionLogs (fallback a disco deshabilitado).");
         }
 
-        if (!dbLoaded)
+        if (!dbLoaded && includeDiskFallback)
         {
             historySource = "DiskJournal";
             var diskEntries = await _journal.ReadRecentAsync(settings.Directory, cancellationToken);
@@ -248,6 +253,10 @@ public sealed partial class DatabaseBackupService : IBackupService
                 .Select(e => e.CompletedAtUtc)
                 .FirstOrDefault();
             history = diskEntries.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        }
+        else if (!dbLoaded)
+        {
+            historySource = "DatabaseUnavailable";
         }
 
         var (totalFiles, totalBytes) = InspectBackupDirectory(settings.Directory);

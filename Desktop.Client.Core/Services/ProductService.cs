@@ -18,11 +18,7 @@ public class ProductService : IProductService
     public async Task<ProductDto?> GetByIdAsync(int id)
     {
         var response = await _httpClient.GetAsync($"api/products/{id}");
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
         var rawJson = await response.Content.ReadAsStringAsync();
         return System.Text.Json.JsonSerializer.Deserialize<ProductDto>(rawJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
     }
@@ -30,11 +26,7 @@ public class ProductService : IProductService
     public async Task<ProductDto> CreateAsync(CreateProductDto dto)
     {
         var response = await _httpClient.PostAsJsonAsync("api/products", dto);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
         var rawJson = await response.Content.ReadAsStringAsync();
         var created = System.Text.Json.JsonSerializer.Deserialize<ProductDto>(rawJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         return created ?? throw new System.Exception("No se pudo deserializar el producto devuelto.");
@@ -43,31 +35,19 @@ public class ProductService : IProductService
     public async Task UpdateAsync(UpdateProductDto dto)
     {
         var response = await _httpClient.PutAsJsonAsync($"api/products/{dto.Id}", dto);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
     }
 
     public async Task SetStatusAsync(int id, bool isActive, bool isDeleted)
     {
         var response = await _httpClient.PutAsJsonAsync($"api/products/{id}/status", new { IsActive = isActive, IsDeleted = isDeleted });
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
     }
 
     public async Task<string> DeleteAsync(int id, bool hardDelete = false)
     {
         var response = await _httpClient.DeleteAsync($"api/products/{id}?hardDelete={hardDelete.ToString().ToLower()}");
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
         var resObj = await response.Content.ReadFromJsonAsync<DeleteResultResponse>();
         return resObj?.Result ?? "ok";
     }
@@ -75,11 +55,7 @@ public class ProductService : IProductService
     public async Task RestoreAsync(int id)
     {
         var response = await _httpClient.PostAsync($"api/products/{id}/restore", null);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
     }
 
     private class DeleteResultResponse { public string? Result { get; set; } }
@@ -90,11 +66,7 @@ public class ProductService : IProductService
         // es obligatoria en la UI; los defaults preservan las llamadas legadas.
         var dto = new { QuantityChange = quantityChange, Reason = reason, ReasonCode = reasonCode, Observation = observation };
         var response = await _httpClient.PostAsJsonAsync($"api/products/{productId}/adjust-stock", dto);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync();
     }
 
     public async Task<Core.DTOs.ProductQuickInfoDto?> GetQuickInfoAsync(string sku)
@@ -192,15 +164,12 @@ public class ProductService : IProductService
     public async Task<List<Core.DTOs.ProductDto>> LinkVariantsBatchAsync(int parentId, List<int> productIds, System.Threading.CancellationToken token = default)
     {
         var response = await _httpClient.PostAsJsonAsync($"api/products/{parentId}/link-variants", productIds, token);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
             var err = await response.Content.ReadAsStringAsync(token);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-            {
-                throw new System.Net.Http.HttpRequestException(ApiErrorParser.FromBody(err, "Conflicto de concurrencia al vincular variantes."), null, System.Net.HttpStatusCode.Conflict);
-            }
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
+            throw new System.Net.Http.HttpRequestException(ApiErrorParser.FromBody(err, "Conflicto de concurrencia al vincular variantes."), null, System.Net.HttpStatusCode.Conflict);
         }
+        await response.EnsureSuccessWithApiErrorAsync(token);
         var rawJson = await response.Content.ReadAsStringAsync(token);
         return System.Text.Json.JsonSerializer.Deserialize<List<Core.DTOs.ProductDto>>(rawJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                ?? new List<Core.DTOs.ProductDto>();
@@ -209,15 +178,12 @@ public class ProductService : IProductService
     public async Task<Core.DTOs.ProductDto> UnlinkVariantAsync(int parentId, int variantId, System.Threading.CancellationToken token = default)
     {
         var response = await _httpClient.PostAsync($"api/products/{parentId}/unlink-variant/{variantId}", null, token);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
             var err = await response.Content.ReadAsStringAsync(token);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-            {
-                throw new System.Net.Http.HttpRequestException(ApiErrorParser.FromBody(err, "Conflicto de concurrencia al desvincular variante."), null, System.Net.HttpStatusCode.Conflict);
-            }
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
+            throw new System.Net.Http.HttpRequestException(ApiErrorParser.FromBody(err, "Conflicto de concurrencia al desvincular variante."), null, System.Net.HttpStatusCode.Conflict);
         }
+        await response.EnsureSuccessWithApiErrorAsync(token);
         var rawJson = await response.Content.ReadAsStringAsync(token);
         return System.Text.Json.JsonSerializer.Deserialize<Core.DTOs.ProductDto>(rawJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                ?? throw new System.Exception("No se pudo deserializar el producto desvinculado devuelto.");
@@ -227,11 +193,7 @@ public class ProductService : IProductService
     {
         // 8.181-T2 (S5): vista previa sin escrituras; comparte el resultado congelado con el apply.
         var response = await _httpClient.PostAsJsonAsync("api/products/bulk-prices/preview", request, token);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync(token);
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync(token);
 
         var rawJson = await response.Content.ReadAsStringAsync(token);
         return System.Text.Json.JsonSerializer.Deserialize<Core.DTOs.BulkPriceUpdateResultDto>(
@@ -244,19 +206,15 @@ public class ProductService : IProductService
     {
         // 8.181-T2 (S5): el 409 de concurrencia viaja tipado para que la UI lo distinga de un 400.
         var response = await _httpClient.PostAsJsonAsync("api/products/bulk-prices/apply", request, token);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
             var err = await response.Content.ReadAsStringAsync(token);
-            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-            {
-                throw new System.Net.Http.HttpRequestException(
-                    ApiErrorParser.FromBody(err, "Conflicto de concurrencia al aplicar la actualización masiva de precios."),
-                    null,
-                    System.Net.HttpStatusCode.Conflict);
-            }
-
-            throw new System.Exception(ApiErrorParser.FromBody(err, $"Error HTTP {(int)response.StatusCode}"));
+            throw new System.Net.Http.HttpRequestException(
+                ApiErrorParser.FromBody(err, "Conflicto de concurrencia al aplicar la actualización masiva de precios."),
+                null,
+                System.Net.HttpStatusCode.Conflict);
         }
+        await response.EnsureSuccessWithApiErrorAsync(token);
 
         var rawJson = await response.Content.ReadAsStringAsync(token);
         return System.Text.Json.JsonSerializer.Deserialize<Core.DTOs.BulkPriceUpdateResultDto>(
