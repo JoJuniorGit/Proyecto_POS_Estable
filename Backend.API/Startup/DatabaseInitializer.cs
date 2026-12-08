@@ -8,6 +8,7 @@ using Inventory.Module.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Sales.Module.Entities;
 
@@ -28,11 +29,18 @@ public static class DatabaseInitializer
     public const string ConvergenceVersion = "v2-2026-12-07";
 
     /// <summary>
+    /// The host's environment is the single source of truth for the seed-password policy. Kept as
+    /// a pure seam so the startup policy can be tested without booting the API.
+    /// </summary>
+    internal static bool RequiresProductionSeedPassword(IHostEnvironment environment)
+        => environment.IsProduction();
+
+    /// <summary>
     /// Ejecuta la inicialización completa de la BD con política fail-fast: ante cualquier fallo
     /// crítico registra el error, fija Environment.ExitCode (1 operativo / 2 de configuración)
     /// y devuelve false para que el arranque se aborte sin servir peticiones.
     /// </summary>
-    public static async Task<bool> InitializeAsync(WebApplication app, string? connectionString)
+    public static async Task<bool> InitializeAsync(WebApplication app, string? connectionString, IHostEnvironment environment)
     {
         using var scope = app.Services.CreateScope();
         var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
@@ -383,7 +391,8 @@ END $$;");
         // 8.7-B9: en Producción el arranque es fail-fast si falta la contraseña del Admin seed
         // (nunca hay un default conocido). En Development/otras se continúa sin sembrar el Admin
         // semilla (appsettings.Development.json puede aportarla explícitamente).
-        var isProductionSeed = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production", "Production", StringComparison.OrdinalIgnoreCase);
+        // The host decides the environment; the raw ASPNETCORE_ENVIRONMENT variable is never read here.
+        var isProductionSeed = RequiresProductionSeedPassword(environment);
         if (string.IsNullOrWhiteSpace(seedPassword))
         {
             if (isProductionSeed)

@@ -204,7 +204,7 @@ try
     StartupTimeline.Mark("Backend.DatabaseInit.Start");
     if (!deferDatabaseInitialization)
     {
-        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString))
+        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString, app.Environment))
         {
             return; // NO seguir arrancando: evita servir peticiones con estado inconsistente
         }
@@ -226,7 +226,7 @@ try
 
     try
     {
-        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString))
+        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString, app.Environment))
         {
             StartupReadiness.MarkFailed(new InvalidOperationException("La inicialización de base de datos falló."));
             await app.StopAsync();
