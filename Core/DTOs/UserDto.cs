@@ -83,9 +83,9 @@ public class UpdateUserDto
 
     public string? Password { get; set; }
 
-    public UserRole Role { get; set; } = UserRole.Cashier;
+    public UserRole? Role { get; set; }
 
-    public bool IsActive { get; set; } = true;
+    public bool? IsActive { get; set; }
 }
 
 public class UserCreatedDto : UserDto

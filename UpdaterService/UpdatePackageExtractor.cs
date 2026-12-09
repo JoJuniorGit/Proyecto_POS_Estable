@@ -21,12 +21,16 @@ public static class UpdatePackageExtractor
     ///   (appsettings.json, appsettings.Production.json, appsettings.Development.json, secrets.json, .env)
     ///   and of every file under the certs/ directory.
     /// - Rejection, before any mutation, of a target that looks like the install root ({app}) and of
-    ///   packages without Backend.API.dll at their root.
-    /// - Pruning of obsolete destination files after a fully successful commit, with a
+    ///   packages without Backend.API.exe or Backend.API.dll at their root.
+    /// - Pruning of obsolete destination files after a fully successful commit: obsolete files are
+    ///   moved into the backup directory so a post-start rollback can restore them, with a
     ///   conservative case-insensitive allowlist for user-owned and updater files.
+    /// - Devuelve una <see cref="UpdatePackageTransaction"/> con el journal del commit y el respaldo
+    ///   temporal. El llamador elimina el respaldo solo cuando el nuevo servicio arranca sano; así un
+    ///   fallo de arranque puede restaurar los binarios previos (LOTE 22B, S6).
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
-    public static void Extract(string packagePath, string targetDir, Action<string>? logAction = null)
+    public static UpdatePackageTransaction Extract(string packagePath, string targetDir, Action<string>? logAction = null)
     {
         var log = logAction ?? Console.WriteLine;
 
@@ -50,15 +54,15 @@ public static class UpdatePackageExtractor
             var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log);
             VerifyStaging(stagingDir, stagedFiles, log);
             EnsureSafeBackendDeployment(canonicalTargetDir, stagedFiles);
-            CommitStaging(stagingDir, canonicalTargetDir, log);
-            PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log);
+            var transaction = CommitStaging(stagingDir, canonicalTargetDir, log);
+            PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log, transaction);
+            log("[Updater] Extracción completada exitosamente.");
+            return transaction;
         }
         finally
         {
             TryDeleteDirectory(stagingDir);
         }
-
-        log("[Updater] Extracción completada exitosamente.");
     }
 
     private static List<(string RelativePath, long Length)> ExtractToStaging(string packagePath, string stagingDir, string canonicalTargetDir, Action<string> log)
@@ -165,23 +169,27 @@ public static class UpdatePackageExtractor
                 $"[Updater] El directorio destino '{canonicalTargetDir}' parece ser la raíz de instalación ({{app}}); la poda espera el directorio del backend ({{app}}\\BackendAPI).");
         }
 
+        // 8.80-L22B: production publishes Backend.API as a single-file .exe, while older or
+        // framework-dependent packages still ship Backend.API.dll. Either one identifies a
+        // backend package; the package is rejected only when neither exists at the root.
         bool containsBackendAssembly = stagedFiles.Any(file =>
-            NormalizeRelativePath(file.RelativePath).Equals("Backend.API.dll", StringComparison.OrdinalIgnoreCase));
+        {
+            string normalized = NormalizeRelativePath(file.RelativePath);
+            return normalized.Equals("Backend.API.exe", StringComparison.OrdinalIgnoreCase)
+                || normalized.Equals("Backend.API.dll", StringComparison.OrdinalIgnoreCase);
+        });
         if (!containsBackendAssembly)
         {
             throw new InvalidOperationException(
-                "[Updater] El paquete no contiene 'Backend.API.dll' en su raíz; no parece un paquete del backend. Se aborta antes de reemplazar o podar archivos.");
+                "[Updater] El paquete no contiene 'Backend.API.exe' ni 'Backend.API.dll' en su raíz; no parece un paquete del backend. Se aborta antes de reemplazar o podar archivos.");
         }
     }
 
-    private static void CommitStaging(string stagingDir, string canonicalTargetDir, Action<string> log)
+    private static UpdatePackageTransaction CommitStaging(string stagingDir, string canonicalTargetDir, Action<string> log)
     {
         var stagedFiles = Directory.GetFiles(stagingDir, "*", SearchOption.AllDirectories);
         string backupDir = Path.Combine(Path.GetTempPath(), "PosUpdaterBackup_" + Guid.NewGuid().ToString("N"));
-        var backups = new List<(string Destination, string Backup)>();
-        var createdFiles = new List<string>();
-        var createdDirectories = new List<string>();
-        bool keepBackup = false;
+        var transaction = new UpdatePackageTransaction(backupDir);
 
         Directory.CreateDirectory(backupDir);
         try
@@ -201,7 +209,7 @@ public static class UpdatePackageExtractor
                 if (destinationDirectory != null && !Directory.Exists(destinationDirectory))
                 {
                     Directory.CreateDirectory(destinationDirectory);
-                    createdDirectories.Add(destinationDirectory);
+                    transaction.RegisterCreatedDirectory(destinationDirectory);
                 }
 
                 if (File.Exists(destinationPath))
@@ -214,11 +222,11 @@ public static class UpdatePackageExtractor
                     }
 
                     File.Copy(destinationPath, backupPath, overwrite: true);
-                    backups.Add((destinationPath, backupPath));
+                    transaction.RegisterReplacedFile(destinationPath, backupPath);
                 }
                 else
                 {
-                    createdFiles.Add(destinationPath);
+                    transaction.RegisterCreatedFile(destinationPath);
                 }
 
                 File.Copy(stagedFile, destinationPath, overwrite: true);
@@ -227,20 +235,21 @@ public static class UpdatePackageExtractor
         catch (Exception ex)
         {
             log($"[Updater] ERROR CRÍTICO durante el reemplazo de binarios: {ex.Message}. Restaurando respaldo...");
-            bool restored = RollbackCommit(backups, createdFiles, createdDirectories, log);
-            if (!restored)
+            bool restored = transaction.Rollback(log);
+            if (restored)
             {
-                keepBackup = true;
+                transaction.DeleteBackup(log);
+            }
+            else
+            {
                 log($"[Updater] [AVISO] Restauración incompleta. Respaldo conservado en: '{backupDir}'");
             }
             throw;
         }
-        finally
-        {
-            if (!keepBackup) TryDeleteDirectory(backupDir);
-        }
 
         log("[Updater] Binarios reemplazados con respaldo verificado del contenido previo.");
+        log($"[Updater] Respaldo temporal de binarios previos: '{backupDir}' (se elimina solo tras un inicio saludable).");
+        return transaction;
     }
 
     // Destination content that must survive an update even when it is not part of the API package:
@@ -256,7 +265,11 @@ public static class UpdatePackageExtractor
         "UpdaterService/"
     };
 
-    private static void PruneObsoleteFiles(string canonicalTargetDir, List<(string RelativePath, long Length)> stagedFiles, Action<string> log)
+    private static void PruneObsoleteFiles(
+        string canonicalTargetDir,
+        List<(string RelativePath, long Length)> stagedFiles,
+        Action<string> log,
+        UpdatePackageTransaction transaction)
     {
         // When the updater runs in-place, its own runtime files (host, runtime, deps) are not part
         // of the API package; pruning them would brick the updater. Skip pruning entirely.
@@ -310,15 +323,25 @@ public static class UpdatePackageExtractor
                 continue;
             }
 
+            // 8.80-L22B: no deleted outright. Moving the obsolete file into the backup directory
+            // keeps it recoverable if the new binaries fail to start and the caller rolls back.
             try
             {
-                File.Delete(filePath);
+                string backupPath = Path.Combine(transaction.BackupDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                string? backupDirectory = Path.GetDirectoryName(backupPath);
+                if (backupDirectory != null && !Directory.Exists(backupDirectory))
+                {
+                    Directory.CreateDirectory(backupDirectory);
+                }
+
+                File.Move(filePath, backupPath);
+                transaction.RegisterPrunedFile(filePath, backupPath);
                 removed++;
-                log($"[Updater] Removed obsolete file not present in the update package: {relativePath}");
+                log($"[Updater] Moved obsolete file to backup for potential rollback: {relativePath}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                log($"[Updater] WARNING: could not remove obsolete file '{relativePath}': {ex.Message}");
+                log($"[Updater] WARNING: could not move obsolete file '{relativePath}' to backup: {ex.Message}");
             }
         }
 
@@ -347,55 +370,6 @@ public static class UpdatePackageExtractor
             || fileName.Equals("nssm.exe", StringComparison.OrdinalIgnoreCase)
             || fileName.Equals("NSSM_LICENSE.txt", StringComparison.OrdinalIgnoreCase)
             || fileName.StartsWith("UpdaterService.", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool RollbackCommit(List<(string Destination, string Backup)> backups, List<string> createdFiles, List<string> createdDirectories, Action<string> log)
-    {
-        bool restored = true;
-
-        foreach (var (destination, backup) in backups)
-        {
-            try
-            {
-                File.Copy(backup, destination, overwrite: true);
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al restaurar '{destination}' desde '{backup}': {ex.Message}");
-            }
-        }
-
-        foreach (var createdFile in createdFiles)
-        {
-            try
-            {
-                if (File.Exists(createdFile)) File.Delete(createdFile);
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al eliminar archivo nuevo '{createdFile}': {ex.Message}");
-            }
-        }
-
-        foreach (var createdDirectory in createdDirectories.OrderByDescending(dir => dir.Length))
-        {
-            try
-            {
-                if (Directory.Exists(createdDirectory) && !Directory.EnumerateFileSystemEntries(createdDirectory).Any())
-                {
-                    Directory.Delete(createdDirectory);
-                }
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al eliminar directorio nuevo '{createdDirectory}': {ex.Message}");
-            }
-        }
-
-        return restored;
     }
 
     private static void EnsureNoReparsePointComponents(string canonicalTargetDir, string destinationPath, string entryName, Action<string> log)
@@ -443,6 +417,122 @@ public static class UpdatePackageExtractor
         }
         catch
         {
+        }
+    }
+}
+
+/// <summary>
+/// Journal de un commit de binarios ya aplicado: conserva el respaldo temporal de los archivos
+/// reemplazados y podados, además de la lista de archivos/directorios creados por la actualización.
+/// El llamador debe invocar <see cref="DeleteBackup"/> solo cuando el nuevo servicio arranca y se
+/// mantiene saludable; si el arranque falla, <see cref="Rollback"/> restaura el estado previo
+/// (LOTE 22B, S6). El respaldo permanece en disco para diagnóstico tras un rollback.
+/// </summary>
+public sealed class UpdatePackageTransaction
+{
+    private readonly List<(string Destination, string Backup)> _restorableFiles = new();
+    private readonly List<string> _createdFiles = new();
+    private readonly List<string> _createdDirectories = new();
+
+    internal UpdatePackageTransaction(string backupDirectory)
+    {
+        BackupDirectory = backupDirectory;
+    }
+
+    public string BackupDirectory { get; }
+
+    public IReadOnlyList<string> CreatedFiles => _createdFiles;
+
+    public IReadOnlyList<string> CreatedDirectories => _createdDirectories;
+
+    internal void RegisterReplacedFile(string destinationPath, string backupPath)
+        => _restorableFiles.Add((destinationPath, backupPath));
+
+    internal void RegisterPrunedFile(string destinationPath, string backupPath)
+        => _restorableFiles.Add((destinationPath, backupPath));
+
+    internal void RegisterCreatedFile(string destinationPath) => _createdFiles.Add(destinationPath);
+
+    internal void RegisterCreatedDirectory(string directoryPath) => _createdDirectories.Add(directoryPath);
+
+    /// <summary>
+    /// Restaura los archivos reemplazados y podados desde el respaldo, elimina los archivos y
+    /// directorios que la actualización creó, y devuelve <c>true</c> si toda la restauración
+    /// terminó sin errores.
+    /// </summary>
+    public bool Rollback(Action<string>? logAction = null)
+    {
+        var log = logAction ?? Console.WriteLine;
+        bool restored = true;
+
+        foreach (var (destination, backup) in _restorableFiles)
+        {
+            try
+            {
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (destinationDirectory != null && !Directory.Exists(destinationDirectory))
+                {
+                    Directory.CreateDirectory(destinationDirectory);
+                }
+
+                File.Copy(backup, destination, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al restaurar '{destination}' desde '{backup}': {ex.Message}");
+            }
+        }
+
+        foreach (var createdFile in _createdFiles)
+        {
+            try
+            {
+                if (File.Exists(createdFile)) File.Delete(createdFile);
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al eliminar archivo nuevo '{createdFile}': {ex.Message}");
+            }
+        }
+
+        foreach (var createdDirectory in _createdDirectories.OrderByDescending(dir => dir.Length))
+        {
+            try
+            {
+                if (Directory.Exists(createdDirectory) && !Directory.EnumerateFileSystemEntries(createdDirectory).Any())
+                {
+                    Directory.Delete(createdDirectory);
+                }
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al eliminar directorio nuevo '{createdDirectory}': {ex.Message}");
+            }
+        }
+
+        return restored;
+    }
+
+    /// <summary>
+    /// Elimina el respaldo temporal una vez que el nuevo servicio confirmó un inicio saludable.
+    /// </summary>
+    public void DeleteBackup(Action<string>? logAction = null)
+    {
+        var log = logAction ?? Console.WriteLine;
+        try
+        {
+            if (Directory.Exists(BackupDirectory))
+            {
+                Directory.Delete(BackupDirectory, recursive: true);
+                log($"[Updater] Respaldo temporal eliminado: '{BackupDirectory}'");
+            }
+        }
+        catch (Exception ex)
+        {
+            log($"[Updater] [AVISO] No se pudo eliminar el respaldo temporal '{BackupDirectory}': {ex.Message}");
         }
     }
 }

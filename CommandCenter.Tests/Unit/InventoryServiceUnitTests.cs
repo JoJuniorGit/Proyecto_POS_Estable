@@ -366,7 +366,6 @@ public class InventoryServiceUnitTests
         Assert.Equal(UnitOfMeasureType.Und, created.UnitOfMeasure);
         Assert.Equal(0m, created.StockQuantity);
         Assert.Equal(0m, created.LowStockThreshold);
-        Assert.Equal(0m, created.ReservedQuantity);
 
         // 2. Reject if IsGroupHeader is true
         var groupAdvance = new CreateProductDto

@@ -595,7 +595,6 @@ public class SupplierInvoiceApplyTests
 
         memoryCache.Set("product_quick_Abc-123", new object());
         memoryCache.Set("product_quick_ABC-123", new object());
-        memoryCache.Set("product_sku_ABC-123", new object());
 
         await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
         {
@@ -607,7 +606,6 @@ public class SupplierInvoiceApplyTests
         Assert.Equal(5.95m, savedProduct.Cost);
         Assert.False(memoryCache.TryGetValue("product_quick_Abc-123", out _));
         Assert.False(memoryCache.TryGetValue("product_quick_ABC-123", out _));
-        Assert.False(memoryCache.TryGetValue("product_sku_ABC-123", out _));
     }
 
     [Fact]

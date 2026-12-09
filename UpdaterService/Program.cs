@@ -7,6 +7,10 @@ namespace UpdaterService;
 
 public class Program
 {
+    // Ventana breve de estabilidad: un backend que crashea al arrancar puede reportar RUNNING
+    // por unos instantes; antes de borrar el respaldo se confirma que sigue en ejecución.
+    private const int StabilityCheckDelayMs = 2000;
+
     public static int Main(string[] args) => Run(args);
 
     internal static int Run(
@@ -14,7 +18,8 @@ public class Program
         string? testPublicKeyPemOverride = null,
         Func<string, string, string?, bool>? controlService = null,
         Func<string, bool>? waitForStopped = null,
-        Func<string, bool>? waitForRunning = null)
+        Func<string, bool>? waitForRunning = null,
+        Action? stabilityDelay = null)
     {
         Console.WriteLine("=== POS Backend Service Auto-Updater ===");
 
@@ -97,6 +102,7 @@ public class Program
         var serviceControl = controlService ?? ControlService;
         var stoppedWait = waitForStopped ?? (name => WaitForServiceStopped(name));
         var runningWait = waitForRunning ?? (name => WaitForServiceRunning(name));
+        var stabilityWait = stabilityDelay ?? (() => Thread.Sleep(StabilityCheckDelayMs));
 
         try
         {
@@ -112,10 +118,13 @@ public class Program
                 return 1;
             }
 
-            // Step 2: Replace Binaries preserving appsettings.Production.json safely
+            // Step 2: Replace Binaries preserving appsettings.Production.json safely.
+            // The extractor keeps the previous-binaries backup: it is only deleted after the new
+            // service proves healthy so a failed start can roll back (LOTE 22B, S6).
+            UpdatePackageTransaction transaction;
             try
             {
-                UpdatePackageExtractor.Extract(verifiedPackagePath, targetDir);
+                transaction = UpdatePackageExtractor.Extract(verifiedPackagePath, targetDir);
             }
             catch (Exception ex)
             {
@@ -133,9 +142,18 @@ public class Program
             if (!serviceControl("start", serviceName, targetDir) || !runningWait(serviceName))
             {
                 Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{serviceName}' no inició correctamente tras aplicar la actualización.");
-                return 1;
+                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, runningWait);
             }
 
+            // Step 4: Brief stability check; an immediate crash means the new binaries are bad.
+            stabilityWait();
+            if (!runningWait(serviceName))
+            {
+                Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{serviceName}' dejó de ejecutarse inmediatamente después de iniciar.");
+                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, runningWait);
+            }
+
+            transaction.DeleteBackup();
             Console.WriteLine("[Updater] Update process completed successfully.");
             return 0;
         }
@@ -143,6 +161,40 @@ public class Program
         {
             VerifiedPackageCopy.TryDeleteFile(verifiedPackagePath);
         }
+    }
+
+    // Restores the pre-update binaries (including files pruned from the package) and restarts the
+    // previous service. The backup is deliberately kept for diagnosis after a rollback.
+    private static int RollbackAfterFailedStart(
+        UpdatePackageTransaction transaction,
+        string serviceName,
+        string targetDir,
+        Func<string, string, string?, bool> serviceControl,
+        Func<string, bool> runningWait)
+    {
+        Console.WriteLine($"[Updater] Restaurando binarios previos desde el respaldo '{transaction.BackupDirectory}'...");
+        bool restored = transaction.Rollback();
+        if (restored)
+        {
+            Console.WriteLine("[Updater] Binarios previos restaurados.");
+        }
+        else
+        {
+            Console.WriteLine("[Updater] [AVISO] La restauración de binarios fue incompleta.");
+        }
+
+        Console.WriteLine("[Updater] Reiniciando el servicio con los binarios previos...");
+        if (!serviceControl("start", serviceName, targetDir) || !runningWait(serviceName))
+        {
+            Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{serviceName}' no pudo reiniciarse tras el rollback.");
+        }
+        else
+        {
+            Console.WriteLine("[Updater] Rollback completado: servicio reiniciado con los binarios previos.");
+        }
+
+        Console.WriteLine($"[Updater] Rollback registrado. Respaldo conservado para diagnóstico en: '{transaction.BackupDirectory}'");
+        return 1;
     }
 
     static bool ControlService(string action, string serviceName, string? targetDir)

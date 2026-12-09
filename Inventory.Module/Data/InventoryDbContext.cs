@@ -66,7 +66,6 @@ public class InventoryDbContext : DbContext
     public DbSet<Product> Products { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<StockMovementArchive> StockMovements_Archive { get; set; }
-    public DbSet<StockReservation> StockReservations { get; set; }
     public DbSet<SystemSetting> SystemSettings { get; set; }
     public DbSet<ExchangeRateHistory> ExchangeRateHistory { get; set; }
     // 8.211-T2a (S4): tasas manuales diarias para pares distintos de USD/VES.
@@ -141,7 +140,6 @@ public class InventoryDbContext : DbContext
                 t.HasCheckConstraint("CK_Products_PriceUSD_NonNegative", "\"PriceUSD\" >= 0");
                 t.HasCheckConstraint("CK_Products_PriceRetailUSD_NonNegative", "\"PriceRetailUSD\" >= 0");
                 t.HasCheckConstraint("CK_Products_PriceWholesaleUSD_NonNegative", "\"PriceWholesaleUSD\" >= 0");
-                t.HasCheckConstraint("CK_Products_ReservedQuantity_NonNegative", "\"ReservedQuantity\" >= 0");
                 t.HasCheckConstraint("CK_Products_LowStockThreshold_NonNegative", "\"LowStockThreshold\" >= 0");
             });
 
@@ -169,7 +167,6 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<Product>().Property(p => p.Cost).HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.ProfitPercentage).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.StockQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
-        modelBuilder.Entity<Product>().Property(p => p.ReservedQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.LowStockThreshold).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
         modelBuilder.Entity<Product>().Property(p => p.PriceBsS).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.LastConversionRate).HasPrecision(18, 4);
@@ -241,19 +238,6 @@ public class InventoryDbContext : DbContext
                 .ValueGeneratedOnAddOrUpdate()
                 .IsConcurrencyToken();
         }
-
-        modelBuilder.Entity<StockReservation>().HasKey(r => r.Id);
-        modelBuilder.Entity<StockReservation>().HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
-        modelBuilder.Entity<StockReservation>().HasOne(r => r.SourceProduct).WithMany().HasForeignKey(r => r.SourceProductId).OnDelete(DeleteBehavior.SetNull);
-        modelBuilder.Entity<StockReservation>().Property(r => r.Quantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
-        modelBuilder.Entity<StockReservation>()
-            .HasIndex(r => new { r.ExpiryDate, r.IsConfirmed })
-            .HasDatabaseName("IX_StockReservations_ExpiryDate_IsConfirmed");
-        // 8.9-M9: reservation lookup by user/reference. The reservation HTTP API was retired;
-        // the table and this index remain for internal inventory reads.
-        modelBuilder.Entity<StockReservation>()
-            .HasIndex(r => r.ReferenceId)
-            .HasDatabaseName("IX_StockReservations_ReferenceId");
 
         // SystemSetting: Key-value store for app configuration
         modelBuilder.Entity<SystemSetting>(entity =>

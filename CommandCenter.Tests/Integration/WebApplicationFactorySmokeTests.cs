@@ -309,7 +309,6 @@ public class WebApplicationFactorySmokeTests
         var product = await inventoryDb.Products.AsNoTracking().FirstOrDefaultAsync(p => p.IsCashAdvance);
         Assert.NotNull(product);
         Assert.Equal(0m, product!.StockQuantity);
-        Assert.Equal(0m, product.ReservedQuantity);
         Assert.Equal(0, await inventoryDb.StockMovements.CountAsync(sm => sm.ProductId == product.Id));
     }
 
@@ -362,8 +361,9 @@ public class WebApplicationFactorySmokeTests
     [Fact]
     public async Task DatabaseInitializer_AfterPipelineBoot_KeepsStockColumnsAtNumericScale4()
     {
-        // Lote 14A (S1): the legacy convergence DDL must not degrade the five stock-quantity
-        // columns to numeric(18,3); the model and HardenInventoryStockIntegrityLote8 require 18,4.
+        // Lote 14A (S1) / Lote 21 (S12): the legacy convergence DDL must not degrade the stock
+        // quantity columns to numeric(18,3); the model and HardenInventoryStockIntegrityLote8
+        // require 18,4.
         if (!PostgresConfiguredForPipeline()) return;
 
         await using var factory = CreateFactory();
@@ -381,9 +381,8 @@ public class WebApplicationFactorySmokeTests
             @"SELECT table_name || '.' || column_name AS column_key, numeric_scale
               FROM information_schema.columns
               WHERE table_schema = 'public'
-                AND ((table_name = 'Products' AND column_name IN ('StockQuantity', 'ReservedQuantity'))
-                  OR (table_name = 'StockMovements' AND column_name IN ('QuantityChange', 'NewStockLevel'))
-                  OR (table_name = 'StockReservations' AND column_name = 'Quantity'))",
+                AND ((table_name = 'Products' AND column_name = 'StockQuantity')
+                  OR (table_name = 'StockMovements' AND column_name IN ('QuantityChange', 'NewStockLevel')))",
             connection);
 
         var scales = new System.Collections.Generic.Dictionary<string, int>();
@@ -395,7 +394,7 @@ public class WebApplicationFactorySmokeTests
             }
         }
 
-        Assert.Equal(5, scales.Count);
+        Assert.Equal(3, scales.Count);
         Assert.All(scales, entry => Assert.Equal(4, entry.Value));
     }
 }

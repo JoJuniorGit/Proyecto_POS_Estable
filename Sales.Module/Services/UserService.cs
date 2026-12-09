@@ -189,14 +189,20 @@ public class UserService : IUserService
             var user = await _db.Users.FindAsync(new object[] { id }, cancellationToken);
             if (user == null) throw new KeyNotFoundException("Usuario no encontrado.");
 
+            // LOTE 22B (S2): un update parcial (solo nombre/cédula) conserva el rol y el estado
+            // persistidos. Los guardas y la rotación del sello usan los valores efectivos; los
+            // defaults del DTO ya no degradan ni reactivan cuentas.
+            var effectiveRole = dto.Role ?? user.Role;
+            bool effectiveIsActive = dto.IsActive ?? user.IsActive;
+
             bool isMainAdmin = SecurityConstants.IsRootAdmin(user.Cedula, user.Username);
             if (isMainAdmin)
             {
-                if (!dto.IsActive)
+                if (!effectiveIsActive)
                 {
                     throw new InvalidOperationException("El Administrador principal del sistema no puede ser desactivado.");
                 }
-                if (dto.Role != UserRole.Admin)
+                if (effectiveRole != UserRole.Admin)
                 {
                     throw new InvalidOperationException("El Administrador principal del sistema no puede cambiar de rol.");
                 }
@@ -206,7 +212,7 @@ public class UserService : IUserService
                 }
             }
 
-            if (currentUserId.HasValue && id == currentUserId.Value && !dto.IsActive)
+            if (currentUserId.HasValue && id == currentUserId.Value && !effectiveIsActive)
             {
                 throw new InvalidOperationException("No puede desactivar su propia cuenta de usuario en sesión.");
             }
@@ -214,8 +220,6 @@ public class UserService : IUserService
             // Lote 14A (S8): protect every active Admin, including installer-created accounts;
             // the root checks above cover only the hardcoded owner.
             bool wasActiveAdmin = user.IsActive && user.Role == UserRole.Admin;
-            var effectiveRole = isMainAdmin ? UserRole.Admin : dto.Role;
-            bool effectiveIsActive = isMainAdmin || dto.IsActive;
 
             if (wasActiveAdmin && (effectiveRole != UserRole.Admin || !effectiveIsActive))
             {
@@ -261,8 +265,14 @@ public class UserService : IUserService
             user.Username = isMainAdmin ? user.Username : usernameClean;
             user.Name = dto.Name.Trim();
             user.FullName = dto.Name.Trim();
-            user.Role = effectiveRole;
-            user.IsActive = effectiveIsActive;
+            if (dto.Role.HasValue)
+            {
+                user.Role = effectiveRole;
+            }
+            if (dto.IsActive.HasValue)
+            {
+                user.IsActive = effectiveIsActive;
+            }
 
             if (credentialsOrRoleChanged)
             {

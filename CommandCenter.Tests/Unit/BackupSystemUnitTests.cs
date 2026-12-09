@@ -551,6 +551,87 @@ public class BackupSystemUnitTests
     }
 
     [Fact]
+    public void BackupStorageAdvisor_DetectsSameVolumeUncAndUnknownFallback()
+    {
+        string root = Path.GetPathRoot(Path.GetTempPath())!;
+        string backupDir = Path.Combine(root, "cc_backup_advisor");
+        string pgDirSameVolume = Path.Combine(root, "pgdata");
+
+        var same = BackupStorageAdvisor.Assess(backupDir, pgDirSameVolume);
+        Assert.True(same.BackupOnSameVolume);
+        Assert.False(string.IsNullOrWhiteSpace(same.Warning));
+
+        var unc = BackupStorageAdvisor.Assess(@"\\server\share\backups", pgDirSameVolume);
+        Assert.False(unc.BackupOnSameVolume);
+        Assert.Null(unc.Warning);
+
+        if (OperatingSystem.IsWindows())
+        {
+            string otherRoot = string.Equals(root, @"C:\", StringComparison.OrdinalIgnoreCase) ? @"D:\" : @"C:\";
+            var otherVolume = BackupStorageAdvisor.Assess(backupDir, Path.Combine(otherRoot, "pgdata"));
+            Assert.False(otherVolume.BackupOnSameVolume);
+        }
+
+        // Unknown PostgreSQL location falls back to the system drive.
+        string systemRoot = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.System))!;
+        var unknown = BackupStorageAdvisor.Assess(backupDir, (string?)null);
+        Assert.Equal(
+            string.Equals(root, systemRoot, StringComparison.OrdinalIgnoreCase),
+            unknown.BackupOnSameVolume);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_WhenBackupSharesPostgresVolume_AddsWarningAlertWithoutBlocking()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_volume_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            // Intentionally skip EnsureCreated() so BackupExecutionLogs queries fail.
+            var options = new DbContextOptionsBuilder<InventoryDbContext>()
+                .UseSqlite(connection)
+                .Options;
+            using var db = new InventoryDbContext(options);
+
+            string root = Path.GetPathRoot(tempDir)!;
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Backup:Directory"] = tempDir,
+                    [BackupStorageAdvisor.PostgresDataDirectorySetting] = Path.Combine(root, "pgdata")
+                })
+                .Build();
+            var settingsMock = new Mock<ISystemSettingsService>();
+            settingsMock.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            var tzMock = new Mock<ITimeZoneProvider>();
+            tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TimeZoneInfo.Utc);
+
+            var service = new DatabaseBackupService(
+                db,
+                settingsMock.Object,
+                config,
+                tzMock.Object,
+                new Mock<IPostgresToolLocator>().Object,
+                new Mock<IBackupProcessRunner>().Object,
+                new BackupHistoryJournal(),
+                NullLogger<DatabaseBackupService>.Instance);
+
+            var overview = await service.GetOverviewAsync(includeDiskFallback: false);
+
+            Assert.True(overview.BackupOnSameVolume);
+            Assert.False(string.IsNullOrWhiteSpace(overview.BackupStorageWarning));
+            Assert.Contains(overview.Alerts, alert => alert.Code == "BackupOnSameVolume" && alert.Severity == "Warning");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GetOverviewAsync_WhenDatabaseFails_OnlyReadsDiskJournalWhenIncludeDiskFallbackTrue()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"cc_fallback_{Guid.NewGuid():N}");

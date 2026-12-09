@@ -104,6 +104,15 @@ public class PostgresRealSharedTransactionTests
             var finalBalance = await service.GetCurrentBalanceLocalAsync(session.Id);
             Assert.False(finalBalance < 0, $"El saldo no debe ser negativo tras la barrera atómica (obtuvo {finalBalance}).");
 
+            // 22A-S3: el cierre manual con actividad exige su Reporte Z.
+            ctx.DailyClosures.Add(new DailyClosure
+            {
+                SessionId = session.Id,
+                ClosureDate = DateTime.UtcNow,
+                ExchangeRate = 50m
+            });
+            await ctx.SaveChangesAsync();
+
             await service.CloseSessionAsync(finalBalance, 50m);
         });
     }

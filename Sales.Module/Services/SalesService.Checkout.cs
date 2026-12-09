@@ -617,22 +617,45 @@ public partial class SalesService
 
                 await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
 
-            decimal existingPaidUsd = sale.Payments.Sum(p => p.Amount);
-            decimal newPaymentsPaidUsd = payments != null 
-                ? payments.Sum(p => p.Amount > 0 ? p.Amount : (p.AmountLocal > 0 && exchangeRate > 0 ? Math.Round(p.AmountLocal / exchangeRate, 2, MidpointRounding.AwayFromZero) : 0m)) 
-                : 0m;
-            decimal totalPaidUsd = Math.Round(existingPaidUsd + newPaymentsPaidUsd, 2, MidpointRounding.AwayFromZero);
+            // 22A-S1: los pagos PREVIOS/PERSISTIDOS se valoran desde su ancla USD proyectada a la
+            // tasa de cierre. Los pagos NUEVOS conservan sus montos resueltos actuales (incluida
+            // la pierna local física), sin reemplazarlos por USD × tasa.
+            decimal existingPaidUsd = 0m;
+            decimal existingPaidBsS = 0m;
+            foreach (var existing in sale.Payments)
+            {
+                var (existingUsd, existingBsS) = CheckoutCalculationService.ResolveProjectedPaymentValuation(
+                    existing.Amount,
+                    existing.AmountBsS,
+                    existing.ExchangeRate,
+                    exchangeRate);
+                existingPaidUsd += existingUsd;
+                existingPaidBsS += existingBsS;
+            }
+
+            decimal newPaymentsPaidUsd = 0m;
+            decimal newPaymentsPaidBsS = 0m;
+            if (payments != null)
+            {
+                foreach (var payment in payments)
+                {
+                    var (newUsd, newBsS) = ResolveConsistentPaymentAmounts(
+                        payment.Amount,
+                        payment.AmountLocal,
+                        exchangeRate);
+                    newPaymentsPaidUsd += PricingCalculator.RoundToDigital(newUsd);
+                    newPaymentsPaidBsS += PricingCalculator.RoundToDigital(newBsS);
+                }
+            }
+
+            decimal totalPaidUsd = PricingCalculator.RoundToDigital(existingPaidUsd + newPaymentsPaidUsd);
             decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
 
             // 8.185-T3 (S4/S5): remanente ESPEJO en el dominio Bs.S contra el TotalBsS EFECTIVO
-            // (derivado por línea en RecalculateTotalAsync). Los pagos aportan su monto local y los
-            // solo-USD se convierten por la tasa anclada; la venta se rechaza solo si falta cobertura
-            // en AMBOS dominios (0.05 USD por dominio), de modo que un pago exacto del total
-            // efectivo —aunque difiera del canónico— liquida la venta sin falsos descuadres.
-            decimal existingPaidBsS = sale.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : PricingCalculator.ToBsS(p.Amount, exchangeRate));
-            decimal newPaymentsPaidBsS = payments != null
-                ? payments.Sum(p => p.AmountLocal > 0m ? p.AmountLocal : PricingCalculator.ToBsS(p.Amount, exchangeRate))
-                : 0m;
+            // (derivado por línea en RecalculateTotalAsync). Los pagos previos aportan su monto
+            // local proyectado y los nuevos su monto local real; la venta se rechaza solo si falta
+            // cobertura en AMBOS dominios (0.05 USD por dominio), de modo que un pago exacto del
+            // total efectivo —aunque difiera del canónico— liquida la venta sin falsos descuadres.
             decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(existingPaidBsS + newPaymentsPaidBsS);
             decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
             decimal toleranceBsS = 0.05m * exchangeRate;
@@ -645,7 +668,11 @@ public partial class SalesService
             decimal walletPaidBsS = 0m;
             foreach (var existing in sale.Payments)
                 {
-                    decimal existingBsS = existing.AmountBsS > 0m ? existing.AmountBsS : PricingCalculator.ToBsS(existing.Amount, exchangeRate);
+                    var (_, existingBsS) = CheckoutCalculationService.ResolveProjectedPaymentValuation(
+                        existing.Amount,
+                        existing.AmountBsS,
+                        existing.ExchangeRate,
+                        exchangeRate);
                     if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
                     {
                         walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
@@ -666,7 +693,12 @@ public partial class SalesService
             {
                 foreach (var payment in payments)
                 {
-                    var (_, resolvedBsS) = ResolveConsistentPaymentAmounts(payment.Amount, payment.AmountLocal, exchangeRate);
+                    // 22A-S1: el pago nuevo conserva su monto local físico resuelto; la validación
+                    // de consistencia se mantiene y no se reemplaza por USD × tasa.
+                    var (_, resolvedBsS) = ResolveConsistentPaymentAmounts(
+                        payment.Amount,
+                        payment.AmountLocal,
+                        exchangeRate);
                     if (resolvedBsS <= 0m)
                     {
                         continue;
@@ -715,9 +747,14 @@ public partial class SalesService
 
             var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(exchangeRate, cancellationToken);
 
-            // 8.202-H1 (S2): orden canónico venta (clase 2) / cliente (clase 3) -> sesión. Solo se
-            // serializa el cierre cuando va a escribir en la gaveta (cobro cash o vuelto físico);
-            // el re-check bajo el lock aborta si la sesión se cerró mientras esperábamos.
+            // 22A-S2: toda escritura de pago (efectivo o electrónico) se serializa con el cierre.
+            // El lock se toma antes del foreach que asigna SalePayment.CreatedAt; el re-check bajo
+            // el lock aborta si la sesión se cerró mientras esperábamos. La lógica de gaveta
+            // (movimientos cash/vuelto) permanece separada.
+            bool hasNewPaymentWrite = payments != null
+                && payments.Any(payment => payment.Amount > 0m || payment.AmountLocal > 0m);
+
+            // 8.202-H1 (S2): solo se necesita serializar por el vuelto físico además de los pagos.
             bool requiresCashDrawerWrite = remainingBalanceBsS < -0.05m * exchangeRate;
             if (!requiresCashDrawerWrite && payments != null)
             {
@@ -734,7 +771,7 @@ public partial class SalesService
                 }
             }
 
-            if (requiresCashDrawerWrite)
+            if (hasNewPaymentWrite || requiresCashDrawerWrite)
             {
                 await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
             }
@@ -1021,17 +1058,21 @@ public partial class SalesService
             sale.PrimaryAmount = sale.TotalUSD;
             sale.SecondaryAmount = monetaryProfile.MonetaryMode == "Dual" ? sale.TotalBsS : null;
             sale.AppliedRateSource = ResolveAppliedRateSource(monetaryProfile);
-            sale.FinalPaidAmountBsS = sale.Payments.Sum(p => p.AmountBsS);
+            // 22A-S1: el pagado final suma la valoración de los pagos previos (ancla USD proyectada)
+            // y los montos reales de los pagos nuevos; no suma piernas locales históricas.
+            sale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(totalPaidBsSDomain);
 
             // Paso 14 (S4/S9): costo local inmutable de cada línea con la tasa snapshot de la
             // venta. Solo se materializa al completar; las ediciones pendientes no lo escriben.
             ApplyLocalCostSnapshots(sale);
 
             // 8.149 (SEC-01): `roundingAdjustment` queda en la firma por compatibilidad del contrato (API/WPF),
-            // pero se ignora: el ajuste se recalcula contra los pagos persistidos, espejo exacto del checkout-preview.
-            decimal totalPaidBsS = sale.Payments.Sum(p => p.AmountBsS);
-            decimal remainingUsd = Math.Round(sale.TotalUSD - sale.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
-            sale.RoundingAdjustment = remainingUsd <= 0.01m ? PricingCalculator.RoundToDigital(totalPaidBsS - sale.TotalBsS) : 0m;
+            // pero se ignora: el ajuste se recalcula con la misma valoración previa/nueva del preview
+            // (22A-S1).
+            decimal remainingUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
+            sale.RoundingAdjustment = remainingUsd <= 0.01m
+                ? PricingCalculator.RoundToDigital(totalPaidBsSDomain - sale.TotalBsS)
+                : 0m;
 
             // 8.187-T2 (F2a, S2/S6): el remanente efectivo financiado se constituye como Cuenta por
             // Cobrar DESPUÉS de fijar los totales definitivos de la factura y ANTES de persistir:

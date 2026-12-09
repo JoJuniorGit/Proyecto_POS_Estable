@@ -234,8 +234,8 @@ BEGIN
     END IF;
 END $$;");
 
-                // 2. Inventory module: parent table (Products) first. The five stock-quantity columns
-                //    converge to numeric(18,4), matching the EF model and
+                // 2. Inventory module: parent table (Products) first. The three remaining stock-quantity
+                //    columns converge to numeric(18,4), matching the EF model and
                 //    HardenInventoryStockIntegrityLote8; LowStockThreshold and MinWholesaleQuantity
                 //    keep the model's numeric(18,3).
                 await invDb.Database.ExecuteSqlRawAsync(@"
@@ -244,9 +244,6 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'StockQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
         ALTER TABLE ""Products"" ALTER COLUMN ""StockQuantity"" TYPE numeric(18,4);
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'ReservedQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
-        ALTER TABLE ""Products"" ALTER COLUMN ""ReservedQuantity"" TYPE numeric(18,4);
-    END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'LowStockThreshold' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
         ALTER TABLE ""Products"" ALTER COLUMN ""LowStockThreshold"" TYPE numeric(18,3);
     END IF;
@@ -254,15 +251,12 @@ BEGIN
         ALTER TABLE ""Products"" ALTER COLUMN ""MinWholesaleQuantity"" TYPE numeric(18,3);
     END IF;
 
-    -- Child tables: StockMovements, StockReservations
+    -- Child tables: StockMovements
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'QuantityChange' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
         ALTER TABLE ""StockMovements"" ALTER COLUMN ""QuantityChange"" TYPE numeric(18,4);
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'NewStockLevel' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
         ALTER TABLE ""StockMovements"" ALTER COLUMN ""NewStockLevel"" TYPE numeric(18,4);
-    END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockReservations' AND column_name = 'Quantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
-        ALTER TABLE ""StockReservations"" ALTER COLUMN ""Quantity"" TYPE numeric(18,4);
     END IF;
 END $$;");
 
@@ -542,10 +536,9 @@ END $$;");
                 bool normalized = false;
                 foreach (var cashAdvanceProduct in cashAdvanceProducts)
                 {
-                    if (cashAdvanceProduct.StockQuantity != 0m || cashAdvanceProduct.ReservedQuantity != 0m || cashAdvanceProduct.LowStockThreshold != 0m)
+                    if (cashAdvanceProduct.StockQuantity != 0m || cashAdvanceProduct.LowStockThreshold != 0m)
                     {
                         cashAdvanceProduct.StockQuantity = 0m;
-                        cashAdvanceProduct.ReservedQuantity = 0m;
                         cashAdvanceProduct.LowStockThreshold = 0m;
                         normalized = true;
                     }
@@ -665,8 +658,8 @@ END $$;");
     /// P0 (S2/S4): converge la configuracion real del punto de venta. Asegura los metodos digitales
     /// TDD/TDC/BIOpago con sus reglas activas (0.75%, 2.50%, 2.70%), y los dos gastos operativos
     /// mensuales ($1.60 mantenimiento de cuenta TDC y $41.12 gastos del POS). Es idempotente: no
-    /// renombra, borra ni desactiva metodos historicos, no sobrescribe una regla activa existente y
-    /// usa la descripcion exacta como clave natural de los gastos.
+    /// renombra, borra ni desactiva metodos historicos, no crea una regla para un metodo que ya
+    /// tiene alguna (activa o inactiva) y usa la descripcion exacta como clave natural de los gastos.
     /// </summary>
     internal static void EnsureP0CommissionAndOperatingExpenseDefaults(
         Sales.Module.Data.SalesDbContext salesDb,
@@ -722,19 +715,20 @@ END $$;");
             AppLogger.LogStart("[Seed] Ensured P0 payment methods (TDD, TDC, BIOpago).");
         }
 
-        // 2) Reglas activas por transaccion. Una regla activa existente es configuracion del
-        // administrador y no se toca; jamas se asigna comision a efectivo ni al metodo generico
-        // legacy "Tarjeta (Punto de Venta)".
+        // 2) Reglas por transaccion. Cualquier regla existente para el metodo es configuracion del
+        // administrador, activa o inactiva y sin importar su vigencia: la semilla no crea una
+        // segunda regla ni resucita una comision que fue desactivada. Jamas se asigna comision a
+        // efectivo ni al metodo generico legacy "Tarjeta (Punto de Venta)".
         var candidateMethodIds = P0CommissionMethods
             .Select(item => methodsByName[item.Name])
             .Where(method => !method.IsCash && !method.IsDeleted)
             .Select(method => method.Id)
             .ToList();
-        var existingRules = salesDb.PaymentMethodFeeRules
+        var methodsWithRules = salesDb.PaymentMethodFeeRules
             .AsNoTracking()
-            .Where(rule => candidateMethodIds.Contains(rule.PaymentMethodId) &&
-                           (rule.IsActive || rule.EffectiveFromUtc == effectiveFromUtc))
-            .Select(rule => new { rule.PaymentMethodId, rule.IsActive, rule.EffectiveFromUtc })
+            .Where(rule => candidateMethodIds.Contains(rule.PaymentMethodId))
+            .Select(rule => rule.PaymentMethodId)
+            .Distinct()
             .ToList();
 
         var rulesChanged = false;
@@ -746,14 +740,9 @@ END $$;");
                 continue;
             }
 
-            if (existingRules.Any(rule => rule.PaymentMethodId == method.Id && rule.IsActive))
-            {
-                continue;
-            }
-
-            // El indice unico (PaymentMethodId, EffectiveFromUtc) impide duplicar la fecha de
-            // inicio. Si ya existe una fila inactiva con esa fecha, se preserva y no se duplica.
-            if (existingRules.Any(rule => rule.PaymentMethodId == method.Id && rule.EffectiveFromUtc == effectiveFromUtc))
+            // El indice unico (PaymentMethodId, EffectiveFromUtc) sigue protegiendo una carrera
+            // entre instancias; el guard por metodo evita incluso intentar la insercion.
+            if (methodsWithRules.Contains(method.Id))
             {
                 continue;
             }

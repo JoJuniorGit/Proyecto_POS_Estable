@@ -6,12 +6,23 @@ namespace Sales.Module.DTOs;
 
 public class SaleHistoryDto
 {
+    private DateTime? _dateLocal;
+
     public int Id { get; set; }
     public int? InvoiceNumber { get; set; }
     public DateTime Date { get; set; }
-    public DateTime DateLocal => Date.Kind == DateTimeKind.Utc
-        ? Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Date)
-        : Date;
+
+    /// <summary>
+    /// Store-local sale date. Projections set it from the configured time zone; the Venezuela
+    /// fallback keeps direct DTO compositions and legacy clients behaving as before.
+    /// </summary>
+    public DateTime DateLocal
+    {
+        get => _dateLocal ?? (Date.Kind == DateTimeKind.Utc
+            ? Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Date)
+            : Date);
+        set => _dateLocal = value;
+    }
     public decimal TotalUSD { get; set; }
     public decimal AppliedRate { get; set; }
     public decimal TotalBsS { get; set; }

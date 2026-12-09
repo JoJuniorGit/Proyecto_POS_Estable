@@ -25,7 +25,8 @@ namespace CommandCenter.Tests.Unit;
 
 public class SalesServiceUnitTests
 {
-    private (SalesService service, SalesDbContext context, Mock<IInventoryService> inventoryMock, Mock<IDomainEventDispatcher> mediatorMock, Mock<ICashDrawerService> cashDrawerMock) CreateService()
+    private (SalesService service, SalesDbContext context, Mock<IInventoryService> inventoryMock, Mock<IDomainEventDispatcher> mediatorMock, Mock<ICashDrawerService> cashDrawerMock) CreateService(
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
@@ -38,7 +39,7 @@ public class SalesServiceUnitTests
             .Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var service = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object);
+        var service = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object, timeZoneProvider: timeZoneProvider);
         return (service, context, inventoryMock, mediatorMock, cashDrawerMock);
     }
 
@@ -308,6 +309,56 @@ public class SalesServiceUnitTests
     }
 
     [Fact]
+    public async Task ConfirmPickupAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+
+        context.Customers.Add(new Customer
+        {
+            Id = 210,
+            Name = "Lucia",
+            CedulaOrRif = "V-210",
+            IsDefault = false
+        });
+
+        var sale = new Sale
+        {
+            Id = 51,
+            InvoiceNumber = 902,
+            CustomerId = 210,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            AppliedRate = 50m,
+            Status = SaleStatus.Completed,
+            DeliveryStatus = SaleDeliveryStatus.PendingPickup,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            Items = new List<SaleItem>
+            {
+                new()
+                {
+                    Id = 1,
+                    SaleId = 51,
+                    ProductId = 1,
+                    ProductName = "Custodia Prod",
+                    Quantity = 1m,
+                    UnitPrice = 10m,
+                    UnitPriceBsS = 500m,
+                    Subtotal = 10m,
+                    SubtotalBsS = 500m
+                }
+            }
+        };
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var detail = await service.ConfirmPickupAsync(51);
+
+        Assert.Equal(16, detail.DateLocal.Day);
+        Assert.Equal(0, detail.DateLocal.Hour);
+        Assert.Equal(30, detail.DateLocal.Minute);
+    }
+
+    [Fact]
     public async Task CompleteSale_WithCashAdvanceProduct_DoesNotDeductStockOrThrow()
     {
         var (service, context, inventoryMock, _, _) = CreateService();
@@ -536,6 +587,94 @@ public class SalesServiceUnitTests
         Assert.Equal(45, retrievedLateNight.DateLocal.Minute);
         Assert.Equal(4, retrievedLateNight.DateLocal.Day);
         Assert.Equal(9, retrievedLateNight.DateLocal.Month);
+    }
+
+    [Fact]
+    public void SaleHistoryDto_DateLocal_FallsBackToVenezuelaAndAcceptsExplicitOverride()
+    {
+        var dto = new SaleHistoryDto
+        {
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc)
+        };
+
+        Assert.Equal(new DateTime(2026, 1, 15, 18, 30, 0), dto.DateLocal);
+
+        var overridden = new DateTime(2026, 1, 16, 0, 30, 0);
+        dto.DateLocal = overridden;
+
+        Assert.Equal(overridden, dto.DateLocal);
+    }
+
+    [Fact]
+    public async Task GetSalesHistoryAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+        context.Sales.Add(new Sale
+        {
+            Id = 201,
+            InvoiceNumber = 900,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            Status = SaleStatus.Completed,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            FinalPaidAmountBsS = 500m,
+            AppliedRate = 50m
+        });
+        await context.SaveChangesAsync();
+
+        var (items, _) = await service.GetSalesHistoryAsync(1, 20, null, null);
+
+        var dto = items.Single(s => s.InvoiceNumber == 900);
+        Assert.Equal(16, dto.DateLocal.Day);
+        Assert.Equal(0, dto.DateLocal.Hour);
+        Assert.Equal(30, dto.DateLocal.Minute);
+    }
+
+    [Fact]
+    public async Task GetSaleHistoryDetailAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+        context.Sales.Add(new Sale
+        {
+            Id = 202,
+            InvoiceNumber = 901,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            Status = SaleStatus.Completed,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            FinalPaidAmountBsS = 500m,
+            AppliedRate = 50m
+        });
+        await context.SaveChangesAsync();
+
+        var detail = await service.GetSaleHistoryDetailAsync(202);
+
+        Assert.Equal(16, detail.DateLocal.Day);
+        Assert.Equal(0, detail.DateLocal.Hour);
+        Assert.Equal(30, detail.DateLocal.Minute);
+    }
+
+    private static readonly TimeZoneInfo PlusTwoZone =
+        TimeZoneInfo.CreateCustomTimeZone("Test+02", TimeSpan.FromHours(2), "Test +02", "Test +02");
+
+    private sealed class FixedTimeZoneProvider : ITimeZoneProvider
+    {
+        private readonly TimeZoneInfo _timeZone;
+
+        public FixedTimeZoneProvider(TimeZoneInfo timeZone)
+        {
+            _timeZone = timeZone;
+        }
+
+        public Task<TimeZoneInfo> GetTimeZoneInfoAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_timeZone);
+
+        public Task<string> GetTimeZoneIdAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_timeZone.Id);
+
+        public void Invalidate()
+        {
+        }
     }
 
     [Fact]

@@ -67,9 +67,71 @@ public class HealthControllerBackupDirectoryTests
         }
     }
 
+    [Fact]
+    public async Task GetDetailsAsync_WarnsWhenBackupDirectorySharesThePostgresVolume()
+    {
+        var (settingsDir, _) = CreateBackupDirectory();
+        try
+        {
+            var settings = new Mock<ISystemSettingsService>();
+            settings.Setup(s => s.GetSettingAsync(SettingKeys.Backup.Directory))
+                .ReturnsAsync(settingsDir);
+
+            string? root = Path.GetPathRoot(settingsDir);
+            Assert.NotNull(root);
+
+            var (dto, _) = await GetDetailsAsync(
+                settings.Object,
+                settingsDir,
+                postgresDataDirectory: Path.Combine(root!, "pgdata"));
+
+            Assert.True(dto.BackupOnSameVolume);
+            Assert.False(string.IsNullOrWhiteSpace(dto.BackupStorageWarning));
+        }
+        finally
+        {
+            TryDelete(settingsDir);
+        }
+    }
+
+    [Fact]
+    public async Task GetDetailsAsync_DoesNotWarnForAnotherVolumeOrUnc()
+    {
+        var (settingsDir, _) = CreateBackupDirectory();
+        try
+        {
+            var settings = new Mock<ISystemSettingsService>();
+            settings.Setup(s => s.GetSettingAsync(SettingKeys.Backup.Directory))
+                .ReturnsAsync(settingsDir);
+
+            if (OperatingSystem.IsWindows())
+            {
+                string tempRoot = Path.GetPathRoot(settingsDir)!;
+                string otherRoot = string.Equals(tempRoot, @"C:\", StringComparison.OrdinalIgnoreCase)
+                    ? @"D:\"
+                    : @"C:\";
+                var (dto, _) = await GetDetailsAsync(
+                    settings.Object,
+                    settingsDir,
+                    postgresDataDirectory: Path.Combine(otherRoot, "PostgreSQL", "data"));
+                Assert.False(dto.BackupOnSameVolume);
+                Assert.Null(dto.BackupStorageWarning);
+            }
+
+            BackupStorageAssessment unc = BackupStorageAdvisor.Assess(@"\\server\share\backups", @"\\server\share\pgdata");
+            Assert.False(unc.BackupOnSameVolume);
+            Assert.Null(unc.Warning);
+        }
+        finally
+        {
+            TryDelete(settingsDir);
+        }
+    }
+
     private static async Task<(HealthDetailsDto Dto, string ContentRoot)> GetDetailsAsync(
         ISystemSettingsService settings,
-        string configuredBackupDirectory)
+        string configuredBackupDirectory,
+        string? postgresDataDirectory = null)
     {
         var salesProbe = new Mock<ISalesHealthProbe>();
         salesProbe.Setup(p => p.GetMigrationStatusAsync(It.IsAny<CancellationToken>()))
@@ -81,11 +143,17 @@ public class HealthControllerBackupDirectoryTests
         inventoryProbe.Setup(p => p.GetLatestRateAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync((decimal?)40m);
 
+        var values = new Dictionary<string, string?>
+        {
+            [BackupOptions.SectionName + ":Directory"] = configuredBackupDirectory
+        };
+        if (!string.IsNullOrWhiteSpace(postgresDataDirectory))
+        {
+            values[BackupStorageAdvisor.PostgresDataDirectorySetting] = postgresDataDirectory;
+        }
+
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [BackupOptions.SectionName + ":Directory"] = configuredBackupDirectory
-            })
+            .AddInMemoryCollection(values)
             .Build();
 
         string contentRoot = AppContext.BaseDirectory;

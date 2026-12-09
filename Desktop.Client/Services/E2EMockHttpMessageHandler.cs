@@ -973,7 +973,6 @@ public class E2EMockHttpMessageHandler : HttpMessageHandler
         public decimal ProfitPercentage => 0m;
         public bool IsActive => true;
         public bool IsFractional => false;
-        public decimal ReservedQuantity => 0m;
         public int? ParentProductId => null;
         public bool IsGroupHeader => false;
         public bool HasIndependentPricing => false;

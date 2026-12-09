@@ -7,8 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ClosedXML.Excel;
+using Core.Constants;
 using Core.DTOs;
 using Core.Helpers;
+using Core.Interfaces;
 using Sales.Module.Interfaces;
 using Sales.Module.Receipts;
 
@@ -17,18 +19,39 @@ namespace Sales.Module.Services;
 /// <summary>
 /// Exportacion server-side del historial de Deudas Pagadas (CSV, XLSX, PDF) y de la constancia
 /// por obligacion. Todos los montos salen de los snapshots historicos; no se reproyecta la tasa.
+/// El CSV se escribe pagina a pagina y neutraliza formulas para que Excel no las ejecute.
 /// </summary>
 public sealed class ReceivablesExportService : IReceivablesExportService
 {
+    private const int PageSize = 200;
+    private const string InvoiceMode = "invoice";
+    private const string PaymentMode = "payment";
+    private const string CsvFormat = "csv";
+    private const string XlsxFormat = "xlsx";
+    private const string PdfFormat = "pdf";
     private const string CsvContentType = "text/csv; charset=utf-8";
     private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private const string PdfContentType = "application/pdf";
 
-    private readonly ICreditService _creditService;
+    private static readonly string[] DebtHeaders =
+    {
+        "Documento", "Cliente", "Documento cliente", "Emision", "Pagada", "Dias", "A tiempo",
+        "Total pagado USD", "Pagado Bs.S historico", "Abonos", "Metodos"
+    };
 
-    public ReceivablesExportService(ICreditService creditService)
+    private static readonly string[] PaymentHeaders =
+    {
+        "Fecha", "Cajero", "Cliente", "Documento cliente", "Facturas", "Metodo", "Moneda",
+        "Monto cobrado", "Tasa", "Acreditado USD", "Referencia", "Imputacion", "Estado"
+    };
+
+    private readonly ICreditService _creditService;
+    private readonly ITimeZoneProvider? _timeZoneProvider;
+
+    public ReceivablesExportService(ICreditService creditService, ITimeZoneProvider? timeZoneProvider = null)
     {
         _creditService = creditService ?? throw new ArgumentNullException(nameof(creditService));
+        _timeZoneProvider = timeZoneProvider;
     }
 
     public async Task<ReceivablesExportFile> ExportPaidAsync(
@@ -38,44 +61,72 @@ public sealed class ReceivablesExportService : IReceivablesExportService
         CancellationToken cancellationToken = default)
     {
         filter ??= new PaidReceivablesFilterDto();
-        string normalizedMode = (mode ?? "invoice").Trim().ToLowerInvariant();
-        string normalizedFormat = (format ?? "csv").Trim().ToLowerInvariant();
-        if (normalizedFormat is not ("csv" or "xlsx" or "pdf"))
+        string normalizedMode = NormalizeMode(mode);
+        string normalizedFormat = NormalizeFormat(format);
+        TimeZoneInfo timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        string fileName = BuildFileName(normalizedMode, normalizedFormat, FormatStamp(DateTime.UtcNow, timeZone));
+
+        if (normalizedFormat == CsvFormat)
         {
-            throw new ArgumentException(
-                $"Formato de exportacion no soportado: '{format}'. Formatos validos: csv, xlsx, pdf.",
-                nameof(format));
+            // The streaming path never materializes the full history; memory holds one page only.
+            using var buffer = new MemoryStream();
+            await WritePaidCsvAsync(filter, normalizedMode, buffer, timeZone, cancellationToken);
+            return new ReceivablesExportFile(buffer.ToArray(), CsvContentType, fileName);
         }
 
-        bool paymentsMode = normalizedMode == "payment";
-        string stamp = DateTime.Now.ToString("yyyyMMdd_HHmm", CultureInfo.InvariantCulture);
-
-        if (paymentsMode)
+        if (normalizedMode == PaymentMode)
         {
             var (payments, summary) = await LoadAllPaymentsAsync(filter, cancellationToken);
-            var rows = BuildPaymentRows(payments);
-            byte[] content = normalizedFormat switch
-            {
-                "xlsx" => BuildPaymentXlsx(rows),
-                "pdf" => BuildPaymentPdf(rows, summary),
-                _ => BuildCsv(rows)
-            };
-            string fileName = $"Abonos_DeudasPagadas_{stamp}.{normalizedFormat}";
+            var rows = BuildPaymentRows(payments, timeZone);
+            byte[] content = normalizedFormat == XlsxFormat
+                ? BuildXlsx(rows, "Abonos")
+                : BuildPaymentPdf(rows, summary);
             return new ReceivablesExportFile(content, ContentTypeFor(normalizedFormat), fileName);
         }
-        else
-        {
-            var (debts, summary) = await LoadAllDebtsAsync(filter, cancellationToken);
-            var rows = BuildDebtRows(debts);
-            byte[] content = normalizedFormat switch
-            {
-                "xlsx" => BuildXlsx(rows, "Deudas Pagadas"),
-                "pdf" => BuildDebtPdf(rows, summary),
-                _ => BuildCsv(rows)
-            };
-            string fileName = $"DeudasPagadas_{stamp}.{normalizedFormat}";
-            return new ReceivablesExportFile(content, ContentTypeFor(normalizedFormat), fileName);
-        }
+
+        var (debts, debtSummary) = await LoadAllDebtsAsync(filter, cancellationToken);
+        var debtRows = BuildDebtRows(debts, timeZone);
+        byte[] debtContent = normalizedFormat == XlsxFormat
+            ? BuildXlsx(debtRows, "Deudas Pagadas")
+            : BuildDebtPdf(debtRows, debtSummary);
+        return new ReceivablesExportFile(debtContent, ContentTypeFor(normalizedFormat), fileName);
+    }
+
+    public async Task ExportPaidCsvAsync(
+        PaidReceivablesFilterDto filter,
+        string mode,
+        Stream destination,
+        CancellationToken cancellationToken = default)
+    {
+        filter ??= new PaidReceivablesFilterDto();
+        string normalizedMode = NormalizeMode(mode);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        TimeZoneInfo timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        await WritePaidCsvAsync(filter, normalizedMode, destination, timeZone, cancellationToken);
+    }
+
+    /// <summary>
+    /// Validates mode/format and the shared row cap before the controller commits response
+    /// headers, and returns the export file name stamped with the store time zone.
+    /// </summary>
+    public async Task<string> ValidatePaidExportAsync(
+        PaidReceivablesFilterDto filter,
+        string mode,
+        string format,
+        CancellationToken cancellationToken = default)
+    {
+        filter ??= new PaidReceivablesFilterDto();
+        string normalizedMode = NormalizeMode(mode);
+        string normalizedFormat = NormalizeFormat(format);
+
+        int totalCount = normalizedMode == PaymentMode
+            ? (await _creditService.GetPaidReceivablePaymentsAsync(ToPageFilter(filter, 1, 1), cancellationToken)).TotalCount
+            : (await _creditService.GetPaidReceivablesAsync(ToPageFilter(filter, 1, 1), cancellationToken)).TotalCount;
+        EnsureWithinCap(totalCount);
+
+        TimeZoneInfo timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        return BuildFileName(normalizedMode, normalizedFormat, FormatStamp(DateTime.UtcNow, timeZone));
     }
 
     public async Task<ReceivablesExportFile> ExportStatementAsync(
@@ -86,7 +137,8 @@ public sealed class ReceivablesExportService : IReceivablesExportService
         string invoice = timeline.InvoiceNumber.HasValue
             ? $"F{timeline.InvoiceNumber.Value:D5}"
             : $"V{timeline.SaleId}";
-        byte[] content = ReceivablesPdfGenerator.BuildStatement(timeline);
+        TimeZoneInfo timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        byte[] content = ReceivablesPdfGenerator.BuildStatement(timeline, timeZone);
         return new ReceivablesExportFile(content, PdfContentType, $"Constancia_Cancelacion_{invoice}.pdf");
     }
 
@@ -100,22 +152,27 @@ public sealed class ReceivablesExportService : IReceivablesExportService
 
         while (true)
         {
-            var result = await _creditService.GetPaidReceivablesAsync(new PaidReceivablesFilterDto
-            {
-                Search = filter.Search,
-                PaidFrom = filter.PaidFrom,
-                PaidTo = filter.PaidTo,
-                PaymentMethodId = filter.PaymentMethodId,
-                Page = page,
-                PageSize = 200
-            }, cancellationToken);
+            var result = await _creditService.GetPaidReceivablesAsync(
+                ToPageFilter(filter, page, PageSize),
+                cancellationToken);
 
             if (page == 1)
             {
                 summary = result.Summary;
+                EnsureWithinCap(result.TotalCount);
+            }
+
+            if (result.Items.Count == 0)
+            {
+                break;
             }
 
             items.AddRange(result.Items);
+            if (items.Count > ExportLimits.MaxRows)
+            {
+                throw BuildCapException();
+            }
+
             if (!result.HasMore)
             {
                 break;
@@ -137,22 +194,27 @@ public sealed class ReceivablesExportService : IReceivablesExportService
 
         while (true)
         {
-            var result = await _creditService.GetPaidReceivablePaymentsAsync(new PaidReceivablesFilterDto
-            {
-                Search = filter.Search,
-                PaidFrom = filter.PaidFrom,
-                PaidTo = filter.PaidTo,
-                PaymentMethodId = filter.PaymentMethodId,
-                Page = page,
-                PageSize = 200
-            }, cancellationToken);
+            var result = await _creditService.GetPaidReceivablePaymentsAsync(
+                ToPageFilter(filter, page, PageSize),
+                cancellationToken);
 
             if (page == 1)
             {
                 summary = result.Summary;
+                EnsureWithinCap(result.TotalCount);
+            }
+
+            if (result.Items.Count == 0)
+            {
+                break;
             }
 
             items.AddRange(result.Items);
+            if (items.Count > ExportLimits.MaxRows)
+            {
+                throw BuildCapException();
+            }
+
             if (!result.HasMore)
             {
                 break;
@@ -164,72 +226,151 @@ public sealed class ReceivablesExportService : IReceivablesExportService
         return (items, summary);
     }
 
-    private static List<string[]> BuildDebtRows(IReadOnlyList<PaidReceivableItemDto> debts)
+    private async Task WritePaidCsvAsync(
+        PaidReceivablesFilterDto filter,
+        string normalizedMode,
+        Stream destination,
+        TimeZoneInfo timeZone,
+        CancellationToken cancellationToken)
     {
-        var rows = new List<string[]>
+        byte[] bom = Encoding.UTF8.GetPreamble();
+        await destination.WriteAsync(bom.AsMemory(), cancellationToken);
+        await using var writer = new StreamWriter(
+            destination,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            bufferSize: 16 * 1024,
+            leaveOpen: true);
+
+        if (normalizedMode == PaymentMode)
         {
-            new[] { "Documento", "Cliente", "Documento cliente", "Emision", "Pagada", "Dias", "A tiempo", "Total pagado USD", "Pagado Bs.S historico", "Abonos", "Metodos" }
-        };
+            await writer.WriteLineAsync(BuildCsvLine(PaymentHeaders));
+            int written = 0;
+            int page = 1;
+            while (true)
+            {
+                var result = await _creditService.GetPaidReceivablePaymentsAsync(
+                    ToPageFilter(filter, page, PageSize),
+                    cancellationToken);
 
-        rows.AddRange(debts.Select(item => new[]
-        {
-            item.InvoiceNumber.HasValue ? $"F{item.InvoiceNumber.Value:D5}" : $"V{item.SaleId}",
-            item.CustomerName,
-            item.CustomerDocument,
-            LocalDate(item.IssuedAt),
-            LocalDate(item.PaidAt),
-            item.DaysToSettle.ToString(CultureInfo.InvariantCulture),
-            item.SettledOnTime ? "A tiempo" : "Tras mora",
-            Number(item.TotalPaidUsd),
-            Number(item.TotalPaidLocalHistorical),
-            item.PaymentsCount.ToString(CultureInfo.InvariantCulture),
-            item.PaymentMethodsSummary
-        }));
+                if (page == 1)
+                {
+                    EnsureWithinCap(result.TotalCount);
+                }
 
-        return rows;
-    }
+                // A broken HasMore must never spin forever on an empty page.
+                if (result.Items.Count == 0)
+                {
+                    break;
+                }
 
-    private static List<string[]> BuildPaymentRows(IReadOnlyList<PaidReceivablePaymentItemDto> payments)
-    {
-        var rows = new List<string[]>
-        {
-            new[] { "Fecha", "Cajero", "Cliente", "Documento cliente", "Facturas", "Metodo", "Moneda", "Monto cobrado", "Tasa", "Acreditado USD", "Referencia", "Imputacion", "Estado" }
-        };
+                foreach (var item in result.Items)
+                {
+                    await writer.WriteLineAsync(BuildCsvLine(BuildPaymentRow(item, timeZone)));
+                }
 
-        rows.AddRange(payments.Select(item => new[]
-        {
-            LocalDateTime(item.PaidAt),
-            item.CashierName,
-            item.CustomerName,
-            item.CustomerDocument,
-            item.InvoiceSummary,
-            item.PaymentMethodName,
-            item.PaymentCurrency,
-            Number(item.AmountPaidInCurrency),
-            Number(item.ExchangeRateApplied),
-            Number(item.AmountCreditedUsd),
-            item.Reference ?? string.Empty,
-            item.ImputationMode,
-            item.Status
-        }));
+                written += result.Items.Count;
+                if (written > ExportLimits.MaxRows)
+                {
+                    throw BuildCapException();
+                }
 
-        return rows;
-    }
+                if (!result.HasMore)
+                {
+                    break;
+                }
 
-    private static byte[] BuildCsv(IReadOnlyList<string[]> rows)
-    {
-        var sb = new StringBuilder();
-        foreach (string[] row in rows)
-        {
-            sb.AppendLine(string.Join(';', row.Select(EscapeCsv)));
+                page++;
+            }
+
+            return;
         }
 
-        byte[] payload = Encoding.UTF8.GetBytes(sb.ToString());
-        byte[] bom = Encoding.UTF8.GetPreamble();
-        byte[] file = new byte[bom.Length + payload.Length];
-        Buffer.BlockCopy(bom, 0, file, 0, bom.Length);
-        Buffer.BlockCopy(payload, 0, file, bom.Length, payload.Length);
-        return file;
+        await writer.WriteLineAsync(BuildCsvLine(DebtHeaders));
+        int writtenDebts = 0;
+        int debtPage = 1;
+        while (true)
+        {
+            var result = await _creditService.GetPaidReceivablesAsync(
+                ToPageFilter(filter, debtPage, PageSize),
+                cancellationToken);
+
+            if (debtPage == 1)
+            {
+                EnsureWithinCap(result.TotalCount);
+            }
+
+            if (result.Items.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var item in result.Items)
+            {
+                await writer.WriteLineAsync(BuildCsvLine(BuildDebtRow(item, timeZone)));
+            }
+
+            writtenDebts += result.Items.Count;
+            if (writtenDebts > ExportLimits.MaxRows)
+            {
+                throw BuildCapException();
+            }
+
+            if (!result.HasMore)
+            {
+                break;
+            }
+
+            debtPage++;
+        }
+    }
+
+    private static string BuildCsvLine(IReadOnlyList<string> fields) =>
+        string.Join(';', fields.Select(CsvSanitizer.EscapeField));
+
+    private static string[] BuildDebtRow(PaidReceivableItemDto item, TimeZoneInfo timeZone) => new[]
+    {
+        item.InvoiceNumber.HasValue ? $"F{item.InvoiceNumber.Value:D5}" : $"V{item.SaleId}",
+        item.CustomerName,
+        item.CustomerDocument,
+        LocalDate(item.IssuedAt, timeZone),
+        LocalDate(item.PaidAt, timeZone),
+        item.DaysToSettle.ToString(CultureInfo.InvariantCulture),
+        item.SettledOnTime ? "A tiempo" : "Tras mora",
+        Number(item.TotalPaidUsd),
+        Number(item.TotalPaidLocalHistorical),
+        item.PaymentsCount.ToString(CultureInfo.InvariantCulture),
+        item.PaymentMethodsSummary
+    };
+
+    private static string[] BuildPaymentRow(PaidReceivablePaymentItemDto item, TimeZoneInfo timeZone) => new[]
+    {
+        LocalDateTime(item.PaidAt, timeZone),
+        item.CashierName,
+        item.CustomerName,
+        item.CustomerDocument,
+        item.InvoiceSummary,
+        item.PaymentMethodName,
+        item.PaymentCurrency,
+        Number(item.AmountPaidInCurrency),
+        Number(item.ExchangeRateApplied),
+        Number(item.AmountCreditedUsd),
+        item.Reference ?? string.Empty,
+        item.ImputationMode,
+        item.Status
+    };
+
+    private static List<string[]> BuildDebtRows(IReadOnlyList<PaidReceivableItemDto> debts, TimeZoneInfo timeZone)
+    {
+        var rows = new List<string[]>(debts.Count + 1) { DebtHeaders };
+        rows.AddRange(debts.Select(item => BuildDebtRow(item, timeZone)));
+        return rows;
+    }
+
+    private static List<string[]> BuildPaymentRows(IReadOnlyList<PaidReceivablePaymentItemDto> payments, TimeZoneInfo timeZone)
+    {
+        var rows = new List<string[]>(payments.Count + 1) { PaymentHeaders };
+        rows.AddRange(payments.Select(item => BuildPaymentRow(item, timeZone)));
+        return rows;
     }
 
     private static byte[] BuildXlsx(IReadOnlyList<string[]> rows, string sheetName)
@@ -256,8 +397,6 @@ public sealed class ReceivablesExportService : IReceivablesExportService
         workbook.SaveAs(stream);
         return stream.ToArray();
     }
-
-    private static byte[] BuildPaymentXlsx(IReadOnlyList<string[]> rows) => BuildXlsx(rows, "Abonos");
 
     private static byte[] BuildDebtPdf(IReadOnlyList<string[]> rows, PaidReceivablesSummaryDto summary)
     {
@@ -295,29 +434,91 @@ public sealed class ReceivablesExportService : IReceivablesExportService
             body);
     }
 
-    private static string EscapeCsv(string value)
+    private static PaidReceivablesFilterDto ToPageFilter(PaidReceivablesFilterDto filter, int page, int pageSize) => new()
     {
-        string text = value ?? string.Empty;
-        return text.Contains(';') || text.Contains('"') || text.Contains('\n')
-            ? $"\"{text.Replace("\"", "\"\"")}\""
-            : text;
+        Search = filter.Search,
+        PaidFrom = filter.PaidFrom,
+        PaidTo = filter.PaidTo,
+        PaymentMethodId = filter.PaymentMethodId,
+        Page = page,
+        PageSize = pageSize
+    };
+
+    private static string NormalizeMode(string? mode)
+    {
+        string normalized = (mode ?? string.Empty).Trim().ToLowerInvariant();
+        return normalized is InvoiceMode or PaymentMode
+            ? normalized
+            : throw new ArgumentException(
+                $"Modo de exportacion no soportado: '{mode}'. Modos validos: invoice, payment.",
+                nameof(mode));
     }
+
+    private static string NormalizeFormat(string? format)
+    {
+        string normalized = (format ?? string.Empty).Trim().ToLowerInvariant();
+        return normalized is CsvFormat or XlsxFormat or PdfFormat
+            ? normalized
+            : throw new ArgumentException(
+                $"Formato de exportacion no soportado: '{format}'. Formatos validos: csv, xlsx, pdf.",
+                nameof(format));
+    }
+
+    private async Task<TimeZoneInfo> ResolveTimeZoneAsync(CancellationToken cancellationToken)
+    {
+        if (_timeZoneProvider is null)
+        {
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
+
+        try
+        {
+            return await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        }
+        catch
+        {
+            // A corrupt setting must not abort the export: fall back to the documented store zone.
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
+    }
+
+    private static void EnsureWithinCap(int totalCount)
+    {
+        if (totalCount > ExportLimits.MaxRows)
+        {
+            throw BuildCapException();
+        }
+    }
+
+    private static ArgumentException BuildCapException() =>
+        new($"La exportación excede el máximo permitido ({ExportLimits.MaxRows:N0} filas). Acote el rango de fechas.");
+
+    private static string BuildFileName(string mode, string format, string stamp) =>
+        mode == PaymentMode
+            ? $"Abonos_DeudasPagadas_{stamp}.{format}"
+            : $"DeudasPagadas_{stamp}.{format}";
+
+    private static string FormatStamp(DateTime utc, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(AsUtc(utc), timeZone)
+            .ToString("yyyyMMdd_HHmm", CultureInfo.InvariantCulture);
 
     private static string ContentTypeFor(string format) => format switch
     {
-        "xlsx" => XlsxContentType,
-        "pdf" => PdfContentType,
+        XlsxFormat => XlsxContentType,
+        PdfFormat => PdfContentType,
         _ => CsvContentType
     };
 
     private static string Number(decimal value, int decimals = 2) =>
         MoneyFormat.Number(value, MoneyDisplayFormat.Venezuelan, decimals);
 
-    private static string LocalDate(DateTime value) =>
-        TimeZoneHelper.ToVenezuelaTime(AsUtc(value)).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    private static string LocalDate(DateTime value, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(AsUtc(value), timeZone)
+            .ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    private static string LocalDateTime(DateTime value) =>
-        TimeZoneHelper.ToVenezuelaTime(AsUtc(value)).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+    private static string LocalDateTime(DateTime value, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(AsUtc(value), timeZone)
+            .ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
     private static DateTime AsUtc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);

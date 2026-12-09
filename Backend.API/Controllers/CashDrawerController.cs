@@ -72,27 +72,56 @@ public class CashDrawerController : ControllerBase
     [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult<CashDrawerSessionResponseDto?>> GetActiveSessionAsync(CancellationToken cancellationToken)
     {
+        if (IsStrictlyCashier())
+        {
+            // Lote 21 (S6): the cashier only receives the session header; no ledger Include and no
+            // physical-balance aggregates run for this role.
+            var header = await _cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
+            if (header != null)
+            {
+                // The cashier keeps the opening snapshot/timestamp (the web register summary reads
+                // openingBalanceLocal/Usd) but never the ledger or balance aggregates.
+                var lean = new CashDrawerSessionResponseDto
+                {
+                    Id = header.Id,
+                    OpenedAt = header.OpenedAt,
+                    Status = header.Status,
+                    OpeningBalanceLocal = header.OpeningBalanceLocal,
+                    OpeningBalanceUsd = header.OpeningBalanceUsd,
+                    OpeningExchangeRate = header.OpeningExchangeRate
+                };
+                return Ok(await MapLocalTimesAsync(lean, cancellationToken));
+            }
+
+            // Compatibility with implementations/test doubles that only expose the legacy method:
+            // with no open session in the database the legacy read is empty and harmless.
+            var legacy = await _cashDrawerService.GetActiveSessionWithTransactionsAsync(cancellationToken);
+            if (legacy == null)
+            {
+                return Ok(null);
+            }
+
+            return Ok(SanitizeCashierSession(await MapLocalTimesAsync(legacy, cancellationToken)));
+        }
+
         var session = await _cashDrawerService.GetActiveSessionWithTransactionsAsync(cancellationToken);
         if (session == null)
         {
             return Ok(null);
         }
 
-        var mapped = await MapLocalTimesAsync(session, cancellationToken);
-        if (IsStrictlyCashier())
-        {
-            mapped = mapped with
-            {
-                ClosingBalanceLocal = null,
-                ClosingBalanceUsd = null,
-                CurrencySummaries = null,
-                PhysicalMethodBalances = null,
-                Transactions = Array.Empty<CashTransactionResponseDto>()
-            };
-        }
-
-        return Ok(mapped);
+        return Ok(await MapLocalTimesAsync(session, cancellationToken));
     }
+
+    private static CashDrawerSessionResponseDto SanitizeCashierSession(CashDrawerSessionResponseDto session)
+        => session with
+        {
+            ClosingBalanceLocal = null,
+            ClosingBalanceUsd = null,
+            CurrencySummaries = null,
+            PhysicalMethodBalances = null,
+            Transactions = Array.Empty<CashTransactionResponseDto>()
+        };
 
     private bool IsStrictlyCashier()
     {

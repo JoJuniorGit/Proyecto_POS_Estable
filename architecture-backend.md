@@ -12,7 +12,7 @@ Dependencias: **Ninguna** (raíz del grafo).
 
 | Componente | Contenido |
 |---|---|
-| `Entities/` | BaseEntity + entidades de catálogo, clientes, stock, proveedores y conteos. `StockReservation` queda como legacy sin flujo activo. |
+| `Entities/` | BaseEntity + entidades de catálogo, clientes, stock, proveedores y conteos. |
 | `DTOs/` | BulkImportRequestDto, CustomerDto, PagedResultDto, ProductDto, SaleDto, UserDto |
 | `Interfaces/` | ICurrentUserService, IInventoryService, ISystemSettingsService |
 | `Events/` | DomainEvents (IDomainEventHandler, IDomainEventDispatcher, DomainEventDispatcher) + SaleMadeEvent |
@@ -67,7 +67,6 @@ Dependencias: Core, Sales.Module, Inventory.Module
 | `Products` | Catálogo |
 | `StockMovements` | Historial de movimientos |
 | `StockMovements_Archive` | Archivado histórico |
-| `StockReservations` | Legacy sin flujo activo (pendiente de retiro) |
 | `SystemSettings` | Config key-value |
 | `ExchangeRateHistory` / `CurrencyPairRates` | Tasas BCV y pares manuales |
 | `Supplier*`, `Categories`, `StockCount*`, `BackupExecutionLogs` | Proveedores, categorías, conteos y respaldos |

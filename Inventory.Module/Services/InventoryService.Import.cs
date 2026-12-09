@@ -286,10 +286,10 @@ public partial class InventoryService
                             }
                             else
                             {
-                                if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                if (existingProduct.StockQuantity != 0m)
                                 {
                                     throw new InvalidOperationException(
-                                        $"Fila {rowNumber}: No se puede convertir '{existingProduct.Name}' (SKU {existingProduct.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                        $"Fila {rowNumber}: No se puede convertir '{existingProduct.Name}' (SKU {existingProduct.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({existingProduct.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                                 }
 
                                 existingProduct.StockQuantity = 0m;
@@ -347,10 +347,10 @@ public partial class InventoryService
 
                                 if (linkedParent.IsStockShared)
                                 {
-                                    if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                    if (existingProduct.StockQuantity != 0m)
                                     {
                                         throw new InvalidOperationException(
-                                            $"Fila {rowNumber}: No se puede vincular '{existingProduct.Name}' (SKU {existingProduct.SKU}) al grupo con stock compartido '{linkedParent.Name}' mientras tenga stock propio ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                            $"Fila {rowNumber}: No se puede vincular '{existingProduct.Name}' (SKU {existingProduct.SKU}) al grupo con stock compartido '{linkedParent.Name}' mientras tenga stock propio ({existingProduct.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                                     }
 
                                     existingProduct.StockQuantity = 0m;

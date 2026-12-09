@@ -233,7 +233,7 @@ public static class ExchangeRateResolver
         if (record != null && record.Rate > 0)
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate);
 
-        var activeSession = await cashDrawerService.GetActiveSessionAsync(cancellationToken);
+        var activeSession = await cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
         if (activeSession != null && activeSession.OpeningExchangeRate > 0)
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(activeSession.OpeningExchangeRate);
 

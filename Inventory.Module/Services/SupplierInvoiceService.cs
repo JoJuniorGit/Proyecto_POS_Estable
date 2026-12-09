@@ -78,7 +78,6 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
             var upperSku = sku.ToUpperInvariant();
             _memoryCache.Remove($"product_quick_{sku}");
             _memoryCache.Remove($"product_quick_{upperSku}");
-            _memoryCache.Remove($"product_sku_{upperSku}");
         }
     }
 

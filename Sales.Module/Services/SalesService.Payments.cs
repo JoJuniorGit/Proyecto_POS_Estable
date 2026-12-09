@@ -85,6 +85,18 @@ public partial class SalesService
 
             var input = await ComputePaymentInputsAsync(saleId, monetaryProfile, freshSale.TotalUSD, freshSale.TotalBsS, freshSale.AppliedRate, runningPaidUsd, runningPaidBsS, request, "AddPaymentToHoldSale");
 
+            // 22A-S2: todo tender (efectivo o electrónico) se serializa con el cierre antes de
+            // asignar CreatedAt; la lógica cash de gaveta permanece separada.
+            CashDrawerSessionResponseDto? activeSession = null;
+            if (_cashDrawerService != null && (input.AmountUsd > 0m || input.AmountBsS > 0m))
+            {
+                activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
+                if (activeSession != null)
+                {
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
             {
                 if (_customerCreditService == null)
@@ -166,11 +178,8 @@ public partial class SalesService
                 _context.SalePayments.Add(paymentEntity);
 
                 // Si es efectivo y monto positivo, registrar en sesión activa de caja
-                if (input.Method != null && input.Method.IsCash && (input.AmountUsd > 0m || input.AmountBsS > 0m) && _cashDrawerService != null)
+                if (input.Method != null && input.Method.IsCash && (input.AmountUsd > 0m || input.AmountBsS > 0m) && activeSession != null)
                 {
-                    var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
-                    // 8.202-H1 (S2): venta (clase 2) -> sesión; el lock cubre el alta del movimiento.
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
                     var cashTx = new CashTransaction
                     {
                         SessionId = activeSession.Id,
@@ -353,13 +362,17 @@ public partial class SalesService
                         cancellationToken)
                     : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
+                // 22A-S2: un lock por lote cubre todos los tenders (efectivo, electrónico o
+                // Saldo a Favor) antes de asignar CreatedAt a cualquier SalePayment.
                 CashDrawerSessionResponseDto? activeSession = null;
-                var firstCashInput = computedInputs.FirstOrDefault(ci => string.IsNullOrWhiteSpace(ci.Request.CustomerCreditCurrency) && ci.Input.Method != null && ci.Input.Method.IsCash && (ci.Input.AmountUsd > 0m || ci.Input.AmountBsS > 0m));
-                if (firstCashInput.Input != null && _cashDrawerService != null)
+                var firstTenderInput = computedInputs.FirstOrDefault(ci => ci.Input.AmountUsd > 0m || ci.Input.AmountBsS > 0m);
+                if (firstTenderInput.Input != null && _cashDrawerService != null)
                 {
-                    activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(firstCashInput.Input.Rate, cancellationToken);
-                    // 8.202-H1 (S2): un lock por lote cubre todos los abonos en efectivo.
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                    activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(firstTenderInput.Input.Rate, cancellationToken);
+                    if (activeSession != null)
+                    {
+                        await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                    }
                 }
 
                 foreach (var (request, input) in computedInputs)

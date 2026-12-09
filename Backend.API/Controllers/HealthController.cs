@@ -133,8 +133,9 @@ public class HealthController : ControllerBase
         decimal? bcvLatest = await _inventoryHealthProbe.GetLatestRateAsync(cancellationToken);
 
         DateTime? certExpiryUtc = _tlsCertificateInfo?.NotAfterUtc;
-        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) =
+        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh, backupDirectory) =
             await ResolveLastBackupAsync(cancellationToken);
+        var storageAssessment = BackupStorageAdvisor.Assess(backupDirectory, _configuration);
         var (convStatus, convVersion, convError) = Backend.API.Startup.StartupDiagnostics.GetConvergence();
         var (diskFreeMb, diskTotalMb) = GetDiskSpaceMb();
 
@@ -152,6 +153,8 @@ public class HealthController : ControllerBase
             LastBackupUtc = lastBackupUtc,
             LastBackupAgeMinutes = lastBackupAgeMinutes,
             LastBackupFresh = lastBackupFresh,
+            BackupOnSameVolume = storageAssessment.BackupOnSameVolume,
+            BackupStorageWarning = storageAssessment.Warning,
             ConvergenceStatus = convStatus,
             ConvergenceVersion = convVersion,
             ConvergenceError = convError,
@@ -183,7 +186,7 @@ public class HealthController : ControllerBase
     /// persistido (<see cref="SettingKeys.Backup.Directory"/>) y, si no existe, el default de
     /// <see cref="BackupOptions"/> de la sección "Backup". Nunca cae a una ruta fija legacy.
     /// </summary>
-    private async Task<(DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh)> ResolveLastBackupAsync(
+    private async Task<(DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh, string Directory)> ResolveLastBackupAsync(
         CancellationToken cancellationToken)
     {
         var defaultOptions = new BackupOptions();
@@ -210,6 +213,6 @@ public class HealthController : ControllerBase
         var result = Backend.API.Metrics.BackupFreshnessEvaluator.Evaluate(
             directory,
             _configuration.GetValue<double?>("Backup:MaxAgeHours"));
-        return (result.LastBackupUtc, result.AgeMinutes, result.IsFresh);
+        return (result.LastBackupUtc, result.AgeMinutes, result.IsFresh, directory);
     }
 }

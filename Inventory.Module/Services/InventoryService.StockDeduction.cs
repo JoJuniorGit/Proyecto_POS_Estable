@@ -114,7 +114,7 @@ public partial class InventoryService
                     {
                         // Conditional decrement preventing negative stock
                         int rows = await _context.Products
-                            .Where(p => p.Id == deduction.TargetProductId && (p.StockQuantity - p.ReservedQuantity + deduction.QuantityChange) >= 0)
+                            .Where(p => p.Id == deduction.TargetProductId && (p.StockQuantity + deduction.QuantityChange) >= 0)
                             .ExecuteUpdateAsync(setters => setters
                                 .SetProperty(p => p.StockQuantity, p => p.StockQuantity + deduction.QuantityChange)
                                 .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), cancellationToken);
@@ -146,12 +146,9 @@ public partial class InventoryService
                     var targetProd = await _context.Products.FindAsync(new object[] { deduction.TargetProductId }, cancellationToken);
                     if (targetProd == null) throw new KeyNotFoundException($"Producto {deduction.TargetProductId} no encontrado");
 
-                    if (deduction.QuantityChange < 0 && !allowNegativeStock && (targetProd.StockQuantity - targetProd.ReservedQuantity + deduction.QuantityChange) < 0)
+                    if (deduction.QuantityChange < 0 && !allowNegativeStock && (targetProd.StockQuantity + deduction.QuantityChange) < 0)
                     {
-                        var reservedSuffix = targetProd.ReservedQuantity > 0m
-                            ? $" (reservado: {targetProd.ReservedQuantity})"
-                            : string.Empty;
-                        throw new InvalidOperationException($"Stock insuficiente para el producto '{targetProd.Name}' (SKU: {targetProd.SKU}). Stock actual: {targetProd.StockQuantity}{reservedSuffix}, deducción requerida: {Math.Abs(deduction.QuantityChange)}.");
+                        throw new InvalidOperationException($"Stock insuficiente para el producto '{targetProd.Name}' (SKU: {targetProd.SKU}). Stock actual: {targetProd.StockQuantity}, deducción requerida: {Math.Abs(deduction.QuantityChange)}.");
                     }
 
                     targetProd.StockQuantity += deduction.QuantityChange;

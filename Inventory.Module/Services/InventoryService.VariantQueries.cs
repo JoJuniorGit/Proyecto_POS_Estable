@@ -46,7 +46,6 @@ public partial class InventoryService
                 LowStockThreshold = p.LowStockThreshold,
                 IsActive = p.IsActive,
                 IsDeleted = p.IsDeleted,
-                ReservedQuantity = isStockShared ? (parent != null ? parent.ReservedQuantity : 0m) : p.ReservedQuantity,
                 ParentProductId = p.ParentProductId,
                 ParentIsStockShared = isStockShared,
                 IsGroupHeader = p.IsGroupHeader,
@@ -179,7 +178,6 @@ public partial class InventoryService
                 IsCashAdvance = p.IsCashAdvance,
                 IsActive = p.IsActive,
                 IsDeleted = p.IsDeleted,
-                ReservedQuantity = p.ReservedQuantity,
                 ParentProductId = p.ParentProductId,
                 ParentIsStockShared = false,
                 IsGroupHeader = p.IsGroupHeader,
@@ -257,10 +255,10 @@ public partial class InventoryService
                     {
                         throw new ArgumentException("Un producto no puede ser variante de sí mismo.");
                     }
-                    if (parent.IsStockShared && (prod.StockQuantity != 0m || prod.ReservedQuantity > 0m))
+                    if (parent.IsStockShared && prod.StockQuantity != 0m)
                     {
                         throw new InvalidOperationException(
-                            $"No se puede vincular el producto '{prod.Name}' (SKU {prod.SKU}) al grupo con stock compartido '{parent.Name}' porque tiene stock propio ({prod.StockQuantity:G29}) o reservas activas ({prod.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                            $"No se puede vincular el producto '{prod.Name}' (SKU {prod.SKU}) al grupo con stock compartido '{parent.Name}' porque tiene stock propio ({prod.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                     }
                 }
 
@@ -358,23 +356,6 @@ public partial class InventoryService
                 throw new ArgumentException($"El producto '{loadedVariant.Name}' (ID {variantId}) no pertenece al producto padre ID {parentId}.");
             }
 
-            // A shared-stock group keeps the reserved amount on the parent, so the variant's own
-            // ReservedQuantity stays 0; an active source reservation is the authoritative signal.
-            bool hasActiveSourceReservation = await _context.StockReservations
-                .AsNoTracking()
-                .AnyAsync(
-                    r => r.SourceProductId == variantId
-                        && !r.IsConfirmed
-                        && r.ExpiryDate > DateTime.UtcNow,
-                    token);
-
-            if (loadedVariant.ReservedQuantity > 0 || hasActiveSourceReservation)
-            {
-                var warnMsg = $"Intento de desvincular variante '{loadedVariant.Name}' (ID {loadedVariant.Id}, SKU {loadedVariant.SKU}) con reserva activa (ReservedQuantity={loadedVariant.ReservedQuantity}, SourceReservation={hasActiveSourceReservation}). Padre ID: {parentId}. Usuario: {_currentUserService?.UserId ?? "Unknown"}";
-                Core.Logging.AppLogger.LogWarn(warnMsg, "InventoryService.UnlinkVariant");
-                throw new InvalidOperationException($"No se puede desvincular la variante '{loadedVariant.Name}' porque tiene una reserva de stock activa. Complete o cancele la reserva antes de desvincular.");
-            }
-
             loadedVariant.ParentProductId = null;
             loadedVariant.ConversionFactor = 1.0000m;
             if (loadedParent.IsStockShared)
@@ -429,7 +410,6 @@ public partial class InventoryService
             IsCashAdvance = variant.IsCashAdvance,
             IsActive = variant.IsActive,
             IsDeleted = variant.IsDeleted,
-            ReservedQuantity = variant.ReservedQuantity,
             ParentProductId = variant.ParentProductId,
             ParentIsStockShared = false,
             IsGroupHeader = variant.IsGroupHeader,

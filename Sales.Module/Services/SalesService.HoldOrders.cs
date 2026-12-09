@@ -130,6 +130,8 @@ public partial class SalesService
                 decimal newCommercialCashBsS = 0m;
                 decimal newCommercialNonCashBsS = 0m;
                 decimal newWalletPaidBsS = 0m;
+                decimal newPaidUsd = 0m;
+                decimal newPaidBsS = 0m;
                 decimal firstCashRate = anchoredHoldRate;
                 bool hasIncomingCashIncome = false;
 
@@ -164,7 +166,10 @@ public partial class SalesService
                             "El Saldo a Favor");
 
                         resolvedWalletInputs.Add((payment, rate, resolvedAmountUsd, resolvedAmountBsS));
+                        // 22A-S1: los pagos NUEVOS conservan sus montos resueltos actuales.
                         newWalletPaidBsS = PricingCalculator.RoundToDigital(newWalletPaidBsS + resolvedAmountBsS);
+                        newPaidUsd += PricingCalculator.RoundToDigital(resolvedAmountUsd);
+                        newPaidBsS += PricingCalculator.RoundToDigital(resolvedAmountBsS);
                         continue;
                     }
 
@@ -187,6 +192,8 @@ public partial class SalesService
                     }
 
                     resolvedCommercialInputs.Add((payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS));
+                    newPaidUsd += PricingCalculator.RoundToDigital(resolvedAmountUsd);
+                    newPaidBsS += PricingCalculator.RoundToDigital(resolvedAmountBsS);
 
                     if (pMethodForValidation != null && pMethodForValidation.IsCash)
                     {
@@ -215,30 +222,31 @@ public partial class SalesService
                 decimal existingPaidBsS = 0m;
                 foreach (var existing in sale.Payments)
                 {
-                    existingPaidUsd += existing.Amount;
-                    decimal lineBsS = existing.AmountBsS > 0m ? existing.AmountBsS : PricingCalculator.ToBsS(existing.Amount, anchoredHoldRate);
-                    existingPaidBsS += lineBsS;
+                    // 22A-S1: los pagos previos persistidos también se valoran desde su ancla USD
+                    // proyectada a la tasa de cierre; la pierna local histórica no se suma encima.
+                    var (existingUsd, existingBsS) = CheckoutCalculationService.ResolveProjectedPaymentValuation(
+                        existing.Amount,
+                        existing.AmountBsS,
+                        existing.ExchangeRate,
+                        anchoredHoldRate);
+                    existingPaidUsd += existingUsd;
+                    existingPaidBsS += existingBsS;
 
                     if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
                     {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + lineBsS);
+                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
                     }
                     else if (existing.PaymentMethodId.HasValue
                              && pMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
                              && existingPm.IsCash)
                     {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + lineBsS);
+                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + existingBsS);
                     }
                     else
                     {
-                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + lineBsS);
+                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + existingBsS);
                     }
                 }
-
-                decimal newPaidUsd = resolvedCommercialInputs.Sum(c => Math.Round(c.AmountUsd, 2, MidpointRounding.AwayFromZero))
-                    + resolvedWalletInputs.Sum(w => Math.Round(w.AmountUsd, 2, MidpointRounding.AwayFromZero));
-                decimal newPaidBsS = resolvedCommercialInputs.Sum(c => Math.Round(c.AmountBsS, 2, MidpointRounding.AwayFromZero))
-                    + resolvedWalletInputs.Sum(w => Math.Round(w.AmountBsS, 2, MidpointRounding.AwayFromZero));
 
                 decimal totalPaidUsd = Math.Round(existingPaidUsd + newPaidUsd, 2, MidpointRounding.AwayFromZero);
                 decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
@@ -266,8 +274,11 @@ public partial class SalesService
                 }
 
                 bool needsCashChange = isFullyPaid && remainingBalanceBsS < -toleranceBsS;
+                // 22A-S2: toda escritura de pago (efectivo, electrónico o Saldo a Favor) se
+                // serializa con el cierre antes de asignar CreatedAt.
+                bool hasPaymentWrite = paymentsToProcess.Any(p => p.AmountUSD > 0m || p.AmountBsS > 0m);
                 CashDrawerSessionResponseDto? activeSession = null;
-                if (_cashDrawerService != null && (hasIncomingCashIncome || needsCashChange))
+                if (_cashDrawerService != null && (hasPaymentWrite || needsCashChange))
                 {
                     activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(hasIncomingCashIncome ? firstCashRate : anchoredHoldRate, cancellationToken);
                     if (activeSession != null)
@@ -496,7 +507,9 @@ public partial class SalesService
 
                     sale.Status = SaleStatus.Completed;
                     sale.Date = DateTime.UtcNow;
-                    sale.FinalPaidAmountBsS = sale.Payments.Sum(p => p.AmountBsS);
+                    // 22A-S1: el pagado final suma los pagos previos proyectados y los nuevos
+                    // montos reales; las filas SalePayment quedan intactas.
+                    sale.FinalPaidAmountBsS = totalPaidBsS;
                     sale.PrimaryAmount = sale.TotalUSD;
                     sale.SecondaryAmount = sale.TotalBsS;
                     sale.AppliedRateSource = ResolveAppliedRateSource(monetaryProfile);
@@ -650,7 +663,17 @@ public partial class SalesService
                 calculationRate = await ResolveManualPairCalculationRateAsync(monetaryProfile, cancellationToken);
             }
 
-            decimal totalPaidUsd = sale.Payments != null ? sale.Payments.Sum(p => p.Amount) : 0;
+            // 22A-S1: el saldo ya abonado se valora con el mismo ancla USD del checkout; sin una
+            // tasa de cierre válida se conserva el monto USD persistido (compatibilidad legacy).
+            decimal totalPaidUsd = sale.Payments != null
+                ? sale.Payments.Sum(payment => sale.AppliedRate > 0m
+                    ? CheckoutCalculationService.ResolveProjectedPaymentValuation(
+                        payment.Amount,
+                        payment.AmountBsS,
+                        payment.ExchangeRate,
+                        sale.AppliedRate).AmountUsd
+                    : payment.Amount)
+                : 0;
             // Calcular nuevo total USD a partir de la lista de ítems enviada
             decimal newTotalUsd = 0;
             var newItemsList = new List<SaleItem>();

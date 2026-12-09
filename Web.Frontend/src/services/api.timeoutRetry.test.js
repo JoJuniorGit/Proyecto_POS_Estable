@@ -219,3 +219,58 @@ describe('api.js — timeoutMs y reintento de red (13A / S15)', () => {
     assert.strictEqual(isUncertainRequestError({ name: 'TimeoutError' }), true);
   });
 });
+
+describe('api.js — method retry policy (S5)', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('DELETE without Idempotency-Key is not retried on 503', async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return jsonResponse({ message: 'backend unavailable' }, 503);
+    };
+
+    await assert.rejects(api.delete('/api/products/9'), (err) => err.status === 503);
+
+    assert.strictEqual(calls, 1);
+  });
+
+  it('DELETE carrying a non-empty Idempotency-Key is retried once', async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return calls === 1
+        ? jsonResponse({ message: 'backend unavailable' }, 503)
+        : jsonResponse({ ok: true });
+    };
+
+    const result = await apiFetch('/api/products/9', {
+      method: 'DELETE',
+      headers: { 'Idempotency-Key': 'delete-product-9' },
+    });
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(result, { ok: true });
+  });
+
+  it('HEAD is retried like GET', async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return calls === 1 ? jsonResponse({}, 504) : jsonResponse({ ok: true });
+    };
+
+    const result = await apiFetch('/api/health', { method: 'HEAD' });
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(result, { ok: true });
+  });
+});

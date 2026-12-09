@@ -271,7 +271,7 @@ public sealed class Lote8StockIntegrityUnitTests
     }
 
     [Fact]
-    public async Task LinkingVariantOrConvertingHeaderWithOwnStockOrReservation_ThrowsInvalidOperationException()
+    public async Task LinkingVariantOrConvertingHeaderWithOwnStock_ThrowsInvalidOperationException()
     {
         var (context, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
         await using var connScope = connection;
@@ -285,20 +285,13 @@ public sealed class Lote8StockIntegrityUnitTests
         sharedParent.IsStockShared = true;
 
         var stockedCandidate = CreateFractionalProduct("L8-LINK-STK", stock: 4m);
-        var reservedCandidate = CreateFractionalProduct("L8-LINK-RSV", stock: 0m);
-        reservedCandidate.ReservedQuantity = 2m;
         var headerCandidate = CreateFractionalProduct("L8-HDR-STK", stock: 5m);
-        var updateToSharedCandidate = CreateFractionalProduct("L8-UPD-RES", stock: 0m);
-        updateToSharedCandidate.ReservedQuantity = 1m;
 
-        context.Products.AddRange(sharedParent, stockedCandidate, reservedCandidate, headerCandidate, updateToSharedCandidate);
+        context.Products.AddRange(sharedParent, stockedCandidate, headerCandidate);
         await context.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.LinkVariantsBatchAsync(sharedParent.Id, new List<int> { stockedCandidate.Id }));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.LinkVariantsBatchAsync(sharedParent.Id, new List<int> { reservedCandidate.Id }));
 
         var headerUpdateDto = new UpdateProductDto
         {
@@ -315,22 +308,6 @@ public sealed class Lote8StockIntegrityUnitTests
         };
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UpdateProductFromDtoAsync(headerCandidate.Id, headerUpdateDto));
-
-        var linkViaUpdateDto = new UpdateProductDto
-        {
-            Id = updateToSharedCandidate.Id,
-            Name = updateToSharedCandidate.Name,
-            SKU = updateToSharedCandidate.SKU,
-            CostPriceUSD = 5m,
-            ProfitMarginRetail = 25m,
-            PriceRetailUSD = 6.25m,
-            PriceUSD = 6.25m,
-            IsActive = true,
-            ParentProductId = sharedParent.Id,
-            ConversionFactor = 1m
-        };
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.UpdateProductFromDtoAsync(updateToSharedCandidate.Id, linkViaUpdateDto));
     }
 
     [Fact]

@@ -16,11 +16,6 @@ public static class CacheKeys
     public const string AllPaymentMethods = "all_payment_methods";
 
     /// <summary>
-    /// Sesión de caja activa actualmente abierta.
-    /// </summary>
-    public const string ActiveCashDrawerSession = "active_cash_drawer_session";
-
-    /// <summary>
     /// Lista ordenada de categorías jerárquicas con ruta y profundidad precalculadas.
     /// </summary>
     public const string AllCategories = "all_categories";

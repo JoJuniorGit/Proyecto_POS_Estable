@@ -344,8 +344,7 @@ export function createRequestSignal(timeoutMs, callerSignal) {
 
 function isRetryableMethod(config) {
   const method = (config.method || 'GET').toUpperCase();
-  if (method === 'GET' || method === 'DELETE') return true;
-  if (method !== 'POST') return false;
+  if (method === 'GET' || method === 'HEAD') return true;
   const headers = config.headers || {};
   return Object.keys(headers).some(
     (name) => name.toLowerCase() === 'idempotency-key' && Boolean(headers[name])

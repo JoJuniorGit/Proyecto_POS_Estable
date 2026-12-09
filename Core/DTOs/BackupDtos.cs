@@ -65,6 +65,16 @@ public class BackupOverviewDto
     public DateTime? NextScheduledBackupUtc { get; set; }
     public DateTime? NextScheduledVerifyUtc { get; set; }
     public string BackupDirectory { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Lote 21 (S8): true when the backup directory and the PostgreSQL data directory live on the
+    /// same volume. Informational only; backups are never blocked by this flag.
+    /// </summary>
+    public bool BackupOnSameVolume { get; set; }
+
+    /// <summary>Lote 21 (S8): human-readable warning when <see cref="BackupOnSameVolume"/> is true.</summary>
+    public string? BackupStorageWarning { get; set; }
+
     public int TotalFiles { get; set; }
     public long TotalBytes { get; set; }
     public int RetentionDays { get; set; }

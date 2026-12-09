@@ -27,12 +27,14 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     private readonly string _tempRoot;
     private readonly string _targetDir;
     private readonly string _outsideDir;
+    private readonly HashSet<string> _existingBackupDirectories;
 
     public UpdaterSecurityIntegrationTests()
     {
         _tempRoot = Path.Combine(Path.GetTempPath(), "UpdaterSecTests_" + Guid.NewGuid().ToString("N"));
         _targetDir = Path.Combine(_tempRoot, "Target");
         _outsideDir = Path.Combine(_tempRoot, "Outside");
+        _existingBackupDirectories = SnapshotBackupDirectories();
 
         Directory.CreateDirectory(_targetDir);
         Directory.CreateDirectory(_outsideDir);
@@ -40,6 +42,20 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
     public void Dispose()
     {
+        // El extractor ahora conserva el respaldo hasta que el llamador confirma un inicio
+        // saludable; las pruebas que dejan el respaldo (fallo posterior al commit) lo limpian aquí.
+        foreach (var backupDirectory in CollectNewBackupDirectories())
+        {
+            try
+            {
+                Directory.Delete(backupDirectory, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.AppLogger.LogWarn($"[UPDATER_TEST_CLEANUP] No se pudo eliminar {backupDirectory}: {ex.Message}");
+            }
+        }
+
         try
         {
             if (Directory.Exists(_tempRoot))
@@ -54,6 +70,15 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             Core.Logging.AppLogger.LogWarn($"[UPDATER_TEST_CLEANUP] No se pudo eliminar {_tempRoot}: {ex.Message}");
         }
     }
+
+    private static HashSet<string> SnapshotBackupDirectories()
+        => Directory.EnumerateDirectories(Path.GetTempPath(), "PosUpdaterBackup_*")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private List<string> CollectNewBackupDirectories()
+        => Directory.EnumerateDirectories(Path.GetTempPath(), "PosUpdaterBackup_*")
+            .Where(directory => !_existingBackupDirectories.Contains(directory))
+            .ToList();
 
     [Fact]
     public void Extract_WithRelativePathTraversal_ThrowsSecurityException_AndDoesNotWriteOutside()
@@ -378,11 +403,58 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             UpdatePackageExtractor.Extract(zipPath, _targetDir));
 
         // Assert
+        Assert.Contains("Backend.API.exe", ex.Message);
         Assert.Contains("Backend.API.dll", ex.Message);
         Assert.Contains("raíz", ex.Message);
         Assert.Equal("KEEP-ME", File.ReadAllText(existingFile));
         Assert.False(File.Exists(Path.Combine(_targetDir, "Other.Module.dll")));
         Assert.False(Directory.Exists(Path.Combine(_targetDir, "subdir")));
+    }
+
+    [Fact]
+    public void Extract_WithSingleFileExePackage_CommitsBackendExe()
+    {
+        // 8.80-L22B: el publish de producción es single-file (Backend.API.exe), sin .dll.
+        string zipPath = Path.Combine(_tempRoot, "single_file_exe_package.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.exe", "SINGLE-FILE-BINARY");
+        }
+
+        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        try
+        {
+            Assert.Equal("SINGLE-FILE-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.exe")));
+            Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
+        }
+        finally
+        {
+            transaction.DeleteBackup();
+        }
+    }
+
+    [Fact]
+    public void Extract_WithDllOnlyPackage_StillCommitsBackendDll()
+    {
+        // Paquetes framework-dependent (o anteriores al single-file) siguen siendo válidos.
+        string zipPath = Path.Combine(_tempRoot, "dll_only_package.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", "DLL-BINARY");
+        }
+
+        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        try
+        {
+            Assert.Equal("DLL-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
+            Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.exe")));
+        }
+        finally
+        {
+            transaction.DeleteBackup();
+        }
     }
 
     [Fact]
@@ -700,7 +772,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
             controlService: (action, _, _) => !string.Equals(action, "start", StringComparison.OrdinalIgnoreCase),
             waitForStopped: _ => true,
-            waitForRunning: _ => true);
+            waitForRunning: _ => true,
+            stabilityDelay: () => { });
 
         Assert.Equal(1, exitCode);
     }
@@ -722,13 +795,14 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
             controlService: (_, _, _) => true,
             waitForStopped: _ => true,
-            waitForRunning: _ => false);
+            waitForRunning: _ => false,
+            stabilityDelay: () => { });
 
         Assert.Equal(1, exitCode);
     }
 
     [Fact]
-    public void ProgramRun_WhenServiceStartsAndReachesRunning_ReturnsZero()
+    public void ProgramRun_WhenServiceStartsAndStaysRunning_DeletesBackup_AndReturnsZero()
     {
         using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
@@ -744,10 +818,84 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
             controlService: (_, _, _) => true,
             waitForStopped: _ => true,
-            waitForRunning: _ => true);
+            waitForRunning: _ => true,
+            stabilityDelay: () => { });
 
         Assert.Equal(0, exitCode);
         Assert.True(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
+        Assert.Empty(CollectNewBackupDirectories());
+    }
+
+    [Fact]
+    public void ProgramRun_WhenNewServiceCrashesAfterStart_RestoresPreviousBinaries_RestartsOldService_AndKeepsBackup()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        string previousDll = Path.Combine(_targetDir, "Backend.API.dll");
+        string prunedDll = Path.Combine(_targetDir, "Legacy.Module.dll");
+        File.WriteAllText(previousDll, "PREVIOUS-BINARY");
+        File.WriteAllText(prunedDll, "PREVIOUS-LEGACY");
+
+        string packagePath = Path.Combine(_tempRoot, "crash_package.zip");
+        using (var zipStream = new FileStream(packagePath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.exe", "NEW-SINGLE-FILE");
+            WriteEntry(archive, "New.Module.dll", "NEW-MODULE");
+        }
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        var serviceActions = new List<string>();
+        int runningChecks = 0;
+        var consoleOutput = new StringWriter();
+        TextWriter originalOutput = Console.Out;
+        int exitCode;
+        try
+        {
+            Console.SetOut(consoleOutput);
+            exitCode = UpdaterService.Program.Run(
+                new[]
+                {
+                    "--serviceName", "PosBackendService",
+                    "--targetDir", _targetDir,
+                    "--package", packagePath
+                },
+                testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+                controlService: (action, _, _) =>
+                {
+                    serviceActions.Add(action);
+                    return true;
+                },
+                waitForStopped: _ => true,
+                // 1er chequeo: arrancó. 2do (estabilidad): crasheó. 3ro: reinicio con binarios previos.
+                waitForRunning: _ => ++runningChecks != 2,
+                stabilityDelay: () => { });
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+        }
+
+        Assert.NotEqual(0, exitCode);
+
+        // Restauración completa: binarios reemplazados, archivos nuevos eliminados y podados recuperados.
+        Assert.Equal("PREVIOUS-BINARY", File.ReadAllText(previousDll));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.exe")));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "New.Module.dll")));
+        Assert.Equal("PREVIOUS-LEGACY", File.ReadAllText(prunedDll));
+
+        // El servicio previo se reinició tras el rollback.
+        Assert.Equal(2, serviceActions.Count(action => action == "start"));
+
+        var backupDirectories = CollectNewBackupDirectories();
+        Assert.Single(backupDirectories);
+        string backupDirectory = backupDirectories[0];
+        Assert.True(Directory.Exists(backupDirectory), "El respaldo debe conservarse para diagnóstico tras el rollback.");
+        Assert.True(File.Exists(Path.Combine(backupDirectory, "Backend.API.dll")));
+
+        string console = consoleOutput.ToString();
+        Assert.Contains("Rollback", console);
+        Assert.Contains(backupDirectory, console);
     }
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)

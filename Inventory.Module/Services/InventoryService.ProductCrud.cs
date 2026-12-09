@@ -247,7 +247,6 @@ public partial class InventoryService : IProductManagementService
         product.IsFractional = false;
         product.UnitOfMeasure = UnitOfMeasureType.Und;
         product.StockQuantity = 0m;
-        product.ReservedQuantity = 0m;
         product.LowStockThreshold = 0m;
         product.IsStockShared = false;
         product.HasIndependentPricing = false;
@@ -262,7 +261,6 @@ public partial class InventoryService : IProductManagementService
             product.SKU = $"GRP-{DateTime.UtcNow.Ticks}";
         }
         product.ParentProductId = null;
-        product.ReservedQuantity = 0m;
         if (!product.IsStockShared)
         {
             product.StockQuantity = 0m;
@@ -293,7 +291,6 @@ public partial class InventoryService : IProductManagementService
         if (parent.IsStockShared)
         {
             product.StockQuantity = 0m;
-            product.ReservedQuantity = 0m;
             product.LowStockThreshold = 0m;
             if (product.ConversionFactor < 0.0001m || product.ConversionFactor > 1_000_000m)
             {

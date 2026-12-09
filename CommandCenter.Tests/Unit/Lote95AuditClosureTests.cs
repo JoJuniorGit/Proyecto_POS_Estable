@@ -294,8 +294,7 @@ public sealed class Lote95AuditClosureTests
         var service = new InventoryService(context, CreateCatalogUser().Object);
 
         var stocked = NewSaleableProduct("IMP-STK-1", cost: 4m, price: 8m, stock: 12m);
-        var reserved = NewSaleableProduct("IMP-RES-1", cost: 4m, price: 8m, stock: 5m);
-        reserved.ReservedQuantity = 2m;
+        var stockedVariant = NewSaleableProduct("IMP-RES-1", cost: 4m, price: 8m, stock: 5m);
         var sharedParent = new Product
         {
             SKU = "IMP-SHARED-P",
@@ -332,7 +331,7 @@ public sealed class Lote95AuditClosureTests
             PriceUSD = 12m,
             IsActive = true
         };
-        context.Products.AddRange(stocked, reserved, sharedParent, dupGroup1, dupGroup2);
+        context.Products.AddRange(stocked, stockedVariant, sharedParent, dupGroup1, dupGroup2);
         await context.SaveChangesAsync();
 
         // 1. Converting product with stock to non-shared Group rejected.
@@ -347,7 +346,7 @@ public sealed class Lote95AuditClosureTests
             }
         }, overwriteMerge: true));
 
-        // 2. Converting product with active reservations to shared-stock Variant rejected.
+        // 2. Converting product with own stock to shared-stock Variant rejected.
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.BulkImportProductsAsync(new[]
         {
             new ProductImportDto
@@ -495,7 +494,7 @@ public sealed class Lote95AuditClosureTests
     }
 
     [Fact]
-    public async Task StockCountAndInMemoryUpdateStock_RejectBreachingReservedQuantity()
+    public async Task StockCountAndInMemoryUpdateStock_RejectNegativeStock()
     {
         using var context = TestDatabaseFactory.CreateInventoryDbContext();
         var user = CreateCatalogUser().Object;
@@ -503,22 +502,21 @@ public sealed class Lote95AuditClosureTests
         var stockCountService = new StockCountService(context, inventoryService, user);
 
         var product = NewSaleableProduct("CNT-RES-1", cost: 3m, price: 6m, stock: 10m);
-        product.ReservedQuantity = 4m;
         context.Products.Add(product);
         await context.SaveChangesAsync();
 
-        var session = await stockCountService.CreateAsync(new CreateStockCountRequestDto("Conteo Con Reservas"));
+        var session = await stockCountService.CreateAsync(new CreateStockCountRequestDto("Conteo Sin Reservas"));
         await stockCountService.ScanAsync(session.Id, new ScanStockCountRequestDto("CNT-RES-1", 3m));
         await stockCountService.CloseAsync(session.Id);
 
-        var countEx = await Assert.ThrowsAsync<InvalidOperationException>(() => stockCountService.ApplyAsync(session.Id));
-        Assert.Contains("reservado 4", countEx.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(StockCountStatus.Closed, (await context.StockCountSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status);
+        await stockCountService.ApplyAsync(session.Id);
+        Assert.Equal(StockCountStatus.Applied, (await context.StockCountSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id)).Status);
+        Assert.Equal(3m, (await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id)).StockQuantity);
 
         var stockEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             inventoryService.UpdateStockBatchAsync(new[] { new StockDeductionRequest(product.Id, -7m, "Sale #950") }));
-        Assert.Contains("reservado: 4", stockEx.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(10m, (await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id)).StockQuantity);
+        Assert.Contains("Stock insuficiente", stockEx.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3m, (await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id)).StockQuantity);
     }
 
     [Fact]

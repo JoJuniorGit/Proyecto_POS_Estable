@@ -45,6 +45,13 @@ public class HealthDetailsDto
     public DateTime? LastBackupUtc { get; set; }
     public double? LastBackupAgeMinutes { get; set; }
     public bool LastBackupFresh { get; set; }
+
+    /// <summary>Lote 21 (S8): backup directory and PostgreSQL data directory share a volume.</summary>
+    public bool BackupOnSameVolume { get; set; }
+
+    /// <summary>Lote 21 (S8): readable warning for <see cref="BackupOnSameVolume"/>.</summary>
+    public string? BackupStorageWarning { get; set; }
+
     public string ConvergenceStatus { get; set; } = "not-run";
     public string? ConvergenceVersion { get; set; }
     public string? ConvergenceError { get; set; }

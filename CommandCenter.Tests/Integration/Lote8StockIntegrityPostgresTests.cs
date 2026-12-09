@@ -323,38 +323,4 @@ public sealed class Lote8StockIntegrityPostgresTests
         Assert.Equal(14m, saved.StockQuantity);
         Assert.Equal(1, await verify.StockMovements.CountAsync(m => m.ProductId == productId));
     }
-
-    [Fact]
-    public async Task StockCount_BelowReservedQuantity_ThrowsReportingReservedUnitsOnPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);
-        int productId;
-        int sessionId;
-
-        await using (var seed = database.CreateInventoryDbContext())
-        {
-            var admin = CreateAdminUser();
-            var product = NewProduct("PG8-CNT-RES", stock: 10m, cost: 3m);
-            product.ReservedQuantity = 4m;
-            seed.Products.Add(product);
-            await seed.SaveChangesAsync();
-            productId = product.Id;
-
-            var stockCount = new StockCountService(seed, new InventoryService(seed, admin.Object), admin.Object);
-            var created = await stockCount.CreateAsync(new CreateStockCountRequestDto("PG Conteo Reserva"));
-            await stockCount.ScanAsync(created.Id, new ScanStockCountRequestDto("PG8-CNT-RES", 3m));
-            await stockCount.CloseAsync(created.Id);
-            sessionId = created.Id;
-        }
-
-        await using var apply = database.CreateInventoryDbContext();
-        var svc = new StockCountService(apply, new InventoryService(apply, CreateAdminUser().Object), CreateAdminUser().Object);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ApplyAsync(sessionId));
-        Assert.Contains("reservado 4", ex.Message, StringComparison.OrdinalIgnoreCase);
-
-        await using var verify = database.CreateInventoryDbContext();
-        var saved = await verify.Products.AsNoTracking().SingleAsync(p => p.Id == productId);
-        Assert.Equal(10m, saved.StockQuantity);
-        Assert.Equal(StockCountStatus.Closed, (await verify.StockCountSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId)).Status);
-    }
 }

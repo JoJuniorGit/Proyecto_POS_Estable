@@ -261,6 +261,18 @@ public sealed partial class DatabaseBackupService : IBackupService
 
         var (totalFiles, totalBytes) = InspectBackupDirectory(settings.Directory);
         var alerts = BackupScheduleCalculator.EvaluateAlerts(nowUtc, lastBackupUtc, lastVerifyUtc, settings.IntervalHours);
+        var storageAssessment = BackupStorageAdvisor.Assess(settings.Directory, _configuration);
+        if (storageAssessment.BackupOnSameVolume && !string.IsNullOrWhiteSpace(storageAssessment.Warning))
+        {
+            // Lote 21 (S8): warning only; the backup directory keeps working as configured.
+            alerts.Add(new BackupAlertDto
+            {
+                Code = "BackupOnSameVolume",
+                Severity = "Warning",
+                Message = storageAssessment.Warning
+            });
+        }
+
         var prefTime = BackupScheduleCalculator.ParseLocalTime(settings.PreferredLocalTime, new TimeOnly(23, 30));
         var verifyDay = BackupScheduleCalculator.ParseDayOfWeek(settings.WeeklyVerifyDayOfWeek);
         var verifyTime = BackupScheduleCalculator.ParseLocalTime(settings.WeeklyVerifyLocalTime, new TimeOnly(3, 0));
@@ -279,6 +291,8 @@ public sealed partial class DatabaseBackupService : IBackupService
                 ? BackupScheduleCalculator.ComputeNextWeeklyVerifyUtc(nowUtc, verifyDay, verifyTime, tz)
                 : null,
             BackupDirectory = settings.Directory,
+            BackupOnSameVolume = storageAssessment.BackupOnSameVolume,
+            BackupStorageWarning = storageAssessment.Warning,
             TotalFiles = totalFiles,
             TotalBytes = totalBytes,
             RetentionDays = settings.RetentionDays,

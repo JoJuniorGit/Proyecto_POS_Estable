@@ -21,6 +21,9 @@ public class CashDrawerService : ICashDrawerService
     private readonly SalesDbContext _context;
     private readonly CashDrawerBalanceService _balances;
     private readonly CashDrawerIdempotencyStore _idempotency;
+    // Lote 21 (S6): the active-session payload only carries recent rows; full totals are aggregated
+    // in SQL and the paginated history endpoint stays the source for the complete ledger.
+    private const int RecentPhysicalTransactionsLimit = 30;
     // 8.211-T3c3b1 (S4/S6): optional profile so local drawer rows snapshot the Single primary
     // currency. Null preserves the historical Bs.S local currency.
     private readonly IMonetaryProfileService? _monetaryProfileService;
@@ -50,6 +53,24 @@ public class CashDrawerService : ICashDrawerService
         };
     }
 
+    /// <inheritdoc />
+    public async Task<CashDrawerSessionHeaderDto?> GetActiveSessionHeaderAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.CashDrawerSessions
+            .AsNoTracking()
+            .Where(s => s.Status == CashDrawerStatus.Open)
+            .Select(s => new CashDrawerSessionHeaderDto
+            {
+                Id = s.Id,
+                OpenedAt = s.OpenedAt,
+                Status = s.Status,
+                OpeningBalanceLocal = s.OpeningBalanceLocal,
+                OpeningBalanceUsd = s.OpeningBalanceUsd,
+                OpeningExchangeRate = s.OpeningExchangeRate
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     private async Task<CashDrawerSession?> LoadActiveSessionEntityAsync(CancellationToken cancellationToken = default)
     {
         return await _context.CashDrawerSessions
@@ -60,27 +81,107 @@ public class CashDrawerService : ICashDrawerService
     {
         var session = await _context.CashDrawerSessions
             .AsNoTracking()
-            .AsSplitQuery()
-            .Include(s => s.Transactions)
-                .ThenInclude(t => t.Sale)
             .FirstOrDefaultAsync(s => s.Status == CashDrawerStatus.Open, cancellationToken);
 
         if (session == null) return null;
 
-        var transactions = session.Transactions
-            .Where(t => t.IsPhysicalCash)
+        // Lote 21 (S6): recent rows only. The projection joins Sale just to read InvoiceNumber;
+        // no full Sale entity is materialized.
+        var transactions = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(t => t.SessionId == session.Id && t.IsPhysicalCash)
             .OrderByDescending(t => t.TransactionTime)
-            .Select(MapTransaction)
-            .ToList();
+            .ThenByDescending(t => t.Id)
+            .Take(RecentPhysicalTransactionsLimit)
+            .Select(t => new CashTransactionResponseDto
+            {
+                Id = t.Id,
+                SessionId = t.SessionId,
+                TransactionTime = t.TransactionTime,
+                Type = t.Type,
+                Source = t.Source,
+                AmountUsd = t.AmountUsd,
+                ExchangeRate = t.ExchangeRate,
+                AmountLocal = t.AmountLocal,
+                Description = t.Description,
+                ReferenceId = t.ReferenceId,
+                SaleId = t.SaleId,
+                InvoiceNumber = t.Sale != null ? t.Sale.InvoiceNumber : null,
+                IsPhysicalCash = t.IsPhysicalCash,
+                PaymentMethodId = t.PaymentMethodId,
+                CurrencyCode = t.CurrencyCode
+            })
+            .ToListAsync(cancellationToken);
 
+        var (totalIncomeLocal, totalExpenseLocal) = await GetPhysicalSessionTotalsAsync(session.Id, cancellationToken);
         var methodBalances = await _balances.GetPhysicalMethodBalancesAsync(session.Id, cancellationToken);
-        var currencySummaries = await _balances.GetCurrencySessionSummariesAsync(session, cancellationToken);
+        var currencySummaries = await GetCurrencySummaryProjectionAsync(session, cancellationToken);
         return MapSession(session) with
         {
             Transactions = transactions,
+            TotalPhysicalIncomeLocal = totalIncomeLocal,
+            TotalPhysicalExpenseLocal = totalExpenseLocal,
             PhysicalMethodBalances = methodBalances.Count == 0 ? null : methodBalances,
             CurrencySummaries = currencySummaries
         };
+    }
+
+    /// <summary>
+    /// Lote 21 (S6): the per-currency summary needs the whole session, so it reads only the columns
+    /// the summary builder consumes (no Includes, no Sale join) instead of the full ledger graph.
+    /// </summary>
+    private async Task<IReadOnlyList<CurrencySessionSummaryDto>> GetCurrencySummaryProjectionAsync(
+        CashDrawerSession session,
+        CancellationToken cancellationToken)
+    {
+        var summarySession = new CashDrawerSession
+        {
+            Id = session.Id,
+            OpenedAt = session.OpenedAt,
+            Status = session.Status,
+            OpeningBalanceLocal = session.OpeningBalanceLocal,
+            OpeningBalanceUsd = session.OpeningBalanceUsd
+        };
+
+        summarySession.Transactions = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(t => t.SessionId == session.Id && t.IsPhysicalCash)
+            .Select(t => new CashTransaction
+            {
+                IsPhysicalCash = true,
+                Type = t.Type,
+                Source = t.Source,
+                AmountLocal = t.AmountLocal,
+                AmountUsd = t.AmountUsd,
+                ExchangeRate = t.ExchangeRate,
+                CurrencyCode = t.CurrencyCode
+            })
+            .ToListAsync(cancellationToken);
+
+        return await _balances.GetCurrencySessionSummariesAsync(summarySession, cancellationToken);
+    }
+
+    private async Task<(decimal IncomeLocal, decimal ExpenseLocal)> GetPhysicalSessionTotalsAsync(
+        int sessionId,
+        CancellationToken cancellationToken)
+    {
+        decimal income = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(t => t.SessionId == sessionId
+                && t.IsPhysicalCash
+                && t.Type == CashTransactionType.Income
+                && t.Source != CashTransactionSource.Opening)
+            .SumAsync(t => (decimal?)t.AmountLocal, cancellationToken) ?? 0m;
+
+        decimal expense = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(t => t.SessionId == sessionId
+                && t.IsPhysicalCash
+                && t.Type == CashTransactionType.Expense
+                && t.Source != CashTransactionSource.Closing)
+            .SumAsync(t => (decimal?)t.AmountLocal, cancellationToken) ?? 0m;
+
+        return (income, expense);
     }
 
     /// <inheritdoc />
@@ -179,7 +280,7 @@ public class CashDrawerService : ICashDrawerService
             ? PaymentMethodCurrencyResolver.LocalCurrency
             : CashDrawerBalanceService.ResolveLocalCurrency(monetaryProfile);
 
-        if (await GetActiveSessionAsync(cancellationToken) != null)
+        if (await GetActiveSessionHeaderAsync(cancellationToken) != null)
         {
             throw new InvalidOperationException("Ya existe una sesión de caja activa.");
         }
@@ -227,7 +328,7 @@ public class CashDrawerService : ICashDrawerService
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(999888777)", cancellationToken);
 
                     // Doble chequeo bajo el lock para evitar carrera
-                    if (await GetActiveSessionAsync(cancellationToken) != null)
+                    if (await GetActiveSessionHeaderAsync(cancellationToken) != null)
                     {
                         throw new InvalidOperationException("Ya existe una sesión de caja activa.");
                     }
@@ -293,11 +394,29 @@ public class CashDrawerService : ICashDrawerService
         return MapSession(await ExecuteWithinTransactionAsync());
     }
 
-    public async Task<CashDrawerSessionResponseDto> CloseSessionAsync(
+    public Task<CashDrawerSessionResponseDto> CloseSessionAsync(
         decimal actualClosingBalanceLocal,
         decimal currentExchangeRate,
         decimal? actualClosingBalanceUsd = null,
         CancellationToken cancellationToken = default)
+        => CloseSessionCoreAsync(
+            actualClosingBalanceLocal,
+            currentExchangeRate,
+            actualClosingBalanceUsd,
+            requireDailyClosure: true,
+            cancellationToken);
+
+    /// <summary>
+    /// 22A-S3: <paramref name="requireDailyClosure"/> es true para el cierre manual (exige Reporte
+    /// Z con actividad) y false para el rollover interno posterior a un Cierre Diario, que ya tiene
+    /// su <see cref="DailyClosure"/> o conserva el camino legacy de arrastre directo.
+    /// </summary>
+    private async Task<CashDrawerSessionResponseDto> CloseSessionCoreAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        bool requireDailyClosure,
+        CancellationToken cancellationToken)
     {
         if (actualClosingBalanceLocal < 0)
         {
@@ -347,6 +466,21 @@ public class CashDrawerService : ICashDrawerService
                     if (session == null)
                     {
                         throw new InvalidOperationException("No hay una sesión de caja activa para cerrar.");
+                    }
+                }
+
+                // 22A-S3: el cierre manual exige Reporte Z cuando la sesión tuvo actividad
+                // financiera. El rollover posterior a un Cierre Diario ya tiene su DailyClosure y
+                // sigue funcionando; una sesión vacía (solo Opening/Closing) puede cerrarse.
+                if (requireDailyClosure)
+                {
+                    bool hasDailyClosure = await _context.DailyClosures
+                        .AsNoTracking()
+                        .AnyAsync(closure => closure.SessionId == session.Id, cancellationToken);
+                    if (!hasDailyClosure && await HasSessionActivityAsync(session, DateTime.UtcNow, cancellationToken))
+                    {
+                        throw new InvalidOperationException(
+                            "La sesión de caja tiene actividad financiera y no tiene Cierre Diario (Reporte Z). Ejecute el Cierre Diario antes de cerrar la caja manualmente.");
                     }
                 }
 
@@ -411,6 +545,52 @@ public class CashDrawerService : ICashDrawerService
         }
 
         return MapSession(await ExecuteWithinTransactionAsync());
+    }
+
+    /// <summary>
+    /// 22A-S3: actividad financiera de la sesión dentro de su ventana [OpenedAt, now). Incluye
+    /// ventas completadas, pagos de venta, abonos CxC y movimientos de caja distintos de la
+    /// apertura/cierre. Un turno solo con apertura se considera vacío y puede cerrarse a mano.
+    /// </summary>
+    private async Task<bool> HasSessionActivityAsync(
+        CashDrawerSession session,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        DateTime openedAtUtc = session.OpenedAt;
+
+        if (await _context.Sales
+            .AsNoTracking()
+            .AnyAsync(s => s.Status == SaleStatus.Completed
+                && s.Date >= openedAtUtc
+                && s.Date < nowUtc, cancellationToken))
+        {
+            return true;
+        }
+
+        if (await _context.SalePayments
+            .AsNoTracking()
+            .AnyAsync(payment => payment.CreatedAt >= openedAtUtc
+                && payment.CreatedAt < nowUtc, cancellationToken))
+        {
+            return true;
+        }
+
+        if (await _context.ReceivablePayments
+            .AsNoTracking()
+            .AnyAsync(payment => payment.ReceivedAtUtc >= openedAtUtc
+                && payment.ReceivedAtUtc < nowUtc, cancellationToken))
+        {
+            return true;
+        }
+
+        return await _context.CashTransactions
+            .AsNoTracking()
+            .AnyAsync(transaction => transaction.SessionId == session.Id
+                && transaction.Source != CashTransactionSource.Opening
+                && transaction.Source != CashTransactionSource.Closing
+                && transaction.TransactionTime >= openedAtUtc
+                && transaction.TransactionTime < nowUtc, cancellationToken);
     }
 
     public Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default)
@@ -491,10 +671,11 @@ public class CashDrawerService : ICashDrawerService
                 .Sum(entry => entry.Value);
         }
 
-        await CloseSessionAsync(
+        await CloseSessionCoreAsync(
             closingBalanceLocal,
             currentExchangeRate,
             actualClosingBalanceUsd: closingBalanceUsd,
+            requireDailyClosure: false,
             cancellationToken: cancellationToken);
 
         var requestedOpeningBalances = openingAmountByMethodId

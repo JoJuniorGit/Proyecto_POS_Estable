@@ -39,7 +39,6 @@ public static class ProductMappingExtensions
             IsCashAdvance = product.IsCashAdvance,
             IsActive = product.IsActive,
             IsDeleted = product.IsDeleted,
-            ReservedQuantity = product.ReservedQuantity,
             ParentProductId = product.ParentProductId,
             ParentIsStockShared = product.ParentProduct != null && product.ParentProduct.IsStockShared,
             IsGroupHeader = product.IsGroupHeader,

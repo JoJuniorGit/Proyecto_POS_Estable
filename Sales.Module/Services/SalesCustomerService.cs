@@ -272,7 +272,12 @@ internal sealed class SalesCustomerService
         // 8.188: el contacto nunca escribe crédito, ni siquiera para Admin/Manager. El cupo
         // solicitado en el payload se descarta y la entidad conserva su línea intacta: los
         // parámetros crediticios solo cambian por UpdateCustomerCreditProfileAsync.
-        customer.IsActive = request.IsActive;
+        // LOTE 22B (S1): el estado activo solo se aplica cuando el DTO lo trae explícito; la
+        // puerta RBAC (Admin/Manager) vive en el controlador.
+        if (request.IsActive.HasValue)
+        {
+            customer.IsActive = request.IsActive.Value;
+        }
 
         try
         {

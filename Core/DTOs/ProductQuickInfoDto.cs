@@ -19,8 +19,8 @@ public class ProductQuickInfoDto
     public bool IsCashAdvance { get; set; }
     public bool IsActive { get; set; }
     public decimal ProfitPercentage { get; set; }
-    public decimal ReservedQuantity { get; set; }
-    public decimal AvailableQuantity => StockQuantity - ReservedQuantity;
+    // Lote 21 (S12): las reservas legacy se retiraron; "disponible" es el stock real.
+    public decimal AvailableQuantity => StockQuantity;
 
     // Parent/Group and Variant Properties
     public int? ParentProductId { get; set; }

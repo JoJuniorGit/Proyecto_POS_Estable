@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api } from '../services/api';
+import { api, createRequestSignal } from '../services/api';
 import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession';
 import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
@@ -163,14 +163,16 @@ function readStoredProfile() {
 /**
  * Builds the logout request carrying the claim session captured before the local cleanup
  * rotates it. api.js spreads caller headers after its default X-Claim-Session, so this value
- * wins; an absent id is omitted rather than sent as a literal "undefined".
+ * wins; an absent id is omitted rather than sent as a literal "undefined". The signal comes
+ * from createRequestSignal because legacy Android WebViews lack AbortSignal.timeout.
  */
 export function buildLogoutRequest(claimSessionId) {
   const headers = {};
   if (claimSessionId) {
     headers['X-Claim-Session'] = claimSessionId;
   }
-  return { signal: AbortSignal.timeout(5000), headers };
+  const { signal, cleanup } = createRequestSignal(5000);
+  return { signal, headers, cleanup };
 }
 
 export function AuthProvider({ children }) {
@@ -201,11 +203,17 @@ export function AuthProvider({ children }) {
     clearLocalSession();
 
     let serverLogoutSucceeded = false;
+    const logoutRequest = buildLogoutRequest(claimSessionId);
     try {
-      await api.post('/api/auth/logout', null, buildLogoutRequest(claimSessionId));
+      await api.post('/api/auth/logout', null, {
+        signal: logoutRequest.signal,
+        headers: logoutRequest.headers,
+      });
       serverLogoutSucceeded = true;
     } catch {
       serverLogoutSucceeded = false;
+    } finally {
+      logoutRequest.cleanup();
     }
 
     if (!serverLogoutSucceeded) {

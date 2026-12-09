@@ -61,7 +61,7 @@ public class UpdateCustomerDto
     [Range(0, 1000000, ErrorMessage = "El límite de crédito no puede ser negativo ni exceder $1,000,000.")]
     public decimal CreditLimitUSD { get; set; } = 0m;
 
-    public bool IsActive { get; set; } = true;
+    public bool? IsActive { get; set; }
 }
 
 public class CustomerPagedResultDto

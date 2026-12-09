@@ -19,6 +19,9 @@ public sealed class BackupOptions
     public string WeeklyVerifyDayOfWeek { get; set; } = nameof(DayOfWeek.Sunday);
     public string WeeklyVerifyLocalTime { get; set; } = "03:00";
     public string PostgresBinPath { get; set; } = string.Empty;
+    // Lote 21 (S8): optional PostgreSQL data directory for the same-volume warning. When empty the
+    // advisor falls back to the PGDATA environment variable and then to the system drive.
+    public string PostgresDataDirectory { get; set; } = string.Empty;
     public int ProcessTimeoutMinutes { get; set; } = 20;
     public int StartupVerifyDelaySeconds { get; set; } = 30;
 }

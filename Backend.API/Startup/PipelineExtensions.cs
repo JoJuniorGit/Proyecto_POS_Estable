@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -91,7 +92,20 @@ public static class PipelineExtensions
         app.UseAuthorization();
         app.UseMiddleware<Backend.API.Middleware.MustChangePasswordMiddleware>();
 
-        app.MapControllers().RequireRateLimiting("GeneralApiRateLimit");
+        // LOTE 22B (S4): el límite general (200 rpm) es el default para los endpoints sin política
+        // propia. Se agrega como convención solo cuando el endpoint no declara ya
+        // [EnableRateLimiting] ni [DisableRateLimiting]; antes RequireRateLimiting se añadía
+        // después y reemplazaba la política AuthRateLimit de AuthController (10/min).
+        app.MapControllers().Add(endpointBuilder =>
+        {
+            bool hasExplicitRateLimit =
+                endpointBuilder.Metadata.OfType<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>().Any()
+                || endpointBuilder.Metadata.OfType<Microsoft.AspNetCore.RateLimiting.DisableRateLimitingAttribute>().Any();
+            if (!hasExplicitRateLimit)
+            {
+                endpointBuilder.Metadata.Add(new Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute("GeneralApiRateLimit"));
+            }
+        });
         app.MapHub<ExchangeRateHub>("/hubs/exchange-rate").RequireAuthorization();
         app.MapHub<AuthorizationHub>("/hubs/authorization").RequireAuthorization();
 

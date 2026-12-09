@@ -315,10 +315,6 @@ namespace Inventory.Module.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
-                    b.Property<decimal>("ReservedQuantity")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("numeric(18,4)");
-
                     b.Property<string>("RoundingRuleCashBs")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -387,8 +383,6 @@ namespace Inventory.Module.Migrations
                             t.HasCheckConstraint("CK_Products_PriceUSD_NonNegative", "\"PriceUSD\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_PriceWholesaleUSD_NonNegative", "\"PriceWholesaleUSD\" >= 0");
-
-                            t.HasCheckConstraint("CK_Products_ReservedQuantity_NonNegative", "\"ReservedQuantity\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Variant_Flags", "(\"IsGroupHeader\" = TRUE AND \"ParentProductId\" IS NULL) OR (\"IsStockShared\" = FALSE AND \"HasIndependentPricing\" = FALSE)");
                         });
@@ -740,54 +734,6 @@ namespace Inventory.Module.Migrations
                         .HasDatabaseName("IX_StockMovements_Archive_ProductId_MovementDate");
 
                     b.ToTable("StockMovements_Archive", (string)null);
-                });
-
-            modelBuilder.Entity("Core.Entities.StockReservation", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("ExpiryDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsConfirmed")
-                        .HasColumnType("boolean");
-
-                    b.Property<int>("ProductId")
-                        .HasColumnType("integer");
-
-                    b.Property<decimal>("Quantity")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("numeric(18,4)");
-
-                    b.Property<string>("ReferenceId")
-                        .HasColumnType("text");
-
-                    b.Property<int?>("SourceProductId")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.HasIndex("ReferenceId")
-                        .HasDatabaseName("IX_StockReservations_ReferenceId");
-
-                    b.HasIndex("SourceProductId");
-
-                    b.HasIndex("ExpiryDate", "IsConfirmed")
-                        .HasDatabaseName("IX_StockReservations_ExpiryDate_IsConfirmed");
-
-                    b.ToTable("StockReservations");
                 });
 
             modelBuilder.Entity("Core.Entities.Supplier", b =>
@@ -1359,24 +1305,6 @@ namespace Inventory.Module.Migrations
                         .IsRequired();
 
                     b.Navigation("Product");
-                });
-
-            modelBuilder.Entity("Core.Entities.StockReservation", b =>
-                {
-                    b.HasOne("Core.Entities.Product", "Product")
-                        .WithMany()
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Core.Entities.Product", "SourceProduct")
-                        .WithMany()
-                        .HasForeignKey("SourceProductId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Product");
-
-                    b.Navigation("SourceProduct");
                 });
 
             modelBuilder.Entity("Core.Entities.SupplierColumnMapping", b =>

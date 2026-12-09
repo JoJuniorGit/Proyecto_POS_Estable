@@ -1057,6 +1057,14 @@ public sealed class Lote1FinancialIntegrityUnitTests
             PaymentMethodId = 2,
             Amount = 500m
         }, admin.Id);
+        // 22A-S3: el cierre manual del turno con actividad exige su Reporte Z.
+        db.DailyClosures.Add(new DailyClosure
+        {
+            SessionId = s1.Id,
+            ClosureDate = DateTime.UtcNow,
+            ExchangeRate = Rate
+        });
+        await db.SaveChangesAsync();
         await drawer.CloseSessionAsync(500m, Rate, actualClosingBalanceUsd: 0m);
 
         // Turno 2: abre solo con Bs.S 100. Anular el anticipo de Bs.S 500 debe rechazar antes de dejar saldo -400.

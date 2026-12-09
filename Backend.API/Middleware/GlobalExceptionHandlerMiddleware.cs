@@ -197,6 +197,25 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
+        // 2b. Lote 21 (S11): any other provider DbException is also a database connectivity fault.
+        var dbEx = FindException<System.Data.Common.DbException>(exception);
+        if (dbEx != null)
+        {
+            AppLogger.LogDbError(exception, $"Request: {requestPath}");
+            string message = "Error de conexión con la base de datos. Verifique que el servicio de base de datos esté activo e intente nuevamente.";
+            await WriteProblemDetailsAsync(
+                context,
+                StatusCodes.Status503ServiceUnavailable,
+                "Service Unavailable",
+                "https://tools.ietf.org/html/rfc7231#section-6.6.4",
+                "DatabaseConnectionError",
+                message,
+                message,
+                requestPath,
+                null);
+            return;
+        }
+
         // 3. Request cancellation, client aborted: do not alarm
         if (exception is OperationCanceledException)
         {
@@ -207,21 +226,22 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
-        // 3b. IOException: socket roto / transporte interrumpido a nivel de flujo de red.
-        // Un corte de red durante la escritura de la respuesta NO debe caer como 500 interno;
-        // los subtipos de I/O de archivos (requisito, plantilla, etc.) se excluyen para no
-        // reportarlos como fallo de BD.
+        // 3b. Lote 21 (S11): a non-filesystem IOException is a network/transport interruption, not a
+        // database fault. It maps to 503 TransportError and logs as a warning; filesystem IO keeps
+        // falling through to the generic 500 path.
         var ioEx = FindException<IOException>(exception);
         if (ioEx != null && !IsFileSystemIOException(ioEx))
         {
-            AppLogger.LogDbError(exception, $"Request: {requestPath}");
+            AppLogger.LogWarn(
+                $"Handled transport IOException (503) in Request: {requestPath} - {ioEx.Message}",
+                nameof(GlobalExceptionHandlerMiddleware));
             string message = "Error de comunicación de red durante la operación. Verifique la conectividad del sistema y vuelva a intentar la operación.";
             await WriteProblemDetailsAsync(
                 context,
                 StatusCodes.Status503ServiceUnavailable,
-                "Service Unavailable",
+                "Error de Transporte",
                 "https://tools.ietf.org/html/rfc7231#section-6.6.4",
-                "DatabaseConnectionError",
+                "TransportError",
                 message,
                 message,
                 requestPath,

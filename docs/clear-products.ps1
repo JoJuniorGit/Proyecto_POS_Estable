@@ -1,6 +1,6 @@
 <#
   clear-products.ps1 - Vacía todos los productos y datos de inventario relacionados.
-  Elimina StockReservations, StockMovements, StockMovements_Archive y Products.
+  Elimina StockMovements, StockMovements_Archive y Products.
   Uso:
     .\docs\clear-products.ps1
     .\docs\clear-products.ps1 -ConnectionString "Host=localhost;Database=CommandCenterDb;Username=postgres;Password=123456"
@@ -31,7 +31,7 @@ if (-not $Force) {
     Write-Host ""
     Write-Host "=========================================================" -ForegroundColor Red
     Write-Host "  ADVERTENCIA: Se eliminaran TODOS los productos,        " -ForegroundColor Red
-    Write-Host "  movimientos de stock, reservas y archivo de movimientos." -ForegroundColor Red
+    Write-Host "  movimientos de stock y archivo de movimientos.         " -ForegroundColor Red
     Write-Host "  Esta accion NO se puede deshacer.                      " -ForegroundColor Red
     Write-Host "=========================================================" -ForegroundColor Red
     Write-Host ""
@@ -91,7 +91,6 @@ try {
     $sqlFile = [System.IO.Path]::GetTempFileName()
     @'
 BEGIN;
-DELETE FROM "StockReservations";
 DELETE FROM "StockMovements";
 DELETE FROM "StockMovements_Archive";
 DELETE FROM "Products" WHERE "ParentProductId" IS NOT NULL;

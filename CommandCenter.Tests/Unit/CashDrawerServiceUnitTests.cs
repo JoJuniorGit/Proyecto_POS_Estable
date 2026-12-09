@@ -52,6 +52,15 @@ public class CashDrawerServiceUnitTests
 
         await service.AddTransactionAsync(session.Id, CashTransactionType.Income, CashTransactionSource.SalePayment, 200m, 4m, 50m, "Venta", null, isPhysicalCash: true);
 
+        // 22A-S3: un cierre manual con actividad exige Reporte Z.
+        context.DailyClosures.Add(new DailyClosure
+        {
+            SessionId = session.Id,
+            ClosureDate = DateTime.UtcNow,
+            ExchangeRate = 50m
+        });
+        await context.SaveChangesAsync();
+
         var closed = await service.CloseSessionAsync(700m, 50m);
 
         Assert.Equal(CashDrawerStatus.Closed, closed.Status);

@@ -362,7 +362,7 @@ public class GlobalExceptionHandlerMiddlewareTests
     }
 
     [Fact]
-    public async Task Middleware_CatchesIOException_ReturnsHttp503WithJson()
+    public async Task Middleware_CatchesIOException_ReturnsHttp503TransportError()
     {
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/sales/checkout";
@@ -383,10 +383,41 @@ public class GlobalExceptionHandlerMiddlewareTests
         var jsonText = await reader.ReadToEndAsync();
         var doc = JsonDocument.Parse(jsonText);
 
-        Assert.Equal("DatabaseConnectionError", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal("TransportError", doc.RootElement.GetProperty("error").GetString());
+        Assert.Contains("Transporte", doc.RootElement.GetProperty("title").GetString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("comunicación", doc.RootElement.GetProperty("message").GetString());
         await AppLogger.FlushAsync();
-        Assert.True(File.Exists(AppLogger.DbErrorsLogPath));
+        Assert.True(File.Exists(AppLogger.WarnLogPath));
+    }
+
+    [Fact]
+    public async Task Middleware_CatchesGenericDbException_ReturnsHttp503DatabaseConnectionError()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/products";
+        context.Request.Method = "GET";
+        context.Response.Body = new MemoryStream();
+
+        var middleware = new GlobalExceptionHandlerMiddleware(_ =>
+        {
+            throw new FakeDbException("database is unavailable");
+        });
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal((int)HttpStatusCode.ServiceUnavailable, context.Response.StatusCode);
+
+        context.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var reader = new StreamReader(context.Response.Body);
+        var doc = JsonDocument.Parse(await reader.ReadToEndAsync());
+
+        Assert.Equal("DatabaseConnectionError", doc.RootElement.GetProperty("error").GetString());
+        Assert.Contains("base de datos", doc.RootElement.GetProperty("message").GetString());
+    }
+
+    private sealed class FakeDbException : System.Data.Common.DbException
+    {
+        public FakeDbException(string message) : base(message) { }
     }
 
     [Fact]

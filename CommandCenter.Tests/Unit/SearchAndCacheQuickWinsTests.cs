@@ -229,9 +229,7 @@ public class SearchAndCacheQuickWinsTests
         await db.SaveChangesAsync();
 
         var opts = new MemoryCacheEntryOptions { Size = 1 };
-        cache.Set("product_sku_SKU-AFFECTED-1", new ProductDto { Id = 101, SKU = "SKU-AFFECTED-1" }, opts);
         cache.Set("product_quick_SKU-AFFECTED-1", new ProductQuickInfoDto { Id = 101, SKU = "SKU-AFFECTED-1" }, opts);
-        cache.Set("product_sku_SKU-UNRELATED-2", new ProductDto { Id = 102, SKU = "SKU-UNRELATED-2" }, opts);
         cache.Set("product_quick_SKU-UNRELATED-2", new ProductQuickInfoDto { Id = 102, SKU = "SKU-UNRELATED-2" }, opts);
         cache.Set("bcv_rate_today", 720m, opts);
         cache.Set(CacheKeys.AllCategories, new List<CategoryDto> { new(1, "Víveres", null, 0, "Víveres") }, opts);
@@ -240,10 +238,8 @@ public class SearchAndCacheQuickWinsTests
         var service = new InventoryService(db, cache: cache);
         await service.UpdateStockBatchAsync(new[] { new StockDeductionRequest(101, -3m, "Venta #999", SaleId: 999) });
 
-        Assert.False(cache.TryGetValue("product_sku_SKU-AFFECTED-1", out _));
         Assert.False(cache.TryGetValue("product_quick_SKU-AFFECTED-1", out _));
 
-        Assert.True(cache.TryGetValue("product_sku_SKU-UNRELATED-2", out ProductDto? _));
         Assert.True(cache.TryGetValue("product_quick_SKU-UNRELATED-2", out ProductQuickInfoDto? _));
         Assert.True(cache.TryGetValue("bcv_rate_today", out decimal cachedRate));
         Assert.Equal(720m, cachedRate);
