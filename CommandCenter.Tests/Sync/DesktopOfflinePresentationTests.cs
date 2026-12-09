@@ -56,6 +56,35 @@ public class DesktopOfflinePresentationTests
     }
 
     [Fact]
+    public async Task SyncStatusViewModel_ShowsQuarantine_WithoutBlocking()
+    {
+        var coordinator = new FakeCoordinator();
+        var dispatcher = new QueueDispatcher();
+        var session = new UserSession();
+        session.SetUser(new UserDto { Id = 1, Name = "Tester", Role = Core.Entities.UserRole.Admin });
+
+        using var viewModel = new SyncStatusViewModel(coordinator, dispatcher, session);
+        dispatcher.Drain();
+
+        var synced = new SyncStatusSnapshot(
+            SyncRunState.Synced,
+            IsLinked: true,
+            PendingChanges: 0,
+            LastSyncedAtUtc: DateTime.UtcNow,
+            LastError: null,
+            HasSnapshot: true,
+            DeviceName: "Caja secundaria",
+            QuarantinedChanges: 2);
+
+        await Task.Run(() => coordinator.Raise(synced));
+        dispatcher.Drain();
+
+        Assert.Equal(2, viewModel.QuarantinedCount);
+        Assert.Equal("Cuarentena: 2", viewModel.StateLabel);
+        Assert.Contains("cuarentena", viewModel.Detail);
+    }
+
+    [Fact]
     public async Task OnlineMode_ExistingFlows_Unchanged()
     {
         await using var scope = await LocalStoreSnapshotScope.CreateAsync();
