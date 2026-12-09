@@ -1,7 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 using System;
 using System.Linq;
@@ -290,6 +292,17 @@ public partial class PosViewModel
 
         if (result is int realInvoice)
         {
+            if (realInvoice <= 0)
+            {
+                // 04-B: venta local sin número de factura ni impresión. El hub la aplicará una sola
+                // vez al sincronizar y asignará el número interno.
+                _dialogService?.ShowSuccessDialog(
+                    "Venta registrada offline. Queda pendiente de sincronizar; el comprobante se emitirá al conectar con el hub.");
+                WeakReferenceMessenger.Default.Send(new SaleCompletedNotificationMessage(0));
+                StartNewSaleAsync().SafeFireAndForget("PosViewModel.Orders.PostOfflineCheckoutStartNewSale");
+                return;
+            }
+
             bool invoicingEnabled = _settingsService is null || await _settingsService.GetInvoicingEnabledAsync();
             string documentLabel = invoicingEnabled ? "Factura" : "Comprobante";
             string creditVerb = invoicingEnabled ? "emitida" : "generado";

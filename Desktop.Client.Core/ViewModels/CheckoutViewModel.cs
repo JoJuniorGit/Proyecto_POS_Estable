@@ -5,6 +5,7 @@ using Core.DTOs;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
+using Desktop.Client.Sync;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
@@ -263,7 +264,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     // Los pedidos guardados (override) también pueden cerrarse como crédito total o mixto;
     // el backend ya acepta OnHold en CompleteCreditSaleAsync.
-    public bool CanUseCreditMode => !IsFullLiquidation;
+    // 04-B: el crédito y la custodia exigen hub (D12/D14); una venta local solo cobra contado.
+    public bool IsOfflineSale => OfflineSalesService.IsLocalSaleId((OverrideSale ?? _sale).Id);
+    public bool CanUseCreditMode => !IsFullLiquidation && !IsOfflineSale;
 
     private CreditProfileClientDto? _creditProfile;
     public CreditProfileClientDto? CreditProfile

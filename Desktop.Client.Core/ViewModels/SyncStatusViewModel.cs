@@ -35,6 +35,9 @@ public partial class SyncStatusViewModel : ObservableObject, IDisposable
     private int _pendingCount;
 
     [ObservableProperty]
+    private int _quarantinedCount;
+
+    [ObservableProperty]
     private bool _isPending;
 
     [ObservableProperty]
@@ -72,6 +75,7 @@ public partial class SyncStatusViewModel : ObservableObject, IDisposable
         State = status.State;
         StateKey = status.State.ToString().ToLowerInvariant();
         PendingCount = status.PendingChanges;
+        QuarantinedCount = status.QuarantinedChanges;
         IsPending = status.PendingChanges > 0;
         StateLabel = BuildLabel(status);
         LastSyncDisplay = status.LastSyncedAtUtc is { } lastSynced
@@ -85,10 +89,14 @@ public partial class SyncStatusViewModel : ObservableObject, IDisposable
     {
         SyncRunState.Unlinked => "Sin vincular",
         SyncRunState.Syncing => "Sincronizando…",
-        SyncRunState.Synced => status.PendingChanges > 0
-            ? $"Pendientes: {status.PendingChanges}"
-            : "Sincronizado",
-        SyncRunState.Offline => "Offline",
+        SyncRunState.Synced => status.QuarantinedChanges > 0
+            ? $"Cuarentena: {status.QuarantinedChanges}"
+            : status.PendingChanges > 0
+                ? $"Pendientes: {status.PendingChanges}"
+                : "Sincronizado",
+        SyncRunState.Offline => status.QuarantinedChanges > 0
+            ? $"Offline · cuarentena: {status.QuarantinedChanges}"
+            : "Offline",
         SyncRunState.Error => "Error de sync",
         _ => "Sync en espera"
     };
@@ -109,6 +117,8 @@ public partial class SyncStatusViewModel : ObservableObject, IDisposable
             SyncRunState.Error => string.IsNullOrWhiteSpace(status.LastError)
                 ? $"Error de sincronización · {sync}"
                 : $"{status.LastError} · {sync}",
+            SyncRunState.Synced when status.QuarantinedChanges > 0 =>
+                $"{status.QuarantinedChanges} venta(s) en cuarentena; revise el historial y reintente · dispositivo {device} · {sync}",
             SyncRunState.Synced when status.PendingChanges > 0 =>
                 $"{status.PendingChanges} cambio(s) pendiente(s) de enviar · dispositivo {device} · {sync}",
             SyncRunState.Synced => $"Catálogo al día · dispositivo {device} · {sync}",

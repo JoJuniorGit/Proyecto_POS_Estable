@@ -110,6 +110,14 @@
                         <Setter TargetName="PillText" Property="Text" Value="En Espera"/>
                         <Setter TargetName="PillText" Property="Foreground" Value="#92400E"/>
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding Status}" Value="Quarantine">
+                        <Setter TargetName="PillBorder" Property="Background" Value="#FEE2E2"/>
+                        <Setter TargetName="PillBorder" Property="BorderBrush" Value="#FECACA"/>
+                        <Setter TargetName="PillIcon" Property="Kind" Value="AlertCircleOutline"/>
+                        <Setter TargetName="PillIcon" Property="Foreground" Value="#DC2626"/>
+                        <Setter TargetName="PillText" Property="Text" Value="Cuarentena"/>
+                        <Setter TargetName="PillText" Property="Foreground" Value="#B91C1C"/>
+                    </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
 
@@ -551,21 +559,41 @@
                             <!-- ACCIONES -->
                             <DataGridTemplateColumn Header="ACCIONES"
                                                     HeaderStyle="{StaticResource SalesRightHeaderStyle}"
-                                                    Width="86">
+                                                    Width="140">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Button Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Style="{StaticResource RowActionButtonStyle}"
-                                                HorizontalAlignment="Right"
-                                                Margin="0,0,10,0"
-                                                ToolTip="Abrir inspector de la venta">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <materialDesign:PackIcon Kind="EyeOutline" Width="14" Height="14"
-                                                                         VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                <TextBlock Text="Ver" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,10,0">
+                                            <Button Command="{Binding DataContext.RetryQuarantinedSaleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,0,6,0"
+                                                    ToolTip="Reintentar la sincronización de la venta en cuarentena">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource RowActionButtonStyle}">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CanRetrySync}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <materialDesign:PackIcon Kind="Refresh" Width="14" Height="14"
+                                                                             VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                    <TextBlock Text="Reintentar" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource RowActionButtonStyle}"
+                                                    ToolTip="Abrir inspector de la venta">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <materialDesign:PackIcon Kind="EyeOutline" Width="14" Height="14"
+                                                                             VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                    <TextBlock Text="Ver" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

@@ -7,6 +7,7 @@ using Core.Logging;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
+using Desktop.Client.Sync;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -252,7 +253,7 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
     {
         try
         {
-            if (CurrentSale is { Status: "Pending" } sale && CartItems.Count > 0)
+            if (CurrentSale is { Status: "Pending" } sale && CartItems.Count > 0 && !OfflineSalesService.IsLocalSaleId(sale.Id))
             {
                 _recoveryStore?.Save(new SaleRecoverySnapshot
                 {

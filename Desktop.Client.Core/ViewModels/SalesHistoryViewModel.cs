@@ -14,6 +14,7 @@ using Core.DTOs;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Presentation;
+using Desktop.Client.Sync;
 
 namespace Desktop.Client.ViewModels;
 
@@ -21,6 +22,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 {
     private readonly ISalesService _salesService;
     private readonly ISettingsService? _settingsService;
+    private readonly OfflineSalesService? _offlineSales;
     private readonly Action<Action> _dispatchAction;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _selectionCts;
@@ -369,10 +371,11 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _totalBsSForThePeriod, value);
     }
 
-    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null, ISettingsService? settingsService = null)
+    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null, ISettingsService? settingsService = null, OfflineSalesService? offlineSales = null)
     {
         _salesService = salesService;
         _settingsService = settingsService;
+        _offlineSales = offlineSales;
         _dispatchAction = dispatchAction ?? (action => action());
 
         // Hotfix (CI/timezone): el backend interpreta las fechas del historial como DÍAS CALENDARIO
@@ -489,6 +492,28 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     {
         // Limpia la selección: el DataGrid vuelve a reposo y cualquier clic reabre el inspector.
         SelectedSale = null;
+    }
+
+    [RelayCommand]
+    private async Task RetryQuarantinedSaleAsync(SaleHistoryDto? sale)
+    {
+        if (sale is null || !sale.CanRetrySync || _offlineSales is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await _offlineSales.RetryLocalSaleAsync(sale.SyncId))
+            {
+                ErrorMessage = null;
+                await LoadHistoryAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo reencolar la venta en cuarentena: {ex.Message}";
+        }
     }
 
     [RelayCommand]
