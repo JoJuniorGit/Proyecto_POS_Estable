@@ -20498,3 +20498,90 @@ D6. Una venta offline que referencia un producto local creado en el mismo period
 D7. Un rechazo de producto por SKU eliminado deja el producto local y el outbox rejected;
     un resultado stale fuerza snapshot completo en el siguiente ciclo.
 D8. El aviso de merge se muestra en el detalle del chip de sync (no hay modal dedicado).
+
+ANEXO CXVI - APP MOVIL V1 REACT NATIVE + EXPO (HANDOFF 06) - 2026-12-09
+
+A. OBJETIVO
+A1. Implementar la app movil v1 offline-first del handoff 06: pairing/login offline,
+    catalogo y listas completas sin internet, alta/edicion de producto sin costo,
+    ventas offline con pagos duales/mixto, historial y sync, sin tocar el instalador
+    (07) ni el backend salvo el contrato OpenAPI.
+
+B. SOLUCION
+B1. Stack D13: React Native + Expo SDK 58, TypeScript estricto, expo-sqlite,
+    expo-secure-store, expo-camera y expo-crypto. Navegacion minima por estado
+    (Vincular -> PIN/Login -> Catalogo/Venta/Historial/Sync) para no agregar router.
+B2. Store local SQLite espejo del contrato desktop 04-A/B/C: products, categories,
+    product_categories, price_versions, settings, exchange_rates, outbox, local_sales,
+    local_sale_items, local_sale_payments, local_stock_movements, payment_methods,
+    merge_notices. Decimales como TEXT invariante; escrituras serializadas con mutex y
+    transacciones BEGIN IMMEDIATE.
+B3. Auth offline D14: pairing por QR (payload pair=token) o URL + codigo corto,
+    login online previo, claim del dispositivo, token/usuario/deviceId en SecureStore,
+    PIN 4-6 con PBKDF2-SHA256 (sal aleatoria, 120k iteraciones), ventana default 72 h,
+    bloqueo 5/10/20/40/60 min y RBAC congelado. Chofer bloqueado; Admin/Manager editan
+    catalogo; Cajero vende.
+B4. Catalogo/productos: snapshot paginado con checksum SHA-256 verificado contra el
+    texto crudo (lossless-json preserva la escala decimal .NET); busqueda por
+    nombre/SKU/descripcion, categorias, variantes visibles, stock informativo y precios
+    retail/wholesale/BsS con regla de efectivo. Alta/edicion local con UUIDv7 y outbox
+    Product; cambio de precio crea ProductPriceVersion nueva (append-only); el
+    formulario no expone costo. Dedupe por SKU en el hub con aviso ProductMerge.
+B5. Venta offline: carrito con listas minorista/mayorista, precio manual solo
+    Admin/Manager, pagos multiples USD/BsS, cobertura dual, vuelto calculado en BsS con
+    equivalente USD, snapshot de tasa/precios y sin impresion ni numero fiscal. La venta,
+    items, pagos, movimientos y outbox se guardan en una transaccion; el stock local se
+    descuenta para la UI y el hub reconcilia por movimientos.
+B6. Sync: outbox append-only idempotente por clientChangeId, push en dos fases (Product
+    primero) y pull por cursor. Se aplican Product/ProductPriceVersion/Category/
+    SystemSetting/ExchangeRate/ProductMerge/SaleBusinessDayCorrected; los cambios propios
+    se saltan por clientChangeId. Reintentos con backoff 30 s a 5 min, estado visible,
+    reintento manual de fallidos y manejo de 401/403/426.
+B7. UI: pantallas de vinculacion, PIN, catalogo con detalle/editor, escaner de codigos,
+    venta con cobro mixto/vuelto, historial por dia de negocio y sync con diagnostico,
+    avisos de merge y desvinculacion.
+B8. Contrato OpenAPI: el backend ya lo exponia en Development; solo se agregaron
+    ProducesResponseType a Pairing info/claim y PaymentMethods active/get para que el
+    documento incluya PairingClaimResponse, ServerPairingInfo y PaymentMethodDto. El JSON
+    generado vive en Mobile.Client/openapi/commandcenter.openapi.json y los tipos en
+    src/api/schema.d.ts (openapi-typescript 7.13.0). Los payloads JsonElement se tipan
+    contra los handlers y se cubren con tests.
+
+C. EVIDENCIA
+C1. Build Release de la solucion completa: correcto, 0 advertencias / 0 errores
+    (SDK 10.0.404).
+C2. Tests moviles: 32/32 superados (node:test + tsx). Cubren dinero/redondeo, checksum
+    contra un fixture generado por Core.Common.SyncSnapshotChecksum, store SQLite real
+    (snapshot, productos, ventas, pull, merge, replay), sync contra fake hub (paginacion,
+    push por fases, merge, stale, checksum invalido, transporte), auth offline (PIN,
+    ventana, bloqueo, revocacion) y payloads de venta.
+C3. Typecheck: tsc --noEmit sin errores. Bundle Android: expo export correcto (689
+    modulos, 2 MB HBC).
+C4. Suite backend: 4797 superados / 67 fallos / 4864 total. Los 67 fallos son
+    exclusivamente del carril PostgreSQL real sin TEST_POSTGRES_CONNECTION (misma linea
+    base del cierre 04-C); no hay fallos nuevos fuera de ese carril.
+C5. Tarea ODD: odd/tasks/sync-mobile-v1.md. Rama V0.20-mobile-remoto.
+C6. Commits: e98c8bac (contrato OpenAPI), e440f31b (app movil) y 93ddb1a5 (tests).
+    El commit de documentacion de este ANEXO incluye mapa de paridad y README movil.
+C7. No se ejecuto E2E en telefono real ni modo avion fisico: queda como paso manual del
+    checklist de cierre 06 (probar en hardware real).
+
+D. LIMITES Y RIESGOS
+D1. El JWT del hub expira a las 12 h por configuracion; la ventana offline del PIN (72 h)
+    no extiende el token. Al vencer, las operaciones locales siguen pero el sync exige
+    login online para renovarlo.
+D2. El costo no se edita ni se sincroniza desde el movil; las versiones de precio si
+    viajan. El costo canonico sigue siendo del hub (facturas de proveedor).
+D3. La captura de facturas de proveedor, OCR, precio masivo, settings mutables, caja
+    chica, credito/CxC, cierres, reportes e impresion quedan fuera de v1.
+D4. El APK habilita usesCleartextTraffic para LAN de desarrollo interno; produccion debe
+    usar HTTPS. Un certificado autofirmado puede requerir configuracion adicional en el
+    telefono.
+D5. Sin metodos de pago cacheados no se puede cobrar offline: se descargan en cada sync.
+D6. Un snapshot fresco reemplaza el catalogo local; un producto local pendiente de push
+    conserva su outbox pero puede desaparecer de la UI hasta re-sincronizar (mismo
+    comportamiento del store desktop).
+D7. iOS no se valida en v1; el entregable es Android interno. Push notifications fuera
+    de alcance.
+D8. La UI no implementa creacion de variantes/grupos desde el movil; solo lectura y venta
+    de las existentes.
