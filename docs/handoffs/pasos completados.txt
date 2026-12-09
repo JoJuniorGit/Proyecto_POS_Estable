@@ -177,3 +177,12 @@ Handoff 04-C completado: catálogo editable, precios append-only y facturas de p
 - Límites: el costo no viaja en el payload Product (edición offline no se replica); factura offline no aplica stock/precios hasta el hub; OCR online; aviso de merge en chip; sin smoke manual WPF hub off/on.
 - ANEXO CXV.
 Siguiente: 06 (app móvil React Native + Expo).
+
+paso 06
+Handoff 06 implementado: app móvil v1 React Native + Expo.
+- Commits: e98c8bac, e440f31b, 93ddb1a5, 31471e59, c80be888; fix server-side a19fd8e1.
+- Evidencia: npm test 32/32, typecheck 0, expo export Android, .NET build 0/0, suite 4866/4866 con PostgreSQL 16.4.
+- Revisión: cerrado el bypass de isCustomPrice (un Cajero no puede aplicar precio manual; ANEXO CXVII).
+- ABIERTO CRÍTICO: el hub no valida unitPrice contra catálogo/versión cuando isCustomPrice=false; un cliente manipulado puede mandar precio bajo. Requiere 06-B: priceVersionSyncId en el payload o validación contra la versión vigente al occurredAt.
+- Pendiente: E2E en teléfono real/modo avión/TLS real/APK; appliedRateSource fijo en Bcv; cleartext solo dev.
+Siguiente: 06-B (autenticidad de precio) antes de 08; 07 instalador puede ir en paralelo.

@@ -55,6 +55,7 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 | 04-C | `2026-12-09-sync-04c-desktop-catalogo-offline.md` | 1–2 | 04-B | Catálogo/precios/facturas offline (completado, ANEXO CXV) |
 | 05 | `2026-12-03-sync-05-pairing-remoto.md` | 1 | 01 | Vínculo por internet + registro/revocación |
 | 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 (decidida) | App móvil v1 (React Native + Expo) |
+| 06-B | `2026-12-09-sync-06b-precio-autenticidad.md` | 1–2 | 06 | Validación server-side del precio offline (siguiente) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
 | 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 07 | E2E multi-dispositivo + gate de release |
 | — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
@@ -87,6 +88,7 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - **Hub = punto único de fallo**; backup diario y restore probado antes de producción.
 - **Cursor de pull (resuelto en 01-B):** la secuencia del journal se asigna dentro del advisory lock y el orden coincide con el commit. Es un invariante a no romper.
 - **App móvil** es el entregable más grande; el stack ya está decidido (React Native + Expo), el riesgo es el tamaño, no la decisión.
+- **Autenticidad de precio offline (06-B):** el hub valida aritmética pero no que `unitPrice` coincida con la versión; un cliente manipulado puede subfacturar. Cerrar antes de producción.
 
 ## 8. Referencias
 

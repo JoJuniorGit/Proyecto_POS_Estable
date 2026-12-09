@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-03
 **Sesiones:** 3–4
-**Estado:** listo para implementar (D13 decidida: React Native + Expo); depende de 02, 03 y 05
+**Estado:** implementado (2026-12-09); pendiente E2E hardware/APK y autenticidad de precio (06-B)
 **Alcance:** app móvil offline-first: catálogo/lista completa, alta de productos, precios, ventas, historial, sync y pairing.
 **Lee primero:** plan maestro, handoffs 01–03 y 05.
 
@@ -78,7 +78,16 @@ No incluye (v1): caja chica, crédito/CxC, cierres de caja, reportes, gestión d
 
 ## 8. Checklist de cierre
 
-- [ ] Stack decidido y documentado.
+- [x] Stack decidido y documentado.
 - [ ] Probar en hardware real (no solo emulador).
 - [ ] Evidencia de modo avión y reconexión.
-- [ ] ANEXO + commits en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [x] ANEXO + commits en `V0.20-mobile-remoto`; no push/PR sin autorización.
+
+## 9. Cierre y revisión (2026-12-09)
+
+- Implementado en `Mobile.Client/` con commits `e98c8bac`, `e440f31b`, `93ddb1a5`, `31471e59`, `c80be888`.
+- Evidencia: `npm test` 32/32, `npm run typecheck` 0, `expo export --platform android` 689 módulos/2 MB, .NET build 0/0, suite 4866/4866 con PostgreSQL 16.4.
+- Revisión: se cerró el bypass server-side de `isCustomPrice` (un Cajero ya no puede aplicar precio manual; ANEXO CXVII, commit `a19fd8e1`).
+- **Riesgo abierto crítico:** el hub no valida `unitPrice` contra el catálogo/versión cuando `isCustomPrice=false` (`SaleSyncPayload` solo valida aritmética). Un cliente manipulado puede enviar un precio bajo. Requiere 06-B: incluir `priceVersionSyncId` en el payload o validar contra la versión vigente al `occurredAt` (puede cuarentenar ventas con snapshot viejo; decisión de contrato).
+- Pendiente hardware: E2E en teléfono real, modo avión, pairing por internet con TLS real y APK/EAS firmado.
+- Carry-over: `appliedRateSource` fijo en "Bcv" en payloads offline de móvil y desktop; `usesCleartextTraffic` solo para desarrollo.
