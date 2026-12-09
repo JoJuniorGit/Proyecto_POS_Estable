@@ -20610,3 +20610,72 @@ D. LIMITES
 D1. El desktop offline sigue bloqueando el precio manual por completo; el movil lo permite
     a Admin/Manager y el hub ahora lo enforce.
 D2. La UI movil ya restringia; el fix es defensa server-side y no cambia el flujo exitoso.
+
+ANEXO CXVIII - AUTENTICIDAD DE PRECIO EN VENTAS OFFLINE (HANDOFF 06-B) - 2026-12-09
+
+A. OBJETIVO
+A1. Cerrar el riesgo Zero-Trust del hub: una venta offline con isCustomPrice=false podia
+    enviar cualquier unitPrice (solo se validaba cantidad x precio). Un cliente manipulado
+    podia subfacturar sin saltarse el gate de precio manual del ANEXO CXVII.
+A2. Contrato elegido: opcion A. Cada item de venta no manual incluye priceVersionSyncId
+    (UUID de ProductPriceVersion), tomado del snapshot local.
+
+B. SOLUCION
+B1. SaleSyncPayload lee priceVersionSyncId por item y lo incluye en el JSON canonico (el
+    hash de replay distingue payloads con y sin version).
+B2. SaleSyncHandler.ValidatePriceAuthenticityAsync valida, por linea con isCustomPrice=false:
+    version obligatoria, existencia en el hub, pertenencia al producto (incluye merge por
+    SKU ya resuelto) y coincidencia de unitPrice con la version segun priceListType,
+    HasWholesale y MinWholesaleQuantity (retail/wholesale con fallback de precio legado).
+    La comparacion usa la version declarada, no el precio vigente: un snapshot viejo
+    legitimo se acepta (decision D5 del plan maestro).
+B3. isCustomPrice=true conserva el gate Admin/Manager del ANEXO CXVII y ahora exige
+    unitPrice > 0. No requiere version.
+B4. Orden de validaciones: parseo -> replay -> gate manual -> referencias -> autenticidad de
+    precio -> cuarentena/stock. Un precio manipulado se rechaza sin persistir venta ni
+    descontar stock. El replay de una venta aplicada sigue siendo duplicate sin revalidar.
+B5. Contrato retrocompatible: un cliente viejo que omite la version en una linea no manual
+    es rechazado explicitamente. No se usa fallback a la version vigente al occurredAt: el
+    reloj lo controla el cliente y permitiria comprar a precios historicos.
+B6. Desktop: ILocalStore.GetProductSaleSnapshotAsync lee producto + activePriceVersionSyncId
+    en una sola operacion; OfflineSalesService captura la version al aplicar el precio y la
+    envia en el payload de la linea (null en precio manual).
+B7. Mobile: sale.ts agrega priceVersionSyncId al item y al payload; payloads.ts documenta el
+    contrato. No hay cambios de UI.
+B8. La version usada queda trazada en el payload canonico del journal de la venta. SaleItem
+    no agrega columna (evita migracion fuera del alcance de 06-B).
+
+C. EVIDENCIA
+C1. Build Release de la solucion completa: correcto, 0 advertencias / 0 errores (SDK 10.0.404).
+C2. OfflineSalesSyncTests 19/19 (13 previos + 6 nuevos) y DesktopOfflineSalesTests 9/9:
+    28/28 en el filtro combinado. Nuevos: OfflineSale_TamperedUnitPrice_IsRejected,
+    OfflineSale_WholesalePrice_MatchesRule, OfflineSale_HistoricalPriceVersion_IsAccepted,
+    OfflineSale_PriceNotMatchingDeclaredVersion_IsRejected,
+    OfflineSale_MissingPriceVersion_IsRejected,
+    OfflineSale_PriceVersionFromOtherProduct_IsRejected. El replay existente ahora cambia
+    precio/version antes del replay y sigue devolviendo duplicate.
+C3. Suite completa CommandCenter.Tests: 4805 superados / 67 fallos / 4872 total. Los 67
+    fallos son exclusivamente del carril PostgreSQL real sin TEST_POSTGRES_CONNECTION
+    (misma linea base de los cierres CXVII/04-C); no hay fallos fuera de ese carril. Nota:
+    OfflineSalesPostgresTests se actualizo con version sembrada y priceVersionSyncId, pero
+    no pudo ejecutarse en esta sesion por falta de PostgreSQL.
+C4. Movil: npm test 32/32 y tsc --noEmit sin errores. El test del payload verifica
+    priceVersionSyncId.
+C5. Tarea ODD: odd/tasks/sync-06b-precio-autenticidad.md. Rama V0.20-mobile-remoto.
+C6. Este commit feat(8.222) incluye codigo, tests, handoff y este ANEXO.
+
+D. LIMITES Y RIESGOS
+D1. El desktop y el movil de esta rama ya envian la version; un cliente viejo con outbox
+    pendiente de una venta no manual sera rechazado hasta actualizar la app y rehacer la
+    venta. Es un contrato decidido, no silencioso: el error nombra producto, recibido,
+    esperado y version.
+D2. Precio manual 0 ahora se rechaza en el hub (antes solo se limitaba el rol). Una cortesia
+    total requiere un flujo de descuento que sigue fuera de alcance (06-B seccion 6).
+D3. Una version offline creada en el mismo dispositivo debe llegar al hub antes que la venta.
+    El push en dos fases y el orden del outbox ya lo garantizan (04-C); si llegara tarde, la
+    venta se rechaza con "version no existe" y el reintento posterior la aplica.
+D4. La version validada no se persiste como columna de SaleItem; queda en el journal
+    canonico. Si se requiere reporte por version, abrir una migracion de Sales.
+D5. Cambios de HasWholesale/MinWholesaleQuantity no estan versionados: se validan con las
+    reglas vigentes del producto. Si el flag cambia entre la venta offline y el sync, una
+    venta mayorista legitima puede rechazarse; el operador reajusta la lista y reintenta.

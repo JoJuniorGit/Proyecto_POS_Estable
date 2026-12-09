@@ -149,6 +149,17 @@ public sealed partial class SqliteLocalStore
         return context.ById.TryGetValue(localId, out var record) ? BuildProduct(record, context) : null;
     }
 
+    public async Task<LocalSaleProductSnapshot?> GetProductSaleSnapshotAsync(
+        int localId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var context = await LoadCatalogContextAsync(connection, cancellationToken).ConfigureAwait(false);
+        return context.ById.TryGetValue(localId, out var record)
+            ? new LocalSaleProductSnapshot(BuildProduct(record, context), record.ActivePriceVersionSyncId)
+            : null;
+    }
+
     public async Task<PagedResultDto<ProductDto>> GetProductsPagedAsync(
         string? filter,
         int page,

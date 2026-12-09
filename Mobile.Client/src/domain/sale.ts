@@ -302,6 +302,8 @@ export function completeSale(input: {
     unitCostLocal: null,
     roundingRuleCashBs: line.cashRule,
     isCustomPrice: line.isCustomPrice,
+    // 06-B (A): versión que produjo el precio; el hub valida contra ella.
+    priceVersionSyncId: line.isCustomPrice ? null : line.product.activePriceVersionSyncId,
   }));
 
   const payments: OfflineSalePaymentRecord[] = preview.payments.map((payment) => ({
@@ -351,6 +353,7 @@ export function completeSale(input: {
       unitCostLocal: null,
       roundingRuleCashBs: cashRuleName(item.roundingRuleCashBs),
       isCustomPrice: item.isCustomPrice,
+      priceVersionSyncId: item.priceVersionSyncId,
     })),
     payments: payments.map((payment) => ({
       paymentMethodName: payment.paymentMethodName,

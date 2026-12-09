@@ -36,6 +36,13 @@ public sealed record OfflineProductData
     public RoundingRuleType? RoundingRuleCashBs { get; init; }
 }
 
+/// <summary>
+/// 06-B (A): producto local y versión de precio activa leídos en una sola operación, para que la
+/// línea de venta capture exactamente la versión que produjo su precio aunque un pull llegue en
+/// medio.
+/// </summary>
+public sealed record LocalSaleProductSnapshot(ProductDto Product, Guid? ActivePriceVersionSyncId);
+
 /// <summary>04-C: fila del historial local de precios (append-only).</summary>
 public sealed record LocalPriceVersionInfo(
     Guid SyncId,

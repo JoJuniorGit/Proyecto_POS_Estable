@@ -80,8 +80,9 @@ public sealed class OfflineSalesService
         decimal? customUnitPriceBsS = null,
         CancellationToken cancellationToken = default)
     {
-        var product = await _store.GetProductByLocalIdAsync(productId, cancellationToken).ConfigureAwait(false)
+        var snapshot = await _store.GetProductSaleSnapshotAsync(productId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"El producto #{productId} no existe en el catálogo local.");
+        var product = snapshot.Product;
         if (product.IsDeleted || !product.IsActive)
         {
             throw new InvalidOperationException($"El producto '{product.Name}' no está disponible para la venta.");
@@ -127,7 +128,7 @@ public sealed class OfflineSalesService
             }
 
             existing.Quantity += quantity;
-            ApplyLinePrice(existing, draft, product, customUnitPriceUsd);
+            ApplyLinePrice(existing, draft, product, customUnitPriceUsd, snapshot.ActivePriceVersionSyncId);
             RecalculateTotals(draft);
             return MapSale(draft);
         }
@@ -163,10 +164,11 @@ public sealed class OfflineSalesService
                 draft.AppliedRate = exchangeRate;
             }
 
-            var product = await _store.GetProductByLocalIdAsync(line.ProductLocalId).ConfigureAwait(false)
+            var snapshot = await _store.GetProductSaleSnapshotAsync(line.ProductLocalId).ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"El producto #{line.ProductLocalId} ya no está en el catálogo local.");
+            var product = snapshot.Product;
             line.Quantity = NormalizeQuantity(product, quantity);
-            ApplyLinePrice(line, draft, product, customUsd: null);
+            ApplyLinePrice(line, draft, product, customUsd: null, snapshot.ActivePriceVersionSyncId);
             RecalculateTotals(draft);
             return MapSale(draft);
         }
@@ -211,10 +213,10 @@ public sealed class OfflineSalesService
             draft.PriceListType = priceListType;
             foreach (var line in draft.Lines)
             {
-                var product = await _store.GetProductByLocalIdAsync(line.ProductLocalId).ConfigureAwait(false);
-                if (product is not null)
+                var snapshot = await _store.GetProductSaleSnapshotAsync(line.ProductLocalId).ConfigureAwait(false);
+                if (snapshot is not null)
                 {
-                    ApplyLinePrice(line, draft, product, customUsd: null);
+                    ApplyLinePrice(line, draft, snapshot.Product, customUsd: null, snapshot.ActivePriceVersionSyncId);
                 }
             }
 
@@ -241,10 +243,10 @@ public sealed class OfflineSalesService
                 draft.AppliedRate = exchangeRate;
                 foreach (var line in draft.Lines)
                 {
-                    var product = await _store.GetProductByLocalIdAsync(line.ProductLocalId).ConfigureAwait(false);
-                    if (product is not null)
+                    var snapshot = await _store.GetProductSaleSnapshotAsync(line.ProductLocalId).ConfigureAwait(false);
+                    if (snapshot is not null)
                     {
-                        ApplyLinePrice(line, draft, product, customUsd: null);
+                        ApplyLinePrice(line, draft, snapshot.Product, customUsd: null, snapshot.ActivePriceVersionSyncId);
                     }
                 }
 
@@ -291,10 +293,10 @@ public sealed class OfflineSalesService
                 draft.AppliedRate = exchangeRate;
                 foreach (var line in draft.Lines)
                 {
-                    var product = await _store.GetProductByLocalIdAsync(line.ProductLocalId, cancellationToken).ConfigureAwait(false);
-                    if (product is not null)
+                    var snapshot = await _store.GetProductSaleSnapshotAsync(line.ProductLocalId, cancellationToken).ConfigureAwait(false);
+                    if (snapshot is not null)
                     {
-                        ApplyLinePrice(line, draft, product, customUsd: null);
+                        ApplyLinePrice(line, draft, snapshot.Product, customUsd: null, snapshot.ActivePriceVersionSyncId);
                     }
                 }
 
@@ -495,19 +497,20 @@ public sealed class OfflineSalesService
             secondaryCurrencyCode = "VES",
             monetaryMode = "Dual",
             appliedRateSource = "Bcv",
-            items = items.Select(item => new
+            items = draft.Lines.Select(line => new
             {
-                productSyncId = item.ProductSyncId,
-                productName = item.ProductName,
-                quantity = item.Quantity,
-                unitPrice = item.UnitPrice,
-                subtotal = item.Subtotal,
-                unitPriceBsS = item.UnitPriceBsS,
-                subtotalBsS = item.SubtotalBsS,
-                unitCostUsd = item.UnitCostUsd,
-                unitCostLocal = item.UnitCostLocal,
-                roundingRuleCashBs = item.RoundingRuleCashBs,
-                isCustomPrice = item.IsCustomPrice
+                productSyncId = line.ProductSyncId,
+                productName = line.ProductName,
+                quantity = line.Quantity,
+                unitPrice = line.UnitPrice,
+                subtotal = line.Subtotal,
+                unitPriceBsS = line.UnitPriceBsS,
+                subtotalBsS = line.SubtotalBsS,
+                unitCostUsd = (decimal?)null,
+                unitCostLocal = (decimal?)null,
+                roundingRuleCashBs = line.CashRule.ToString(),
+                isCustomPrice = line.IsCustomPrice,
+                priceVersionSyncId = line.PriceVersionSyncId
             }),
             payments = payments.Select(payment => new
             {
@@ -656,7 +659,12 @@ public sealed class OfflineSalesService
         return !bool.TryParse(value, out var enforceFloor) || enforceFloor;
     }
 
-    private static void ApplyLinePrice(DraftLine line, DraftSale draft, ProductDto product, decimal? customUsd)
+    private static void ApplyLinePrice(
+        DraftLine line,
+        DraftSale draft,
+        ProductDto product,
+        decimal? customUsd,
+        Guid? priceVersionSyncId)
     {
         var retailPrice = product.PriceRetailUSD > 0m ? product.PriceRetailUSD : product.PriceUSD;
         var wholesalePrice = product.PriceWholesaleUSD > 0m ? product.PriceWholesaleUSD : retailPrice;
@@ -680,6 +688,10 @@ public sealed class OfflineSalesService
             unitPrice = retailPrice;
             line.IsWholesaleApplied = false;
         }
+
+        // 06-B (A): la versión que produjo este precio viaja al hub. La línea manual no la necesita:
+        // su gate es Admin/Manager y el hub no la compara contra el catálogo.
+        line.PriceVersionSyncId = line.IsCustomPrice ? null : priceVersionSyncId;
 
         // El Bs.S del precio manual se recalcula con el techo canónico, igual que el backend; la
         // pata local que tipea el cajero es solo una ayuda de entrada.
@@ -835,5 +847,7 @@ public sealed class OfflineSalesService
         public decimal Subtotal { get; set; }
         public decimal SubtotalBsS { get; set; }
         public bool IsWholesaleApplied { get; set; }
+        /// <summary>06-B (A): versión de precio usada por la línea no manual.</summary>
+        public Guid? PriceVersionSyncId { get; set; }
     }
 }

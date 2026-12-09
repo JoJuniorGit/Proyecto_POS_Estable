@@ -93,6 +93,12 @@ public interface ILocalStore
 
     Task<ProductDto?> GetProductByLocalIdAsync(int localId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 06-B (A): producto + versión de precio activa en una sola lectura; la venta offline envía
+    /// esa versión al hub para validar la autenticidad del precio.
+    /// </summary>
+    Task<LocalSaleProductSnapshot?> GetProductSaleSnapshotAsync(int localId, CancellationToken cancellationToken = default);
+
     Task<PagedResultDto<ProductDto>> GetProductsPagedAsync(
         string? filter,
         int page,

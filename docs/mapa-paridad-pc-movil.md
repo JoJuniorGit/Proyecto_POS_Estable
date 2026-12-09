@@ -52,7 +52,7 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Clientes | Alta/edición y búsqueda | OK | No aplica v1 | Servicios existentes | — | Venta móvil usa cliente por defecto del hub |
 | Ventas | Checkout y carrito | OK | Parcial | `SalesService.Checkout` | `sale.test.ts` carrito/totales; `store.test.ts` venta local | Reglas compartidas; E2E hardware pendiente |
 | Ventas | Pago dual USD/BsS y mixto | OK | Parcial | `pos-financial-integrity`, tests | `sale.test.ts` mixto/vuelto/cobertura dual | Incluye vuelto y redondeo |
-| Ventas | Descuentos y listas por venta | OK | Parcial | `UpdatePriceList` | `sale.test.ts` precio manual role-gated; listas | Precio manual Admin/Gerente enforce server-side (ANEXO CXVII); autenticidad de precio pendiente 06-B |
+| Ventas | Descuentos y listas por venta | OK | Parcial | `UpdatePriceList` | `sale.test.ts` precio manual role-gated; listas | Precio manual Admin/Gerente enforce server-side (ANEXO CXVII); autenticidad de precio server-side con versión (06-B, ANEXO CXVIII) |
 | Ventas | Apartados / hold orders | Relevar | No aplica v1 | `SalesService.HoldOrders` | — | Confirmar alcance |
 | Ventas | Anulaciones/devoluciones | Relevar | No aplica v1 | Servicios existentes | — | Fuera de v1 |
 | Historial | Lista y búsqueda por fecha | OK | Parcial | `SalesHistoryService` | `store.test.ts` historial/BusinessDay/corrección | Móvil usa `BusinessDay`; E2E hardware pendiente |
@@ -97,6 +97,7 @@ Para cada fila marcada como comparable:
 | 2026-12-09 | `251215d0`, `0669b485`, `55f8e7d3`, `5bc68760` | Catálogo offline, Precios versionado, Facturas offline, Offline PC | Build 0/0; suite 4864/4864; `DesktopOfflineCatalogTests` 6/6 + regresión 27/27 | — | Sesión 04-C + revisión | Merge por SKU, precios append-only, facturas diferidas; costo offline no editable/sincronizado (ANEXO CXV) |
 | 2026-12-09 | `e98c8bac`, `e440f31b`, `93ddb1a5`, `31471e59`, `c80be888`, `a19fd8e1` | Auth offline, Catálogo, Precios, Ventas, Historial, Sync, Vínculo, Offline móvil | Mobile 32/32 + typecheck + export; .NET build 0/0; suite 4866/4866 | — | Sesión 06 + revisión | App v1; hardware/APK pendiente; precio manual enforce server-side (ANEXO CXVII); autenticidad de precio abierta (06-B) |
 | 2026-12-09 | `e98c8bac`, `e440f31b`, `93ddb1a5` | Mobile v1: auth, catálogo, precios, ventas, historial, sync, pairing | Build 0/0; suite 4797/4864 (67 fallos solo carril PostgreSQL sin configurar) | `npm test` 32/32; `tsc` 0; bundle Android OK; E2E hardware/modo avión pendiente | Sesión 06 | App Expo offline-first; sin costo offline; contratos OpenAPI; ANEXO CXVI |
+| 2026-12-09 | (commit 06-B) | Precios, Ventas, Sync, Offline PC | Build 0/0; `OfflineSalesSyncTests` 19/19 + `DesktopOfflineSalesTests` 9/9; suite 4805/4872 (67 fallos solo carril PostgreSQL sin configurar) | `npm test` 32/32; `tsc` 0; payload móvil con `priceVersionSyncId` | Sesión 06-B | Autenticidad de precio offline opción A; rechazo server-side sin stock; replay idempotente; ANEXO CXVIII |
 
 ## 7. Criterio de cierre del mapa
 

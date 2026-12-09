@@ -65,6 +65,25 @@ public sealed class OfflineSalesPostgresTests
         inventory.Products.Add(product);
         await inventory.SaveChangesAsync();
 
+        var priceVersion = new ProductPriceVersion
+        {
+            ProductId = product.Id,
+            Product = product,
+            VersionNumber = 1,
+            PriceUsd = product.PriceUSD,
+            PriceRetailUsd = product.PriceRetailUSD,
+            PriceWholesaleUsd = product.PriceWholesaleUSD,
+            ProfitMarginRetail = product.ProfitMarginRetail,
+            ProfitMarginWholesale = product.ProfitMarginWholesale,
+            Source = ProductPriceVersionSource.Legacy,
+            EffectiveAtUtc = DateTime.UtcNow.AddDays(-2),
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-2)
+        };
+        inventory.ProductPriceVersions.Add(priceVersion);
+        product.ActivePriceVersion = priceVersion;
+        product.PriceVersionCounter = 1;
+        await inventory.SaveChangesAsync();
+
         var user = new Mock<ICurrentUserService>();
         user.SetupGet(candidate => candidate.UserId).Returns("1");
         user.SetupGet(candidate => candidate.UserRole).Returns(UserRole.Admin);
@@ -115,7 +134,8 @@ public sealed class OfflineSalesPostgresTests
                     subtotalBsS,
                     unitCostUsd = 5m,
                     roundingRuleCashBs = "ExactMath",
-                    isCustomPrice = false
+                    isCustomPrice = false,
+                    priceVersionSyncId = priceVersion.SyncId
                 }
             },
             payments = new[]

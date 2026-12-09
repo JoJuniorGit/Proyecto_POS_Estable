@@ -78,7 +78,11 @@ public class OfflineSalesSyncTests
         InventoryDbContext inventory,
         decimal stock,
         decimal cost = 5m,
-        string sku = "SALE-1")
+        string sku = "SALE-1",
+        bool hasWholesale = false,
+        decimal minWholesaleQuantity = 6m,
+        decimal retail = 10m,
+        decimal wholesale = 9m)
     {
         var product = new Product
         {
@@ -86,17 +90,65 @@ public class OfflineSalesSyncTests
             SKU = sku,
             StockQuantity = stock,
             CostPriceUSD = cost,
-            PriceUSD = 10m,
-            PriceRetailUSD = 10m,
-            PriceWholesaleUSD = 9m,
+            PriceUSD = retail,
+            PriceRetailUSD = retail,
+            PriceWholesaleUSD = wholesale,
             ProfitMarginRetail = 100m,
             ProfitMarginWholesale = 80m,
             ProfitPercentage = 100m,
+            HasWholesale = hasWholesale,
+            MinWholesaleQuantity = minWholesaleQuantity,
             IsActive = true
         };
         inventory.Products.Add(product);
         await inventory.SaveChangesAsync();
+
+        // 06-B: todo producto del hub tiene una versión Legacy (migración D5). La venta offline
+        // declara la versión usada y el hub valida el precio contra ella.
+        var version = new ProductPriceVersion
+        {
+            ProductId = product.Id,
+            Product = product,
+            VersionNumber = 1,
+            PriceUsd = product.PriceUSD,
+            PriceRetailUsd = product.PriceRetailUSD,
+            PriceWholesaleUsd = product.PriceWholesaleUSD,
+            ProfitMarginRetail = product.ProfitMarginRetail,
+            ProfitMarginWholesale = product.ProfitMarginWholesale,
+            Source = ProductPriceVersionSource.Legacy,
+            EffectiveAtUtc = DateTime.UtcNow.AddDays(-2),
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-2)
+        };
+        inventory.ProductPriceVersions.Add(version);
+        product.ActivePriceVersion = version;
+        product.PriceVersionCounter = 1;
+        await inventory.SaveChangesAsync();
         return product;
+    }
+
+    private static async Task<ProductPriceVersion> SeedPriceVersionAsync(
+        InventoryDbContext inventory,
+        Product product,
+        decimal retail,
+        decimal wholesale,
+        int versionNumber)
+    {
+        var version = new ProductPriceVersion
+        {
+            ProductId = product.Id,
+            VersionNumber = versionNumber,
+            PriceUsd = retail,
+            PriceRetailUsd = retail,
+            PriceWholesaleUsd = wholesale,
+            ProfitMarginRetail = product.ProfitMarginRetail,
+            ProfitMarginWholesale = product.ProfitMarginWholesale,
+            Source = ProductPriceVersionSource.Manual,
+            EffectiveAtUtc = DateTime.UtcNow.AddDays(-1),
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+        };
+        inventory.ProductPriceVersions.Add(version);
+        await inventory.SaveChangesAsync();
+        return version;
     }
 
     private static void SetSetting(InventoryDbContext inventory, string key, string value)
@@ -148,7 +200,9 @@ public class OfflineSalesSyncTests
         string paymentMethodName = "Cash",
         Guid? clientChangeId = null,
         Guid? movementSyncId = null,
-        bool isCustomPrice = false)
+        bool isCustomPrice = false,
+        Guid? priceVersionSyncId = null,
+        string priceListType = "Retail")
     {
         var effectiveOccurredAt = occurredAt ?? DateTime.UtcNow.AddHours(-1);
         var subtotal = Math.Round(quantity * unitPrice, 4, MidpointRounding.AwayFromZero);
@@ -163,7 +217,7 @@ public class OfflineSalesSyncTests
             occurredAt = effectiveOccurredAt,
             businessDay = (businessDay ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate(effectiveOccurredAt))
                 .ToString("yyyy-MM-dd"),
-            priceListType = "Retail",
+            priceListType,
             saleType = "Merchandise",
             appliedRate = rate,
             subtotal,
@@ -189,7 +243,8 @@ public class OfflineSalesSyncTests
                     subtotalBsS,
                     unitCostUsd = 5m,
                     roundingRuleCashBs = "ExactMath",
-                    isCustomPrice = isCustomPrice
+                    isCustomPrice = isCustomPrice,
+                    priceVersionSyncId = priceVersionSyncId
                 }
             },
             payments = new[]
@@ -278,7 +333,8 @@ public class OfflineSalesSyncTests
             var saleSyncId = Guid.CreateVersion7();
             var saleResponse = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(saleSyncId, localProductSyncId, quantity: 1m)));
+                BuildSalePushItem(saleSyncId, localProductSyncId, quantity: 1m,
+                    priceVersionSyncId: hubProduct.ActivePriceVersion!.SyncId)));
 
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(saleResponse.Items).Status);
 
@@ -358,7 +414,8 @@ public class OfflineSalesSyncTests
             var saleSyncId = Guid.CreateVersion7();
             var response = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(saleSyncId, product.SyncId, occurredAt: occurredAt, businessDay: businessDay)));
+                BuildSalePushItem(saleSyncId, product.SyncId, occurredAt: occurredAt, businessDay: businessDay,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             var result = Assert.Single(response.Items);
             Assert.Equal(SyncPushStatuses.Applied, result.Status);
@@ -395,9 +452,19 @@ public class OfflineSalesSyncTests
             var product = await SeedProductAsync(inventory, stock: 10m);
             var sync = CreateSyncService(sales, inventory, CreateUser().Object);
 
-            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId);
+            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId,
+                priceVersionSyncId: product.ActivePriceVersion!.SyncId);
             var first = await sync.PushAsync(PushRequest(device.Id, item));
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(first.Items).Status);
+
+            // 06-B: el replay no revalida contra el catálogo actual. Aunque el producto cambie de
+            // precio/versión después de aplicar, el mismo payload sigue devolviendo duplicate.
+            product.PriceRetailUSD = 20m;
+            product.PriceUSD = 20m;
+            product.PriceWholesaleUSD = 18m;
+            var newer = await SeedPriceVersionAsync(inventory, product, retail: 20m, wholesale: 18m, versionNumber: 2);
+            product.ActivePriceVersion = newer;
+            await inventory.SaveChangesAsync();
 
             var replay = await sync.PushAsync(PushRequest(device.Id, item));
             Assert.Equal(SyncPushStatuses.Duplicate, Assert.Single(replay.Items).Status);
@@ -423,12 +490,14 @@ public class OfflineSalesSyncTests
             var saleSyncId = Guid.CreateVersion7();
             var first = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m)));
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(first.Items).Status);
 
             var tampered = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 3m)));
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 3m,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             var result = Assert.Single(tampered.Items);
             Assert.Equal(SyncPushStatuses.Rejected, result.Status);
@@ -451,7 +520,8 @@ public class OfflineSalesSyncTests
             var product = await SeedProductAsync(inventory, stock: 10m);
             var sync = CreateSyncService(sales, inventory, CreateUser().Object);
 
-            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 3m);
+            var item = BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 3m,
+                priceVersionSyncId: product.ActivePriceVersion!.SyncId);
             await sync.PushAsync(PushRequest(device.Id, item));
             await sync.PushAsync(PushRequest(device.Id, item));
 
@@ -462,6 +532,219 @@ public class OfflineSalesSyncTests
             Assert.Equal(-3m, movement.QuantityChange);
             Assert.Equal(7m, movement.NewStockLevel);
             Assert.NotEqual(Guid.Empty, movement.SyncId);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_TamperedUnitPrice_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 5m,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("no coincide", result.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("recibido 5", result.Error);
+            Assert.Contains("esperado 10", result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_WholesalePrice_MatchesRule()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(
+                inventory,
+                stock: 20m,
+                hasWholesale: true,
+                minWholesaleQuantity: 6m,
+                wholesale: 9m);
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var versionSyncId = product.ActivePriceVersion!.SyncId;
+
+            // Bajo el mínimo el precio mayorista no aplica: se espera retail (10) y se rechaza.
+            var belowThreshold = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 5m,
+                    unitPrice: 9m,
+                    priceVersionSyncId: versionSyncId,
+                    priceListType: "Wholesale")));
+
+            var rejected = Assert.Single(belowThreshold.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, rejected.Status);
+            Assert.Contains("no coincide", rejected.Error, StringComparison.OrdinalIgnoreCase);
+
+            // Con la cantidad mínima el precio mayorista de la versión coincide y se aplica.
+            var wholesaleId = Guid.CreateVersion7();
+            var atThreshold = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    wholesaleId,
+                    product.SyncId,
+                    quantity: 6m,
+                    unitPrice: 9m,
+                    priceVersionSyncId: versionSyncId,
+                    priceListType: "Wholesale")));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(atThreshold.Items).Status);
+            var stored = await sales.SaleItems.AsNoTracking().SingleAsync();
+            Assert.Equal(9m, stored.UnitPrice);
+            Assert.Equal(14m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_HistoricalPriceVersion_IsAccepted()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+            var historicalVersionSyncId = product.ActivePriceVersion!.SyncId;
+
+            // El hub ya tiene un precio nuevo (12), pero la venta se hizo con el snapshot viejo
+            // (10) declarado en su versión: la opción A la acepta sin repreciar.
+            var newer = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m, versionNumber: 2);
+            product.PriceRetailUSD = 12m;
+            product.PriceUSD = 12m;
+            product.PriceWholesaleUSD = 10m;
+            product.ActivePriceVersion = newer;
+            await inventory.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    saleSyncId,
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 10m,
+                    priceVersionSyncId: historicalVersionSyncId)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
+            var item = await sales.SaleItems.AsNoTracking().SingleAsync();
+            Assert.Equal(10m, item.UnitPrice);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_PriceNotMatchingDeclaredVersion_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+
+            var newer = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m, versionNumber: 2);
+            product.PriceRetailUSD = 12m;
+            product.PriceUSD = 12m;
+            product.ActivePriceVersion = newer;
+            await inventory.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 10m,
+                    priceVersionSyncId: newer.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("esperado 12", result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_MissingPriceVersion_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 1m)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("priceVersionSyncId es obligatorio", result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_PriceVersionFromOtherProduct_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var other = await SeedProductAsync(inventory, stock: 10m, sku: "SALE-2");
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    priceVersionSyncId: other.ActivePriceVersion!.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("no pertenece", result.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.False(await sales.Sales.AnyAsync());
         }
     }
 
@@ -481,7 +764,8 @@ public class OfflineSalesSyncTests
 
             var response = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 2m)));
+                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId, quantity: 2m,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
             var storedProduct = await inventory.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
@@ -504,7 +788,8 @@ public class OfflineSalesSyncTests
             var sync = CreateSyncService(sales, inventory, CreateUser().Object);
 
             var saleSyncId = Guid.CreateVersion7();
-            var item = BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m);
+            var item = BuildSalePushItem(saleSyncId, product.SyncId, quantity: 2m,
+                priceVersionSyncId: product.ActivePriceVersion!.SyncId);
             var response = await sync.PushAsync(PushRequest(device.Id, item));
 
             var result = Assert.Single(response.Items);
@@ -567,7 +852,8 @@ public class OfflineSalesSyncTests
                     saleSyncId,
                     product.SyncId,
                     occurredAt: occurredAt,
-                    businessDay: new DateOnly(2026, 12, 4)))); // el dispositivo se equivoca
+                    businessDay: new DateOnly(2026, 12, 4),
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId))); // el dispositivo se equivoca
 
             var result = Assert.Single(response.Items);
             Assert.Equal(SyncPushStatuses.Applied, result.Status);
@@ -616,14 +902,16 @@ public class OfflineSalesSyncTests
                     beforeId,
                     product.SyncId,
                     occurredAt: Utc(2026, 12, 4, 6, 30),
-                    businessDay: closureBusinessDay)));
+                    businessDay: closureBusinessDay,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
             var after = await sync.PushAsync(PushRequest(
                 device.Id,
                 BuildSalePushItem(
                     afterId,
                     product.SyncId,
                     occurredAt: Utc(2026, 12, 4, 7, 30),
-                    businessDay: closureBusinessDay.AddDays(1))));
+                    businessDay: closureBusinessDay.AddDays(1),
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(before.Items).Status);
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(after.Items).Status);
@@ -652,7 +940,8 @@ public class OfflineSalesSyncTests
             var saleSyncId = Guid.CreateVersion7();
             var response = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(saleSyncId, product.SyncId)));
+                BuildSalePushItem(saleSyncId, product.SyncId,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             var result = Assert.Single(response.Items);
             Assert.Equal(SyncPushStatuses.Applied, result.Status);
@@ -664,7 +953,8 @@ public class OfflineSalesSyncTests
             SetSetting(inventory, SettingKeys.Invoicing.Enabled, "True");
             var second = await sync.PushAsync(PushRequest(
                 device.Id,
-                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId)));
+                BuildSalePushItem(Guid.CreateVersion7(), product.SyncId,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
             var secondResult = Assert.Single(second.Items);
             Assert.Equal(JsonValueKind.Number, secondResult.Result!.Value.GetProperty("invoiceNumber").ValueKind);
         }
@@ -700,7 +990,8 @@ public class OfflineSalesSyncTests
                     saleSyncId,
                     product.SyncId,
                     occurredAt: Utc(2026, 12, 4, 4, 30), // 00:30 VET del 4/12
-                    businessDay: closureBusinessDay)));
+                    businessDay: closureBusinessDay,
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
 
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
 

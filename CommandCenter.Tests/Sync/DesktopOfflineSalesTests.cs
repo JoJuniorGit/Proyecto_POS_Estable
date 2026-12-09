@@ -375,6 +375,11 @@ public class DesktopOfflineSalesTests
             Assert.False(
                 item.TryGetProperty("unitCostUsd", out var cost)
                 && cost.ValueKind != JsonValueKind.Null);
+
+            // 06-B (A): la versión que produjo el precio viaja al hub.
+            Assert.Equal(
+                product.ActivePriceVersion!.SyncId.ToString("D"),
+                item.GetProperty("priceVersionSyncId").GetString());
         }
         finally
         {

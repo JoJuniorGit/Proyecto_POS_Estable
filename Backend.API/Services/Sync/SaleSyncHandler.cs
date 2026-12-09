@@ -22,10 +22,15 @@ namespace Backend.API.Services.Sync;
 /// completa en cuarentena (SaleStatus.Quarantined) sin tocar stock, y un reintento posterior la
 /// aplica cuando el stock ya lo permite o el setting se habilitó. La numeración es interna y el
 /// hub la asigna al aplicar; con facturación apagada no se expone ni se imprime nada.
+/// Handoff 06-B (A): antes de tocar stock, cada línea no manual se valida contra la versión de
+/// precio declarada. Un precio manipulado se rechaza (no se persiste venta); el replay no
+/// revalida. Orden: parseo → replay → gate de precio manual → referencias → autenticidad de
+/// precio → cuarentena/stock.
 /// </summary>
 public sealed class SaleSyncHandler : ISyncEntityHandler
 {
     private const decimal NegativeTolerance = 0.0001m;
+    private const decimal PriceTolerance = 0.0001m;
 
     private readonly SalesDbContext _sales;
     private readonly InventoryDbContext _inventory;
@@ -127,6 +132,14 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
         if (resolution.Error is not null)
         {
             return SyncEntityApplyResult.Rejected(resolution.Error);
+        }
+
+        // 06-B (A): Zero-Trust del precio. Se valida antes de la cuarentena por stock: una venta
+        // con precio manipulado se rechaza sin persistirse ni descontar stock.
+        var priceError = await ValidatePriceAuthenticityAsync(payload, resolution, cancellationToken);
+        if (priceError is not null)
+        {
+            return SyncEntityApplyResult.Rejected(priceError);
         }
 
         var serverBusinessDay = await ResolveServerBusinessDayAsync(payload.OccurredAtUtc, cancellationToken);
@@ -731,6 +744,90 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
             ProductInfo: productInfo,
             PaymentMethods: resolutionMethods,
             Customer: customer);
+    }
+
+    /// <summary>
+    /// 06-B (A): valida que cada línea con isCustomPrice=false corresponda a una versión de precio
+    /// del producto y que el precio coincida con retail/wholesale según la lista, la cantidad y
+    /// las reglas del producto (HasWholesale/MinWholesaleQuantity). La versión puede ser histórica:
+    /// se compara contra sus valores, nunca contra el precio vigente del hub. Una línea manual
+    /// (Admin/Manager) no requiere versión, pero debe tener precio > 0.
+    /// </summary>
+    private async Task<string?> ValidatePriceAuthenticityAsync(
+        OfflineSalePayload payload,
+        ResolvedSaleReferences resolution,
+        CancellationToken cancellationToken)
+    {
+        var versionSyncIds = payload.Items
+            .Where(item => !item.IsCustomPrice && item.PriceVersionSyncId.HasValue)
+            .Select(item => item.PriceVersionSyncId!.Value)
+            .Distinct()
+            .ToList();
+
+        var versions = versionSyncIds.Count == 0
+            ? new Dictionary<Guid, ProductPriceVersion>()
+            : await _inventory.ProductPriceVersions
+                .AsNoTracking()
+                .Where(version => versionSyncIds.Contains(version.SyncId))
+                .ToDictionaryAsync(version => version.SyncId, cancellationToken);
+
+        foreach (var item in payload.Items)
+        {
+            var product = resolution.Products[item.ProductSyncId];
+            if (item.IsCustomPrice)
+            {
+                // El gate Admin/Manager ya se aplicó; el rango protege contra un precio manual 0.
+                if (item.UnitPrice <= 0m)
+                {
+                    return $"El precio manual de '{product.Name}' debe ser mayor a 0.";
+                }
+
+                continue;
+            }
+
+            if (item.PriceVersionSyncId is not { } versionSyncId)
+            {
+                return $"items[].priceVersionSyncId es obligatorio para '{product.Name}' cuando isCustomPrice=false.";
+            }
+
+            if (!versions.TryGetValue(versionSyncId, out var version))
+            {
+                return $"La versión de precio {versionSyncId} de '{product.Name}' no existe en el hub.";
+            }
+
+            if (version.ProductId != product.Id)
+            {
+                return $"La versión de precio {versionSyncId} no pertenece al producto '{product.Name}'.";
+            }
+
+            var expectedUnitPrice = ExpectedUnitPrice(payload.PriceListType, item.Quantity, product, version);
+            if (Math.Abs(item.UnitPrice - expectedUnitPrice) > PriceTolerance)
+            {
+                return $"El precio de '{product.Name}' no coincide con la versión {versionSyncId}: "
+                    + $"recibido {item.UnitPrice.ToString(CultureInfo.InvariantCulture)}, "
+                    + $"esperado {expectedUnitPrice.ToString(CultureInfo.InvariantCulture)} "
+                    + $"({payload.PriceListType}).";
+            }
+        }
+
+        return null;
+    }
+
+    private static decimal ExpectedUnitPrice(
+        string priceListType,
+        decimal quantity,
+        Product product,
+        ProductPriceVersion version)
+    {
+        var retail = version.PriceRetailUsd > 0m ? version.PriceRetailUsd : version.PriceUsd;
+        var wholesale = version.PriceWholesaleUsd > 0m ? version.PriceWholesaleUsd : retail;
+        var minWholesale = product.MinWholesaleQuantity > 0m ? product.MinWholesaleQuantity : 6m;
+
+        return string.Equals(priceListType, "Wholesale", StringComparison.OrdinalIgnoreCase)
+            && product.HasWholesale
+            && quantity >= minWholesale
+                ? wholesale
+                : retail;
     }
 
     /// <summary>

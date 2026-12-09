@@ -137,6 +137,7 @@ test('completed sale payload satisfies the hub invariants and never sends cost',
   assert.equal(items[0].subtotal, 20);
   assert.equal(items[0].unitPriceBsS, 365);
   assert.equal(items[0].unitCostUsd, null);
+  assert.equal(items[0].priceVersionSyncId, '01932d8e-7a10-7cc4-9d2f-1c1a44f2b101');
   const movements = payload.movements as Array<Record<string, unknown>>;
   assert.equal(movements.length, 1);
   assert.equal(movements[0].quantityChange, -2);

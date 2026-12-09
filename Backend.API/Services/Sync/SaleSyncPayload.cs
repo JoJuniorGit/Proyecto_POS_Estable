@@ -20,7 +20,8 @@ internal sealed record OfflineSaleItem(
     decimal? UnitCostUsd,
     decimal? UnitCostLocal,
     RoundingRuleType? RoundingRuleCashBs,
-    bool IsCustomPrice);
+    bool IsCustomPrice,
+    Guid? PriceVersionSyncId);
 
 internal sealed record OfflineSalePayment(
     string PaymentMethodName,
@@ -45,6 +46,8 @@ internal sealed record OfflineSaleMovement(
 /// canónico cuyo hash distingue el replay idéntico del mismo SyncId con contenido distinto.
 /// Los snapshots de precio/tasa se conservan como históricos (no se reprecian contra el catálogo
 /// actual); el producto y el método de pago se resuelven por identidad del hub.
+/// Handoff 06-B (A): cada línea no manual viaja con <c>priceVersionSyncId</c>; el handler valida
+/// que la versión pertenezca al producto y que el precio coincida con ella.
 /// </summary>
 internal sealed class OfflineSalePayload
 {
@@ -394,7 +397,8 @@ internal sealed class OfflineSalePayload
                 unitCostUsd,
                 unitCostLocal,
                 cashRule,
-                CatalogSyncPayload.GetBool(itemElement, "isCustomPrice")));
+                CatalogSyncPayload.GetBool(itemElement, "isCustomPrice"),
+                CatalogSyncPayload.GetGuid(itemElement, "priceVersionSyncId")));
         }
 
         if (items.Count == 0 || items.Count > MaxItems)
@@ -710,7 +714,8 @@ internal sealed class OfflineSalePayload
                 unitCostUsd = item.UnitCostUsd is null ? (decimal?)null : Normalize(item.UnitCostUsd.Value),
                 unitCostLocal = item.UnitCostLocal is null ? (decimal?)null : Normalize(item.UnitCostLocal.Value),
                 roundingRuleCashBs = item.RoundingRuleCashBs?.ToString(),
-                isCustomPrice = item.IsCustomPrice
+                isCustomPrice = item.IsCustomPrice,
+                priceVersionSyncId = item.PriceVersionSyncId
             }),
             payments = data.Payments.Select(payment => new
             {

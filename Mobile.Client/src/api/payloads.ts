@@ -66,6 +66,8 @@ export interface SaleItemPayload {
   /** Enum name, not the numeric value: SaleSyncPayload reads a string. */
   roundingRuleCashBs: string | null;
   isCustomPrice: boolean;
+  /** 06-B (A): obligatorio si isCustomPrice=false; null en precio manual. */
+  priceVersionSyncId: string | null;
 }
 
 export interface SalePaymentPayload {

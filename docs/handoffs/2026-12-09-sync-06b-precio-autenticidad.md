@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 1–2
-**Estado:** listo para implementar; decisión de contrato pendiente (opción A recomendada)
+**Estado:** implementado (2026-12-09, opción A; ANEXO CXVIII); pendiente E2E hardware y revisión nativa
 **Alcance:** Backend .NET + payloads de Desktop y Mobile. No toca UI salvo mensajes.
 **Lee primero:** plan maestro, handoff 06, ANEXO CXVII.
 
