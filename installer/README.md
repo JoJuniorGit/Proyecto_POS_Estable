@@ -4,6 +4,32 @@ Este documento describe la arquitectura, proceso de compilación, políticas de 
 
 ---
 
+## 0. Roles (handoff 07)
+
+El asistente pregunta el rol en la primera página:
+
+| Rol | Instala | Post-instalación |
+|---|---|---|
+| **Hub (PC principal)** | Backend.API + Desktop + NSSM + tools (certificado, backup, restore, monitoreo) | `Configure-PosService.ps1`: valida `--check-db`, registra servicio, firewall 5000/5001, `secrets.json`, certificado HTTPS, backup diario y monitoreo |
+| **Cliente desktop** | Solo Desktop WPF + `Configure-PosClient.ps1` | Escribe `%LocalAppData%\ProyectoPOS\client_settings.json` con la dirección HTTPS del hub (preserva `SyncDeviceId`) y prueba `/health` sin bloquear si el hub está offline |
+
+- Instalación silenciosa (`/SILENT`): rol **Hub** por defecto.
+- Cambiar de rol requiere desinstalar/reinstalar; la base y `secrets.json` se conservan.
+- Archivos nuevos: `Configure-PosClient.ps1`, `..\scripts\restore-postgres.ps1`.
+- Guía de usuario y roles: `docs\INSTALLATION.md`; restore/upgrade: `docs\INSTALLATION-advanced.md`; móvil: `docs\MOBILE-DISTRIBUTION.md`.
+
+### Prueba de regresión del instalador
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\Test-InstallerIdempotency.ps1 -SkipLive
+```
+
+Valida sintaxis, estructura de `setup.iss`, el contrato de `Configure-PosClient.ps1`
+(normalización/merge) y los guards de `restore-postgres.ps1`. Sin `-SkipLive`, en una
+consola elevada, ejecuta además la pasada real de servicio/firewall.
+
+---
+
 ## 1. Compilación del Instalador
 
 ### Requisitos Previos

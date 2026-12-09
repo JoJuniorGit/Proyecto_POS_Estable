@@ -36,50 +36,56 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+; Handoff 07: el rol se elige en el wizard. Hub instala el backend y sus
+; herramientas; Cliente desktop instala solo WPF + Configure-PosClient.ps1.
 ; Publicación Autónoma Backend API (.NET Self-Contained)
 ; 8.27-A01/A04: se excluyen appsettings de entorno y el pfx stale del puesto de build;
 ; el certificado HTTPS se genera en la MÁQUINA DESTINO (tools\create-https-cert.ps1) para
 ; que sus SANs correspondan al cliente y nunca viajen credenciales de desarrollo.
-Source: "..\publish\BackendAPI\*"; DestDir: "{app}\BackendAPI"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Production.json,appsettings.Development.json,certs\pos-https.pfx,secrets.json,*.br,*.gz"
+Source: "..\publish\BackendAPI\*"; DestDir: "{app}\BackendAPI"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsHubRole; Excludes: "appsettings.Production.json,appsettings.Development.json,certs\pos-https.pfx,secrets.json,*.br,*.gz"
 ; Los assets web .br/.gz ya vienen comprimidos: copiarlos sin recompresión acelera el instalador.
-Source: "..\publish\BackendAPI\wwwroot\*.br"; DestDir: "{app}\BackendAPI\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
-Source: "..\publish\BackendAPI\wwwroot\*.gz"; DestDir: "{app}\BackendAPI\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "..\publish\BackendAPI\wwwroot\*.br"; DestDir: "{app}\BackendAPI\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression; Check: IsHubRole
+Source: "..\publish\BackendAPI\wwwroot\*.gz"; DestDir: "{app}\BackendAPI\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression; Check: IsHubRole
 ; Publicación Autónoma Cliente WPF Desktop (.NET Self-Contained)
 Source: "..\publish\DesktopClient\*"; DestDir: "{app}\DesktopClient"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NSSM ejecutable y Licencia (Opcional: Si está presente se empaqueta, si no se usa el fallback sc.exe)
 #if FileExists("nssm.exe")
-Source: "nssm.exe"; DestDir: "{app}\BackendAPI"; Flags: ignoreversion
+Source: "nssm.exe"; DestDir: "{app}\BackendAPI"; Flags: ignoreversion; Check: IsHubRole
 #endif
 #if FileExists("NSSM_LICENSE.txt")
-Source: "NSSM_LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "NSSM_LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: IsHubRole
 #endif
 ; Script PowerShell de Configuración Idempotente (Firewall, NSSM, Env Vars)
-Source: "Configure-PosService.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "Configure-PosService.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
+; Handoff 07: configuración del cliente desktop (dirección del hub en client_settings.json)
+Source: "Configure-PosClient.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; 8.27-A02/A4: scripts de operación desplegados al puesto: certificado HTTPS por sitio y backup PostgreSQL
-Source: "..\scripts\create-https-cert.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
-Source: "..\scripts\backup-postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\scripts\create-https-cert.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
+Source: "..\scripts\backup-postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
+; Handoff 07: restore controlado del hub (exige -Force; ver INSTALLATION-advanced §8)
+Source: "..\scripts\restore-postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
 ; 8.69-A1: reinicio fácil del servicio (Req.9, DQ-009 opción C); detecta nssm.exe relativo a la instalación
-Source: "RestartPOS.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "RestartPOS.bat"; DestDir: "{app}"; Flags: ignoreversion; Check: IsHubRole
 ; 8.107-A1: monitoreo de salud y SLO (headless + dashboard WinForms) y plantilla de config compartida
-Source: "..\docs\monitor-health.ps1"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion
-Source: "..\docs\monitor-health-ui.ps1"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion
-Source: "..\docs\monitor-config.json.example"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion
+Source: "..\docs\monitor-health.ps1"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion; Check: IsHubRole
+Source: "..\docs\monitor-health-ui.ps1"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion; Check: IsHubRole
+Source: "..\docs\monitor-config.json.example"; DestDir: "{app}\tools\monitoring"; Flags: ignoreversion; Check: IsHubRole
 
 
 [Dirs]
-Name: "{commonappdata}\Registro de cierres"; Permissions: users-modify
+Name: "{commonappdata}\Registro de cierres"; Permissions: users-modify; Check: IsHubRole
 ; 8.107-A1: datos del monitoreo (CSVs, log, estado y resumen SLO) escribibles sin elevacion
-Name: "{commonappdata}\CommandCenterPOS\monitoring"; Permissions: users-modify
+Name: "{commonappdata}\CommandCenterPOS\monitoring"; Permissions: users-modify; Check: IsHubRole
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\DesktopClient\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\DesktopClient\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{autoprograms}\{#MyAppName}\Reiniciar Sistema POS"; Filename: "{app}\RestartPOS.bat"; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"
-Name: "{autodesktop}\Reiniciar Sistema POS"; Filename: "{app}\RestartPOS.bat"; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}\Reiniciar Sistema POS"; Filename: "{app}\RestartPOS.bat"; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Check: IsHubRole
+Name: "{autodesktop}\Reiniciar Sistema POS"; Filename: "{app}\RestartPOS.bat"; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Tasks: desktopicon; Check: IsHubRole
 ; 8.107-A1: acceso directo al Monitor de Salud (dashboard WinForms de monitor-health.ps1),
 ; lanzado con el console PowerShell 5.1 oculto y la config compartida de ProgramData.
-Name: "{autoprograms}\{#MyAppName}\Monitor de Salud"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\tools\monitoring\monitor-health.ps1"" -Dashboard -Config ""{commonappdata}\CommandCenterPOS\monitoring\monitor-config.json"""; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"
-Name: "{autodesktop}\Monitor de Salud"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\tools\monitoring\monitor-health.ps1"" -Dashboard -Config ""{commonappdata}\CommandCenterPOS\monitoring\monitor-config.json"""; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}\Monitor de Salud"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\tools\monitoring\monitor-health.ps1"" -Dashboard -Config ""{commonappdata}\CommandCenterPOS\monitoring\monitor-config.json"""; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Check: IsHubRole
+Name: "{autodesktop}\Monitor de Salud"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\tools\monitoring\monitor-health.ps1"" -Dashboard -Config ""{commonappdata}\CommandCenterPOS\monitoring\monitor-config.json"""; IconFilename: "{app}\DesktopClient\{#MyAppExeName}"; Tasks: desktopicon; Check: IsHubRole
 
 [Run]
 ; El registro/actualización del servicio y la regla de firewall se gestionan en [Code] (ssPostInstall):
@@ -92,18 +98,19 @@ Name: "{autodesktop}\Monitor de Salud"; Filename: "{sys}\WindowsPowerShell\v1.0\
 Filename: "{app}\DesktopClient\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Limpieza de firewall y tareas programadas
-Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Monitor de Salud"" /f"; Flags: runhidden; RunOnceId: "DeleteHealthMonitorTask"
-Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Backup PostgreSQL"" /f"; Flags: runhidden; RunOnceId: "DeleteBackupPostgresTask"
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApi"
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000/5001)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApiLegacy"
+; Handoff 07: en rol Cliente no existen servicio, firewall ni tareas del hub;
+; la limpieza se limita a los equipos que instalaron el backend.
+Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Monitor de Salud"" /f"; Flags: runhidden; Check: IsHubInstalled; RunOnceId: "DeleteHealthMonitorTask"
+Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Backup PostgreSQL"" /f"; Flags: runhidden; Check: IsHubInstalled; RunOnceId: "DeleteBackupPostgresTask"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000)"""; Flags: runhidden; Check: IsHubInstalled; RunOnceId: "DeleteFirewallRuleBackendApi"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000/5001)"""; Flags: runhidden; Check: IsHubInstalled; RunOnceId: "DeleteFirewallRuleBackendApiLegacy"
 ; Detención y eliminación silenciosa del servicio de Windows al desinstalar (NSSM)
 Filename: "{app}\BackendAPI\nssm.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: HasNssm; RunOnceId: "StopBackendServiceNssm"
 Filename: "{app}\BackendAPI\nssm.exe"; Parameters: "remove PosBackendService confirm"; Flags: runhidden; Check: HasNssm; RunOnceId: "RemoveBackendServiceNssm"
 
 ; Detención y eliminación silenciosa del servicio de Windows al desinstalar (sc.exe)
-Filename: "sc.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: NotHasNssm; RunOnceId: "StopBackendServiceSc"
-Filename: "sc.exe"; Parameters: "delete PosBackendService"; Flags: runhidden; Check: NotHasNssm; RunOnceId: "DeleteBackendServiceSc"
+Filename: "sc.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: HasScService; RunOnceId: "StopBackendServiceSc"
+Filename: "sc.exe"; Parameters: "delete PosBackendService"; Flags: runhidden; Check: HasScService; RunOnceId: "DeleteBackendServiceSc"
 
 [Code]
 const
@@ -112,11 +119,31 @@ const
   FirewallRuleLegacy = 'Sistema POS - Backend API (TCP 5000/5001)';
 
 var
+  RolePage: TInputOptionWizardPage;
+  ClientPage: TInputQueryWizardPage;
   DbPage: TInputQueryWizardPage;
   AdminPage: TInputQueryWizardPage;
   UpdatePage: TInputQueryWizardPage;
 
 procedure WriteProtectedSecretsFile(AppDir: String; ConnString, JwtKey, CertPass, SeedPass: String); forward;
+
+// Handoff 07: rol del equipo. 0 = Hub (PC principal), 1 = Cliente desktop.
+// En instalación silenciosa InitializeWizard deja el rol por defecto (Hub).
+function IsClientRole: Boolean;
+begin
+  Result := RolePage.SelectedValueIndex = 1;
+end;
+
+function IsHubRole: Boolean;
+begin
+  Result := not IsClientRole;
+end;
+
+// El backend presente en {app} identifica una instalación de rol Hub.
+function IsHubInstalled: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\BackendAPI\Backend.API.exe'));
+end;
 
 function JsonEsc(const S: String): String;
 var
@@ -138,9 +165,11 @@ begin
   Result := FileExists(ExpandConstant('{app}\BackendAPI\nssm.exe'));
 end;
 
-function NotHasNssm: Boolean;
+// Fallback sc.exe solo aplica a un hub instalado sin nssm.exe; en rol Cliente
+// no existe servicio que detener/eliminar.
+function HasScService: Boolean;
 begin
-  Result := not HasNssm;
+  Result := IsHubInstalled and (not HasNssm);
 end;
 
 function RunCmd(const Filename, Params: String): Integer;
@@ -205,8 +234,29 @@ end;
 
 procedure InitializeWizard;
 begin
+  // Página 0 (Handoff 07): rol del equipo.
+  RolePage := CreateInputOptionPage(wpWelcome,
+    'Rol de este equipo', '¿Cómo se usará este equipo?',
+    'Hub: PC principal que ejecuta PostgreSQL, el Backend API y el servicio de Windows.' + #13#10 +
+    'Cliente desktop: caja o PC secundaria que se conecta al hub (no instala el backend).',
+    True, False);
+  RolePage.Add('Hub (PC principal)');
+  RolePage.Add('Cliente desktop (PC secundaria / caja)');
+  RolePage.SelectedValueIndex := 0;
+
+  // Página 0b: solo para Cliente desktop. La dirección se normaliza al
+  // HTTPS del hub (5001) en Configure-PosClient.ps1, igual que el desktop.
+  ClientPage := CreateInputQueryPage(RolePage.ID,
+    'Conexión al hub', 'Datos del hub al que se conecta este equipo',
+    'Ingrese la dirección del hub (IP o nombre y puerto). El equipo arranca en modo offline si el hub no está disponible.' + #13#10 +
+    'El vínculo por código se completa luego dentro de la aplicación (Req. Pairing).');
+  ClientPage.Add('Dirección del hub (ej: https://192.168.1.10:5001/):', False);
+  ClientPage.Add('Nombre de este dispositivo (opcional):', False);
+  ClientPage.Values[0] := '';
+  ClientPage.Values[1] := ExpandConstant('{%COMPUTERNAME}');
+
   // Página 1: Conexión PostgreSQL
-  DbPage := CreateInputQueryPage(wpWelcome,
+  DbPage := CreateInputQueryPage(ClientPage.ID,
     'Configuración de Base de Datos PostgreSQL', 'Ingrese los datos de conexión a PostgreSQL',
     'Por favor especifique los parámetros del servidor de base de datos PostgreSQL.');
   DbPage.Add('Servidor Host:', False);
@@ -266,11 +316,34 @@ begin
   Result := HasLetter and HasDigit;
 end;
 
+// Handoff 07: el wizard muestra solo las páginas del rol elegido.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if IsClientRole then
+  begin
+    if (PageID = DbPage.ID) or (PageID = AdminPage.ID) or (PageID = UpdatePage.ID) then
+      Result := True;
+  end
+  else if PageID = ClientPage.ID then
+    Result := True;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Username, Password, Confirm: String;
 begin
   Result := True;
+
+  if CurPageID = ClientPage.ID then
+  begin
+    if Trim(ClientPage.Values[0]) = '' then
+    begin
+      MsgBox('La dirección del hub es obligatoria (ej: https://192.168.1.10:5001/).', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
 
   if CurPageID = AdminPage.ID then
   begin
@@ -576,14 +649,47 @@ begin
       ExpandConstant('{app}\BackendAPI\logs\installer.log'), mbInformation, MB_OK);
 end;
 
+// Handoff 07: rol Cliente desktop. Guarda la dirección del hub en
+// %LocalAppData%\ProyectoPOS\client_settings.json y verifica /health sin
+// bloquear la instalación si el hub está offline.
+procedure ConfigureClientWithPowerShell;
+var
+  PsScript, PsParams: String;
+  Code: Integer;
+begin
+  PsScript := ExpandConstant('{app}\tools\Configure-PosClient.ps1');
+  if not FileExists(PsScript) then
+  begin
+    MsgBox('No se encontró tools\Configure-PosClient.ps1; configure la dirección del hub manualmente dentro de la aplicación.',
+      mbError, MB_OK);
+    Exit;
+  end;
+
+  PsParams := '-NoProfile -ExecutionPolicy Bypass -File ' + AddQuotes(PsScript) +
+    ' -HubUrl ' + AddQuotes(Trim(ClientPage.Values[0])) +
+    ' -DeviceName ' + AddQuotes(Trim(ClientPage.Values[1])) +
+    ' -UserConfigDir ' + AddQuotes(ExpandConstant('{localappdata}'));
+
+  Code := RunCmd('powershell.exe', PsParams);
+  if Code <> 0 then
+    MsgBox('No se pudo guardar la configuración del cliente (código ' + IntToStr(Code) + ').' + #13#10 +
+      'Inicie el POS e ingrese la dirección del hub manualmente.', mbError, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    // 1) Config de producción inicial (respaldo estático, SIN secretos; 8.29-A1)
-    WriteProductionConfig;
-    // 2) Configuración idempotente del servicio, firewall, secrets.json y backup
-    ConfigureServiceWithPowerShell;
+    if IsHubRole then
+    begin
+      // 1) Config de producción inicial (respaldo estático, SIN secretos; 8.29-A1)
+      WriteProductionConfig;
+      // 2) Configuración idempotente del servicio, firewall, secrets.json y backup
+      ConfigureServiceWithPowerShell;
+    end
+    else
+      // 3) Rol Cliente desktop: solo dirección del hub + verificación informativa
+      ConfigureClientWithPowerShell;
   end;
 end;
 

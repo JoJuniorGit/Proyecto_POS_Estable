@@ -9,6 +9,11 @@
 #      - Persistencia y preservacion de variables en AppEnvironmentExtra de NSSM.
 # =====================================================================
 
+param(
+    # Evita la pasada en vivo (servicio/firewall) en equipos de desarrollo.
+    [switch]$SkipLive
+)
+
 $ErrorActionPreference = "Stop"
 
 $rootDir = Split-Path -Path $PSScriptRoot -Parent
@@ -38,7 +43,17 @@ $setupContent = Get-Content -Path $setupPath -Raw -Encoding utf8
 $requiredSnippets = @(
     "Source: ""Configure-PosService.ps1""; DestDir: ""{app}\tools""",
     "procedure ConfigureServiceWithPowerShell;",
-    "ConfigureServiceWithPowerShell;"
+    "ConfigureServiceWithPowerShell;",
+    # Handoff 07: rol Hub/Cliente y configuración del cliente desktop.
+    "CreateInputOptionPage",
+    "RolePage: TInputOptionWizardPage",
+    "function IsClientRole: Boolean;",
+    "function IsHubRole: Boolean;",
+    "procedure ConfigureClientWithPowerShell;",
+    "ConfigureClientWithPowerShell;",
+    "Check: IsHubRole",
+    "Source: ""Configure-PosClient.ps1""; DestDir: ""{app}\tools""",
+    "Source: ""..\scripts\restore-postgres.ps1""; DestDir: ""{app}\tools"""
 )
 
 foreach ($snippet in $requiredSnippets) {
@@ -46,11 +61,158 @@ foreach ($snippet in $requiredSnippets) {
         throw "El archivo setup.iss no contiene el fragmento requerido: '$snippet'"
     }
 }
-Write-Host "OK: setup.iss incluye Configure-PosService.ps1 y el llamado a ConfigureServiceWithPowerShell." -ForegroundColor Green
+Write-Host "OK: setup.iss incluye Configure-PosService.ps1, el rol Hub/Cliente y la configuracion del cliente." -ForegroundColor Green
+
+
+Write-Host "`n=== [TEST 2b] Sintaxis de los scripts nuevos (handoff 07) ===" -ForegroundColor Cyan
+$newScripts = @(
+    (Join-Path $rootDir "installer\Configure-PosClient.ps1"),
+    (Join-Path $rootDir "scripts\restore-postgres.ps1")
+)
+foreach ($newScript in $newScripts) {
+    if (-not (Test-Path $newScript)) {
+        throw "No se encontro el script nuevo: $newScript"
+    }
+    $tokens = $null
+    $parseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($newScript, [ref]$tokens, [ref]$parseErrors) | Out-Null
+    if ($parseErrors.Count -gt 0) {
+        throw "Errores de sintaxis en $newScript`n$($parseErrors | Out-String)"
+    }
+}
+Write-Host "OK: Configure-PosClient.ps1 y restore-postgres.ps1 tienen sintaxis valida." -ForegroundColor Green
+
+
+Write-Host "`n=== [TEST 2c] Contrato funcional de Configure-PosClient.ps1 ===" -ForegroundColor Cyan
+$clientScript = Join-Path $rootDir "installer\Configure-PosClient.ps1"
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-client-test-" + [Guid]::NewGuid().ToString("N"))
+$tempConfigDir = Join-Path $tempRoot "ProyectoPOS"
+$tempSettings = Join-Path $tempConfigDir "client_settings.json"
+
+try {
+    New-Item -ItemType Directory -Force -Path $tempConfigDir | Out-Null
+    $seedJson = '{"ServerBaseAddress":"https://old:5001/","SyncDeviceId":"11111111-1111-1111-1111-111111111111","SyncDeviceName":"VIEJO","AutoDiscoverOnFailure":false,"Custom":"keep"}'
+    [System.IO.File]::WriteAllText($tempSettings, $seedJson, (New-Object System.Text.UTF8Encoding($false)))
+
+    & $clientScript -HubUrl "http://192.168.1.10:5000" -DeviceName "CAJA-2" -UserConfigDir $tempRoot -SkipHealthCheck 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Configure-PosClient.ps1 salio con codigo $LASTEXITCODE" }
+
+    $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath $tempSettings | ConvertFrom-Json
+    if ($settings.ServerBaseAddress -ne "https://192.168.1.10:5001/") {
+        throw "Normalizacion HTTP 5000 -> HTTPS 5001 fallo: '$($settings.ServerBaseAddress)'"
+    }
+    if ($settings.SyncDeviceId -ne "11111111-1111-1111-1111-111111111111") {
+        throw "El merge perdio SyncDeviceId (un upgrade desvincularia el equipo)."
+    }
+    if ($settings.SyncDeviceName -ne "CAJA-2") { throw "SyncDeviceName no se actualizo." }
+    if ($settings.AutoDiscoverOnFailure -ne $false) { throw "El merge perdio AutoDiscoverOnFailure." }
+    if ($settings.Custom -ne "keep") { throw "El merge perdio claves desconocidas." }
+    if ([string]::IsNullOrWhiteSpace($settings.LastUpdatedUtc)) { throw "Falta LastUpdatedUtc." }
+
+    $cases = @(
+        @{ In = "192.168.1.10"; Expected = "https://192.168.1.10:5001/" },
+        @{ In = "https://pos.local:8443"; Expected = "https://pos.local:8443/" },
+        @{ In = "https://pos.local"; Expected = "https://pos.local:5001/" },
+        @{ In = "http://pos.local:8080"; Expected = "https://pos.local:8081/" }
+    )
+    foreach ($case in $cases) {
+        & $clientScript -HubUrl $case.In -UserConfigDir $tempRoot -SkipHealthCheck 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "Configure-PosClient.ps1 fallo para '$($case.In)'" }
+        $normalized = (Get-Content -Raw -Encoding UTF8 -LiteralPath $tempSettings | ConvertFrom-Json).ServerBaseAddress
+        if ($normalized -ne $case.Expected) {
+            throw "Normalizacion de '$($case.In)' esperaba '$($case.Expected)' y obtuvo '$normalized'"
+        }
+    }
+
+    $threw = $false
+    try { & $clientScript -HubUrl "ftp://host" -UserConfigDir $tempRoot -SkipHealthCheck 2>$null } catch { $threw = $true }
+    if (-not $threw) { throw "Una URL con esquema no soportado debio rechazarse." }
+
+    Write-Host "OK: normalizacion HTTPS, merge sin perdida y rechazo de esquema invalido." -ForegroundColor Green
+} finally {
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
+Write-Host "`n=== [TEST 2c-bis] Merge de settings no ASCII en upgrades ===" -ForegroundColor Cyan
+$uRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-unicode-" + [Guid]::NewGuid().ToString("N"))
+$uCfg = Join-Path $uRoot "ProyectoPOS"
+$uFile = Join-Path $uCfg "client_settings.json"
+$nTilde = [string][char]0x00D1
+$uAcute = [string][char]0x00DA
+$uName = "CAJA $nTilde" + "AND$uAcute"
+
+try {
+    New-Item -ItemType Directory -Force -Path $uCfg | Out-Null
+    $uSeed = '{"ServerBaseAddress":"https://old:5001/","SyncDeviceId":"11111111-1111-1111-1111-111111111111","SyncDeviceName":"' + $uName + '"}'
+    [System.IO.File]::WriteAllText($uFile, $uSeed, (New-Object System.Text.UTF8Encoding($false)))
+
+    & $clientScript -HubUrl "https://192.168.1.10:5001" -UserConfigDir $uRoot -SkipHealthCheck 2>$null
+    & $clientScript -HubUrl "https://192.168.1.10:5001" -UserConfigDir $uRoot -SkipHealthCheck 2>$null
+
+    $uAfter = [System.IO.File]::ReadAllText($uFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ($uAfter.SyncDeviceName -ne $uName) {
+        throw "El merge corrompio el nombre no ASCII: '$($uAfter.SyncDeviceName)'."
+    }
+    if ($uAfter.SyncDeviceId -ne "11111111-1111-1111-1111-111111111111") {
+        throw "El merge perdio SyncDeviceId en un upgrade con datos no ASCII."
+    }
+    Write-Host "OK: settings no ASCII preservados en dos pasadas." -ForegroundColor Green
+} finally {
+    if (Test-Path -LiteralPath $uRoot) {
+        Remove-Item -LiteralPath $uRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
+Write-Host "`n=== [TEST 2c-ter] Hub offline no bloquea la instalacion ===" -ForegroundColor Cyan
+$oRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-offline-" + [Guid]::NewGuid().ToString("N"))
+try {
+    New-Item -ItemType Directory -Force -Path $oRoot | Out-Null
+    & $clientScript -HubUrl "https://127.0.0.1:59999" -UserConfigDir $oRoot 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "El cliente salio con $LASTEXITCODE con el hub offline (debe ser 0)."
+    }
+    $oFile = Join-Path $oRoot "ProyectoPOS\client_settings.json"
+    if (-not (Test-Path -LiteralPath $oFile)) {
+        throw "No se escribio client_settings.json con el hub offline."
+    }
+    $oSettings = Get-Content -Raw -Encoding UTF8 -LiteralPath $oFile | ConvertFrom-Json
+    if ($oSettings.ServerBaseAddress -ne "https://127.0.0.1:59999/") {
+        throw "Direccion offline inesperada: '$($oSettings.ServerBaseAddress)'."
+    }
+    Write-Host "OK: hub offline no bloquea y escribe la configuracion." -ForegroundColor Green
+} finally {
+    if (Test-Path -LiteralPath $oRoot) {
+        Remove-Item -LiteralPath $oRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
+Write-Host "`n=== [TEST 2d] Guards destructivos de restore-postgres.ps1 ===" -ForegroundColor Cyan
+$restoreScript = Join-Path $rootDir "scripts\restore-postgres.ps1"
+$missingDump = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-missing-" + [Guid]::NewGuid().ToString("N") + ".dump")
+
+$threw = $false
+try { & $restoreScript -DumpFile $missingDump 2>$null } catch { $threw = $true }
+if (-not $threw) { throw "restore-postgres.ps1 sin -Force debio rechazar la operacion." }
+
+$threw = $false
+try { & $restoreScript -DumpFile $missingDump -Force 2>$null } catch { $threw = $true }
+if (-not $threw) { throw "restore-postgres.ps1 con un volcado inexistente debio fallar antes de tocar PostgreSQL." }
+Write-Host "OK: restore exige -Force y valida el volcado antes de conectar." -ForegroundColor Green
 
 
 Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia ===" -ForegroundColor Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if ($SkipLive) {
+    Write-Host "[AVISO] -SkipLive: se omite la pasada en vivo de servicio/firewall." -ForegroundColor Yellow
+    Write-Host "Sintaxis, estructura y contrato funcional verificados con exito." -ForegroundColor Green
+    exit 0
+}
 
 if (-not $isAdmin) {
     Write-Host "[AVISO] La prueba de ejecucion de firewall y servicio requiere elevacion de Administrador." -ForegroundColor Yellow

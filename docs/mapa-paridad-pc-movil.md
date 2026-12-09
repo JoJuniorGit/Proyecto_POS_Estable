@@ -72,8 +72,8 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Sync | Ventas offline / historial | OK | Parcial | Handoff 03 (hub) + 04-B (`DesktopOfflineSalesTests` 9/9) | `store.test.ts` venta/outbox/confirmación; `engine.test.ts` resultado Sale | Móvil vende offline; E2E hardware pendiente |
 | Offline | PC secundaria opera sin hub | OK | — | 04-A catálogo/tasa + 04-B ventas/outbox + 04-C catálogo editable/facturas (`DesktopOfflineCatalogTests`) | — | Límites de costo/factura documentados en ANEXO CXV |
 | Offline | Móvil opera sin internet | — | Parcial | — | Catálogo/precios/ventas/historial locales; 32 tests móviles | Falta E2E en teléfono real y modo avión |
-| Instalación | Instalador hub/desktop | Parcial | No aplica v1 | `installer/` existente | — | Handoff 07 |
-| Instalación | Distribución/upgrade móvil | — | Pendiente | — | `app.json`/EAS listo; APK no generado en esta sesión | Handoff 07 |
+| Instalación | Instalador hub/desktop | Parcial | No aplica v1 | Handoff 07: rol Hub/Cliente en `setup.iss`, `Configure-PosClient.ps1`, `restore-postgres.ps1`, `Test-InstallerIdempotency.ps1` | — | Instalación limpia/upgrade en VM pendiente de entorno |
+| Instalación | Distribución/upgrade móvil | — | Pendiente | Handoff 07: `docs/MOBILE-DISTRIBUTION.md` (EAS/prebuild firmado, keystore fuera del repo) | — | APK no generado ni probado en dispositivo en esta sesión |
 
 ## 5. Procedimiento de verificación de paridad
 
@@ -99,6 +99,7 @@ Para cada fila marcada como comparable:
 | 2026-12-09 | `b000b295` | Precio autenticado por versión, Ventas offline | Build 0/0; móvil 32/32; focused 28/28; suite 4872/4872 con PostgreSQL 16.4 | — | Sesión 06-B + revisión | Versión obligatoria y precio validado; vigencia 06-C completada; retrodatación cerrada 06-D |
 | 2026-12-09 | `3b980d8f` | Precio vigente por occurredAt, Ventas offline | Build 0/0; focused 23/23; suite 4876/4876 con PostgreSQL 16.4 | — | Sesión 06-C + revisión | Versión futura/no vigente rechazada; retrodatación cerrada 06-D |
 | 2026-12-09 | `a1664730`, `cfb5a69f`, `6b533e2c` | Cota inferior de occurredAt, Ventas offline | Build 0/0; focused 30/30; suite 4883/4883 con PostgreSQL 16.4; baseline 4882/4882 | — | Sesión 06-D + revisión | Retrodatada a día cerrado rechazada antes de precio/stock; fix último cierre por BusinessDay (cierre retroactivo); residual regularización/skew (ANEXO CXX) |
+| 2026-12-09 | `feat(8.225)` (local) | Instalación hub/desktop, distribución móvil | `Test-InstallerIdempotency.ps1 -SkipLive` OK (sintaxis/estructura/contrato/guards); build 0/0; suite con fallos PG ambientales registrados | — | Sesión 07 | Rol Hub/Cliente, client_settings con merge, restore -Force, doc EAS; VM limpia, APK/dispositivo y restore real pendientes (ANEXO CXXI) |
 
 ## 7. Criterio de cierre del mapa
 

@@ -49,22 +49,32 @@ Tarea programada `Sistema POS - Backup PostgreSQL` (diaria 03:00):
 - Retención de 14 días
 - Credenciales desde `secrets.json` (nunca por CLI)
 
-### Restauración
+### Restauración (handoff 07)
+
+Operación **destructiva**: `pg_restore` corre con `--clean --if-exists` y exige `-Force`.
 
 ```powershell
-# 1) Identificar volcado más reciente
+# 1) Identificar el volcado (la tarea diaria deja los .dump en C:\Backups\CommandCenter)
 $backup = Get-ChildItem "C:\Backups\CommandCenter\*.dump" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
-# 2) Crear BD si no existe
-& "C:\Program Files\PostgreSQL\16\bin\createdb.exe" --username "postgres" --host localhost "commandcenter"
+# 2) Restaurar (detiene/reinicia PosBackendService y crea la base si falta)
+powershell -ExecutionPolicy Bypass -File "C:\Program Files (x86)\Sistema POS Administrador\tools\restore-postgres.ps1" `
+    -DumpFile $backup.FullName -Force
 
-# 3) Restaurar
-& "C:\Program Files\PostgreSQL\16\bin\pg_restore.exe" --verbose --clean --if-exists --no-owner `
-    --username "postgres" --host localhost --dbname "commandcenter" $backup.FullName
-
-# 4) Verificar
+# 3) Verificar
 Invoke-RestMethod "http://localhost:5000/health"
 ```
+
+El script lee las credenciales de `BackendAPI\secrets.json` (nunca por argv), restaura en
+una sola transacción (`--single-transaction`: todo o nada), verifica
+`__EFMigrationsHistory` y reinicia el servicio aunque falle. En un hub congelado o una VM
+de restore se puede usar `-SkipServiceControl`. Si el restore se ejecuta sobre una base en
+uso, detener antes cualquier otro cliente/consola.
+
+**Prueba de restore:** en VM limpia, instalar el hub, restaurar el volcado, verificar
+`/health`, login y una venta. Registrar versión de Windows/PostgreSQL y el resultado en el
+ANEXO de la sesión. La prueba real queda pendiente cuando no hay PostgreSQL disponible en
+la estación de trabajo.
 
 ### Respaldo de Configuración del Sitio
 
@@ -96,11 +106,21 @@ Invoke-RestMethod "http://localhost:5000/health"
 5. Iniciar servicio (ejecuta `MigrateAsync()`)
 6. Verificar con `/health` y smoke `MigratedSchema`
 
+Notas de rol (handoff 07):
+
+- **Cliente desktop:** el instalador solo escribe `%LocalAppData%\ProyectoPOS\client_settings.json`
+  y preserva `SyncDeviceId`; actualizar el cliente no rompe el vínculo. La versión mínima
+  compatible la impone el hub con `SystemSettings.MinimumClientVersion` (HTTP 426).
+- **Móvil:** actualizar el APK no requiere re-vincular; el pairing sobrevive a la
+  actualización. Ver `MOBILE-DISTRIBUTION.md`.
+- **Cambio de rol:** desinstalar e instalar de nuevo; `secrets.json` y la base PostgreSQL
+  se conservan.
+
 ### Rollback
 
 - **Sin cambio de esquema:** reemplazar binarios por versión anterior
 - **Esquema aditivo:** degradar binarios (base compatible hacia atrás)
-- **Revertir datos:** restaurar volcado previo (`pg_restore`)
+- **Revertir datos:** restaurar volcado previo con `restore-postgres.ps1 -Force` (§8)
 
 ---
 
@@ -135,13 +155,15 @@ Las versiones actuales de WPF y Web envían `Idempotency-Key` para apertura/cier
 
 ## 12. Checklist de Instalación por Cliente
 
-1. PostgreSQL 16/18 instalado con usuario `postgres` y `CREATEDB`
-2. Puertos 5000/5001 abiertos en firewall
-3. Ejecutar instalador como Administrador
-4. Verificar servicio NSSM, firewall, `secrets.json` con ACL, certificado, backup
-5. Probar `GET /health` y smoke `MigratedSchema`
+1. PostgreSQL 16/18 instalado con usuario `postgres` y `CREATEDB` (solo en el hub)
+2. Puertos 5000/5001 abiertos en firewall (solo en el hub)
+3. Ejecutar instalador como Administrador y elegir el rol **Hub** o **Cliente desktop**
+4. Verificar servicio NSSM, firewall, `secrets.json` con ACL, certificado, backup (hub)
+5. Probar `GET /health` y smoke `MigratedSchema` (hub)
 6. Verificar el certificado HTTPS y su confianza en desktop y navegador/móviles; la primera conexión desktop a un certificado local queda fijada con DPAPI.
 7. Cambio obligatorio de contraseña del admin
+8. Cliente desktop: `client_settings.json` con la dirección HTTPS y pairing por código
+9. Móvil: APK firmado instalado y vinculado (`MOBILE-DISTRIBUTION.md`)
 
 ---
 

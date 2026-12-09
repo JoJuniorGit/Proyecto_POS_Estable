@@ -80,10 +80,12 @@ Log "=== Iniciando configuración del servicio POS y Firewall ==="
 if (-not (Test-Path $Nssm)) {
     Log "NSSM no encontrado en la ruta destino '$Nssm'. Buscando rutas alternativas..." "WARN"
     
+    # Las llamadas a Join-Path van entre paréntesis: sin ellos, la coma de la
+    # lista se interpreta como un argumento array de Join-Path (ChildPath Object[]).
     $candidatePaths = @(
-        Join-Path $PSScriptRoot "nssm.exe",
-        Join-Path $PSScriptRoot "..\installer\nssm.exe",
-        Join-Path $PSScriptRoot "..\..\installer\nssm.exe",
+        (Join-Path $PSScriptRoot "nssm.exe"),
+        (Join-Path $PSScriptRoot "..\installer\nssm.exe"),
+        (Join-Path $PSScriptRoot "..\..\installer\nssm.exe"),
         (Get-Command nssm -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
     )
 

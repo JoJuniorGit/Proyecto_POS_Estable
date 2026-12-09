@@ -1,24 +1,26 @@
 # Guía de Instalación — Sistema POS CommandCenter
 
-Guía básica para instalación, configuración y verificación del sistema.
+Guía de instalación, configuración y verificación del sistema. El mismo instalador
+(`dist_installer\POS_System_Setup_v1.0.0.exe`) monta el **hub** o un **cliente desktop**
+según el rol que se elija en el asistente (handoff 07).
 
 ---
 
-## 1. Estado del Despliegue
+## 1. Roles de instalación
 
-| Elemento | Estado |
-|---|---|
-| Base de datos `CommandCenterDb` | Creada en PostgreSQL 18 local |
-| Migraciones EF Core | Aplicadas |
-| Datos semilla | Sembrados |
-| Secretos | En `BackendAPI\secrets.json` (ACL protegido) |
-| Certificado HTTPS | Autofirmado generado en el puesto |
-| Backup PostgreSQL | Tarea programada 03:00 (activa por defecto) |
-| Firewall | Regla TCP 5000/5001 (subred local) |
+| Rol | Qué instala | Requisitos |
+|---|---|---|
+| **Hub (PC principal)** | Backend.API + PostgreSQL + servicio Windows + firewall + TLS + tarea de backup + Desktop + Web POS | PostgreSQL 16/18, .NET runtime (los binarios son self-contained), puerto 5432 local |
+| **Cliente desktop (caja / PC secundaria)** | Solo Desktop WPF + `Configure-PosClient.ps1`; se conecta al hub y opera offline | Hub accesible; no necesita PostgreSQL local |
+| **Móvil (Android)** | APK firmado (React Native + Expo); se vincula por código | Ver `MOBILE-DISTRIBUTION.md` |
+
+El instalador pregunta el rol en la primera página. **Silencioso (`/SILENT`) instala Hub**
+por defecto. Cambiar de rol exige desinstalar y volver a instalar (los datos del hub viven
+en PostgreSQL y `BackendAPI\secrets.json`, no se borran al desinstalar).
 
 ---
 
-## 2. Seguridad Implementada
+## 2. Seguridad implementada
 
 - **Arranque robusto fail-fast + auto-creación de BD** (`Program.cs`)
 - **Seed con `MustChangePassword`**: admin semilla marcado con cambio obligatorio
@@ -27,9 +29,10 @@ Guía básica para instalación, configuración y verificación del sistema.
 
 ---
 
-## 3. Convención de Configuración
+## 3. Convención de configuración
 
 Fusión (orden de precedencia):
+
 1. `appsettings.json` — compartido, sin secretos
 2. `appsettings.{Environment}.json` — overrides por entorno
 3. `secrets.json` — únicamente secretos (máxima precedencia)
@@ -67,33 +70,113 @@ Fusión (orden de precedencia):
 
 ---
 
-## 4. Pasos de Instalación
+## 4. Instalación del Hub (PC principal)
 
-1. **Prerrequisitos:** PostgreSQL 18 con usuario `postgres`; runtime .NET compatible.
-2. **Abrir puertos en firewall:**
+1. **Prerrequisitos:** PostgreSQL 16/18 con usuario `postgres` y permiso `CREATEDB`; runtime .NET compatible.
+2. **Ejecutar el instalador como Administrador** y elegir **Hub**. El asistente pide:
+   - conexión PostgreSQL (host, puerto, base, usuario, contraseña);
+   - credenciales del administrador inicial y nombre del negocio;
+   - URL del servidor de actualizaciones.
+3. El instalador valida la conexión (`Backend.API.exe --check-db`), crea/actualiza
+   `secrets.json` con ACL, registra el servicio **NSSM** (`PosBackendService`), abre
+   firewall TCP **5000/5001** y agenda:
+   - backup diario **03:00** (`tools\backup-postgres.ps1`, retención 14 días);
+   - monitor de salud cada 5 minutos.
+4. El backend **crea la base si no existe y aplica migraciones** al arrancar (fail-fast).
+5. **TLS:** el instalador genera `BackendAPI\certs\pos-https.pfx` con los SANs del equipo
+   y el puerto **5001** queda operativo. Para exponer el hub a internet o usar un
+   certificado confiable, siga `REVERSE_PROXY.md` (Caddy en 8443). El vínculo remoto
+   (handoff 05) **exige TLS**.
+6. **Arrancar/verificar:**
    ```bat
-   netsh advfirewall firewall add rule name="Sistema POS - Backend API (TCP 5000/5001)" dir=in action=allow protocol=TCP localport=5000,5001 remoteip=localsubnet profile=any
+   sc query PosBackendService
+   curl http://localhost:5000/health
    ```
-3. **Copiar binarios** (BackendAPI, DesktopClient, UpdaterService).
-4. **Registrar servicio** con NSSM:
-   ```bat
-   nssm install PosBackendService "C:\...\BackendAPI\Backend.API.exe"
-   nssm set PosBackendService AppDirectory "C:\...\BackendAPI"
-   ```
-5. **Crear `BackendAPI\secrets.json`** (el instalador lo genera automáticamente).
-6. **Generar certificado HTTPS** (requerido para conexiones remotas en puerto 5001):
-   ```powershell
-   .\scripts\create-https-cert.ps1 -Subject "CN=<nombre-del-equipo>" -SecretsFile "C:\...\BackendAPI\secrets.json"
-   ```
-7. **Arrancar:**
-   ```bat
-   sc start PosBackendService
-   ```
-8. **Instalar cliente** en equipos de caja apuntando al servidor; la configuración HTTP heredada se migra a HTTPS automáticamente y el desktop fija certificados locales con DPAPI.
+
+### Upgrade del hub
+
+1. `.\tools\backup-postgres.ps1` (o la tarea programada) y conservar el `.dump`.
+2. Desinstalar/instalar o reemplazar binarios **preservando** `BackendAPI\secrets.json`,
+   `appsettings.Production.json` y `certs\`.
+3. El servicio reaplica migraciones al arrancar. Rollback en
+   `INSTALLATION-advanced.md` §10.
 
 ---
 
-## 5. Checklist de Verificación
+## 5. Instalación del Cliente desktop (caja / PC secundaria)
+
+1. Ejecutar el instalador como Administrador y elegir **Cliente desktop**. No se instala
+   Backend ni servicio; solo el Desktop WPF.
+2. Ingresar la **dirección del hub** (ej. `https://192.168.1.10:5001/`) y un nombre de
+   dispositivo opcional (por defecto `%COMPUTERNAME%`).
+3. El instalador escribe `%LocalAppData%\ProyectoPOS\client_settings.json`, normalizando
+   la dirección a HTTPS (HTTP 5000 → HTTPS 5001; sin puerto → 5001) igual que el desktop.
+   En upgrades **preserva** un `SyncDeviceId` existente: no desvincula el equipo.
+4. Prueba `/health` de forma informativa. Si el hub no responde, la instalación termina
+   igual y el desktop arranca en **modo offline**.
+5. **Vínculo (pairing):** el código de 8 caracteres se genera en el hub (diálogo de
+   emparejamiento o `GET /api/pairing/info`) y se ingresa en la app desktop; el flujo
+   completo está en `REVERSE_PROXY.md` y en el ANEXO CX. En LAN el hub acepta HTTP para
+   desarrollo; fuera de loopback el vínculo remoto exige HTTPS.
+
+> El instalador corre elevado: en escritorios con cuentas separadas, inicie la sesión de
+> Windows del operador que usará el POS **antes** de instalar para que `client_settings.json`
+> quede en su perfil. Alternativa: iniciar el POS y configurar la dirección en la app.
+
+### Verificación del cliente
+
+| # | Prueba | Esperado |
+|---|---|---|
+| 1 | `type %LocalAppData%\ProyectoPOS\client_settings.json` | `ServerBaseAddress` con HTTPS del hub |
+| 2 | Login online | `200` y sesión normal |
+| 3 | Desconectar el hub | El desktop sigue vendiendo con el store local (modo offline) |
+| 4 | Reconectar | Sync push/pull sin duplicados |
+
+---
+
+## 6. Distribución móvil (Android)
+
+El APK firmado se compila con EAS Build o `expo prebuild` + Gradle; el keystore y las
+credenciales **nunca** se versionan. Procedimiento completo (build, firma, versionCode,
+versión mínima de servidor, instalación/actualización y permisos) en
+[`MOBILE-DISTRIBUTION.md`](MOBILE-DISTRIBUTION.md).
+
+---
+
+## 7. Puertos, firewall y TLS
+
+| Puerto | Uso | Exposición |
+|---|---|---|
+| 5000 | HTTP API + Web POS + SignalR | LAN (`localsubnet`) |
+| 5001 | HTTPS API (cámara/escáner, pairing LAN) | LAN (`localsubnet`) |
+| 5432 | PostgreSQL | Solo local en el hub; no exponer |
+| 8443 | Caddy reverse proxy TLS (opcional) | Internet/LAN según sitio |
+
+- Firewall: el instalador crea dos reglas idempotentes, `Sistema POS - Backend API (TCP 5000)` y
+  `Sistema POS - Backend API (TCP 5001)` (la regla combinada legacy se elimina).
+- Reverse proxy, certificados y `Pairing__*`: `REVERSE_PROXY.md` (no duplicar aquí).
+
+---
+
+## 8. Backup y restore
+
+- **Backup automático:** tarea `Sistema POS - Backup PostgreSQL` (diaria 03:00), volcado
+  `pg_dump -Fc` con retención de 14 días. Manual:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File "%ProgramFiles(x86)%\Sistema POS Administrador\tools\backup-postgres.ps1"
+  ```
+- **Restore:** operación destructiva, exige `-Force`:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File "C:\Program Files (x86)\Sistema POS Administrador\tools\restore-postgres.ps1" `
+    -DumpFile "C:\Backups\CommandCenter\CommandCenterDb_YYYYMMDD_HHMMSS.dump" -Force
+  ```
+  El script detiene/reinicia `PosBackendService`, crea la base si falta, restaura en una
+  sola transacción y verifica `__EFMigrationsHistory`. Detalle, retención y rollback en
+  `INSTALLATION-advanced.md` §8 y §10.
+
+---
+
+## 9. Checklist de verificación
 
 | # | Prueba | Esperado |
 |---|---|---|
@@ -103,6 +186,7 @@ Fusión (orden de precedencia):
 | 4 | Login con admin semilla | `403` con `requiresPasswordChange` |
 | 5 | Cambio de contraseña + nuevo login | `200` y acceso normal |
 | 6 | `BackendAPI/logs/start.log` | "Database Connection successful" |
+| 7 | Cliente desktop vinculado + venta | Aparece una sola vez tras sync |
 
 ### Paridad instalador ↔ backend
 
@@ -114,8 +198,23 @@ Fusión (orden de precedencia):
 
 ---
 
-## Archivos Relacionados
+## 10. Troubleshooting
 
-- `INSTALLATION-advanced.md` — Backup, runbooks, prueba de estrés, piloto
-- `docs/LAUNCH_GUIDE.md` — Monitoreo externo (Prometheus, Grafana, UptimeRobot)
-- `architecture-core.md` — Arquitectura general del sistema
+| Síntoma | Acción |
+|---|---|
+| Servicio no arranca | `BackendAPI\logs\start.log`, `crash.log`, `installer.log`; verificar `secrets.json` y PostgreSQL |
+| `--check-db` falla (código 3) | Corregir host/puerto/credenciales o arrancar PostgreSQL; reinstalar |
+| Cliente no conecta | Verificar `client_settings.json`, firewall 5001 y que el certificado sea confiable (pin TOFU en `REVERSE_PROXY.md`) |
+| HTTP 426 `ClientVersionObsolete` | Actualizar desktop/móvil: el hub exige `SystemSettings.MinimumClientVersion` |
+| Backup falla | Ejecutar `backup-postgres.ps1` manualmente; revisar espacio, ruta de `pg_dump` y credenciales |
+| Restore falla | El volcado no se aplicó (transacción única); revisar conexiones abiertas y `pg_restore` |
+
+---
+
+## Archivos relacionados
+
+- `INSTALLATION-advanced.md` — backup/restore, runbooks, estrés y piloto
+- `MOBILE-DISTRIBUTION.md` — APK/EAS firmado, keystore y actualización móvil
+- `REVERSE_PROXY.md` — TLS con Caddy, certificados y pairing remoto
+- `monitor-health.ps1` / `docs/LAUNCH_GUIDE.md` — monitoreo (Prometheus, Grafana, UptimeRobot)
+- `architecture-core.md` — arquitectura general del sistema

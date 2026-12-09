@@ -33,7 +33,14 @@ Paso 2: Pantalla de Bienvenida y Directorio de Instalación
   - Haga clic en "Siguiente" en la pantalla inicial.
   - Seleccione la ubicación de instalación (se recomienda dejar la ruta sugerida por defecto).
 
-Paso 3: Configuración de Conexión a PostgreSQL
+Paso 2b: Rol de este equipo (Hub o Cliente desktop)
+  - Hub (PC principal): instala PostgreSQL/Backend API, servicio, firewall, TLS y backup.
+    Elija esta opción solo en el equipo principal del negocio.
+  - Cliente desktop (PC secundaria / caja): instala solo la aplicación de escritorio.
+    Ingrese la dirección del hub (ej: https://192.168.1.10:5001/) y un nombre para el
+    equipo. Luego complete el vínculo con el código de 8 caracteres que muestra el hub.
+
+Paso 3: Configuración de Conexión a PostgreSQL (solo rol Hub)
   En esta ventana el asistente le solicitará los datos de su base de datos:
   - Servidor Host: Ingrese "localhost" si PostgreSQL está en este mismo ordenador, o la dirección IP de su servidor de red (ej. 192.168.1.100).
   - Puerto: 5432 (puerto estándar de PostgreSQL).
@@ -72,5 +79,6 @@ Paso 6: Finalizar la Instalación
 - Versión Web Frontend: Puede acceder al sistema desde navegadores web en su red local ingresando a:
   http://localhost:5000/  o  http://<IP-DE-SU-EQUIPO>:5000/
 - Actualizaciones Automáticas: El sistema verifica automáticamente al iniciar que la versión instalada sea compatible. En caso de requerirse una actualización obligatoria, la aplicación le notificará y le guiará para descargar el parche oficial.
+- App móvil (Android): se distribuye como APK interno firmado, aparte de este instalador. El procedimiento de build, firma, instalación y actualización está en docs/MOBILE-DISTRIBUTION.md.
 
 Para mayor asistencia o soporte técnico, comuníquese con el administrador del sistema o su proveedor autorizado.

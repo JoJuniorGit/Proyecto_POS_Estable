@@ -20856,3 +20856,108 @@ E5. Hallazgo de revision: ReadLastClosureAsync ordenaba por Id; un cierre retroa
     insertado despues podia reabrir un dia mas nuevo ya cerrado. Corregido a
     BusinessDay desc -> ClosureDate -> Id, con test
     OfflineSale_BackdatedClosureInsertedLast_DoesNotReopenNewerClosedDay.
+
+
+ANEXO CXXI - INSTALADOR HUB/DESKTOP, DISTRIBUCION MOVIL Y BACKUP/RESTORE (HANDOFF 07) - 2026-12-09
+
+A. OBJETIVO
+A1. Entregar el handoff 07 sin tocar la app movil (handoff 06) ni el 08: instalador
+    reproducible con rol Hub o Cliente desktop, distribucion movil documentada
+    (APK/EAS firmado con credenciales fuera del repo) y restore documentado y validado
+    en lo posible sin PostgreSQL local.
+A2. Estado de partida: setup.iss instalaba hub+desktop juntos sin rol; restore solo
+    existia como comandos sueltos; Mobile.Client tenia app.json/versionCode pero sin
+    eas.json ni keystore; no hay PostgreSQL local (5432/5433 cerrados).
+
+B. SOLUCION
+B1. setup.iss: pagina de rol (Hub por defecto; silencioso = Hub). En rol Cliente no se
+    copian BackendAPI, NSSM, tools del hub ni iconos de servicio/monitoreo; las paginas
+    PostgreSQL/Admin/Update se omiten (ShouldSkipPage) y aparece la pagina de conexion al
+    hub. UninstallRun del hub se limita a instalaciones con backend (IsHubInstalled).
+B2. installer/Configure-PosClient.ps1: normaliza la direccion a HTTPS replicando
+    ServerPortResolver.NormalizeHttpsAddress (HTTP 5000 o sin puerto -> HTTPS 5001;
+    HTTPS sin puerto -> 5001; puerto no estandar +1) y hace merge de
+    %LocalAppData%\ProyectoPOS\client_settings.json preservando SyncDeviceId,
+    SyncDeviceName y claves desconocidas (un upgrade no desvincula). /health es
+    informativo: hub offline no bloquea la instalacion (modo offline). El vinculo por
+    codigo se completa dentro de la app (handoff 05).
+B3. scripts/restore-postgres.ps1: exige -Force (operacion destructiva), lee credenciales
+    de BackendAPI\secrets.json (nunca por argv), detiene/reinicia PosBackendService,
+    crea la base si falta, restaura con pg_restore --clean --if-exists --no-owner
+    --single-transaction y verifica __EFMigrationsHistory. Se empaqueta en tools del hub.
+B4. docs/MOBILE-DISTRIBUTION.md: build EAS (preview APK/production AAB) o
+    expo prebuild + Gradle, keystore/credentials fuera del repo, versionCode/versionName,
+    MinimumClientVersion via X-Client-Version (HTTP 426), instalacion/actualizacion
+    interna, permisos y smoke en dispositivo. No se modifica Mobile.Client/.
+B5. Docs: INSTALLATION.md con los tres roles, vinculo, puertos/TLS, backup/restore,
+    troubleshooting; INSTALLATION-advanced.md §8/§10/§12 con el script de restore,
+    upgrade por rol y checklist; installer/README e INSTRUCCIONES actualizados.
+    REVERSE_PROXY.md se enlaza, no se duplica.
+B6. Fix de paso en installer/Configure-PosService.ps1: las llamadas Join-Path de
+    candidatePaths no estaban entre parentesis; al faltar nssm en destino, PowerShell
+    pasaba un Object[] como ChildPath y abortaba la configuracion (hallazgo del test
+    extendido; en produccion no se disparaba porque setup.iss copia nssm antes).
+
+C. EVIDENCIA
+C1. tests/Test-InstallerIdempotency.ps1 -SkipLive: OK. Valida AST de
+    Configure-PosService.ps1, Configure-PosClient.ps1 y restore-postgres.ps1;
+    estructura de setup.iss (rol con TInputOptionWizardPage, checks, scripts
+    empaquetados); contrato funcional del cliente en directorio temporal (HTTP 5000 ->
+    HTTPS 5001, HTTPS 8443 se conserva, sin puerto -> 5001, http 8080 -> 8081,
+    SyncDeviceId/claves preservados, esquema ftp rechazado); merge de nombres no ASCII
+    en dos pasadas (upgrade); hub offline no bloquea y sale 0; guards del restore (sin
+    -Force falla; dump inexistente falla antes de tocar PostgreSQL). El test incorpora
+    -SkipLive para no ejecutar servicio/firewall en equipos de desarrollo.
+C2. dotnet build CommandCenter.slnx -c Release (SDK 10.0.404): correcto, 0
+    advertencias / 0 errores.
+C3. dotnet test CommandCenter.Tests (Release, sin TEST_POSTGRES_CONNECTION): 4816
+    superados / 67 fallos / 4883 total. Los 67 fallos son exclusivamente el carril
+    PostgreSQL real sin conexion (misma linea base documentada en CXVIII/CXIX/CXX);
+    no hay fallos fuera de ese carril.
+C4. No se pudo compilar setup.iss: Inno Setup no esta instalado en la estacion
+    (ISCC ausente). La validacion fue estructural (test) y revision manual del Pascal;
+    la compilacion/instalacion limpia en VM queda pendiente.
+C5. No hay PostgreSQL local ni dispositivo Android: restore real, backup->restore en VM,
+    APK firmado e instalacion en hardware quedan pendientes de entorno (seccion 5 del
+    handoff). Se registran como limites, no como aprobados.
+C6. Tarea ODD: odd/tasks/sync-07-instalador.md. Rama V0.20-mobile-remoto. Mapa de
+    paridad actualizado (filas Instalacion y registro de verificaciones).
+C7. Este commit feat(8.225) incluye instalador, scripts, docs, test, ANEXO y mapa;
+    opencode.json queda fuera (cambio preexistente ajeno a 07).
+C8. Verificacion independiente inicial: 2 blockers corregidos. (a) RolePage estaba
+    declarado TInputOptionPage (tipo inexistente en Inno Setup) -> TInputOptionWizardPage,
+    el tipo que devuelve CreateInputOptionPage. (b) En Windows PowerShell 5.1,
+    Get-Content -Raw sin -Encoding lee BOM-less UTF-8 como ANSI y corrompia nombres no
+    ASCII de client_settings.json en la segunda pasada/upgrade -> se agrego -Encoding
+    UTF8. Los probes del verificador quedaron como tests 2c-bis (merge no ASCII en dos
+    pasadas) y 2c-ter (hub offline sale 0 y escribe configuracion).
+
+D. LIMITES Y RIESGOS
+D0. Risk: item 5 (delivery/installer: setup.iss, distribucion movil y restore de datos).
+D1. El instalador corre elevado: en equipos con cuentas separadas, client_settings.json
+    se escribe en el perfil de la cuenta elevada; documentado iniciar la sesion del
+    operador antes de instalar. El vinculo real se completa en la app con credenciales.
+D2. Cambiar de rol exige desinstalar/reinstalar. Los datos del hub (PostgreSQL y
+    secrets.json) se conservan; no hay migracion automatica de rol.
+D3. Restore sin PostgreSQL real no fue ejecutado; el script valida credenciales,
+    volcado, transaccion unica y __EFMigrationsHistory, pero la prueba de datos reales
+    y RTO queda para la VM del handoff.
+D4. Mobile: no se genero APK ni se probo en dispositivo; la documentacion EAS/prebuild
+    queda lista pero el keystore, la cuenta EAS y la evidencia de firma son del entorno
+    de release. MinimumClientVersion es unico para desktop y movil: subirlo sin
+    desplegar ambos clientes bloquea cajas viejas (documentado).
+D5. UpdaterService sigue fuera del instalador (firma X.509 pendiente, limitacion
+    preexistente). La actualizacion validada es por reemplazo de binarios/instalador.
+
+E. REVISION / PENDIENTES
+E0. Recheck independiente limitado a los 2 blockers: ambos CLEARED. Tipo
+    TInputOptionWizardPage confirmado y sin usos residuales; merge no ASCII en dos
+    pasadas y hub offline en PS 5.1 confirmados; test no-live exit 0. Sin regresiones
+    nuevas en el diff (mismos 13 archivos; Mobile.Client/Backend.API sin cambios).
+E1. Pendiente de entorno: compilar setup.iss con Inno Setup 6/7 y ejecutar instalacion
+    limpia hub+cliente en VM Windows; registrar versiones.
+E2. Pendiente: backup -> restore en VM limpia con datos reales y verificacion de login,
+    venta y /health; documentar RTO medido.
+E3. Pendiente: EAS build firmado + instalacion/actualizacion/smoke en dispositivo real.
+E4. El handoff 08 (E2E multi-dispositivo y gate de release) depende de 07; este ANEXO
+    deja los pendientes explicitos para no declarar aceptacion no observada.
