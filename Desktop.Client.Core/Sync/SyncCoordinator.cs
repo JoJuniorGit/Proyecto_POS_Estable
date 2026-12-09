@@ -223,6 +223,27 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 DeviceName: deviceName));
             throw;
         }
+        catch (SyncHubRejectedException ex) when (IsRevokedDevice(ex))
+        {
+            // Handoff 05: el hub revocó el dispositivo. Borrar la identidad local en el
+            // siguiente contacto detiene los reintentos; se requiere un código nuevo para
+            // volver a vincular esta instalación.
+            var current = _settingsStore.LoadSettings();
+            current.SyncDeviceId = null;
+            _settingsStore.SaveSettings(current);
+
+            var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            UpdateStatus(new SyncStatusSnapshot(
+                SyncRunState.Unlinked,
+                IsLinked: false,
+                PendingChanges: pending,
+                LastSyncedAtUtc: state.LastSyncedAtUtc,
+                LastError: ex.Message,
+                HasSnapshot: state.HasSnapshot,
+                DeviceName: deviceName));
+            throw;
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
@@ -242,6 +263,10 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
             throw;
         }
     }
+
+    private static bool IsRevokedDevice(SyncHubRejectedException exception)
+        => exception.StatusCode == System.Net.HttpStatusCode.Forbidden
+           && exception.Message.Contains(Core.Common.SyncDeviceMessages.Revoked, StringComparison.OrdinalIgnoreCase);
 
     public static TimeSpan ComputeBackoffDelay(int consecutiveFailures, IJitterProvider jitter)
     {

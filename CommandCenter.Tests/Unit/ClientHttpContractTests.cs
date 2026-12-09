@@ -1043,7 +1043,11 @@ public class ClientHttpContractTests
             c => new PairingQrViewModel(c),
             vm => vm.InitializeAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/pairing/info", typeof(PairingController), nameof(PairingController.GetPairingInfo));
+        // Handoff 05: el diálogo carga el código/QR y, si el usuario es Admin, la lista de
+        // dispositivos vinculados en el mismo arranque.
+        Assert.Equal(2, requests.Count);
+        AssertRequest(requests[0], HttpMethod.Get, "/api/pairing/info", typeof(PairingController), nameof(PairingController.GetPairingInfo));
+        AssertRequest(requests[1], HttpMethod.Get, "/api/sync/devices", typeof(SyncController), nameof(SyncController.ListDevicesAsync));
     }
 
     private static async Task AssertExchangeRateCallAsync(

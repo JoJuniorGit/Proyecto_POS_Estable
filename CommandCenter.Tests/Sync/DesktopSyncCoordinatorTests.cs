@@ -132,6 +132,40 @@ public class DesktopSyncCoordinatorTests
         }
     }
 
+    [Fact]
+    public async Task SyncCoordinator_RevokedDevice_UnlinksOnRevokedForbidden()
+    {
+        var directory = CreateTempDirectory();
+        try
+        {
+            var store = new SqliteLocalStore(Path.Combine(directory, "local.db"));
+            var deviceId = Guid.CreateVersion7();
+            var settings = new FakeSettingsStore
+            {
+                Settings = new ClientAppSettings { SyncDeviceId = deviceId, SyncDeviceName = "Caja revocada" }
+            };
+            var engine = new StubSyncEngine
+            {
+                Handler = (_, _) => throw new SyncHubRejectedException(
+                    Core.Common.SyncDeviceMessages.Revoked,
+                    System.Net.HttpStatusCode.Forbidden)
+            };
+            using var coordinator = new SyncCoordinator(
+                store, engine, settings, CreateLoggedInSession(), new FixedJitterProvider());
+
+            await Assert.ThrowsAsync<SyncHubRejectedException>(() => coordinator.SyncOnceAsync());
+
+            Assert.Null(settings.Settings.SyncDeviceId);
+            Assert.False(coordinator.Status.IsLinked);
+            Assert.Equal(SyncRunState.Unlinked, coordinator.Status.State);
+            Assert.Contains(Core.Common.SyncDeviceMessages.Revoked, coordinator.Status.LastError);
+        }
+        finally
+        {
+            TryDelete(directory);
+        }
+    }
+
     private static LocalOutboxItem NewOutboxItem(Guid clientChangeId)
         => new(
             clientChangeId,

@@ -175,6 +175,42 @@
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
+
+            <!-- Handoff 05: acción destructiva compacta de la lista de dispositivos. -->
+            <Style x:Key="PairingRevokeButtonStyle" TargetType="Button">
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="Padding" Value="12,0"/>
+                <Setter Property="Background" Value="#FEF2F2"/>
+                <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#B91C1C"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="RevokeBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="RevokeBorder" Property="Background" Value="#B91C1C"/>
+                                    <Setter TargetName="RevokeBorder" Property="BorderBrush" Value="#B91C1C"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -235,7 +271,7 @@
                                    FontWeight="Bold"
                                    Foreground="#0F172A"
                                    TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="Escanea el código QR o ingresa la dirección local para conectar una tablet o celular al POS."
+                        <TextBlock Text="Escanea el código QR o comparte el código de vínculo para conectar una tablet, celular o PC desde la LAN o por internet con HTTPS."
                                    FontSize="13"
                                    Foreground="#475569"
                                    Margin="0,3,0,0"
@@ -365,6 +401,95 @@
                                FontWeight="Bold"
                                Foreground="#475569"
                                Margin="0,0,0,10"/>
+
+                    <!-- Handoff 05: código corto para vínculo manual (LAN o internet con TLS). -->
+                    <Border x:Name="PairingCodeCard"
+                            Background="#F5F3FF"
+                            BorderBrush="#C4B5FD"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16,12"
+                            Margin="0,0,0,12"
+                            Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}"
+                            AutomationProperties.AutomationId="PairingQr_CodeCard">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <materialDesign:PackIcon Kind="KeyVariant"
+                                                     Width="20" Height="20"
+                                                     Foreground="#6D28D9"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,10,0"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="CÓDIGO DE VÍNCULO"
+                                           FontSize="11.5"
+                                           FontWeight="Bold"
+                                           Foreground="#6D28D9"/>
+                                <TextBlock Text="{Binding PairingCode}"
+                                           FontSize="22"
+                                           FontWeight="Bold"
+                                           FontFamily="Consolas"
+                                           Foreground="#4C1D95"
+                                           Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding PairingCodeStatusText}"
+                                           FontSize="11.5"
+                                           Foreground="#5B21B6"
+                                           Margin="0,1,0,0"/>
+                            </StackPanel>
+
+                            <Button Grid.Column="2"
+                                    Command="{Binding CopyCodeCommand}"
+                                    ToolTip="Copiar código de vínculo"
+                                    AutomationProperties.AutomationId="PairingQr_CopyCodeButton"
+                                    AutomationProperties.Name="Copiar código">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PairingCopyButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCodeCopied}" Value="True">
+                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                                <Setter Property="BorderBrush" Value="#34D399"/>
+                                                <Setter Property="Foreground" Value="#15803D"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="ContentCopy"
+                                                             Width="14" Height="14"
+                                                             Margin="0,0,6,0"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                        <materialDesign:PackIcon.Style>
+                                            <Style TargetType="materialDesign:PackIcon">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCodeCopied}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </materialDesign:PackIcon.Style>
+                                    </materialDesign:PackIcon>
+                                    <TextBlock VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Copiar código"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCodeCopied}" Value="True">
+                                                        <Setter Property="Text" Value="✓ Copiado"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
 
                     <Border Background="#FFFFFF"
                             BorderBrush="#CBD5E1"
@@ -587,6 +712,86 @@
                                     </Button>
                                 </Grid>
                             </Border>
+
+                            <!-- Handoff 05: endpoint público para vínculo por internet. -->
+                            <Border BorderBrush="#E2E8F0"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="16,12"
+                                    Visibility="{Binding HasRemoteEndpoint, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="PairingQr_RemoteEndpointRow">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <materialDesign:PackIcon Kind="Earth"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,10,0"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="Endpoint público (internet)"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding RemoteEndpoint}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#0F172A"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <Button Grid.Column="2"
+                                            Command="{Binding CopyEndpointCommand}"
+                                            ToolTip="Copiar endpoint público"
+                                            AutomationProperties.AutomationId="PairingQr_CopyEndpointButton"
+                                            AutomationProperties.Name="Copiar endpoint">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PairingCopyButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEndpointCopied}" Value="True">
+                                                        <Setter Property="Background" Value="#DCFCE7"/>
+                                                        <Setter Property="BorderBrush" Value="#34D399"/>
+                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <materialDesign:PackIcon Kind="ContentCopy"
+                                                                     Width="14" Height="14"
+                                                                     Margin="0,0,6,0"
+                                                                     VerticalAlignment="Center"
+                                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                <materialDesign:PackIcon.Style>
+                                                    <Style TargetType="materialDesign:PackIcon">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEndpointCopied}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </materialDesign:PackIcon.Style>
+                                            </materialDesign:PackIcon>
+                                            <TextBlock VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="Copiar endpoint"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEndpointCopied}" Value="True">
+                                                                <Setter Property="Text" Value="✓ Copiado"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -608,13 +813,78 @@
                                                      VerticalAlignment="Top"
                                                      Margin="0,1,10,0"/>
                             <TextBlock Grid.Column="1"
-                                       Text="Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja."
+                                       Text="En la LAN, conecta el celular o tablet a la misma red Wi-Fi que esta caja. Por internet, usa el endpoint público con HTTPS y el código de vínculo."
                                        FontSize="12.5"
                                        FontWeight="Medium"
                                        Foreground="#1E3A8A"
                                        LineHeight="18"
                                        TextWrapping="Wrap"/>
                         </Grid>
+                    </Border>
+
+                    <!-- Handoff 05: administración de dispositivos vinculados (solo Admin). -->
+                    <Border x:Name="DevicesCard"
+                            Background="#FFFFFF"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="14,12"
+                            Margin="0,12,0,0"
+                            Visibility="{Binding CanManageDevices, Converter={StaticResource BoolToVis}}"
+                            AutomationProperties.AutomationId="PairingQr_DevicesCard">
+                        <StackPanel>
+                            <TextBlock Text="DISPOSITIVOS VINCULADOS"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       Foreground="#475569"/>
+                            <TextBlock Text="{Binding DevicesStatusMessage}"
+                                       FontSize="12"
+                                       Foreground="#475569"
+                                       Margin="0,4,0,6"
+                                       TextWrapping="Wrap"/>
+
+                            <ItemsControl ItemsSource="{Binding Devices}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#E2E8F0"
+                                                BorderThickness="0,0,0,1"
+                                                Padding="0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding DisplayName}"
+                                                               FontSize="13"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#0F172A"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding LastSeenText}"
+                                                               FontSize="11.5"
+                                                               Foreground="#64748B"
+                                                               Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusText}"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#475569"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,10,0"/>
+                                                    <Button Content="Revocar"
+                                                            Style="{StaticResource PairingRevokeButtonStyle}"
+                                                            Tag="{Binding}"
+                                                            Click="RevokeDevice_Click"
+                                                            Visibility="{Binding IsRevocable, Converter={StaticResource BoolToVis}}"
+                                                            AutomationProperties.AutomationId="PairingQr_RevokeDeviceButton"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
             </Grid>

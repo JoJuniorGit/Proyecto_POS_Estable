@@ -80,6 +80,27 @@ public partial class PairingQrDialog : Window
         }
     }
 
+    private async void RevokeDevice_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: ViewModels.SyncDeviceItem device })
+        {
+            return;
+        }
+
+        var confirmation = MessageBox.Show(
+            $"¿Revocar el dispositivo '{device.Name}'? Dejará de sincronizar y necesitará un código nuevo para volver a vincularse.",
+            "Revocar dispositivo",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (confirmation != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        await _viewModel.RevokeDeviceAsync(device);
+    }
+
     private void Close_Click(object sender, RoutedEventArgs e)
     {
         Close();

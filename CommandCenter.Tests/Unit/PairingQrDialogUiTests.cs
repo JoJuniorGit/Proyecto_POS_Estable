@@ -31,7 +31,7 @@ public sealed class PairingQrDialogUiTests
         Assert.Contains("Background=\"#F8FAFC\"", source, StringComparison.Ordinal);
         Assert.Contains("CornerRadius=\"16,16,0,0\"", source, StringComparison.Ordinal);
         Assert.Contains("CornerRadius=\"0,0,16,16\"", source, StringComparison.Ordinal);
-        Assert.Contains("Text=\"Escanea el código QR o ingresa la dirección local para conectar una tablet o celular al POS.\"", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"Escanea el código QR o comparte el código de vínculo para conectar una tablet, celular o PC desde la LAN o por internet con HTTPS.\"", source, StringComparison.Ordinal);
         Assert.Contains("Escanea el código QR", source, StringComparison.Ordinal);
         Assert.Contains("Escaneo rápido", source, StringComparison.OrdinalIgnoreCase);
     }
@@ -73,13 +73,32 @@ public sealed class PairingQrDialogUiTests
         Assert.Contains("BorderThickness\" Value=\"1.2\"", source, StringComparison.Ordinal);
         Assert.Contains("FocusVisualStyle\" Value=\"{x:Null}\"", source, StringComparison.Ordinal);
         Assert.Contains("PairingFooterCloseButtonStyle", source, StringComparison.Ordinal);
-        Assert.Contains("Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
+        Assert.Contains("En la LAN, conecta el celular o tablet a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
         Assert.Contains("HttpsStatusText", source, StringComparison.Ordinal);
         Assert.Contains("IsCancel=\"True\"", source, StringComparison.Ordinal);
 
         Assert.DoesNotContain("DropShadowEffect BlurRadius=\"8\"", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DropShadowEffect BlurRadius=\"6\"", source, StringComparison.Ordinal);
         Assert.DoesNotContain("ScrollViewer", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Dialog_ShowsPairingCodeRemoteEndpointAndAdminDeviceList()
+    {
+        var source = File.ReadAllText(ResolveFile("PairingQrDialog.xaml"));
+
+        Assert.Contains("PairingQr_CodeCard", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding PairingCode}\"", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding PairingCodeStatusText}\"", source, StringComparison.Ordinal);
+        Assert.Contains("PairingQr_CopyCodeButton", source, StringComparison.Ordinal);
+        Assert.Contains("PairingQr_RemoteEndpointRow", source, StringComparison.Ordinal);
+        Assert.Contains("Text=\"{Binding RemoteEndpoint}\"", source, StringComparison.Ordinal);
+        Assert.Contains("PairingQr_CopyEndpointButton", source, StringComparison.Ordinal);
+        Assert.Contains("PairingQr_DevicesCard", source, StringComparison.Ordinal);
+        Assert.Contains("ItemsSource=\"{Binding Devices}\"", source, StringComparison.Ordinal);
+        Assert.Contains("PairingQr_RevokeDeviceButton", source, StringComparison.Ordinal);
+        Assert.Contains("Click=\"RevokeDevice_Click\"", source, StringComparison.Ordinal);
+        Assert.Contains("CanManageDevices", source, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -103,14 +122,30 @@ public sealed class PairingQrDialogUiTests
                     IsPrimary = true
                 });
                 viewModel.SelectedInterface = viewModel.AvailableInterfaces[0];
+                viewModel.PairingCode = "ABCD-EFGH";
+                viewModel.PairingCodeExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+                viewModel.RemoteEndpoint = "https://pos.example.com";
+                viewModel.Devices.Add(new SyncDeviceItem
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "Caja 2",
+                    Platform = "Windows",
+                    Status = "Active",
+                    LastSeenAtUtc = DateTime.UtcNow
+                });
+                viewModel.CanManageDevices = true;
 
                 var dialog = new PairingQrDialog(viewModel);
                 var shell = (Border)dialog.FindName("RootShell");
                 var combo = (ComboBox)dialog.FindName("AdapterComboBox");
                 var qrImage = (Image)dialog.FindName("QrImageControl");
+                var codeCard = (Border)dialog.FindName("PairingCodeCard");
+                var devicesCard = (Border)dialog.FindName("DevicesCard");
 
                 Assert.NotNull(shell);
                 Assert.NotNull(combo);
+                Assert.NotNull(codeCard);
+                Assert.NotNull(devicesCard);
 
                 // Render the shell offscreen so the test never opens a window.
                 dialog.Content = null;
@@ -136,6 +171,9 @@ public sealed class PairingQrDialogUiTests
                 captureHost.Measure(new Size(captureHost.Width, captureHost.Height));
                 captureHost.Arrange(new Rect(0, 0, captureHost.Width, captureHost.Height));
                 captureHost.UpdateLayout();
+
+                Assert.Equal(Visibility.Visible, codeCard.Visibility);
+                Assert.Equal(Visibility.Visible, devicesCard.Visibility);
 
                 Assert.Equal(40d, combo.ActualHeight, 1);
                 Assert.Equal(VerticalAlignment.Center, combo.VerticalContentAlignment);
