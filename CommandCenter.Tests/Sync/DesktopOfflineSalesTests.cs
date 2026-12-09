@@ -359,6 +359,30 @@ public class DesktopOfflineSalesTests
     }
 
     [Fact]
+    public async Task OfflineSalePayload_OmitsLocalCost_SoHubUsesCanonicalCost()
+    {
+        var (store, offline, product, directory) = await CreateStoreAsync();
+        try
+        {
+            await SellAsync(store, offline, product, quantity: 1m, amountUsd: 10m, amountBsS: 500m);
+
+            var outbox = Assert.Single(await store.GetDueOutboxAsync(FixedNow, 10));
+            using var document = JsonDocument.Parse(outbox.PayloadJson);
+            var item = document.RootElement.GetProperty("items")[0];
+
+            // El snapshot local no expone costo: el payload no debe mandar el 0 local y debe
+            // dejar que el hub resuelva `item.UnitCostUSD ?? product.CostPriceUSD`.
+            Assert.False(
+                item.TryGetProperty("unitCostUsd", out var cost)
+                && cost.ValueKind != JsonValueKind.Null);
+        }
+        finally
+        {
+            TryDelete(directory);
+        }
+    }
+
+    [Fact]
     public async Task OfflineSale_MixedPayments_ChangeIsDual()
     {
         var (store, offline, product, directory) = await CreateStoreAsync();

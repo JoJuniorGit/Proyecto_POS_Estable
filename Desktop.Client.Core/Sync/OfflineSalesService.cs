@@ -754,7 +754,10 @@ public sealed class OfflineSalesService
         line.Subtotal,
         line.UnitPriceBsS,
         line.SubtotalBsS,
-        line.UnitCostUsd,
+        // El snapshot local no expone costo (04-A). Enviar null deja que el hub use el costo
+        // canónico del producto (`SaleSyncHandler` hace `item.UnitCostUsd ?? product.CostPriceUSD`);
+        // mandar el 0 local corrompería la rentabilidad de la venta.
+        null,
         null,
         line.CashRule.ToString(),
         line.IsCustomPrice);
@@ -814,7 +817,6 @@ public sealed class OfflineSalesService
             ProductName = product.Name;
             IsFractional = product.IsFractional;
             UnitOfMeasure = product.UnitOfMeasure;
-            UnitCostUsd = product.CostPriceUSD;
             CashRule = cashRule;
             IsCustomPrice = isCustomPrice;
         }
@@ -825,7 +827,6 @@ public sealed class OfflineSalesService
         public string ProductName { get; }
         public bool IsFractional { get; }
         public UnitOfMeasureType UnitOfMeasure { get; }
-        public decimal? UnitCostUsd { get; }
         public RoundingRuleType CashRule { get; }
         public bool IsCustomPrice { get; }
         public decimal Quantity { get; set; }
