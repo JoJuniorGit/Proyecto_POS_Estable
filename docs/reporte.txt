@@ -20309,3 +20309,35 @@ C3. 04-B/04-C y 06-08 pendientes; D13 (stack movil) sin decidir.
 D. PROXIMO PASO
 D1. Cerrar C1 con un work unit corto antes de construir el cliente de ventas offline.
 D2. Decidir D13 en paralelo; 04-B/04-C no dependen del stack movil.
+
+ANEXO CXII - ORDEN DE COMMIT DEL JOURNAL DE SYNC (HANDOFF 01-B) - 2026-12-09
+
+A. PROBLEMA
+A1. SyncService.PullAsync clampa after al LastPulledSequence y avanza a la secuencia maxima.
+    La secuencia (identity) se asignaba al insertar; una transaccion con Sequence baja que
+    commitea tarde podia quedar invisible para siempre. El re-pull con solape no era posible
+    por el clamp del servidor.
+
+B. SOLUCION
+B1. InventoryDbContext.SaveChanges/Async adquiere pg_advisory_xact_lock(0x53594E434A524E4C)
+    dentro de la transaccion, antes de insertar SyncChange, y lo retiene hasta el commit.
+    La secuencia se asigna dentro del lock, por lo que el orden de secuencia coincide con el
+    orden de commit. Cubre todos los writers del journal (push, settings, catalogo, precios,
+    tasa y ventas).
+B2. Si no hay transaccion ambiente, se crea una dentro de Database.CreateExecutionStrategy()
+    para convivir con EnableRetryOnFailure(3).
+B3. El lock solo serializa inserts del journal; no afecta el resto de las escrituras.
+
+C. EVIDENCIA
+C1. Build Release 0/0 (SDK 10.0.404).
+C2. SyncJournalCommitOrderTests 1/1 PASS: el segundo writer queda bloqueado hasta el commit
+    del primero; PostgreSQL 16.4 real con base aislada por test.
+C3. Suite completa CommandCenter.Tests: 4848/4848, 0 fallos, 0 omitidos (2 m 5 s) con
+    PostgreSQL 16.4 real en el puerto 5433.
+C4. Este commit fix(8.219) incluye codigo, test y evidencia.
+
+D. LIMITES
+D1. Un caller que abra una transaccion manual con un contexto con retry debe envolverla en
+    CreateExecutionStrategy (regla existente de EF; SaleSyncHandler ya lo hace).
+D2. La serializacion del journal es aceptable por volumen bajo; revisar si crece.
+D3. D13 quedo decidida: React Native + Expo (handoff 06 desbloqueado).

@@ -10,6 +10,76 @@ public class InventoryDbContext : DbContext
     {
     }
 
+    // 01-B: el cursor de pull solo puede avanzar en orden de commit. PostgreSQL asigna la
+    // secuencia (identity) al insertar; si una transacción con secuencia baja commitea tarde,
+    // un cliente que ya avanzó a una secuencia mayor la perdería para siempre. Serializamos la
+    // inserción del journal con un advisory lock transaccional adquirido ANTES del INSERT y
+    // retenido hasta el commit: la secuencia se asigna dentro del lock, así que el orden de
+    // secuencia coincide con el orden de commit. Costo: los escritores del journal se serializan
+    // (volumen bajo); el resto de las escrituras no se ve afectado.
+    private const long SyncJournalAdvisoryLockKey = 0x53594E434A524E4C; // "SYNCJRNL"
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        if (!RequiresSyncJournalLock())
+        {
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+
+        if (Database.CurrentTransaction is not null)
+        {
+            await AcquireSyncJournalLockAsync(cancellationToken);
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+
+        // EnableRetryOnFailure(3): la transacción manual debe vivir dentro de la execution strategy.
+        var strategy = Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+            await AcquireSyncJournalLockAsync(cancellationToken);
+            var result = await base.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        });
+    }
+
+    public override int SaveChanges()
+    {
+        if (!RequiresSyncJournalLock())
+        {
+            return base.SaveChanges();
+        }
+
+        if (Database.CurrentTransaction is not null)
+        {
+            AcquireSyncJournalLock();
+            return base.SaveChanges();
+        }
+
+        var strategy = Database.CreateExecutionStrategy();
+        return strategy.Execute(() =>
+        {
+            using var transaction = Database.BeginTransaction();
+            AcquireSyncJournalLock();
+            var result = base.SaveChanges();
+            transaction.Commit();
+            return result;
+        });
+    }
+
+    private bool RequiresSyncJournalLock()
+        => Database.IsNpgsql()
+           && ChangeTracker.Entries<SyncChange>().Any(entry => entry.State == EntityState.Added);
+
+    private Task AcquireSyncJournalLockAsync(CancellationToken cancellationToken)
+        => Database.ExecuteSqlRawAsync(
+            $"SELECT pg_advisory_xact_lock({SyncJournalAdvisoryLockKey})",
+            cancellationToken);
+
+    private void AcquireSyncJournalLock()
+        => Database.ExecuteSqlRaw($"SELECT pg_advisory_xact_lock({SyncJournalAdvisoryLockKey})");
+
     public DbSet<Product> Products { get; set; }
     // Handoff 02 (D5): historial append-only de precios por producto.
     public DbSet<ProductPriceVersion> ProductPriceVersions { get; set; }
