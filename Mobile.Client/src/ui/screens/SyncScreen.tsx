@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { MergeNotice, SyncStatus } from '../../db/store';
 import { canManageCatalog } from '../../auth/session';
 import { useApp } from '../../state/services';
@@ -16,9 +16,11 @@ export function SyncScreen({
   onOnlineLogin: () => void;
   onUnpair: () => void;
 }) {
-  const { store, session, dataVersion, refreshData } = useApp();
+  const { store, session, dataVersion, refreshData, auth, reloadSession } = useApp();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [notices, setNotices] = useState<MergeNotice[]>([]);
+  const [windowHours, setWindowHours] = useState(String(session.windowHours));
+  const [windowMessage, setWindowMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [syncStatus, mergeNotices] = await Promise.all([store.getSyncStatus(), store.getMergeNotices()]);
@@ -88,6 +90,35 @@ export function SyncScreen({
         <StatusRow label="Ventana offline" value={`${session.windowHours} h`} />
         <StatusRow label="Último login online" value={session.lastOnlineLoginAtUtc ? new Date(session.lastOnlineLoginAtUtc).toLocaleString() : '—'} />
         <StatusRow label="Editar catálogo" value={canManageCatalog(session.user) ? 'Permitido' : 'Solo lectura'} />
+        <Row gap={8}>
+          <View style={styles.flex}>
+            <Text style={styles.statusLabel}>Ventana offline (horas)</Text>
+          </View>
+          <View style={styles.windowInput}>
+            <TextInput
+              value={windowHours}
+              onChangeText={setWindowHours}
+              keyboardType="number-pad"
+              style={styles.input}
+              placeholder="72"
+            />
+          </View>
+          <Button
+            title="Guardar"
+            small
+            variant="secondary"
+            onPress={async () => {
+              try {
+                await auth.setWindowHours(Number(windowHours));
+                await reloadSession();
+                setWindowMessage('Ventana actualizada.');
+              } catch (error) {
+                setWindowMessage(error instanceof Error ? error.message : 'Valor inválido.');
+              }
+            }}
+          />
+        </Row>
+        {windowMessage ? <Text style={styles.note}>{windowMessage}</Text> : null}
         <Divider />
         <Row gap={8} wrap>
           <Button title="Iniciar sesión online" variant="secondary" onPress={onOnlineLogin} />
@@ -151,6 +182,16 @@ const styles = StyleSheet.create({
   statusRow: { justifyContent: 'space-between', gap: 12 },
   statusLabel: { fontSize: 12, color: theme.colors.muted, flex: 1 },
   statusValue: { fontSize: 12, color: theme.colors.text, fontWeight: '600', maxWidth: '60%' },
+  windowInput: { width: 70 },
+  input: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    color: theme.colors.text,
+    textAlign: 'center',
+  },
   error: { color: theme.colors.danger, fontSize: 13 },
   success: { color: theme.colors.success, fontSize: 13 },
   notice: { fontSize: 12, color: theme.colors.text },
