@@ -51,12 +51,12 @@ public class OfflineSalesSyncTests
         return (sales, inventory, connection);
     }
 
-    private static Mock<ICurrentUserService> CreateUser(int userId = 1)
+    private static Mock<ICurrentUserService> CreateUser(int userId = 1, UserRole role = UserRole.Admin)
     {
         var user = new Mock<ICurrentUserService>();
         user.SetupGet(candidate => candidate.UserId).Returns(userId.ToString());
-        user.SetupGet(candidate => candidate.UserRole).Returns(UserRole.Admin);
-        user.SetupGet(candidate => candidate.CanMutateCatalog).Returns(true);
+        user.SetupGet(candidate => candidate.UserRole).Returns(role);
+        user.SetupGet(candidate => candidate.CanMutateCatalog).Returns(role is UserRole.Admin or UserRole.Manager);
         return user;
     }
 
@@ -147,7 +147,8 @@ public class OfflineSalesSyncTests
         DateOnly? businessDay = null,
         string paymentMethodName = "Cash",
         Guid? clientChangeId = null,
-        Guid? movementSyncId = null)
+        Guid? movementSyncId = null,
+        bool isCustomPrice = false)
     {
         var effectiveOccurredAt = occurredAt ?? DateTime.UtcNow.AddHours(-1);
         var subtotal = Math.Round(quantity * unitPrice, 4, MidpointRounding.AwayFromZero);
@@ -188,7 +189,7 @@ public class OfflineSalesSyncTests
                     subtotalBsS,
                     unitCostUsd = 5m,
                     roundingRuleCashBs = "ExactMath",
-                    isCustomPrice = false
+                    isCustomPrice = isCustomPrice
                 }
             },
             payments = new[]
@@ -285,6 +286,57 @@ public class OfflineSalesSyncTests
             Assert.Equal(hubProduct.Id, saleItem.ProductId);
             Assert.Equal(9m, (await inventory.Products.AsNoTracking()
                 .SingleAsync(candidate => candidate.Id == hubProduct.Id)).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_CustomPrice_AsCashier_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 1m, unitPrice: 8m, isCustomPrice: true)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("Administrador o Gerente", result.Error);
+            Assert.False(await sales.Sales.AsNoTracking().AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_CustomPrice_AsManager_IsApplied()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Manager).Object);
+
+            var saleSyncId = Guid.CreateVersion7();
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(saleSyncId, product.SyncId, quantity: 1m, unitPrice: 8m, isCustomPrice: true)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
+            var sale = await sales.Sales.AsNoTracking().SingleAsync(candidate => candidate.SyncId == saleSyncId);
+            Assert.Equal(SaleStatus.Completed, sale.Status);
+            Assert.Equal(9m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
         }
     }
 

@@ -96,6 +96,17 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
             return await HandleReplayAsync(context, saleSyncId, payload, existing, cancellationToken);
         }
 
+        // Zero-Trust: el precio manual es una operación sensible. La UI móvil lo limita a
+        // Admin/Gerente, pero el hub no debe confiar en el cliente: un Cajero que fabrique el
+        // payload no puede saltarse el gate. Un replay de una venta ya aplicada se resuelve
+        // arriba como duplicate y no se ve afectado.
+        if (payload.Items.Any(line => line.IsCustomPrice)
+            && context.UserRole is not (UserRole.Admin or UserRole.Manager))
+        {
+            return SyncEntityApplyResult.Rejected(
+                "El precio manual requiere rol Administrador o Gerente.");
+        }
+
         if (payload.Movements.Count > 0)
         {
             var movementSyncIds = payload.Movements.Select(movement => movement.SyncId).ToList();

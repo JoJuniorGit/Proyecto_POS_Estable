@@ -20585,3 +20585,28 @@ D7. iOS no se valida en v1; el entregable es Android interno. Push notifications
     de alcance.
 D8. La UI no implementa creacion de variantes/grupos desde el movil; solo lectura y venta
     de las existentes.
+
+ANEXO CXVII - PRECIO MANUAL OFFLINE EXIGE ADMIN/GERENTE EN EL HUB - 2026-12-09
+
+A. HALLAZGO
+A1. SaleSyncHandler aceptaba ventas con isCustomPrice=true para Admin/Manager/Cashier.
+    La restriccion "solo Admin/Gerente" existia solo en la UI movil; un Cajero podia
+    fabricar el payload de sync y saltarse el gate (Zero-Trust).
+
+B. FIX
+B1. El hub rechaza la venta si algun item tiene isCustomPrice y el rol no es Admin/Manager.
+    El replay de una venta ya aplicada se resuelve antes como duplicate y no se bloquea.
+B2. Tests: OfflineSale_CustomPrice_AsCashier_IsRejected y
+    OfflineSale_CustomPrice_AsManager_IsApplied.
+
+C. EVIDENCIA
+C1. Build Release 0/0.
+C2. OfflineSalesSyncTests 13/13.
+C3. Suite completa CommandCenter.Tests: 4866/4866, 0 fallos, 0 omitidos (2 m 48 s) con
+    PostgreSQL 16.4 real en el puerto 5433.
+C4. Este commit fix(8.222) incluye codigo, tests y evidencia.
+
+D. LIMITES
+D1. El desktop offline sigue bloqueando el precio manual por completo; el movil lo permite
+    a Admin/Manager y el hub ahora lo enforce.
+D2. La UI movil ya restringia; el fix es defensa server-side y no cambia el flujo exitoso.
