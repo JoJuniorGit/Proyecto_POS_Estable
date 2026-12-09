@@ -20953,3 +20953,37 @@ C7. Backend.API/wwwroot/index.html -> 0 bytes CR (LF); assets regenerados por el
 C8. Carril PostgreSQL no ejecutado en esta estación (sin TEST_POSTGRES_CONNECTION): los
     filtros focalizados reportaron 13 fallos exclusivamente por esa variable (9 CustomerCredit,
     1 CashDrawer, 2 DailyClosure, 1 SalesHistory). No son regresiones del lote.
+
+================================================================================
+ANEXO CXX: LOTE 20B - CIERRE DE DOCUMENTACION (2026-12-09)
+================================================================================
+
+A. CAMBIOS
+A1. Se eliminan las ultimas menciones a MediatR de la documentacion vigente:
+    - architecture-web.md: el flujo SaleMadeEvent ahora documenta IDomainEventDispatcher
+      (Core.Events) y la deduccion post-commit idempotente.
+    - docs/coding-guidelines-core.md: comunicacion entre dominios via eventos de dominio.
+    Las menciones historicas en docs/reporte.txt y docs/Lotes365.txt se conservan como registro.
+A2. Se corrigen conteos y contratos desactualizados:
+    - 31 controladores REST (42 archivos .cs con partials), no 41/14.
+    - Web: 14 paginas principales + 3 subpaginas de Settings, 8 contextos y 25 services.
+    - Backend: 7 BackgroundServices, Hubs ExchangeRateHub + AuthorizationHub.
+    - InventoryDbContext/SalesDbContext: DbSets de cartera, saldo a favor, devoluciones,
+      caja chica, claims y autorizaciones; StockReservation marcado como legacy.
+    - Autenticacion: identidad/rol solo desde claims JWT; WPF ya no envia X-User-Id/X-User-Role;
+      Web usa cookie httpOnly pos_jwt (no Bearer en localStorage).
+    - Pipeline de middleware y endpoint /api/system/version-check alineados al codigo.
+    - Enums de ejemplo: SaleStatus.Pending (Order fue retirado).
+
+B. VERIFICACION
+B1. Busqueda en docs vigentes: sin referencias a MediatR salvo la nota "no hay MediatR".
+B2. En arquitectura y guias: sin OrderStatus, X-User-Id, X-User-Role ni 41/14 controladores
+    (el historial y este ANEXO conservan sus menciones como registro).
+B3. Sin cambios de codigo; solo documentacion.
+
+C. PENDIENTE
+C1. StockReservation sigue en codigo como legacy; retiro pendiente en un work unit aparte.
+C2. RegisterAdvanceModal.lote20.test.jsx no lo descubre el runner (*.test.m?js); la cobertura
+    equivalente vive en customer.test.js. Renombrar o retirar el archivo duplicado.
+C3. Rollover de pares manuales: reconstruir el USD declarado con la tasa de calculo (8dp), no
+    con el snapshot 4dp del cierre; agregar un caso USD/EUR con tasa de 5+ decimales.

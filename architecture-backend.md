@@ -12,17 +12,18 @@ Dependencias: **Ninguna** (raíz del grafo).
 
 | Componente | Contenido |
 |---|---|
-| `Entities/` | BaseEntity, Customer, ExchangeRateHistory, Order, Product, StockMovement, StockReservation, SystemSetting, User |
+| `Entities/` | BaseEntity + entidades de catálogo, clientes, stock, proveedores y conteos. `StockReservation` queda como legacy sin flujo activo. |
 | `DTOs/` | BulkImportRequestDto, CustomerDto, PagedResultDto, ProductDto, SaleDto, UserDto |
 | `Interfaces/` | ICurrentUserService, IInventoryService, ISystemSettingsService |
-| `Events/` | SaleMadeEvent (record) |
-| `Helpers/` | PricingCalculator, TimeZoneHelper |
+| `Events/` | DomainEvents (IDomainEventHandler, IDomainEventDispatcher, DomainEventDispatcher) + SaleMadeEvent |
+| `Helpers/` | PricingCalculator, TimeZoneHelper, DefaultCustomerMarkers, ManualPriceConsistency |
 
 **Entidades principales:**
-- `User` — Cédula, Username, PasswordHash, Role, MustChangePassword
-- `Product` — SKU, precios USD/Bs.S, stock, IsCashAdvance
-- `Sale` — InvoiceNumber, TotalUSD, TotalBsS, AppliedRate, ClaimedByUserId/ClaimAction/ClaimedAtUtc
-- `CashDrawerSession` — OpeningBalanceLocal, ClosingBalanceLocal, UserId
+- `User` (Core) — Cédula, Username, PasswordHash, Role, MustChangePassword
+- `Product` (Core/Inventory) — SKU, precios USD/Bs.S, stock, IsCashAdvance
+- `Sale` (Sales.Module) — InvoiceNumber, TotalUSD, TotalBsS, AppliedRate, ClaimedByUserId/ClaimAction/ClaimedAtUtc
+- `CashDrawerSession` (Sales.Module) — OpeningBalanceLocal, ClosingBalanceLocal, UserId
+- `Receivable` / `CustomerCreditLot` / `SalesReturn` (Sales.Module) — cartera CxC, saldo a favor y devoluciones
 
 ### 2.2 `Sales.Module`
 
@@ -30,9 +31,9 @@ Dependencias: `Core`
 
 | Componente | Contenido |
 |---|---|
-| `Services/` | SalesService (6 partials: Pricing, HoldOrders, HoldClaims, CashAdvance, History), CashDrawerService, DailyClosureService |
+| `Services/` | SalesService (partials por caso de uso: Checkout, Pricing, Payments, HoldOrders, CreditSales, CreditPayments, CreditReturns, History, CashAdvance, Deliveries), CashDrawerService, DailyClosureService, CreditService, CustomerCreditService, SalesReturnService |
 | `Data/` | SalesDbContext |
-| `Migrations/` | 35 archivos |
+| `Migrations/` | Migraciones EF Core versionadas |
 
 ### 2.3 `Inventory.Module`
 
@@ -40,7 +41,7 @@ Dependencias: `Core`
 
 | Componente | Contenido |
 |---|---|
-| `Services/` | InventoryService (7 partials: ExchangeRate, StockDeduction, CatalogQueries, Import, Export, ProductCrud) |
+| `Services/` | InventoryService (partials: ExchangeRate, StockDeduction, CatalogQueries, Import, Export, ProductCrud, ProductUpdates, BulkPrices, VariantQueries, Returns) |
 | `Data/` | InventoryDbContext |
 | `EventHandlers/` | InventorySaleMadeEventHandler |
 
@@ -50,10 +51,10 @@ Dependencias: Core, Sales.Module, Inventory.Module
 
 | Componente | Contenido |
 |---|---|
-| `Controllers/` | 41 controladores REST |
-| `Hubs/` | ExchangeRateHub (SignalR) |
-| `Jobs/` | 5 BackgroundServices (BCV, Reservas, Stock, Outbox, Idempotencia) |
-| `Middleware/` | GlobalExceptionHandler, VersionCheck, SecurityHeaders |
+| `Controllers/` | 31 controladores REST (42 archivos `.cs` con partials) |
+| `Hubs/` | ExchangeRateHub y AuthorizationHub (SignalR) |
+| `Jobs/` | 7 BackgroundServices: BCV, CreditMora, Outbox, Backups, IdempotencyCleanup, StockMovementArchiver, AuthorizationExpiry |
+| `Middleware/` | GlobalExceptionHandler, VersionCheck, SecurityHeaders, SecurityStampValidation, MustChangePassword, StartupReadiness |
 
 ---
 
@@ -66,9 +67,10 @@ Dependencias: Core, Sales.Module, Inventory.Module
 | `Products` | Catálogo |
 | `StockMovements` | Historial de movimientos |
 | `StockMovements_Archive` | Archivado histórico |
-| `StockReservations` | Reservas para pedidos |
+| `StockReservations` | Legacy sin flujo activo (pendiente de retiro) |
 | `SystemSettings` | Config key-value |
-| `ExchangeRateHistory` | Historial de tasas (1/día) |
+| `ExchangeRateHistory` / `CurrencyPairRates` | Tasas BCV y pares manuales |
+| `Supplier*`, `Categories`, `StockCount*`, `BackupExecutionLogs` | Proveedores, categorías, conteos y respaldos |
 
 ### 5.2 SalesDbContext
 
@@ -80,14 +82,22 @@ Dependencias: Core, Sales.Module, Inventory.Module
 | `SaleItems` | Detalle de ventas |
 | `SalePayments` | Pagos |
 | `CashDrawerSessions` | Sesiones de caja |
+| `CashDrawerSessionMethodBalances` | Saldos físicos por método |
 | `CashTransactions` | Movimientos de efectivo |
 | `DailyClosures` | Cierres diarios |
+| `Receivables` / `ReceivablePayments` | Cartera CxC y abonos |
+| `CustomerCreditLots` / `CustomerCreditMovements` | Saldo a favor |
+| `SalesReturns` / `SalesReturnItems` | Devoluciones y cambios |
+| `PettyCashExpenses` | Caja chica |
+| `ManagementClaims` / `ManagementClaimAudits` | Bloqueos de gestión |
+| `PaymentMethods` / `PaymentMethodFeeRules` | Medios de pago y comisiones |
+| `AuthorizationRequests` / `AuthorizationAudits` | Autorizaciones remotas |
 | `OutboxMessages` | Mensajes SignalR |
 | `IdempotentRequests` | Registro forense de idempotencia |
 
 ### 5.3 Relaciones
 
-Ambos contextos apuntan a la misma BD (`CommandCenterDb`) con schemas separados. `Products` (Inventory) se referencia desde `SaleItems` (Sales) vía `ProductId FK`.
+Ambos contextos apuntan a la misma BD (`CommandCenterDb`) y al schema por defecto; cada uno mapea su propio conjunto de tablas. `SaleItems.ProductId` es una referencia lógica indexada al catálogo de Inventory, sin FK cruzada de EF.
 
 ---
 
@@ -97,23 +107,13 @@ Ambos contextos apuntan a la misma BD (`CommandCenterDb`) con schemas separados.
 Request
   │
   ▼
-┌─────────────────────────────────┐
-│ GlobalExceptionHandlerMiddleware│  ← RFC 7807 ProblemDetails
-├─────────────────────────────────┤
-│ UseDefaultFiles + UseStaticFiles│  ← React build (wwwroot)
-├─────────────────────────────────┤
-│ UseCors                         │  ← LAN access
-├─────────────────────────────────┤
-│ VersionCheckMiddleware          │  ← X-Client-Version
-├─────────────────────────────────┤
-│ UseAuthentication (JWT)         │
-├─────────────────────────────────┤
-│ UseAuthorization (Roles)        │
-├─────────────────────────────────┤
-│ MapControllers                  │  ← 41 controladores
-├─────────────────────────────────┤
-│ MapHub<ExchangeRateHub>         │  ← SignalR
-└─────────────────────────────────┘
+HostFiltering (AllowedHosts) → ForwardedHeaders (X-Forwarded-For/Proto)
+  → RequestMetrics → GlobalExceptionHandler (RFC 7807) → SecurityHeaders
+  → StartupReadiness (503 mientras inicializa la BD) → HTTPS redirect/HSTS
+  → ResponseCompression → StaticFiles → CORS → RateLimiter
+  → VersionCheck (X-Client-Version) → SecurityAudit
+  → Authentication (JWT) → SecurityStampValidation → Authorization → MustChangePassword
+  → MapControllers / MapHub (exchange-rate, authorization) / SPA fallback
 ```
 
 ### Manejo de Excepciones (RFC 7807)
@@ -134,14 +134,15 @@ Request
 ### Autenticación
 - **JWT Bearer** con clave simétrica (`JWT_SETTINGS_KEY`)
 - Tokens HMAC-SHA256, expiración configurable (ClockSkew = 0)
+- `SecurityStamp` por usuario validado en cada request mutante; el logout cierra solo la sesión del dispositivo
 - MustChangePassword para usuarios semilla
 
 ### Autorización
 - Roles: `Cashier`, `Manager`, `Admin`, `Driver`
-- Control por endpoint (Authorize attributes)
-- Headers `X-User-Id` y `X-User-Role` para trazabilidad
+- Control por endpoint (Authorize attributes); `Driver` bloqueado en ventas, caja y cierres
+- Identidad y rol se resuelven exclusivamente de los claims del JWT (`sub`/NameIdentifier, Role); no se confía en headers de usuario
 
 ### Contraseñas
-- `PasswordHasher` con hashing
+- `PasswordHasher` PBKDF2-SHA256 con 600,000 iteraciones y rehash transparente
 - Contraseña semilla desde variable de entorno
 - Login obliga cambio para admin semilla

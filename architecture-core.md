@@ -28,7 +28,7 @@ El sistema POS es una aplicación multiplataforma:
                     │        Backend.API (ASP.NET Core 10)        │
                     │  ┌──────────────┐  ┌────────────────────┐  │
                     │  │   REST API   │  │  ExchangeRateHub   │  │
-                    │  │(41 Controllers)│ │  (SignalR)        │  │
+                    │  │(31 Controllers)│ │  (SignalR)        │  │
                     │  └──────────────┘  └────────────────────┘  │
                     │  ┌──────────────┐  ┌────────────────────┐  │
                     │  │ Domain Events│  │ BackgroundService  │  │
@@ -99,9 +99,11 @@ El sistema POS es una aplicación multiplataforma:
 | `/api/sales/{id}/release` | POST | Liberar bloqueo |
 | `/api/cashdrawer/*` | GET/POST | Sesiones de caja |
 | `/api/dailyclosure/*` | GET/POST | Cierres diarios |
-| `/api/exchangerate` | GET | Tasa de cambio |
+| `/api/exchange-rate` | GET | Tasa de cambio |
+| `/api/system/version-check` | GET | Compatibilidad de versión del cliente |
 | `/api/users` | GET/POST | Gestión de usuarios |
-| `/hubs/exchange-rate` | WebSocket | SignalR |
+| `/hubs/exchange-rate` | WebSocket | SignalR de tasa y ventas |
+| `/hubs/authorization` | WebSocket | SignalR de autorizaciones remotas |
 
 ---
 
@@ -118,8 +120,8 @@ El sistema POS es una aplicación multiplataforma:
 
 ### Suites
 
-- .NET: `dotnet test` (677+ tests)
-- Web: `npm test` (73+ tests) + `npm run lint` (oxlint 0 errores)
+- .NET: gate CI NoDocker con 5,359+ pruebas; carril PostgreSQL adicional
+- Web: 1,097+ pruebas (`npm test`) + `npm run lint` (oxlint 0 errores)
 
 ---
 
@@ -134,7 +136,7 @@ El sistema POS es una aplicación multiplataforma:
 | Tiempo real | SignalR | ^10.0.5 |
 | JWT | Microsoft.IdentityModel.Tokens | built-in |
 | Web Frontend | React | 19.2.7 |
-| Bundler | Vite | 8.1.1 |
+| Bundler | Vite | ^8.3.6 |
 | Linting | oxlint | 1.71.0 |
 | Desktop UI | WPF + MaterialDesignInXAML | 5.3.0 |
 | Desktop MVVM | CommunityToolkit.Mvvm | latest |
@@ -167,9 +169,9 @@ Proyecto_POS_Estable/
 └── CommandCenter.slnx     # Solution
 ```
 
-Conteos verificados: 9 proyectos en `CommandCenter.slnx`, 32 clases controller en `Backend.API`,
-2 proyectos de test .NET (`CommandCenter.Tests` y `tests/CommandCenter.Wpf.E2ETests`) y 166
-archivos `*.test.js` bajo `Web.Frontend/src`.
+Conteos verificados: 9 proyectos en `CommandCenter.slnx`, 31 controladores REST en `Backend.API`
+(42 archivos `*.cs` con partials), 2 proyectos de test .NET (`CommandCenter.Tests` y
+`tests/CommandCenter.Wpf.E2ETests`) y 167 archivos `*.test.js` bajo `Web.Frontend/src`.
 
 ---
 
