@@ -149,3 +149,14 @@ Mi lectura técnica, para que decidas con contexto:
 - El argumento fuerte de MAUI ("un solo lenguaje y compartir DTOs") está debilitado por el propio handoff: los contratos se generan desde OpenAPI, así que no compartís DTOs a mano igual. Y MAUI en Windows exige workloads y tiene ciclo de iteración más lento.
 - React Native + Expo ya está recomendado y cubre todo lo que necesitás con módulos de primera parte: expo-sqlite, cámara, distribución por APK. El costo real es un tercer lenguaje (TS) en el repo — pero el equipo ya escribe React en el cliente web.
 - Flutter queda descartado salvo que lo prefieras por algo concreto.
+
+decisión 06 (D13)
+- Stack móvil decidido por el mantenedor (2026-12-09): React Native + Expo. Handoff 06 desbloqueado; 04-B/04-C no dependen del stack.
+
+paso 01-B
+Cursor de sync corregido (handoff 01-B)
+- InventoryDbContext adquiere pg_advisory_xact_lock antes de insertar SyncChange y lo retiene hasta el commit; la secuencia se asigna dentro del lock. Cubre push, settings, catálogo, precios, tasa y ventas.
+- Si no hay transacción ambiente, la crea dentro de CreateExecutionStrategy (compatible con EnableRetryOnFailure).
+- Test SyncJournalCommitOrderTests (PostgreSQL aislado): el segundo writer se bloquea hasta el commit del primero.
+- Build 0/0; test 1/1; suite completa 4848/4848, 0 fallos.
+- Commit: 6b496d48.

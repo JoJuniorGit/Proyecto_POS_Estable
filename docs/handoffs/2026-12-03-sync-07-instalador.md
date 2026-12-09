@@ -24,7 +24,7 @@ Un instalador reproducible que permita montar: (a) hub con PostgreSQL, servicio,
 
 - **Hub:** Backend.API + PostgreSQL + servicio Windows + TLS/túnel + tarea de backup. Es la fuente canónica.
 - **Cliente desktop:** WPF + store local; se vincula al hub por dirección/código.
-- **Móvil:** APK firmado; se vincula por código (handoff 05).
+- **Móvil:** React Native + Expo; APK firmado; se vincula por código (handoff 05).
 
 ## 4. Trabajo
 
@@ -41,11 +41,12 @@ Un instalador reproducible que permita montar: (a) hub con PostgreSQL, servicio,
 - Verificar conexión y snapshot inicial; modo offline si el hub no está disponible.
 - `UpdaterService` sigue siendo el mecanismo de actualización; validar versión mínima compatible con el hub.
 
-### 4.3 Distribución móvil
+### 4.3 Distribución móvil (React Native + Expo)
 
-- Build firmado (keystore documentado fuera del repo), versionCode/versionName, min server version.
-- Distribución interna (APK directo o tienda interna); instrucciones de instalación y actualización.
-- Checklist de permisos: red, cámara (código de barras), almacenamiento mínimo.
+- Build de producción con EAS Build o `expo prebuild` + Gradle; APK/AAB firmado.
+- Keystore y credenciales fuera del repo; versionCode/versionName y min server version.
+- Distribución interna (APK directo o canal interno de EAS); instrucciones de instalación y actualización.
+- Permisos: red, cámara (código de barras), almacenamiento mínimo.
 
 ### 4.4 Documentación
 

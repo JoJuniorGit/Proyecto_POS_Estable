@@ -28,8 +28,9 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - **D10 Pairing remoto.** El token efímero single-use actual se extiende a internet con TLS y registro/revocación por dispositivo (hoy no existe registro de dispositivos).
 - **D11 Settings y tasa BCV replicados.** Setting LWW con auditoría; tasa append-only con timestamp efectivo. La venta siempre guarda su snapshot de tasa.
 - **D12 Alcance de la app móvil v1.** Auth offline, catálogo/lista completa, alta de productos, precios, ventas, historial, sync y pairing, **con estos cortes:** sin caja chica, crédito, cierres ni reportes en v1.
-- **D13 Stack móvil (decisión bloqueante).** No iniciar el handoff 06 sin elegir. Recomendado React Native/Expo (reutiliza React del equipo); alternativa .NET MAUI (un solo lenguaje).
+- **D13 Stack móvil (decidida).** **React Native + Expo** (decisión del mantenedor, 2026-12-09): reutiliza React del equipo, `expo-sqlite`, cámara para códigos de barras y distribución por APK/EAS. .NET MAUI queda descartado.
 - **D14 Auth offline.** Token cacheado + PIN local con hash y ventana configurable; RBAC congelado en el dispositivo; operaciones sensibles (settings, usuarios, precios masivos) exigen online. Se implementa en el handoff 06.
+- **D15 Orden de commit del journal.** La secuencia del journal se asigna dentro de un `pg_advisory_xact_lock` transaccional, retenido hasta el commit; el orden de secuencia coincide con el orden de commit. Cierra el riesgo de cursor del handoff 01 (01-B).
 
 ## 3. Modelo de sync (resumen)
 
@@ -46,11 +47,14 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 |---|---------|----------|------------|---------|
 | 0 | `2026-11-30-switch-facturacion-cierre-hora-historial.md` | 1–2 | — | `BusinessDay`, switch de facturación, hora de cierre |
 | 01 | `2026-12-03-sync-01-nucleo.md` | 2 | 0 | Identidad, outbox, protocolo, settings |
+| 01-B | `2026-12-09-sync-01b-cursor-commit-order.md` | 1 | 01 | Secuencia = orden de commit; riesgo de cursor cerrado (completado) |
 | 02 | `2026-12-03-sync-02-catalogo-precios.md` | 2 | 01 | Snapshot/deltas, precios versionados, dedupe, tasa |
 | 03 | `2026-12-03-sync-03-ventas-historial.md` | 2 | 01, 02, 0 | Ventas offline, historial, negativos, numeración |
-| 04 | `2026-12-03-sync-04-desktop-offline.md` | 2–3 | 02, 03 | WPF store local, catálogo, ventas y edición |
+| 04-A | `2026-12-03-sync-04-desktop-offline.md` (sección 04-A) | 2 | 02, 03 | Store SQLite, catálogo y estado de sync (completado) |
+| 04-B | `2026-12-09-sync-04b-desktop-ventas-offline.md` | 2 | 03, 04-A | Venta local + outbox real (siguiente) |
+| 04-C | `2026-12-09-sync-04c-desktop-catalogo-offline.md` | 1–2 | 04-B | Catálogo/precios/facturas offline |
 | 05 | `2026-12-03-sync-05-pairing-remoto.md` | 1 | 01 | Vínculo por internet + registro/revocación |
-| 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 | App móvil v1 |
+| 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 (decidida) | App móvil v1 (React Native + Expo) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
 | 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 07 | E2E multi-dispositivo + gate de release |
 | — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
@@ -81,7 +85,8 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - **Stock negativo** puede ocultar sobreventa; el reporte de reconciliación es parte del entregable.
 - **Auth offline** amplía la superficie si se roba el dispositivo; PIN + ventana + revocación.
 - **Hub = punto único de fallo**; backup diario y restore probado antes de producción.
-- **App móvil** es el entregable más grande; no arrancar sin stack decidido (D13).
+- **Cursor de pull (resuelto en 01-B):** la secuencia del journal se asigna dentro del advisory lock y el orden coincide con el commit. Es un invariante a no romper.
+- **App móvil** es el entregable más grande; el stack ya está decidido (React Native + Expo), el riesgo es el tamaño, no la decisión.
 
 ## 8. Referencias
 
@@ -89,3 +94,6 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - Guías: `docs/coding-guidelines-core.md`, `-backend.md`, `-wpf.md`, `-web.md`, `-qa.md`
 - Instalación/proxy: `docs/INSTALLATION.md`, `docs/INSTALLATION-advanced.md`, `docs/REVERSE_PROXY.md`
 - Mapa de paridad: `docs/mapa-paridad-pc-movil.md`
+- Fix de cursor: `docs/handoffs/2026-12-09-sync-01b-cursor-commit-order.md`
+- Desktop ventas offline: `docs/handoffs/2026-12-09-sync-04b-desktop-ventas-offline.md`
+- Desktop catálogo offline: `docs/handoffs/2026-12-09-sync-04c-desktop-catalogo-offline.md`

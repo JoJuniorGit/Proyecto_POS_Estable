@@ -3,21 +3,20 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-03
 **Sesiones:** 3–4
-**Estado:** bloqueado por D13 (stack); listo en alcance y criterios
+**Estado:** listo para implementar (D13 decidida: React Native + Expo); depende de 02, 03 y 05
 **Alcance:** app móvil offline-first: catálogo/lista completa, alta de productos, precios, ventas, historial, sync y pairing.
 **Lee primero:** plan maestro, handoffs 01–03 y 05.
 
 ---
 
-## 1. Decisión bloqueante (D13)
+## 1. Stack decidido (D13)
 
-Elegir stack antes de escribir código:
+**React Native + Expo** (decisión del mantenedor, 2026-12-09):
 
-- **React Native + Expo (recomendado):** reutiliza el conocimiento React del equipo, ecosistema maduro para SQLite (`expo-sqlite`), cámara/código de barras y distribución interna.
-- **.NET MAUI:** un solo lenguaje con backend/desktop; requiere workloads y duplica menos contratos si se comparte un proyecto de DTOs.
-- **Flutter:** descartado salvo preferencia explícita; tercer stack sin reutilización.
-
-Registrar la decisión en el ANEXO y en este handoff antes de la sesión 1. Si no hay decisión, no iniciar.
+- `expo-sqlite` para el store local; `expo-camera`/scanner para códigos de barras.
+- Distribución interna por APK/EAS Build; sin tiendas públicas en v1.
+- TypeScript en el repo; contratos generados desde OpenAPI (no DTOs a mano).
+- .NET MAUI y Flutter quedan descartados.
 
 ## 2. Alcance v1 (cerrado)
 
