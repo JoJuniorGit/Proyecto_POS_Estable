@@ -51,4 +51,5 @@ Runner: `dotnet build CommandCenter.slnx -c Release` (0/0) y `dotnet test`.
   `TEST_POSTGRES_CONNECTION` (misma línea base ambiental de cierres previos). ANEXO CXV
   en `docs/reporte.txt`. Sin PostgreSQL local no se pudo correr el carril PG en esta
   sesión; con PG 16.4 el total esperado es 4864/4864.
-- L5: Commits `251215d0` (catálogo/facturas), `0669b485` (tests) y el commit de docs.
+- L5: Commits `251215d0` (catálogo/facturas), `0669b485` (tests), `55f8e7d3` (docs) y
+  corrección posterior del historial de precios (verificación de SKU local).

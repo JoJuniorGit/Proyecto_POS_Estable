@@ -20474,7 +20474,9 @@ C4. Suite completa CommandCenter.Tests: 4797 superados, 67 fallos, 4864 total. L
     fallos fuera de ese carril. La linea base con PostgreSQL 16.4 del cierre 04-B era
     4858/4858; con los 6 tests nuevos el total esperado es 4864/4864.
 C5. Tarea ODD: odd/tasks/sync-desktop-catalogo-offline.md. Rama V0.20-mobile-remoto.
-C6. Commits: 251215d0 (catalogo/facturas), 0669b485 (tests), este commit de documentacion.
+C6. Commits: 251215d0 (catalogo/facturas), 0669b485 (tests), 55f8e7d3 (documentacion)
+    y un commit de correccion posterior: el historial de precios solo se muestra si el SKU
+    del producto local coincide (ids locales y del hub pueden coincidir numericamente).
 
 D. LIMITES Y RIESGOS
 D1. El costo de producto no viaja en el payload Product del protocolo de sync. Una

@@ -181,8 +181,20 @@ public sealed class LocalFirstProductService : IProductService
     public Task<BulkPriceUpdateResultDto> ApplyBulkPricesAsync(BulkPriceUpdateRequestDto request, CancellationToken token = default)
         => _inner.ApplyBulkPricesAsync(request, token);
 
-    public Task<List<LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId)
-        => _store.GetLocalPriceHistoryAsync(productId, CancellationToken.None);
+    public async Task<List<LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId, string? sku = null)
+    {
+        // Los ids locales y los del hub pueden coincidir numéricamente sin ser el mismo producto:
+        // el historial solo se muestra si el SKU del producto local coincide.
+        var local = await _store.GetProductByLocalIdAsync(productId, CancellationToken.None).ConfigureAwait(false);
+        if (local is null
+            || (!string.IsNullOrWhiteSpace(sku)
+                && !string.Equals(Core.Common.SkuNormalizer.Normalize(local.SKU), Core.Common.SkuNormalizer.Normalize(sku), StringComparison.Ordinal)))
+        {
+            return new List<LocalPriceVersionInfo>();
+        }
+
+        return await _store.GetLocalPriceHistoryAsync(productId, CancellationToken.None).ConfigureAwait(false);
+    }
 
     private async Task<OfflineProductData> ToOfflineProductDataAsync(CreateProductDto dto, CancellationToken cancellationToken)
         => new()

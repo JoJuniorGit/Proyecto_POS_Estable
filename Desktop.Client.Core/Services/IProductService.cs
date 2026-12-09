@@ -33,5 +33,5 @@ public interface IProductService
     Task<Core.DTOs.BulkPriceUpdateResultDto> ApplyBulkPricesAsync(Core.DTOs.BulkPriceUpdateRequestDto request, System.Threading.CancellationToken token = default);
 
     /// <summary>04-C: historial local de versiones de precio (append-only). Online devuelve vacío.</summary>
-    Task<List<Desktop.Client.Sync.LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId);
+    Task<List<Desktop.Client.Sync.LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId, string? sku = null);
 }

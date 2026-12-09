@@ -191,7 +191,7 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
 
         try
         {
-            var versions = await _productService.GetPriceHistoryAsync(_initialProduct.Id);
+            var versions = await _productService.GetPriceHistoryAsync(_initialProduct.Id, _initialProduct.SKU);
             PriceHistory.Clear();
             var symbol = MonetaryProfilePresenter.Instance.PrimaryCurrencySymbol;
             foreach (var version in versions)
