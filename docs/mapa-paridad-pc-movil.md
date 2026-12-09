@@ -52,7 +52,7 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Clientes | Alta/edición y búsqueda | OK | No aplica v1 | Servicios existentes | — | Venta móvil usa cliente por defecto del hub |
 | Ventas | Checkout y carrito | OK | Parcial | `SalesService.Checkout` | `sale.test.ts` carrito/totales; `store.test.ts` venta local | Reglas compartidas; E2E hardware pendiente |
 | Ventas | Pago dual USD/BsS y mixto | OK | Parcial | `pos-financial-integrity`, tests | `sale.test.ts` mixto/vuelto/cobertura dual | Incluye vuelto y redondeo |
-| Ventas | Descuentos y listas por venta | OK | Parcial | `UpdatePriceList` | `sale.test.ts` precio manual role-gated; listas | Precio manual Admin/Gerente enforce server-side (ANEXO CXVII); autenticidad de precio con versión (06-B); vigencia 06-C (versión futura/no vigente rechazada); retrodatación abierta 06-D |
+| Ventas | Descuentos y listas por venta | OK | Parcial | `UpdatePriceList` | `sale.test.ts` precio manual role-gated; listas | Precio manual Admin/Gerente enforce server-side (ANEXO CXVII); autenticidad de precio con versión (06-B); vigencia 06-C; cota inferior de `occurredAt` por último cierre (06-D, ANEXO CXX) |
 | Ventas | Apartados / hold orders | Relevar | No aplica v1 | `SalesService.HoldOrders` | — | Confirmar alcance |
 | Ventas | Anulaciones/devoluciones | Relevar | No aplica v1 | Servicios existentes | — | Fuera de v1 |
 | Historial | Lista y búsqueda por fecha | OK | Parcial | `SalesHistoryService` | `store.test.ts` historial/BusinessDay/corrección | Móvil usa `BusinessDay`; E2E hardware pendiente |
@@ -98,6 +98,7 @@ Para cada fila marcada como comparable:
 | 2026-12-09 | `e98c8bac`, `e440f31b`, `93ddb1a5`, `31471e59`, `c80be888`, `a19fd8e1` | Auth offline, Catálogo, Precios, Ventas, Historial, Sync, Vínculo, Offline móvil | Mobile 32/32 + typecheck + export; .NET build 0/0; suite 4866/4866 | — | Sesión 06 + revisión | App v1; hardware/APK pendiente; precio manual enforce server-side (ANEXO CXVII); autenticidad 06-B completada |
 | 2026-12-09 | `b000b295` | Precio autenticado por versión, Ventas offline | Build 0/0; móvil 32/32; focused 28/28; suite 4872/4872 con PostgreSQL 16.4 | — | Sesión 06-B + revisión | Versión obligatoria y precio validado; vigencia 06-C completada; retrodatación abierta 06-D |
 | 2026-12-09 | `3b980d8f` | Precio vigente por occurredAt, Ventas offline | Build 0/0; focused 23/23; suite 4876/4876 con PostgreSQL 16.4 | — | Sesión 06-C + revisión | Versión futura/no vigente rechazada; retrodatación abierta 06-D |
+| 2026-12-09 | `a1664730` | Cota inferior de occurredAt, Ventas offline | Build 0/0; focused 29/29; suite 4815/4882 (67 fallos del carril PG sin conexión) | — | Sesión 06-D + verificación | Venta retrodatada a día cerrado rechazada antes de precio/stock; replay duplicate intacto (ANEXO CXX) |
 
 ## 7. Criterio de cierre del mapa
 
