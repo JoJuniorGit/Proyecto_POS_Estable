@@ -94,6 +94,7 @@ Para cada fila marcada como comparable:
 | 2026-12-09 | `f2643887`, `79ed581b`, `7b48aa1a` | Pairing por internet | Build 0/0; suite 4847/4847; 16 tests nuevos | — | Sesión 05 | Claim remoto simulado con IP pública + TLS; sin proxy desplegado ni hardware físico |
 | 2026-12-09 | `6b496d48` | Sync cursor | Build 0/0; `SyncJournalCommitOrderTests` 1/1; suite 4848/4848 | — | Sesión 01-B | Advisory lock transaccional; secuencia = orden de commit |
 | 2026-12-09 | `8dde6764`, `95d9c03a`, `9c38be23`, `663a0477` | Ventas offline, Sync outbox, Offline PC | Build 0/0; suite 4858/4858; `DesktopOfflineSalesTests` 9/9 | — | Sesión 04-B + revisión | Venta local, outbox real, cuarentena, día de negocio; costo canónico corregido (ANEXO CXIV) |
+| 2026-12-09 | `251215d0`, `0669b485`, `55f8e7d3`, `5bc68760` | Catálogo offline, Precios versionado, Facturas offline, Offline PC | Build 0/0; suite 4864/4864; `DesktopOfflineCatalogTests` 6/6 + regresión 27/27 | — | Sesión 04-C + revisión | Merge por SKU, precios append-only, facturas diferidas; costo offline no editable/sincronizado (ANEXO CXV) |
 
 ## 7. Criterio de cierre del mapa
 

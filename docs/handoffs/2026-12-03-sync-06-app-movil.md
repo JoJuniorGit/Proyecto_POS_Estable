@@ -26,6 +26,7 @@ Incluye:
 - Catálogo completo local: búsqueda, categorías, variantes, stock informativo, precios retail/wholesale.
 - Listas de precio completas sin internet (snapshot + deltas del handoff 02).
 - Alta/edición de producto offline (UUID local + dedupe por SKU al sincronizar).
+- Costo: el snapshot no expone costo y no hay sync de costo; la app móvil **no debe permitir editar costo offline** (misma limitación que 04-C/ANEXO CXV).
 - Actualización de precios por factura de proveedor o lista (versión nueva, nunca mutación in-place).
 - Venta offline: carrito, métodos de pago soportados por el POS (efectivo USD/BsS y mixto con vuelto), descuentos permitidos por rol, snapshot de tasa, historial local.
 - Historial y búsqueda por día de negocio.
@@ -71,6 +72,7 @@ No incluye (v1): caja chica, crédito/CxC, cierres de caja, reportes, gestión d
 ## 7. Fuera de alcance / futuro
 
 - Impresión móvil, cierres, reportes, crédito, caja chica.
+- Sync de costo de producto (misma limitación que 04-C).
 - Push notifications.
 - iOS si el mantenedor solo necesita Android (decidir y documentar).
 

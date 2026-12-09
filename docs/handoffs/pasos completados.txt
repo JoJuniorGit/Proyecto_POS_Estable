@@ -168,3 +168,12 @@ Handoff 04-B completado: venta offline del Desktop con store SQLite y outbox rea
 - Límites: payload Dual USD/VES; carrito en memoria; stock local es estimación; crédito/custodia/adelantos/precio manual bloqueados offline; sin smoke manual WPF hub off/on; sin gate de cobertura (no se tocaron Core/Sales/Inventory).
 - ANEXO CXIII + CXIV.
 Siguiente: 04-C (catálogo/facturas offline).
+
+paso 04-C
+Handoff 04-C completado: catálogo editable, precios append-only y facturas de proveedor offline.
+- Commits: 251215d0, 0669b485, 55f8e7d3, 5bc68760.
+- Build 0/0; suite 4864/4864 con PostgreSQL 16.4; DesktopOfflineCatalogTests 6/6 + regresión 27/27.
+- Merge por SKU idempotente (retargetea versiones/ventas/movimientos/facturas/outbox), push en dos fases, facturas PendingSync con replay idempotente; sensibles siguen online.
+- Límites: el costo no viaja en el payload Product (edición offline no se replica); factura offline no aplica stock/precios hasta el hub; OCR online; aviso de merge en chip; sin smoke manual WPF hub off/on.
+- ANEXO CXV.
+Siguiente: 06 (app móvil React Native + Expo).
