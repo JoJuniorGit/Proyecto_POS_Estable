@@ -20961,3 +20961,8 @@ E2. Pendiente: backup -> restore en VM limpia con datos reales y verificacion de
 E3. Pendiente: EAS build firmado + instalacion/actualizacion/smoke en dispositivo real.
 E4. El handoff 08 (E2E multi-dispositivo y gate de release) depende de 07; este ANEXO
     deja los pendientes explicitos para no declarar aceptacion no observada.
+E5. Revision 2026-12-09: test estructural -SkipLive exit 0; ISCC no instalado (setup.iss
+    no compilado). Hallazgos para 08: (a) instalacion silenciosa = Hub, sin rol cliente
+    silencioso; (b) ConfigureClient escribe {localappdata} del usuario elevado (workaround
+    documentado: iniciar sesion del operador); (c) el Stop-Service del restore esta fuera
+    del try/finally y un timeout deja el hub abajo. Tests/VM/APK/restore reales pendientes.

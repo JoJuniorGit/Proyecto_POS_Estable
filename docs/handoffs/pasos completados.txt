@@ -204,6 +204,13 @@ Handoff 06-C implementado (opción A estricta): versión vigente al occurredAt.
 - ABIERTO: occurredAt retrodatable (MinOccurredAt 2000); requiere 06-D (cota inferior/días cerrados) antes de 08.
 Siguiente: 06-D antes de 08; 07 instalador puede ir en paralelo.
 
+paso 07
+Handoff 07 implementado: instalador hub/cliente, distribución móvil y restore.
+- Commit 549dd313; ANEXO CXXI.
+- Evidencia: build 0/0; .NET 4816/4883 (67 PG-lane sin conexión; carril PG 06-D 4883/4883); Test-InstallerIdempotency -SkipLive exit 0; verificación independiente con 2 blockers corregidos.
+- Límites: ISCC no instalado (setup.iss sin compilar); sin PostgreSQL/Android: restore/APK/VM pendientes; instalador elevado deja client_settings en el perfil elevado (workaround documentado); silencioso = Hub (sin rol cliente silencioso); el Stop-Service del restore está fuera del try/finally.
+Siguiente: 08 E2E con gates de instalador/VM/APK/restore/multiusuario.
+
 paso 06-D
 Handoff 06-D implementado: cota inferior de occurredAt contra el último cierre.
 - Commits a1664730, cfb5a69f; fix de orden 6b533e2c; ANEXO CXX.
