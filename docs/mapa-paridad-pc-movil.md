@@ -37,18 +37,18 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Auth | Login usuario/contraseña | OK | Pendiente | Tests de autenticación existentes | — | Móvil requiere auth offline (PIN + token cacheado) |
 | Auth | Roles/RBAC (Admin/Manager/Cashier/Driver) | OK | Pendiente | `AuthorizationTests`, `ICurrentUserService` | — | Móvil congela RBAC al vincular |
 | Auth | Cambio de contraseña / security stamp | OK | No aplica v1 | Endpoints existentes | — | Se resuelve online |
-| Catálogo | Alta/edición de producto | OK | Pendiente | `InventoryService.ProductCrud` | — | Dedupe por SKU al sincronizar |
+| Catálogo | Alta/edición de producto | OK | Pendiente | `InventoryService.ProductCrud` + 04-C (`DesktopOfflineCatalogTests`, outbox/merge) | — | PC secundaria crea/edita offline; dedupe por SKU al sincronizar |
 | Catálogo | Variantes / productos padre-hijo | OK | Pendiente | `ProductVariantsTests` | — | Incluir en snapshot |
 | Catálogo | Categorías y jerarquía | OK | Pendiente | `CategoryServiceTests` | — | Incluir en snapshot |
 | Catálogo | Import/export masivo | OK | No aplica v1 | `ProductsController.ImportExport` | — | Solo PC |
 | Catálogo | Actualización masiva de precios | OK | No aplica v1 | `BulkPricesControllerTests` | — | Solo PC; crea versión/batch |
 | Precios | Listas retail/wholesale | OK | Pendiente | Checkout y `UpdatePriceList` | — | Snapshot completo offline |
-| Precios | Versionado append-only | OK | Pendiente | Handoff 02 + `CatalogPush_Roundtrip_PreservesPricesForOtherDevices` (04-A) | — | Versión nueva por cambio; nunca UPDATE in-place |
-| Precios | Precio por factura de proveedor | OK | Pendiente | `SupplierInvoiceService` | — | Offline en handoff 04-C/06 |
+| Precios | Versionado append-only | OK | Pendiente | Handoff 02 + `CatalogPush_Roundtrip_PreservesPricesForOtherDevices` (04-A) + 04-C (`PriceUpdateOffline_CreatesNewVersion_NoInPlaceMutation`) | — | Versión nueva por cambio; nunca UPDATE in-place; historial visible en Desktop |
+| Precios | Precio por factura de proveedor | OK | Pendiente | `SupplierInvoiceService` + 04-C (staging local + confirm diferido) | — | PC captura offline y confirma al sincronizar; móvil pendiente (06) |
 | Precios | Tasa BCV y snapshot por venta | OK | Pendiente | `ExchangeRateHistory`, ventas; fallback local 04-A | — | Replicar tasa con `EffectiveAtUtc` |
 | Inventario | Stock actual y movimientos | OK | Pendiente (solo lectura) | `StockMovement`, servicios | — | Móvil v1 muestra stock; no ajusta |
 | Inventario | Stock negativo permitido | OK | Pendiente | `AllowNegativeStock` | — | Setting replicado |
-| Proveedores | Facturas de proveedor | OK | Pendiente | `SupplierInvoicesController` | — | Staging/confirmación offline en handoff 04 |
+| Proveedores | Facturas de proveedor | OK | Pendiente | `SupplierInvoicesController` + 04-C (`SupplierInvoiceOffline_ConfirmAndSync_LinksGlobalProduct`) | — | PC: staging local, OCR online, confirm diferido; móvil pendiente (06) |
 | Clientes | Alta/edición y búsqueda | OK | Relevar | Servicios existentes | — | Solo si la venta móvil lo necesita |
 | Ventas | Checkout y carrito | OK | Pendiente | `SalesService.Checkout` | — | Móvil offline con reglas compartidas |
 | Ventas | Pago dual USD/BsS y mixto | OK | Pendiente | `pos-financial-integrity`, tests | — | Incluye vuelto y redondeo |
@@ -70,7 +70,7 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Sync | Outbox / cursor / idempotencia | OK | Pendiente | Handoff 01 + 01-B (`SyncJournalCommitOrderTests`) + 04-B (`DesktopOfflineSalesTests`, outbox real) | — | PC con push/pull real; móvil pendiente (06) |
 | Sync | Snapshot catálogo/precios | OK | Pendiente | Handoff 02 + store local 04-A (`LocalStore_PersistsSnapshot_AfterRestart`, `Snapshot_Roundtrip_...`) | — | Completo offline en la PC secundaria |
 | Sync | Ventas offline / historial | OK | Pendiente | Handoff 03 (hub) + 04-B (`DesktopOfflineSalesTests` 9/9) | — | PC vende offline; móvil pendiente (06) |
-| Offline | PC secundaria opera sin hub | Parcial | — | 04-A catálogo/tasa + 04-B ventas/outbox (`DesktopOfflineSalesTests`) | — | Falta edición de catálogo/facturas (04-C) |
+| Offline | PC secundaria opera sin hub | OK | — | 04-A catálogo/tasa + 04-B ventas/outbox + 04-C catálogo editable/facturas (`DesktopOfflineCatalogTests`) | — | Móvil pendiente (06); límites de costo/factura documentados en ANEXO CXV |
 | Offline | Móvil opera sin internet | — | Pendiente | — | Handoff 06 | Catálogo/precios completos |
 | Instalación | Instalador hub/desktop | Parcial | No aplica v1 | `installer/` existente | — | Handoff 07 |
 | Instalación | Distribución/upgrade móvil | — | Pendiente | — | Handoff 07 | APK firmado |

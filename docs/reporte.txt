@@ -20422,3 +20422,77 @@ D. LIMITE
 D1. El costo local sigue sin exponerse; cualquier consumidor offline que necesite costo
     debe pedirlo al hub o resolverlo server-side. No reintroducir el 0 local en el payload.
 
+
+ANEXO CXV - CATALOGO Y FACTURAS OFFLINE DEL DESKTOP (HANDOFF 04-C) - 2026-12-09
+
+A. OBJETIVO
+A1. Que la PC secundaria cree/edite productos, actualice precios con versiones
+    append-only y capture facturas de proveedor sin hub, y que al sincronizar el hub
+    deduplique por SKU y aplique el confirm con sus validaciones intactas.
+
+B. SOLUCION
+B1. Producto offline: CreateLocalProductAsync/UpdateLocalProductAsync sobre SQLite
+    insertan el producto con SyncId UUIDv7, su version 1 y el outbox Product en una
+    transaccion unica. LocalFirstProductService cae al store solo ante falla de
+    transporte con snapshot; el alta/edicion online sigue intacta. El SKU se valida
+    normalizado contra el catalogo local y el hub repite el dedupe (D9).
+B2. Merge por SKU: el push aplica el resultado merged/globalSyncId y el pull aplica
+    ProductMerge. MergeLocalProductAsync retargetea el producto local al SyncId global,
+    reescribe price_versions, local_sale_items, local_stock_movements, parent_sync_id,
+    lineas de factura y los outbox pendientes (producto/version/venta), y registra un
+    aviso visible en el chip de sync. Es idempotente; nunca crea un segundo producto.
+B3. Precios append-only: cada cambio de precio/margen/redondeo inserta una
+    ProductPriceVersion nueva (version_number + 1), desactiva la previa y actualiza el
+    puntero activo LWW. El outbox envia ProductPriceVersion/Append; el Product upsert no
+    muta precios in-place. El historial de versiones se muestra en el dialogo de producto.
+B4. Orden de push: SyncEngine envia primero los Product (fase 1) y luego versiones/ventas
+    (fase 2), para que un merge resuelva el SyncId global antes de reescribir y enviar las
+    referencias pendientes. Un resultado stale pide un snapshot fresco (el pull salta el
+    cambio propio y el LWW del hub debe reconciliar).
+B5. Facturas offline: StageAsync local crea la factura y sus lineas con ids altos
+    (1.6e9+), resuelve lineas por barcode/SKU local y calcula UnitCostUSD con el snapshot
+    moneda/tasa. ConfirmAsync local marca PendingSync sin tocar precios ni stock. El replay
+    (PendingSupplierInvoiceSync) reejecuta stage idempotente (clave persistida) -> link de
+    productos resueltos -> confirm contra el hub, con el mapeo de lineas persistido. Las
+    validaciones server-side (perfil monetario, tasa, stock, alias de proveedor) no se
+    replican: se difieren. OCR sigue requiriendo hub; la ruta tabular parsea en cliente.
+B6. Operaciones sensibles: usuarios, settings globales, precios masivos y hard delete
+    siguen exigiendo online. Re-vincular lineas de una factura ya staged en el hub tambien.
+
+C. EVIDENCIA
+C1. Build Release 0/0 (SDK 10.0.404), solucion completa.
+C2. Tests nuevos DesktopOfflineCatalogTests 6/6: ProductCreateOffline_MergedBySku_OnSync,
+    PriceUpdateOffline_CreatesNewVersion_NoInPlaceMutation,
+    ProductMerge_UpdatesLocalAlias_NoDuplicate,
+    SupplierInvoiceOffline_ConfirmAndSync_LinksGlobalProduct,
+    SensitiveOperation_RequiresOnline, OnlineProductWrites_UseHubOnly.
+C3. Regresion 04-A/04-B: DesktopLocalStoreTests + DesktopOfflineSalesTests +
+    DesktopSyncCoordinatorTests + DesktopOfflinePresentationTests 27/27.
+C4. Suite completa CommandCenter.Tests: 4797 superados, 67 fallos, 4864 total. Los 67
+    fallos son exclusivamente del carril PostgreSQL real (TEST_POSTGRES_CONNECTION no
+    configurada en esta sesion: DatabaseProbe, migraciones y concurrencia PG). No hay
+    fallos fuera de ese carril. La linea base con PostgreSQL 16.4 del cierre 04-B era
+    4858/4858; con los 6 tests nuevos el total esperado es 4864/4864.
+C5. Tarea ODD: odd/tasks/sync-desktop-catalogo-offline.md. Rama V0.20-mobile-remoto.
+C6. Commits: 251215d0 (catalogo/facturas), 0669b485 (tests), este commit de documentacion.
+
+D. LIMITES Y RIESGOS
+D1. El costo de producto no viaja en el payload Product del protocolo de sync. Una
+    edicion offline de costo no se replica como costo; el precio resultante si viaja como
+    version. El costo canonico sigue siendo del hub (facturas de proveedor).
+D2. La factura offline no aplica stock ni precios hasta que el hub confirma: su confirm
+    esta diferido para preservar las validaciones server-side y evitar divergencia de
+    stock (no hay entidad de sync para movimientos de compra). El documento de factura
+    vive en SQLite/espejo local; el hub lo crea al reejecutar el stage.
+D3. OCR offline no esta soportado (requiere hub). El staging local usa la ruta tabular o
+    las lineas ya parseadas.
+D4. Si el hub expande lineas 1:N (mismo codigo de proveedor), las lineas extra no
+    aprobadas offline no entran al confirm; se revisan online.
+D5. Confirmar offline una factura staged online requiere que exista el espejo local
+    (se crea al stagear online). Re-vincular lineas de una factura del hub exige conexion.
+D6. Una venta offline que referencia un producto local creado en el mismo periodo se
+    envia despues del merge con las referencias reescritas; una venta ya pusheada antes
+    del merge no se reescribe (el orden de dos fases lo evita en el flujo normal).
+D7. Un rechazo de producto por SKU eliminado deja el producto local y el outbox rejected;
+    un resultado stale fuerza snapshot completo en el siguiente ciclo.
+D8. El aviso de merge se muestra en el detalle del chip de sync (no hay modal dedicado).

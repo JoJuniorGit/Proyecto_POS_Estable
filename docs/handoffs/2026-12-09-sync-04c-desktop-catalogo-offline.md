@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 1–2
-**Estado:** listo para implementar (depende de 04-B)
+**Estado:** completado (2026-12-09); evidencia en ANEXO CXV y `odd/tasks/sync-desktop-catalogo-offline.md`
 **Alcance:** `Desktop.Client` + `Desktop.Client.Core`: alta/edición de producto, precios y facturas de proveedor offline.
 **Lee primero:** plan maestro (D5, D9), handoffs 02 y 04-B.
 
@@ -44,11 +44,11 @@ Que la PC secundaria cree/edite productos y actualice precios con facturas o lis
 
 ## 4. Acceptance criteria
 
-- [ ] Producto creado/editado offline se sincroniza sin duplicado.
-- [ ] Precio offline crea versión nueva; la anterior se conserva.
-- [ ] Factura offline se enlaza o crea producto correctamente.
-- [ ] UI de merge/conflicto clara.
-- [ ] Build 0/0, suite, tests nuevos; ANEXO y commit.
+- [x] Producto creado/editado offline se sincroniza sin duplicado.
+- [x] Precio offline crea versión nueva; la anterior se conserva.
+- [x] Factura offline se enlaza o crea producto correctamente.
+- [x] UI de merge/conflicto clara (aviso en el chip de sync; historial de precios en el diálogo).
+- [x] Build 0/0, suite, tests nuevos; ANEXO y commit.
 
 ## 5. Fuera de alcance
 
@@ -58,6 +58,20 @@ Que la PC secundaria cree/edite productos y actualice precios con facturas o lis
 
 ## 6. Checklist
 
-- [ ] Probar merge con el mismo SKU creado en dos dispositivos.
-- [ ] Verificar que no haya `UPDATE` in-place de precios.
-- [ ] ANEXO + commit en `V0.20-mobile-remoto`.
+- [ ] Probar merge con el mismo SKU creado en dos dispositivos (cubierto por
+  `ProductMerge_UpdatesLocalAlias_NoDuplicate` y `ProductCreateOffline_MergedBySku_OnSync`;
+  smoke manual con dos PCs pendiente).
+- [x] Verificar que no haya `UPDATE` in-place de precios.
+- [x] ANEXO + commit en `V0.20-mobile-remoto`.
+
+## 7. Cierre (2026-12-09)
+
+- Implementado: producto offline con outbox/merge, versiones append-only con historial,
+  facturas con staging local y confirm diferido, replay idempotente contra el hub y guardas
+  de operaciones sensibles.
+- Evidencia: build Release 0/0; `DesktopOfflineCatalogTests` 6/6; regresión 04-A/04-B 27/27;
+  suite completa 4797 passed / 67 failed (solo carril PostgreSQL sin conexión), 4864 total.
+  ANEXO CXV.
+- Límites: el costo no viaja en el protocolo; la factura offline aplica stock/precios recién
+  al confirmar en el hub; OCR offline no soportado; re-vincular facturas del hub exige online.
+- Commits: `251215d0` (catálogo/facturas), `0669b485` (tests) y el commit de documentación.

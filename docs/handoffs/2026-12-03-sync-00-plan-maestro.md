@@ -52,7 +52,7 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 | 03 | `2026-12-03-sync-03-ventas-historial.md` | 2 | 01, 02, 0 | Ventas offline, historial, negativos, numeración |
 | 04-A | `2026-12-03-sync-04-desktop-offline.md` (sección 04-A) | 2 | 02, 03 | Store SQLite, catálogo y estado de sync (completado) |
 | 04-B | `2026-12-09-sync-04b-desktop-ventas-offline.md` | 2 | 03, 04-A | Venta local + outbox real (completado) |
-| 04-C | `2026-12-09-sync-04c-desktop-catalogo-offline.md` | 1–2 | 04-B | Catálogo/precios/facturas offline (siguiente) |
+| 04-C | `2026-12-09-sync-04c-desktop-catalogo-offline.md` | 1–2 | 04-B | Catálogo/precios/facturas offline (completado, ANEXO CXV) |
 | 05 | `2026-12-03-sync-05-pairing-remoto.md` | 1 | 01 | Vínculo por internet + registro/revocación |
 | 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 (decidida) | App móvil v1 (React Native + Expo) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
