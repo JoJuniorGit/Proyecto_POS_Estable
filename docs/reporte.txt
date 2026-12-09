@@ -20765,3 +20765,88 @@ E3. Revision 2026-12-09: suite completa con PostgreSQL 16.4 real: 4876/4876, 0 f
     0 omitidos (2 m 44 s). Los 67 tests del carril PG pasan; la corrida sin PG era 4809/4876.
 E4. Work unit 06-D creado para la cota inferior de occurredAt (retrodatacion); el 08 depende
     de 06-D.
+
+ANEXO CXX - COTA INFERIOR DE occurredAt EN VENTAS OFFLINE (HANDOFF 06-D) - 2026-12-09
+
+A. OBJETIVO
+A1. Cerrar el residual D1 del ANEXO CXIX: 06-C validaba la vigencia del precio al
+    occurredAt, pero el occurredAt lo propone el cliente y solo se acotaba por arriba
+    (MinOccurredAt = 2000 y clamp al reloj del hub). Un cliente manipulado podia
+    retrodatar la venta a un dia cerrado y reutilizar la version que era la ultima
+    efectiva en esa fecha, ademas de alterar historial/cierres de dias ya cerrados.
+A2. Politica elegida: opcion A recomendada por el handoff (confirmada por el pedido del
+    mantenedor): el hub rechaza una venta con occurredAt anterior al inicio del dia de
+    negocio abierto, con tolerancia chica de skew.
+
+B. SOLUCION
+B1. SaleSyncHandler.ValidateOccurredAtLowerBoundAsync resuelve el ultimo DailyClosure
+    (Id descendente, mismo criterio que la asignacion de dia) y usa como cota inferior
+    ClosureDate - 5 min. El inicio del dia abierto es el corte del ultimo cierre segun
+    el modelo del handoff 0 (Date >= C -> dia siguiente).
+B2. occurredAt >= cota se acepta; occurredAt < cota se rechaza (no cuarentena). Sin
+    cierres (instalacion nueva) no hay cota de confianza; la unica cota sigue siendo
+    MinOccurredAt del payload.
+B3. La validacion corre en ApplyAsync despues del replay y antes del gate de precio
+    manual, referencias, autenticidad de precio, cuarentena y stock: un rechazo no
+    persiste venta, items, pagos, movimientos ni journal, y no descuenta stock.
+B4. Replay intacto: una venta ya aplicada devuelve duplicate antes de esta validacion,
+    aun si un cierre posterior la vuelve retrodatada. La cuarentena reversible no
+    revalida 06-D: la fecha ya fue aceptada en el primer push (mismo criterio que 06-B/06-C).
+B5. Error claro: occurredAt recibido, cota, corte del ultimo cierre, dia cerrado,
+    tolerancia y accion ("revise la fecha de la venta").
+B6. Sin cambios de payload ni de UI. Tolerancia fija documentada de 5 min (alineada con
+    la validacion del corte de cierre +/-5 min); no se agrega setting: la cota es politica
+    del hub y el handoff permite constante documentada ("configurable si aplica").
+
+C. EVIDENCIA
+C1. RED observado con el handler de 06-C: OfflineSale_BackdatedOccurredAt_IsRejected,
+    OfflineSale_OccurredAtInClosedDay_IsRejectedOrQuarantined y
+    OfflineSale_OccurredAtAtOpenDayBoundary_IsAccepted fallan (3/28).
+C2. Focus OfflineSalesSyncTests: 29/29 (23 previos, 3 reescritos, 6 nuevos). Nuevos:
+    BackdatedOccurredAt_IsRejected, OccurredAtBeforeFirstClosure_IsAllowed,
+    OccurredAtAtOpenDayBoundary_IsAccepted (corte exacto 07:00, dentro del skew 06:55,
+    fuera 06:54 y 06:54:59), OccurredAtInClosedDay_IsRejectedOrQuarantined (stock
+    insuficiente: rechaza por fecha, no por stock), Replay_AfterBackdate_StillDuplicate y
+    BackdatedTamperedPriceAndNoStock_RejectsForDate (precedencia fecha > precio > stock).
+C3. Ajuste de tests existentes al modelo nuevo: BusinessDay_AssignedLocally_ReconciledByHub
+    (venta posterior al corte, dia declarado erroneo, correccion del hub),
+    ClosureCutoff_SaleBeforeAfterCutoff_LandsInCorrectDay (antes dentro del skew -> dia
+    cerrado; despues -> dia siguiente) y History_FiltersByBusinessDay_NotByRawDate
+    (12-05 calendario asignado al dia abierto 12-04).
+C4. Build Release de la solucion completa: correcto, 0 advertencias / 0 errores
+    (SDK 10.0.404, -c Release; Debug exige el pfx local de HTTPS).
+C5. Suite completa CommandCenter.Tests: 4815 superados / 67 fallos / 4882 total. Los 67
+    fallos son exclusivamente del carril PostgreSQL real sin TEST_POSTGRES_CONNECTION
+    (puertos 5432/5433 cerrados), misma linea base de CXVIII/CXIX; no hay fallos fuera
+    de ese carril.
+C6. Verificacion independiente (gentle-ai-verify): S1-S5 PASS, sin blockers; probes del
+    verificador (orden de validaciones, frontera al tick, replay tras cierre, sin efectos,
+    multiples cierres, tests ajustados) OK; S6 se completa con este ANEXO y el commit.
+C7. Tarea ODD: odd/tasks/sync-06d-occurredat-cota-inferior.md. Rama V0.20-mobile-remoto.
+C8. Este commit feat(8.224) incluye codigo, tests, handoff, plan, mapa y este ANEXO;
+    opencode.json queda fuera del commit (cambio preexistente ajeno a 06-D).
+
+D. LIMITES Y RIESGOS
+D1. Por diseno, una venta offline legitima anterior al ultimo corte (fuera del skew)
+    se rechaza y queda pendiente en el outbox del dispositivo. La retrodatacion legitima
+    de dias cerrados queda fuera de alcance; si el negocio la necesita, exige un flujo de
+    ajuste con autorizacion explicita (handoff 06-D seccion 5).
+D2. Skew fijo de 5 min: un error de reloj del dispositivo mayor a 5 min rechaza una venta
+    reciente legitima; el operador revisa la fecha y reintenta. Un corte de cierre
+    registrado hasta now+5min (permitido por la validacion del cierre) reduce el margen.
+D3. Una venta dentro del skew anterior al corte se acepta pero se asigna al dia de negocio
+    recien cerrado (modelo del handoff 0): puede modificar el historial de ese dia dentro
+    de la tolerancia.
+D4. Una cuarentena reversible reintentada despues de un cierre se aplica sin revalidar
+    06-D (la fecha fue aceptada en el primer push); puede caer en un dia ya cerrado.
+    Mismo criterio que 06-B/06-C para no bloquear reintentos legitimos de stock.
+D5. El carril PostgreSQL real no se ejecuto en esta sesion (sin conexion); los tests 06-D
+    usan SQLite en memoria. La comparacion DateTime/timestamptz es de ticks UTC.
+
+E. REVISION
+E1. Verificador independiente con probes propios: precedencia fecha > precio > stock,
+    frontera inclusiva al segundo, replay tras cierre, sin venta/journal/stock en rechazo,
+    multiples cierres y proposito preservado de los 3 tests ajustados.
+E2. Los dos probes durables sugeridos por el verificador quedaron como tests
+    (BackdatedTamperedPriceAndNoStock_RejectsForDate y 06:54:59 fuera del skew).
+E3. Work unit 06-D cierra el residual D1 del ANEXO CXIX; el 08 depende de 06-D.

@@ -24,13 +24,19 @@ namespace Backend.API.Services.Sync;
 /// hub la asigna al aplicar; con facturación apagada no se expone ni se imprime nada.
 /// Handoff 06-B (A): antes de tocar stock, cada línea no manual se valida contra la versión de
 /// precio declarada. Un precio manipulado se rechaza (no se persiste venta); el replay no
-/// revalida. Orden: parseo → replay → gate de precio manual → referencias → autenticidad de
-/// precio → cuarentena/stock.
+/// revalida. Handoff 06-D (A): una venta anterior al inicio del día de negocio abierto (corte del
+/// último cierre) se rechaza antes de precio, cuarentena y stock. Orden: parseo → replay → cota
+/// inferior de occurredAt → gate de precio manual → referencias → autenticidad de precio →
+/// cuarentena/stock.
 /// </summary>
 public sealed class SaleSyncHandler : ISyncEntityHandler
 {
     private const decimal NegativeTolerance = 0.0001m;
     private const decimal PriceTolerance = 0.0001m;
+
+    // 06-D: tolerancia de reloj contra el corte del último cierre, alineada con la validación
+    // existente del cierre (±5 min). Fija: la cota es una política del hub, no del dispositivo.
+    private static readonly TimeSpan BackdateSkewTolerance = TimeSpan.FromMinutes(5);
 
     private readonly SalesDbContext _sales;
     private readonly InventoryDbContext _inventory;
@@ -99,6 +105,15 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
         if (existing is not null)
         {
             return await HandleReplayAsync(context, saleSyncId, payload, existing, cancellationToken);
+        }
+
+        // 06-D: cota inferior de occurredAt contra el último cierre. Una venta de un día de negocio
+        // cerrado no se aplica: se rechaza antes de precio, cuarentena y stock. El replay ya se
+        // resolvió arriba como duplicate y no se revalida.
+        var backdatedError = await ValidateOccurredAtLowerBoundAsync(payload.OccurredAtUtc, cancellationToken);
+        if (backdatedError is not null)
+        {
+            return SyncEntityApplyResult.Rejected(backdatedError);
         }
 
         // Zero-Trust: el precio manual es una operación sensible. La UI móvil lo limita a
@@ -973,16 +988,52 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
             });
     }
 
-    private async Task<DateOnly> ResolveServerBusinessDayAsync(
+    /// <summary>
+    /// 06-D (A): el occurredAt lo propone el cliente y hasta ahora solo se acotaba por arriba.
+    /// Una venta anterior al inicio del día de negocio abierto pertenece a un día ya cerrado: se
+    /// rechaza sin persistirse ni tocar stock. El inicio del día abierto es el corte del último
+    /// cierre, con una tolerancia chica de skew de reloj. Sin cierres (instalación nueva) no hay
+    /// cota inferior de confianza; la única cota sigue siendo MinOccurredAt del payload.
+    /// </summary>
+    private async Task<string?> ValidateOccurredAtLowerBoundAsync(
         DateTime occurredAtUtc,
         CancellationToken cancellationToken)
     {
-        var lastClosure = await _sales.DailyClosures
+        var lastClosure = await ReadLastClosureAsync(cancellationToken);
+        if (lastClosure is null)
+        {
+            return null;
+        }
+
+        var openDayStartUtc = lastClosure.ClosureDate - BackdateSkewTolerance;
+        if (occurredAtUtc >= openDayStartUtc)
+        {
+            return null;
+        }
+
+        return $"occurredAt {occurredAtUtc:O} es anterior al inicio del día de negocio abierto "
+            + $"({openDayStartUtc:O}): el último cierre cortó el {lastClosure.ClosureDate:O} "
+            + $"(día {lastClosure.BusinessDay:yyyy-MM-dd}) y la tolerancia de reloj es "
+            + $"{BackdateSkewTolerance.TotalMinutes.ToString("0", CultureInfo.InvariantCulture)} min. "
+            + "Una venta de un día de negocio cerrado no se aplica: revise la fecha de la venta.";
+    }
+
+    private async Task<LastClosure?> ReadLastClosureAsync(CancellationToken cancellationToken)
+    {
+        var last = await _sales.DailyClosures
             .AsNoTracking()
             .OrderByDescending(closure => closure.Id)
             .Select(closure => new { closure.ClosureDate, closure.BusinessDay })
             .FirstOrDefaultAsync(cancellationToken);
 
+        return last is null ? null : new LastClosure(last.ClosureDate, last.BusinessDay);
+    }
+
+    private async Task<DateOnly> ResolveServerBusinessDayAsync(
+        DateTime occurredAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var lastClosure = await ReadLastClosureAsync(cancellationToken);
         if (lastClosure is null)
         {
             return Core.Helpers.TimeZoneHelper.GetVenezuelaDate(occurredAtUtc);
@@ -1073,6 +1124,8 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
         SaleSyncStatus? SyncStatus,
         string? SyncPayloadHash,
         string? SyncConflictReason);
+
+    private sealed record LastClosure(DateTime ClosureDate, DateOnly BusinessDay);
 
     private sealed record ApplyOutcome(
         int SaleId,
