@@ -67,10 +67,10 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Settings | Switch de facturación | OK | Pendiente | Handoff 0 + tests de facturación | — | `Invoicing.Enabled`, default false |
 | Vínculo | Pairing LAN + QR | OK | Pendiente | `PairingController`, tests | — | Token efímero single-use |
 | Vínculo | Pairing por internet | OK | Pendiente | Handoff 05: `f2643887` (backend), `79ed581b` (desktop); `PairingRemoteTests` | — | Código corto, TLS obligatorio, registro/revocación; falta cliente móvil (06) |
-| Sync | Outbox / cursor / idempotencia | Parcial | Pendiente | Handoff 01 + 01-B (`SyncJournalCommitOrderTests`) + purga local 04-A (`SyncCoordinator_PurgesAcknowledgedOutbox`) | — | Cursor con orden de commit; falta push real del cliente (04-B/04-C) |
+| Sync | Outbox / cursor / idempotencia | OK | Pendiente | Handoff 01 + 01-B (`SyncJournalCommitOrderTests`) + 04-B (`DesktopOfflineSalesTests`, outbox real) | — | PC con push/pull real; móvil pendiente (06) |
 | Sync | Snapshot catálogo/precios | OK | Pendiente | Handoff 02 + store local 04-A (`LocalStore_PersistsSnapshot_AfterRestart`, `Snapshot_Roundtrip_...`) | — | Completo offline en la PC secundaria |
-| Sync | Ventas offline / historial | Parcial | Pendiente | Handoff 03 (hub) + tests de venta | — | Cliente local de venta en 04-B |
-| Offline | PC secundaria opera sin hub | Parcial | — | Handoff 04-A: catálogo, tasa, sesión y estado de sync offline | — | Ventas y edición de catálogo en 04-B/04-C |
+| Sync | Ventas offline / historial | OK | Pendiente | Handoff 03 (hub) + 04-B (`DesktopOfflineSalesTests` 9/9) | — | PC vende offline; móvil pendiente (06) |
+| Offline | PC secundaria opera sin hub | Parcial | — | 04-A catálogo/tasa + 04-B ventas/outbox (`DesktopOfflineSalesTests`) | — | Falta edición de catálogo/facturas (04-C) |
 | Offline | Móvil opera sin internet | — | Pendiente | — | Handoff 06 | Catálogo/precios completos |
 | Instalación | Instalador hub/desktop | Parcial | No aplica v1 | `installer/` existente | — | Handoff 07 |
 | Instalación | Distribución/upgrade móvil | — | Pendiente | — | Handoff 07 | APK firmado |
@@ -93,6 +93,7 @@ Para cada fila marcada como comparable:
 | 2026-12-08 | `51963395`, `f0e5a237`, `f9f5f0c5` | Sync snapshot/outbox, Precios versionado, Offline PC | Build 0/0; suite 4831/4831; 11 tests nuevos de store/sync/UI | — | Sesión 04-A | Catálogo/tasa/sesión offline; ventas y edición quedan 04-B/04-C |
 | 2026-12-09 | `f2643887`, `79ed581b`, `7b48aa1a` | Pairing por internet | Build 0/0; suite 4847/4847; 16 tests nuevos | — | Sesión 05 | Claim remoto simulado con IP pública + TLS; sin proxy desplegado ni hardware físico |
 | 2026-12-09 | `6b496d48` | Sync cursor | Build 0/0; `SyncJournalCommitOrderTests` 1/1; suite 4848/4848 | — | Sesión 01-B | Advisory lock transaccional; secuencia = orden de commit |
+| 2026-12-09 | `8dde6764`, `95d9c03a`, `9c38be23`, `663a0477` | Ventas offline, Sync outbox, Offline PC | Build 0/0; suite 4858/4858; `DesktopOfflineSalesTests` 9/9 | — | Sesión 04-B + revisión | Venta local, outbox real, cuarentena, día de negocio; costo canónico corregido (ANEXO CXIV) |
 
 ## 7. Criterio de cierre del mapa
 

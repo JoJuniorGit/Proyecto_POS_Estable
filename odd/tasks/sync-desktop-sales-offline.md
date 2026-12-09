@@ -32,11 +32,14 @@ T5. Caché offline de métodos de pago (`PaymentService` + store). — status: d
 T6. UI: mensaje offline en POS, guardas de recuperación/crédito, estado y reintento en historial. — status: done — S3/S6/S7/S10 — commit 95d9c03a
 T7. Tests, build Release 0/0, suite, ANEXO, commit. — status: done — S1-S10 — commit 9c38be23 + docs
 
+T8. Fix costo canónico: el payload offline no envía el costo local y el hub usa `product.CostPriceUSD`. — status: done — S1/S2 — commit 663a0477
+
 ## Evidence
 
 - Build Release 0/0 (SDK 10.0.404), full suite 4857/4857 with PostgreSQL 16.4 on port 5433 (2m43s).
 - New tests 8/8 (DesktopOfflineSalesTests) + quarantine chip test (DesktopOfflinePresentationTests).
 - ANEXO CXIII in docs/reporte.txt.
+- Fix costo canónico (ANEXO CXIV): payload sin costo local; DesktopOfflineSalesTests 9/9, suite 4858/4858, commit 663a0477.
 
 ## Log
 

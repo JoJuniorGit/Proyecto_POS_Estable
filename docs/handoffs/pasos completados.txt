@@ -160,3 +160,11 @@ Cursor de sync corregido (handoff 01-B)
 - Test SyncJournalCommitOrderTests (PostgreSQL aislado): el segundo writer se bloquea hasta el commit del primero.
 - Build 0/0; test 1/1; suite completa 4848/4848, 0 fallos.
 - Commit: 6b496d48.
+
+paso 04-B
+Handoff 04-B completado: venta offline del Desktop con store SQLite y outbox real.
+- Commits: 8dde6764, 95d9c03a, 9c38be23, c97aa8cb; fix de costo 663a0477.
+- Build 0/0; suite 4858/4858 con PostgreSQL 16.4; DesktopOfflineSalesTests 9/9.
+- Límites: payload Dual USD/VES; carrito en memoria; stock local es estimación; crédito/custodia/adelantos/precio manual bloqueados offline; sin smoke manual WPF hub off/on; sin gate de cobertura (no se tocaron Core/Sales/Inventory).
+- ANEXO CXIII + CXIV.
+Siguiente: 04-C (catálogo/facturas offline).

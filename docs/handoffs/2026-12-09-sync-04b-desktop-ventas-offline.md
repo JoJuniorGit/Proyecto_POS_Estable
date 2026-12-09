@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 2
-**Estado:** listo para implementar (04-A completado; handoffs 01–03 y 01-B cerrados)
+**Estado:** completado (2026-12-09); evidencia en `odd/tasks/sync-desktop-sales-offline.md` y ANEXOS CXIII/CXIV
 **Alcance:** `Desktop.Client` + `Desktop.Client.Core`: venta local, outbox real y estado pendiente.
 **Lee primero:** plan maestro (D4–D8), handoffs 01, 03 y 04 (04-A).
 
@@ -69,6 +69,14 @@ Que la PC secundaria venda sin hub, persista la venta y sus movimientos en SQLit
 
 ## 7. Checklist
 
-- [ ] Probar con hub apagado/encendido y corte de red.
-- [ ] Verificar que el outbox no crece sin límite.
-- [ ] ANEXO + commit en `V0.20-mobile-remoto`.
+- [ ] Probar con hub apagado/encendido y corte de red (pendiente no bloqueante; los tests simulan transporte).
+- [x] Verificar que el outbox no crece sin límite.
+- [x] ANEXO + commit en `V0.20-mobile-remoto`.
+
+## 8. Cierre (2026-12-09)
+
+- Implementado y commiteado: `8dde6764` (store/outbox), `95d9c03a` (UI), `9c38be23` (tests), `c97aa8cb` (docs/ANEXO CXIII).
+- Revisión: venta local atómica, push idempotente, cuarentena manual, día de negocio corregido, fallback solo por transporte, crédito/custodia/adelantos/precio manual bloqueados.
+- Fix de costo canónico: `663a0477` (ANEXO CXIV); el payload no envía el costo local y el hub resuelve `product.CostPriceUSD`.
+- Evidencia: build 0/0, `DesktopOfflineSalesTests` 9/9, suite 4858/4858 con PostgreSQL 16.4.
+- Pendiente no bloqueante: smoke manual WPF con hub apagado/encendido; gate de cobertura no aplica (no se tocaron Core/Sales/Inventory).
