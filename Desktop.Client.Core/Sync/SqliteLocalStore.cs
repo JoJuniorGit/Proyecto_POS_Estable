@@ -722,5 +722,75 @@ public sealed partial class SqliteLocalStore : ILocalStore
             currency TEXT NULL,
             display_order INTEGER NOT NULL DEFAULT 0
         );
+
+        -- 04-C: proveedores cacheados para capturar facturas sin hub.
+        CREATE TABLE IF NOT EXISTS suppliers (
+            id INTEGER PRIMARY KEY,
+            rif_or_nit TEXT NULL,
+            commercial_name TEXT NOT NULL,
+            invoice_currency TEXT NULL,
+            updated_at_utc TEXT NOT NULL
+        );
+
+        -- 04-C: facturas de proveedor capturadas/capturadas-en-espejo. Los ids locales usan un
+        -- piso alto para no confundirse con los ids del hub; hub_invoice_id queda null hasta el
+        -- stage remoto y stage_idempotency_key hace el reintento idempotente.
+        CREATE TABLE IF NOT EXISTS local_supplier_invoices (
+            id INTEGER PRIMARY KEY,
+            sync_id TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL,
+            supplier_id INTEGER NULL,
+            supplier_rif TEXT NULL,
+            supplier_name TEXT NULL,
+            invoice_number TEXT NULL,
+            currency TEXT NOT NULL,
+            applied_rate TEXT NOT NULL,
+            stage_idempotency_key TEXT NOT NULL,
+            hub_invoice_id INTEGER NULL,
+            confirm_currency TEXT NULL,
+            confirm_rate TEXT NULL,
+            confirm_rounding_rule INTEGER NULL,
+            error TEXT NULL,
+            created_at_utc TEXT NOT NULL,
+            updated_at_utc TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS local_supplier_invoice_lines (
+            id INTEGER PRIMARY KEY,
+            invoice_id INTEGER NOT NULL,
+            sync_id TEXT NOT NULL UNIQUE,
+            hub_line_id INTEGER NULL,
+            supplier_code TEXT NULL,
+            barcode TEXT NULL,
+            name TEXT NULL,
+            quantity TEXT NOT NULL,
+            unit_cost_document TEXT NOT NULL,
+            unit_cost_usd TEXT NOT NULL,
+            conversion_factor TEXT NOT NULL DEFAULT '1',
+            resolved_product_local_id INTEGER NULL,
+            match_method TEXT NOT NULL DEFAULT '',
+            margin_retail_override TEXT NULL,
+            margin_wholesale_override TEXT NULL,
+            is_approved INTEGER NOT NULL DEFAULT 0,
+            rounding_rule INTEGER NULL,
+            confirm_name TEXT NULL,
+            confirm_quantity TEXT NULL,
+            confirm_unit_cost_document TEXT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS ix_local_supplier_invoice_lines_invoice
+            ON local_supplier_invoice_lines (invoice_id);
+
+        -- 04-C: avisos de merge por SKU para mostrarlos una vez en la UI.
+        CREATE TABLE IF NOT EXISTS merge_notices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            local_sync_id TEXT NOT NULL,
+            global_sync_id TEXT NOT NULL,
+            sku TEXT NULL,
+            created_at_utc TEXT NOT NULL,
+            acknowledged INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE INDEX IF NOT EXISTS ix_merge_notices_pending ON merge_notices (acknowledged);
         """;
 }

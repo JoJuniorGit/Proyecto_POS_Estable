@@ -364,6 +364,20 @@ public sealed partial class SqliteLocalStore
         DateTime nowUtc,
         int limit,
         CancellationToken cancellationToken = default)
+        => await ReadDueOutboxAsync(nowUtc, limit, entityType: null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<List<LocalOutboxItem>> GetDueOutboxForEntityTypeAsync(
+        DateTime nowUtc,
+        int limit,
+        string entityType,
+        CancellationToken cancellationToken = default)
+        => await ReadDueOutboxAsync(nowUtc, limit, entityType, cancellationToken).ConfigureAwait(false);
+
+    private async Task<List<LocalOutboxItem>> ReadDueOutboxAsync(
+        DateTime nowUtc,
+        int limit,
+        string? entityType,
+        CancellationToken cancellationToken)
     {
         if (limit <= 0)
         {
@@ -379,11 +393,13 @@ public sealed partial class SqliteLocalStore
                    created_at_utc, status, attempts, last_error, next_attempt_at_utc
             FROM outbox
             WHERE status = $status
+              AND ($entityType IS NULL OR entity_type = $entityType)
               AND (next_attempt_at_utc IS NULL OR next_attempt_at_utc <= $now)
             ORDER BY created_at_utc
             LIMIT $limit
             """);
         command.Parameters.AddWithValue("$status", LocalOutboxStatus.Pending);
+        command.Parameters.AddWithValue("$entityType", (object?)entityType ?? DBNull.Value);
         command.Parameters.AddWithValue("$now", FormatUtc(nowUtc));
         command.Parameters.AddWithValue("$limit", limit);
 

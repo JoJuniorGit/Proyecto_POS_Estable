@@ -72,6 +72,10 @@ public class ProductService : IProductService
         return resObj?.Result ?? "ok";
     }
 
+    public Task<List<Desktop.Client.Sync.LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId)
+        // El hub no expone el historial de versiones; la UI lo lee del store local (04-C).
+        => Task.FromResult(new List<Desktop.Client.Sync.LocalPriceVersionInfo>());
+
     public async Task RestoreAsync(int id)
     {
         var response = await _httpClient.PostAsync($"api/products/{id}/restore", null);

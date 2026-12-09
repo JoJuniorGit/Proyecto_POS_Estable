@@ -638,7 +638,9 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             var result = await _invoiceService.ConfirmAsync(StagedInvoice.Id, request, cancellationToken);
             LoadStagedInvoice(result);
             ClearOcrReviewState();
-            StatusMessage = $"Factura #{result.Id} procesada correctamente.";
+            StatusMessage = string.Equals(result.Status, "PendingSync", StringComparison.OrdinalIgnoreCase)
+                ? $"Factura #{result.Id} guardada localmente; se confirmará al sincronizar con el hub."
+                : $"Factura #{result.Id} procesada correctamente.";
             _dialogService.ShowInfo("Factura procesada", StatusMessage);
         }
         catch (Exception exception)

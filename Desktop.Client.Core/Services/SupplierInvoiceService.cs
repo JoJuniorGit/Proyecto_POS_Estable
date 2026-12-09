@@ -173,18 +173,30 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
             _ => "application/octet-stream"
         };
 
-    public async Task<SupplierInvoiceDetailDto> StageAsync(
+    public Task<SupplierInvoiceDetailDto> StageAsync(
         StageSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken = default)
+        => StageWithIdempotencyKeyAsync(request, idempotencyKey: null, cancellationToken);
+
+    /// <summary>
+    /// 04-C: staging con una clave de idempotencia persistida por el cliente offline. El replay usa
+    /// la misma clave tras un corte para que el hub devuelva la factura ya staged en vez de duplicarla.
+    /// </summary>
+    public async Task<SupplierInvoiceDetailDto> StageWithIdempotencyKeyAsync(
+        StageSupplierInvoiceRequestDto request,
+        string? idempotencyKey,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         string payloadSignature = JsonSerializer.Serialize(request);
-        string idempotencyKey = GetStageIdempotencyKey(payloadSignature);
+        string effectiveKey = string.IsNullOrWhiteSpace(idempotencyKey)
+            ? GetStageIdempotencyKey(payloadSignature)
+            : idempotencyKey!;
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/supplier-invoices")
         {
             Content = JsonContent.Create(request)
         };
-        httpRequest.Headers.Add("Idempotency-Key", idempotencyKey);
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         response.EnsureSuccessStatusCode();
         var staged = await ReadRequiredResponseAsync<SupplierInvoiceDetailDto>(response, cancellationToken);

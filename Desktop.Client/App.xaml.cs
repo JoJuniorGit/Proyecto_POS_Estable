@@ -415,10 +415,18 @@ public partial class App : Application
             client.BaseAddress = baseAddressUri;
         }));
 
-        ConfigureClient(builder.Services.AddHttpClient<ISupplierInvoiceService, SupplierInvoiceService>(client =>
+        ConfigureClient(builder.Services.AddHttpClient<SupplierInvoiceService>(client =>
         {
             client.BaseAddress = baseAddressUri;
         }));
+
+        // 04-C: staging local + confirm diferido de facturas; el replay usa el cliente tipado
+        // directo para no reentrar en la fachada offline.
+        builder.Services.AddTransient<ISupplierInvoiceService>(sp =>
+            new LocalFirstSupplierInvoiceService(
+                sp.GetRequiredService<SupplierInvoiceService>(),
+                sp.GetRequiredService<ILocalStore>()));
+        builder.Services.AddSingleton<PendingSupplierInvoiceSync>();
 
         builder.Services.AddSingleton<DailyClosureViewModel>();
         builder.Services.AddSingleton<CashDrawerViewModel>();

@@ -11,7 +11,8 @@ public sealed record SyncStatusSnapshot(
     string? LastError,
     bool HasSnapshot,
     string DeviceName,
-    int QuarantinedChanges = 0);
+    int QuarantinedChanges = 0,
+    int MergeNotices = 0);
 
 public interface ISyncCoordinator
 {
@@ -42,6 +43,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
     private readonly IClientSettingsStore _settingsStore;
     private readonly UserSession _userSession;
     private readonly IJitterProvider _jitter;
+    private readonly PendingSupplierInvoiceSync? _invoiceSync;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private SyncStatusSnapshot _status;
@@ -55,7 +57,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         ISyncEngine syncEngine,
         IClientSettingsStore settingsStore,
         UserSession userSession,
-        IJitterProvider jitter)
+        IJitterProvider jitter,
+        PendingSupplierInvoiceSync? invoiceSync = null)
     {
         ArgumentNullException.ThrowIfNull(localStore);
         ArgumentNullException.ThrowIfNull(syncEngine);
@@ -68,6 +71,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         _settingsStore = settingsStore;
         _userSession = userSession;
         _jitter = jitter;
+        _invoiceSync = invoiceSync;
         _status = new SyncStatusSnapshot(
             SyncRunState.Idle,
             IsLinked: false,
@@ -163,7 +167,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         if (!linked)
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Unlinked,
@@ -180,7 +184,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         if (!_userSession.IsLoggedIn)
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Idle,
@@ -199,13 +203,20 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         try
         {
             await _syncEngine.SyncAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            if (_invoiceSync is not null)
+            {
+                // 04-C: después del push de productos, para que el stage encuentre el catálogo global.
+                await _invoiceSync.PushPendingAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await _localStore
                 .PurgeAcknowledgedOutboxAsync(DateTime.UtcNow.AddDays(-OutboxRetentionDays), cancellationToken)
                 .ConfigureAwait(false);
 
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
+            var mergeNotices = (await _localStore.GetMergeNoticesAsync(includeAcknowledged: false, cancellationToken).ConfigureAwait(false)).Count;
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Synced,
                 IsLinked: true,
@@ -214,12 +225,13 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastError: null,
                 HasSnapshot: state.HasSnapshot,
                 DeviceName: deviceName,
-                QuarantinedChanges: quarantined));
+                QuarantinedChanges: quarantined,
+                MergeNotices: mergeNotices));
         }
         catch (SyncHubUnavailableException ex)
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Offline,
@@ -242,7 +254,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
             _settingsStore.SaveSettings(current);
 
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Unlinked,
@@ -262,7 +274,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         catch (Exception ex)
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
-            var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var pending = await ReadPendingCountAsync(cancellationToken).ConfigureAwait(false);
             var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Error,
@@ -275,6 +287,13 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 QuarantinedChanges: quarantined));
             throw;
         }
+    }
+
+    private async Task<int> ReadPendingCountAsync(CancellationToken cancellationToken)
+    {
+        var outbox = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+        var invoices = await _localStore.GetPendingSupplierInvoiceCountAsync(cancellationToken).ConfigureAwait(false);
+        return outbox + invoices;
     }
 
     private static bool IsRevokedDevice(SyncHubRejectedException exception)

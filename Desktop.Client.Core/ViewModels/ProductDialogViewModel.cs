@@ -101,6 +101,19 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
     public ObservableCollection<Core.Entities.UnitOfMeasureType> UnitOfMeasureTypes { get; } = new(Enum.GetValues<Core.Entities.UnitOfMeasureType>());
     public ObservableCollection<string> UnitOfMeasures { get; } = new ObservableCollection<string>();
 
+    /// <summary>04-C: historial local append-only de versiones de precio del artículo.</summary>
+    public ObservableCollection<PriceHistoryRow> PriceHistory { get; } = new();
+
+    public bool HasPriceHistory => PriceHistory.Count > 0;
+
+    public sealed record PriceHistoryRow(
+        int VersionNumber,
+        string EffectiveAt,
+        string RetailPrice,
+        string WholesalePrice,
+        string Source,
+        bool IsActive);
+
     public ProductDialogViewModel(IProductService productService, IExchangeRateService exchangeRateService, ProductDto? product = null, UserSession? userSession = null, IDialogService? dialogService = null, IDispatcherInvoker? dispatcherInvoker = null, ISettingsService? settingsService = null)
     {
         _productService = productService;
@@ -161,6 +174,43 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
         CalculatePricing("Cost");
 
         LoadMetadataAsync().SafeFireAndForget("ProductDialogViewModel.LoadMetadata");
+
+        if (IsEditMode)
+        {
+            LoadPriceHistoryAsync().SafeFireAndForget("ProductDialogViewModel.PriceHistory");
+        }
+    }
+
+    /// <summary>04-C: cada cambio de precio es una versión nueva; la activa se marca y la previa se conserva.</summary>
+    private async Task LoadPriceHistoryAsync()
+    {
+        if (_initialProduct is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var versions = await _productService.GetPriceHistoryAsync(_initialProduct.Id);
+            PriceHistory.Clear();
+            var symbol = MonetaryProfilePresenter.Instance.PrimaryCurrencySymbol;
+            foreach (var version in versions)
+            {
+                PriceHistory.Add(new PriceHistoryRow(
+                    version.VersionNumber,
+                    version.EffectiveAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm"),
+                    $"{symbol} {version.PriceRetailUsd:N2}",
+                    $"{symbol} {version.PriceWholesaleUsd:N2}",
+                    version.Source,
+                    version.IsActive));
+            }
+
+            OnPropertyChanged(nameof(HasPriceHistory));
+        }
+        catch (Exception ex)
+        {
+            ClientStateLogger.LogWarning($"No se pudo cargar el historial de precios: {ex.Message}", nameof(ProductDialogViewModel));
+        }
     }
 
     partial void OnIsCashAdvanceChanged(bool value)

@@ -1,3 +1,4 @@
+using Core.Interfaces;
 using Core.DTOs;
 using Desktop.Client.Services;
 
@@ -120,6 +121,13 @@ public interface ILocalStore
 
     Task<List<LocalOutboxItem>> GetDueOutboxAsync(DateTime nowUtc, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>04-C: fase 1 del push; los productos se aplican antes que versiones y ventas.</summary>
+    Task<List<LocalOutboxItem>> GetDueOutboxForEntityTypeAsync(
+        DateTime nowUtc,
+        int limit,
+        string entityType,
+        CancellationToken cancellationToken = default);
+
     Task MarkOutboxAttemptAsync(
         Guid clientChangeId,
         string status,
@@ -176,4 +184,117 @@ public interface ILocalStore
     Task<bool> RetryLocalSaleAsync(Guid saleSyncId, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     Task<int> GetQuarantinedSaleCountAsync(CancellationToken cancellationToken = default);
+
+    // ── 04-C: catálogo editable offline (producto + versiones de precio) ─────────────────────
+
+    /// <summary>Alta local con SyncId nuevo; inserta la versión 1 y encola el Product upsert.</summary>
+    Task<ProductDto> CreateLocalProductAsync(
+        OfflineProductData product,
+        IReadOnlyList<int>? categoryLocalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Edición local; si cambió el precio/margen/redondeo agrega una versión nueva.</summary>
+    Task<ProductDto> UpdateLocalProductAsync(
+        int localId,
+        OfflineProductData product,
+        IReadOnlyList<int>? categoryLocalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Pausa/restaura/archiva localmente (soft); el hub recibe un Product upsert.</summary>
+    Task SetLocalProductStatusAsync(
+        int localId,
+        bool isActive,
+        bool isDeleted,
+        CancellationToken cancellationToken = default);
+
+    Task<List<LocalPriceVersionInfo>> GetLocalPriceHistoryAsync(
+        int productLocalId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Aplica un ProductMerge (push o pull): retarget del producto local al SyncId global, con
+    /// reescritura de versiones, ventas y outbox pendientes. Idempotente.
+    /// </summary>
+    Task MergeLocalProductAsync(
+        Guid localSyncId,
+        Guid globalSyncId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Marca el próximo sync para reconstruir el snapshot (resultado stale del hub).</summary>
+    Task RequestSnapshotRefreshAsync(CancellationToken cancellationToken = default);
+
+    Task<List<LocalMergeNotice>> GetMergeNoticesAsync(
+        bool includeAcknowledged,
+        CancellationToken cancellationToken = default);
+
+    Task AcknowledgeMergeNoticesAsync(CancellationToken cancellationToken = default);
+
+    Task<ProductForInvoiceMatch?> FindLocalProductForInvoiceAsync(
+        string barcode,
+        CancellationToken cancellationToken = default);
+
+    // ── 04-C: facturas de proveedor offline (captura local + confirm diferido) ───────────────
+
+    Task<SupplierInvoiceDetailDto> StageLocalSupplierInvoiceAsync(
+        LocalSupplierInvoiceDraft draft,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Espeja una factura staged online para permitir confirmarla si se cae la red.</summary>
+    Task SaveSupplierInvoiceMirrorAsync(
+        SupplierInvoiceDetailDto invoice,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierInvoiceDetailDto?> GetLocalSupplierInvoiceAsync(
+        int localId,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierInvoiceDetailDto?> GetLocalSupplierInvoiceByHubIdAsync(
+        int hubInvoiceId,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierInvoiceDetailDto> ConfirmLocalSupplierInvoiceAsync(
+        int localId,
+        ConfirmSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<List<LocalPendingSupplierInvoice>> GetPendingSupplierInvoicesAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetPendingSupplierInvoiceCountAsync(CancellationToken cancellationToken = default);
+
+    Task MarkSupplierInvoiceHubAsync(
+        int localId,
+        int hubInvoiceId,
+        IReadOnlyList<HubLineMapping> lineMappings,
+        CancellationToken cancellationToken = default);
+
+    Task MarkSupplierInvoiceConfirmedAsync(int localId, CancellationToken cancellationToken = default);
+
+    Task MarkSupplierInvoiceFailedAsync(
+        int localId,
+        string error,
+        CancellationToken cancellationToken = default);
+
+    Task<List<SupplierSummaryDto>> GetCachedSuppliersAsync(CancellationToken cancellationToken = default);
+
+    Task SaveSuppliersAsync(
+        IReadOnlyList<SupplierSummaryDto> suppliers,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierInvoiceDetailDto> LinkLocalInvoiceLineAsync(
+        int localInvoiceId,
+        int localLineId,
+        int productLocalId,
+        decimal? marginRetail,
+        decimal? marginWholesale,
+        RoundingRuleType? roundingRule,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Crea el producto local desde una línea [NUEVO] y la enlaza. Devuelve el id local.</summary>
+    Task<int> CreateLocalProductFromInvoiceLineAsync(
+        int localInvoiceId,
+        int localLineId,
+        string barcode,
+        string name,
+        CancellationToken cancellationToken = default);
 }

@@ -31,4 +31,7 @@ public interface IProductService
 
     /// <summary>8.181-T2 (S5): aplicación atómica (all-or-nothing) de la edición masiva de precios del catálogo.</summary>
     Task<Core.DTOs.BulkPriceUpdateResultDto> ApplyBulkPricesAsync(Core.DTOs.BulkPriceUpdateRequestDto request, System.Threading.CancellationToken token = default);
+
+    /// <summary>04-C: historial local de versiones de precio (append-only). Online devuelve vacío.</summary>
+    Task<List<Desktop.Client.Sync.LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId);
 }

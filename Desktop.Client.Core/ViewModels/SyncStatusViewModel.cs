@@ -82,6 +82,10 @@ public partial class SyncStatusViewModel : ObservableObject, IDisposable
             ? $"Última sync: {lastSynced.ToLocalTime():dd/MM HH:mm}"
             : "Última sync: —";
         Detail = BuildDetail(status);
+        if (status.MergeNotices > 0)
+        {
+            Detail = $"{Detail} · {status.MergeNotices} producto(s) fusionado(s) por SKU (sin duplicado)";
+        }
         IsVisible = _userSession?.IsLoggedIn == true;
     }
 

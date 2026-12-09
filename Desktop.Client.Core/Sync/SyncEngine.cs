@@ -111,12 +111,32 @@ public sealed class SyncEngine : ISyncEngine
     /// </summary>
     private async Task<int> PushOutboxAsync(Guid deviceId, CancellationToken cancellationToken)
     {
+        // 04-C: los productos se envían primero. Un merge por SKU devuelve el SyncId global y
+        // reescribe las versiones/ventas pendientes antes de que se envíen en la segunda fase.
+        var pushed = await PushOutboxPhaseAsync(deviceId, SyncEntityTypes.Product, cancellationToken).ConfigureAwait(false);
+        pushed += await PushOutboxPhaseAsync(deviceId, entityType: null, cancellationToken).ConfigureAwait(false);
+        return pushed;
+    }
+
+    private async Task<int> PushOutboxPhaseAsync(
+        Guid deviceId,
+        string? entityType,
+        CancellationToken cancellationToken)
+    {
         var pushed = 0;
 
         for (var batch = 0; batch < MaxPushBatches; batch++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var due = await _store.GetDueOutboxAsync(_utcNow(), PushBatchSize, cancellationToken).ConfigureAwait(false);
+            var due = entityType is null
+                ? await _store.GetDueOutboxAsync(_utcNow(), PushBatchSize, cancellationToken).ConfigureAwait(false)
+                : await _store.GetDueOutboxForEntityTypeAsync(_utcNow(), PushBatchSize, entityType, cancellationToken).ConfigureAwait(false);
+            if (entityType is null)
+            {
+                // La fase 2 nunca arrastra un Product recién encolado: su merge debe resolverse antes.
+                due = due.Where(item => !string.Equals(item.EntityType, SyncEntityTypes.Product, StringComparison.Ordinal)).ToList();
+            }
+
             if (due.Count == 0)
             {
                 break;
@@ -192,6 +212,11 @@ public sealed class SyncEngine : ISyncEngine
             case SyncPushStatuses.Applied:
             case SyncPushStatuses.Duplicate:
             {
+                if (string.Equals(item.EntityType, SyncEntityTypes.Product, StringComparison.Ordinal))
+                {
+                    await ApplyProductPushResultAsync(item, result, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (string.Equals(item.EntityType, SyncEntityTypes.Sale, StringComparison.Ordinal))
                 {
                     var outcome = ReadSaleResult(result.Result);
@@ -262,6 +287,33 @@ public sealed class SyncEngine : ISyncEngine
                     acknowledgedAtUtc: null,
                     cancellationToken).ConfigureAwait(false);
                 return;
+        }
+    }
+
+    /// <summary>
+    /// 04-C: un merge por SKU devuelve el SyncId global; se retargetea el producto local y se
+    /// reescriben versiones/ventas pendientes. Un resultado stale pide un snapshot fresco porque el
+    /// hub conservó su versión (LWW) y el pull salta el cambio propio.
+    /// </summary>
+    private async Task ApplyProductPushResultAsync(
+        LocalOutboxItem item,
+        SyncPushItemResult result,
+        CancellationToken cancellationToken)
+    {
+        if (result.Result is not { ValueKind: JsonValueKind.Object } element)
+        {
+            return;
+        }
+
+        if (LocalJson.GetBool(element, "merged")
+            && LocalJson.GetGuid(element, "globalSyncId") is { } globalSyncId)
+        {
+            await _store.MergeLocalProductAsync(item.EntitySyncId, globalSyncId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (LocalJson.GetBool(element, "stale"))
+        {
+            await _store.RequestSnapshotRefreshAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

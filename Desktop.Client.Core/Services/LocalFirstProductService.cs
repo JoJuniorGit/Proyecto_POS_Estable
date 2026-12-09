@@ -4,9 +4,9 @@ using Desktop.Client.Sync;
 namespace Desktop.Client.Services;
 
 /// <summary>
-/// Fachada offline-first de lectura del catálogo (handoff 04-A). El modo online queda intacto: solo
-/// ante una falla de transporte y con un snapshot local completo se responde desde SQLite. Los
-/// errores de negocio del hub se propagan sin tocar el store.
+/// Fachada offline-first del catálogo (handoff 04-A/04-C). El modo online queda intacto: solo ante
+/// una falla de transporte y con un snapshot local completo se usa SQLite. Las altas/ediciones
+/// offline encolan outbox; las operaciones sensibles (hard delete, precios masivos) siguen online.
 /// </summary>
 public sealed class LocalFirstProductService : IProductService
 {
@@ -30,15 +30,85 @@ public sealed class LocalFirstProductService : IProductService
             "GetById",
             CancellationToken.None);
 
-    public Task<ProductDto> CreateAsync(CreateProductDto dto) => _inner.CreateAsync(dto);
+    public async Task<ProductDto> CreateAsync(CreateProductDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        try
+        {
+            return await _inner.CreateAsync(dto).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception))
+        {
+            await RequireSnapshotAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            var data = await ToOfflineProductDataAsync(dto, CancellationToken.None).ConfigureAwait(false);
+            return await _store.CreateLocalProductAsync(data, dto.CategoryIds, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
-    public Task UpdateAsync(UpdateProductDto dto) => _inner.UpdateAsync(dto);
+    public async Task UpdateAsync(UpdateProductDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        try
+        {
+            await _inner.UpdateAsync(dto).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception))
+        {
+            await RequireSnapshotAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            var localId = await ResolveLocalIdAsync(dto.Id, dto.SKU, exception, CancellationToken.None).ConfigureAwait(false);
+            var data = await ToOfflineProductDataAsync(dto, CancellationToken.None).ConfigureAwait(false);
+            await _store.UpdateLocalProductAsync(localId, data, dto.CategoryIds, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
-    public Task SetStatusAsync(int id, bool isActive, bool isDeleted) => _inner.SetStatusAsync(id, isActive, isDeleted);
+    public async Task SetStatusAsync(int id, bool isActive, bool isDeleted)
+    {
+        try
+        {
+            await _inner.SetStatusAsync(id, isActive, isDeleted).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception))
+        {
+            await RequireSnapshotAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            var localId = await ResolveLocalIdAsync(id, sku: null, exception, CancellationToken.None).ConfigureAwait(false);
+            await _store.SetLocalProductStatusAsync(localId, isActive, isDeleted, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
-    public Task<string> DeleteAsync(int id, bool hardDelete = false) => _inner.DeleteAsync(id, hardDelete);
+    public async Task<string> DeleteAsync(int id, bool hardDelete = false)
+    {
+        if (hardDelete)
+        {
+            // S4: el borrado físico queda reservado al flujo online (política del hub).
+            return await _inner.DeleteAsync(id, hardDelete: true).ConfigureAwait(false);
+        }
 
-    public Task RestoreAsync(int id) => _inner.RestoreAsync(id);
+        try
+        {
+            return await _inner.DeleteAsync(id, hardDelete: false).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception))
+        {
+            await RequireSnapshotAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            var localId = await ResolveLocalIdAsync(id, sku: null, exception, CancellationToken.None).ConfigureAwait(false);
+            await _store.SetLocalProductStatusAsync(localId, isActive: false, isDeleted: true, CancellationToken.None).ConfigureAwait(false);
+            return "archived";
+        }
+    }
+
+    public async Task RestoreAsync(int id)
+    {
+        try
+        {
+            await _inner.RestoreAsync(id).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception))
+        {
+            await RequireSnapshotAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            var localId = await ResolveLocalIdAsync(id, sku: null, exception, CancellationToken.None).ConfigureAwait(false);
+            await _store.SetLocalProductStatusAsync(localId, isActive: true, isDeleted: false, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     public Task AdjustStockAsync(
         int productId,
@@ -110,6 +180,99 @@ public sealed class LocalFirstProductService : IProductService
 
     public Task<BulkPriceUpdateResultDto> ApplyBulkPricesAsync(BulkPriceUpdateRequestDto request, CancellationToken token = default)
         => _inner.ApplyBulkPricesAsync(request, token);
+
+    public Task<List<LocalPriceVersionInfo>> GetPriceHistoryAsync(int productId)
+        => _store.GetLocalPriceHistoryAsync(productId, CancellationToken.None);
+
+    private async Task<OfflineProductData> ToOfflineProductDataAsync(CreateProductDto dto, CancellationToken cancellationToken)
+        => new()
+        {
+            Name = dto.Name,
+            Sku = dto.SKU ?? string.Empty,
+            Description = dto.Description ?? string.Empty,
+            IsActive = dto.IsActive,
+            IsFractional = dto.IsFractional,
+            UnitOfMeasure = dto.UnitOfMeasure,
+            MinWholesaleQuantity = dto.MinWholesaleQuantity,
+            HasWholesale = dto.HasWholesale,
+            LowStockThreshold = dto.LowStockThreshold,
+            StockQuantity = dto.StockQuantity,
+            IsCashAdvance = dto.IsCashAdvance,
+            IsGroupHeader = dto.IsGroupHeader,
+            IsStockShared = dto.IsStockShared,
+            HasIndependentPricing = dto.HasIndependentPricing,
+            ConversionFactor = dto.ConversionFactor,
+            GroupKey = dto.GroupKey,
+            ParentProductSyncId = dto.ParentProductId is { } parentId
+                ? await _store.GetProductSyncIdAsync(parentId, cancellationToken).ConfigureAwait(false)
+                : null,
+            CostPriceUsd = dto.CostPriceUSD,
+            PriceRetailUsd = dto.PriceRetailUSD > 0m ? dto.PriceRetailUSD : dto.PriceUSD,
+            PriceWholesaleUsd = dto.HasWholesale ? dto.PriceWholesaleUSD : (dto.PriceRetailUSD > 0m ? dto.PriceRetailUSD : dto.PriceUSD),
+            ProfitMarginRetail = dto.ProfitMarginRetail,
+            ProfitMarginWholesale = dto.HasWholesale ? dto.ProfitMarginWholesale : dto.ProfitMarginRetail,
+            RoundingRuleUsd = dto.RoundingRuleUsd,
+            RoundingRuleCashBs = dto.RoundingRuleCashBs
+        };
+
+    private async Task<OfflineProductData> ToOfflineProductDataAsync(UpdateProductDto dto, CancellationToken cancellationToken)
+        => new()
+        {
+            Name = dto.Name,
+            Sku = dto.SKU ?? string.Empty,
+            Description = dto.Description ?? string.Empty,
+            IsActive = dto.IsActive,
+            IsFractional = dto.IsFractional,
+            UnitOfMeasure = dto.UnitOfMeasure,
+            MinWholesaleQuantity = dto.MinWholesaleQuantity,
+            HasWholesale = dto.HasWholesale,
+            LowStockThreshold = dto.LowStockThreshold,
+            IsCashAdvance = dto.IsCashAdvance,
+            IsGroupHeader = dto.IsGroupHeader,
+            IsStockShared = dto.IsStockShared,
+            HasIndependentPricing = dto.HasIndependentPricing,
+            ConversionFactor = dto.ConversionFactor,
+            GroupKey = dto.GroupKey,
+            ParentProductSyncId = dto.ParentProductId is { } parentId
+                ? await _store.GetProductSyncIdAsync(parentId, cancellationToken).ConfigureAwait(false)
+                : null,
+            CostPriceUsd = dto.CostPriceUSD,
+            PriceRetailUsd = dto.PriceRetailUSD > 0m ? dto.PriceRetailUSD : dto.PriceUSD,
+            PriceWholesaleUsd = dto.HasWholesale ? dto.PriceWholesaleUSD : (dto.PriceRetailUSD > 0m ? dto.PriceRetailUSD : dto.PriceUSD),
+            ProfitMarginRetail = dto.ProfitMarginRetail,
+            ProfitMarginWholesale = dto.HasWholesale ? dto.ProfitMarginWholesale : dto.ProfitMarginRetail,
+            RoundingRuleUsd = dto.RoundingRuleUsd,
+            RoundingRuleCashBs = dto.RoundingRuleCashBs
+        };
+
+    private async Task<int> ResolveLocalIdAsync(int id, string? sku, Exception original, CancellationToken cancellationToken)
+    {
+        var product = await _store.GetProductByLocalIdAsync(id, cancellationToken).ConfigureAwait(false);
+        if (product is not null)
+        {
+            return id;
+        }
+
+        if (!string.IsNullOrWhiteSpace(sku))
+        {
+            var quick = await _store.GetQuickInfoBySkuAsync(sku, cancellationToken).ConfigureAwait(false);
+            if (quick is not null)
+            {
+                return quick.Id;
+            }
+        }
+
+        throw original;
+    }
+
+    private async Task RequireSnapshotAsync(Exception original, CancellationToken cancellationToken)
+    {
+        var state = await _store.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
+        if (!state.HasSnapshot)
+        {
+            throw original;
+        }
+    }
 
     private async Task<T> WithFallbackAsync<T>(
         Func<Task<T>> online,
