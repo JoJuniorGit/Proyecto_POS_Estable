@@ -308,6 +308,28 @@ export function resolveTotalEffectiveUsd({
 }
 
 /**
+ * LOTE 22C (S5): fuente única del total Bs.S exhibido en el checkout. Con un preview fresco se usa
+ * el `totalBsS` recalculado por el servidor a la tasa vigente; nunca el total persistido de la
+ * venta a una tasa vieja. Cambio por Mercancía y cuentas abiertas conservan su saldo base actual.
+ * @returns {number}
+ */
+export function resolveDisplayTotalBsS({
+  preview,
+  hasFreshPreview,
+  isExchangeMode,
+  overrideSale,
+  cartTotalBsS,
+  targetTotalBsS,
+}) {
+  if (isExchangeMode || overrideSale) return targetTotalBsS;
+  if (hasFreshPreview) {
+    const freshTotal = Number(preview?.totalBsS);
+    if (Number.isFinite(freshTotal) && freshTotal > 0) return freshTotal;
+  }
+  return cartTotalBsS;
+}
+
+/**
  * 8.187-T5 (S2/S4/S6): selector puro del modo Crédito del checkout web. Convierte el estado del
  * modal (preview canónico, perfil crediticio y totales exhibidos) en la vista de financiamiento:
  * monto financiado server-first, vencimiento estimado, bloqueos de perfil y sobregiro. En modo
@@ -612,6 +634,15 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const baseRemainingUsd = hasFreshPreview && typeof preview.remainingBalanceUSD === 'number'
     ? Math.max(0, preview.remainingBalanceUSD)
     : Math.max(0, targetTotalUSD - paidUsd);
+  // S5: el encabezado, los saldos y el formulario comparten el total del preview fresco.
+  const displayTotalBsS = resolveDisplayTotalBsS({
+    preview,
+    hasFreshPreview,
+    isExchangeMode,
+    overrideSale,
+    cartTotalBsS,
+    targetTotalBsS,
+  });
 
   useEffect(() => {
     if (!isOpen || !previewRequest.saleId || creditSuccess) {
@@ -699,7 +730,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     isPreviewFresh: hasFreshPreview,
     cartEffectiveTotalUSD,
     overrideSale,
-    targetTotalBsS,
+    targetTotalBsS: displayTotalBsS,
     targetTotalUSD,
     rateToUse,
   });
@@ -1422,7 +1453,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         <div className="checkout-summary-row">
           <span>{overrideSale ? "Saldo Pendiente:" : "Total Venta:"}</span>
           <div className="text-right">
-            <div className="font-bold color-primary chk-font-total">{formatSecondary(targetTotalBsS || 0)}</div>
+            <div className="font-bold color-primary chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
             {isDual && (
               <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
             )}

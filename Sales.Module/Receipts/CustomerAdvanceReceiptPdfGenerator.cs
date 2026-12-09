@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using Core.DTOs;
 using Core.Helpers;
@@ -29,40 +28,7 @@ public static class CustomerAdvanceReceiptPdfGenerator
             $"6 0 obj\n<< /Length {contentBytes.Length} >>\nstream\n{content}\nendstream\nendobj"
         };
 
-        using var ms = new MemoryStream();
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>();
-        foreach (var obj in objects)
-        {
-            offsets.Add(ms.Position);
-            byte[] objBytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(objBytes, 0, objBytes.Length);
-        }
-
-        long startXRef = ms.Position;
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (var off in offsets)
-            {
-                writer.WriteLine($"{off:D10} 00000 n ");
-            }
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return ms.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static string BuildContent(CustomerAdvanceTicketDto ticket, MoneyDisplayFormat format)

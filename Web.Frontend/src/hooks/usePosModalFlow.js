@@ -1,5 +1,19 @@
 import { useState, useCallback } from 'react';
 
+/**
+ * LOTE 22C (S6): compuerta única para atajos y pistola. Incluye el modal externo (checkout,
+ * espera, éxito…) y las confirmaciones locales que no viven en `activeModal`.
+ * @param {{ activeModal?: string|null, isConfirmClearOpen?: boolean, isConfirmExitOpen?: boolean }} state
+ * @returns {boolean}
+ */
+export function resolveIsAnyModalOpen({
+  activeModal = null,
+  isConfirmClearOpen = false,
+  isConfirmExitOpen = false,
+} = {}) {
+  return Boolean(activeModal) || Boolean(isConfirmClearOpen) || Boolean(isConfirmExitOpen);
+}
+
 export function usePosModalFlow(isExternalModalOpen = false, onCloseExternalModal = null) {
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);

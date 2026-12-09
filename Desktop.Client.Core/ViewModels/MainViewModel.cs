@@ -195,6 +195,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnHealthRecovered(object? sender, System.EventArgs e)
     {
+        // 22C-S2: the health probe recovering is the moment to revive the rate socket after its
+        // automatic reconnect was exhausted (bounded backoff; no-op if it is already connected).
+        if (_exchangeRateService is ExchangeRateService rateService)
+        {
+            rateService.RequestReconnect();
+        }
+
         _dialogService?.ShowInterruptedTransactionDialog(
             "Cerrar Venta",
             "La conexión con el servidor se interrumpió durante la operación. La red ha sido restablecida. Por favor, verifique el estado de caja y presione el botón de cobro nuevamente.");

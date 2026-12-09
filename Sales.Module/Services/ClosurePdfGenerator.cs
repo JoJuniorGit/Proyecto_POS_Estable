@@ -3,7 +3,6 @@ using Sales.Module.DTOs;
 using Sales.Module.Receipts;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 
 namespace Sales.Module.Services;
@@ -24,8 +23,6 @@ public static class ClosurePdfGenerator
         {
             currencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode;
         }
-        using var ms = new MemoryStream();
-        using var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true);
 
         // Lote 14C: fecha del cierre en la zona del comercio (fallback Venezuela), nunca ToLocalTime().
         string dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("dd/MM/yyyy HH:mm:ss");
@@ -223,37 +220,8 @@ public static class ClosurePdfGenerator
             $"6 0 obj\n<< /Length {streamBytes.Length} >>\nstream\n{streamText}\nendstream\nendobj"
         };
 
-        // Calculate byte offsets for XRef table
-        writer.WriteLine("%PDF-1.4");
-        writer.Flush();
-        long offset = ms.Position;
-
-        var offsets = new List<long>();
-        foreach (var obj in objects)
-        {
-            offsets.Add(offset);
-            byte[] objBytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(objBytes, 0, objBytes.Length);
-            offset = ms.Position;
-        }
-
-        long startXRef = offset;
-        writer.WriteLine("xref");
-        writer.WriteLine($"0 {objects.Count + 1}");
-        writer.WriteLine("0000000000 65535 f ");
-        foreach (var off in offsets)
-        {
-            writer.WriteLine($"{off:D10} 00000 n ");
-        }
-
-        writer.WriteLine("trailer");
-        writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-        writer.WriteLine("startxref");
-        writer.WriteLine(startXRef);
-        writer.WriteLine("%%EOF");
-        writer.Flush();
-
-        return ms.ToArray();
+        // S7 (22C): contenedor compartido (objetos, offsets, xref y trailer).
+        return PdfDocumentWriter.Write(objects);
     }
 
     /// <summary>
@@ -274,7 +242,7 @@ public static class ClosurePdfGenerator
         sb.AppendLine($"{font}");
         sb.AppendLine($"{color}");
         sb.AppendLine($"{x:0.##} {y:0.##} Td");
-        sb.AppendLine($"({PdfEscape(text)}) Tj");
+        sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
         sb.AppendLine("ET");
     }
 
@@ -288,7 +256,7 @@ public static class ClosurePdfGenerator
         sb.AppendLine($"{font}");
         sb.AppendLine($"{color}");
         sb.AppendLine($"{leftX:0.##} {y:0.##} Td");
-        sb.AppendLine($"({PdfEscape(text)}) Tj");
+        sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
         sb.AppendLine("ET");
     }
 
@@ -302,7 +270,7 @@ public static class ClosurePdfGenerator
         sb.AppendLine($"{font}");
         sb.AppendLine($"{color}");
         sb.AppendLine($"{leftX:0.##} {y:0.##} Td");
-        sb.AppendLine($"({PdfEscape(text)}) Tj");
+        sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
         sb.AppendLine("ET");
     }
 
@@ -343,39 +311,6 @@ public static class ClosurePdfGenerator
             total += w * scale;
         }
         return total;
-    }
-
-    private static string PdfEscape(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return "";
-        var sb = new StringBuilder();
-        foreach (char c in text)
-        {
-            switch (c)
-            {
-                case '(': sb.Append(@"\("); break;
-                case ')': sb.Append(@"\)"); break;
-                case '\\': sb.Append(@"\\"); break;
-                case 'á': sb.Append(@"\341"); break;
-                case 'é': sb.Append(@"\351"); break;
-                case 'í': sb.Append(@"\355"); break;
-                case 'ó': sb.Append(@"\363"); break;
-                case 'ú': sb.Append(@"\372"); break;
-                case 'ñ': sb.Append(@"\361"); break;
-                case 'Ñ': sb.Append(@"\321"); break;
-                case 'Á': sb.Append(@"\301"); break;
-                case 'É': sb.Append(@"\311"); break;
-                case 'Í': sb.Append(@"\315"); break;
-                case 'Ó': sb.Append(@"\323"); break;
-                case 'Ú': sb.Append(@"\332"); break;
-                case '°': sb.Append(@"\260"); break;
-                default:
-                    if (c < 128) sb.Append(c);
-                    else sb.Append(PdfTextEscape.EncodeChar(c));
-                    break;
-            }
-        }
-        return sb.ToString();
     }
 }
 

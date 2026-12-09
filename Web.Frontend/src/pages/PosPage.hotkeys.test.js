@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolvePosHotkey } from '../hooks/usePosHotkeys.js';
+import { resolveIsAnyModalOpen } from '../hooks/usePosModalFlow.js';
 import { togglePriceListSafely } from './PosPage.jsx';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -117,6 +118,24 @@ describe('PosPage F7 price-list hotkey error handling', () => {
     assert.match(
       posPageSource,
       /onTogglePriceList:\s*\(\)\s*=>\s*togglePriceListSafely\(\{\s*currentSale,\s*changePriceList,\s*setError\s*\}\)/
+    );
+  });
+});
+
+describe('PosPage single modal gate [LOTE 22C S6]', () => {
+  it('6. the gate covers checkout/external and the local clear/exit confirmations', () => {
+    assert.strictEqual(resolveIsAnyModalOpen({ activeModal: 'external' }), true);
+    assert.strictEqual(resolveIsAnyModalOpen({ isConfirmClearOpen: true }), true);
+    assert.strictEqual(resolveIsAnyModalOpen({ isConfirmExitOpen: true }), true);
+    assert.strictEqual(resolveIsAnyModalOpen({ activeModal: null }), false);
+  });
+
+  it('7. PosPage feeds the gate to hotkeys and the scanner trap', () => {
+    assert.match(posPageSource, /const isAnyModalOpen = resolveIsAnyModalOpen\(\{/);
+    assert.match(posPageSource, /usePosHotkeys\(\{\s*activeModal,\s*isAnyModalOpen,/);
+    assert.match(
+      posPageSource,
+      /useScannerTrap\(handleScannedCode, undefined, \{ enabled: !isAnyModalOpen \}\)/
     );
   });
 });

@@ -63,4 +63,33 @@ describe('usePosHotkeys gating [14B]', () => {
     assert.strictEqual(resolvePosHotkey({ key: 'a' }), null);
     assert.strictEqual(resolvePosHotkey({ key: 'Enter' }), null);
   });
+
+  it('8. blocks function and destructive keys behind a local dialog without an activeModal route', () => {
+    for (const key of ['F1', 'F4', 'F8']) {
+      assert.deepStrictEqual(
+        resolvePosHotkey({ key, isAnyModalOpen: true }),
+        { type: 'function', action: 'blockedByModal' },
+        `${key} must be blocked while a local confirmation is open`
+      );
+    }
+    assert.strictEqual(resolvePosHotkey({ key: 'Delete', isAnyModalOpen: true }), null);
+    assert.strictEqual(resolvePosHotkey({ key: '+', isAnyModalOpen: true }), null);
+    assert.strictEqual(resolvePosHotkey({ key: '-', isAnyModalOpen: true }), null);
+  });
+
+  it('9. leaves Escape to the local dialog and keeps routing it for routeable modals', () => {
+    assert.strictEqual(
+      resolvePosHotkey({ key: 'Escape', isAnyModalOpen: true }),
+      null,
+      'the confirm dialog owns its Escape'
+    );
+    assert.deepStrictEqual(
+      resolvePosHotkey({ key: 'Escape', activeModal: 'external', isAnyModalOpen: true }),
+      { type: 'escape', action: 'closeActiveModal' }
+    );
+    assert.deepStrictEqual(
+      resolvePosHotkey({ key: 'Escape', activeModal: 'checkout' }),
+      { type: 'escape', action: 'closeActiveModal' }
+    );
+  });
 });

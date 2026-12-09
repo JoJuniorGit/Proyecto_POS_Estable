@@ -32,14 +32,28 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     private readonly SemaphoreSlim _connectionSync = new(1, 1);
     private string? _connectedToken;
     private CancellationTokenSource? _startCts;
+    private CancellationTokenSource? _reconnectCts;
     private decimal _currentRate;
     private DateTime? _lastUpdated;
     private int _isDisposed;
     private int _signalRStartInProgress;
     private int _forceDisconnectRaised;
+    private int _reconnectLoopActive;
+    private int _reconnectWakeRequested;
+    private int _intentionalStop;
 
     private const int SignalRMaxAttempts = 5;
     private const int SignalRRetryDelayMs = 5000;
+
+    // 22C-S2: reintento sostenido (5s → 15s → 30s → 60s máx) cuando el auto-reconnect de SignalR
+    // se agota pero la sesión sigue activa.
+    private static readonly TimeSpan[] ReconnectBackoff =
+    {
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromSeconds(60)
+    };
 
     /// <summary>8.157 (SEC-07): push de revocacion de sesion; el evento llega sin payload (T1).</summary>
     public const string ForceDisconnectEvent = "ForceDisconnect";
@@ -94,18 +108,14 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
 
             _hubConnection.Closed += error =>
             {
-                Volatile.Write(ref _connectedToken, null);
-                if (Volatile.Read(ref _isDisposed) == 0)
-                {
-                    ClientStateLogger.LogWarning($"[SIGNALR] Conexión en tiempo real cerrada: {error?.Message ?? "sin detalle"}", nameof(ExchangeRateService));
-                }
+                HandleHubClosed(error);
                 return Task.CompletedTask;
             };
 
-            _hubConnection.Reconnected += _ =>
+            _hubConnection.Reconnected += async _ =>
             {
                 ClientStateLogger.LogInfo("[SIGNALR] Conexión en tiempo real restablecida.", nameof(ExchangeRateService));
-                return Task.CompletedTask;
+                await RefreshRateAfterReconnectAsync().ConfigureAwait(false);
             };
 
             _hubConnection.On<decimal>("ReceiveRateUpdate", async (newRate) =>
@@ -208,10 +218,266 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         }
 
         CancelInFlightStart();
+        // 22C-S2: a session change owns the next connection decision; the backoff loop must not
+        // race the restart (logout cancels it and a new login starts a fresh channel).
+        CancelReconnectLoop();
         SyncConnectionWithSessionAsync().SafeFireAndForget("ExchangeRateService.SessionChangedSync");
     }
 
     internal bool IsStartInProgress => Volatile.Read(ref _signalRStartInProgress) != 0;
+
+    internal bool IsReconnectLoopActive => Volatile.Read(ref _reconnectLoopActive) != 0;
+
+    /// <summary>
+    /// 22C-S2: health-recovery hook. Starts the bounded reconnect loop, or nudges an active loop
+    /// to attempt immediately. No-op without an active session, an active socket or after disposal.
+    /// </summary>
+    public void RequestReconnect()
+    {
+        ScheduleReconnect(attemptImmediately: true);
+    }
+
+    internal static TimeSpan GetReconnectDelay(int attempt)
+    {
+        int index = System.Math.Min(System.Math.Max(attempt, 0), ReconnectBackoff.Length - 1);
+        return ReconnectBackoff[index];
+    }
+
+    /// <summary>
+    /// 22C-S2: el auto-reconnect de SignalR se agotó. Si la sesión sigue activa se agenda el
+    /// backoff acotado; un stop intencional (logout/dispose/revocación) nunca reconecta.
+    /// </summary>
+    internal void HandleHubClosed(Exception? error)
+    {
+        Volatile.Write(ref _connectedToken, null);
+
+        if (Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        ClientStateLogger.LogWarning($"[SIGNALR] Conexión en tiempo real cerrada: {error?.Message ?? "sin detalle"}", nameof(ExchangeRateService));
+
+        if (Volatile.Read(ref _intentionalStop) != 0 || Volatile.Read(ref _forceDisconnectRaised) != 0)
+        {
+            return;
+        }
+
+        ScheduleReconnect(attemptImmediately: false);
+    }
+
+    private bool HasActiveSession =>
+        _userSession is null || (_userSession.IsLoggedIn && !string.IsNullOrWhiteSpace(_userSession.Token));
+
+    private void ScheduleReconnect(bool attemptImmediately)
+    {
+        if (_hubConnection is null
+            || Volatile.Read(ref _isDisposed) != 0
+            || Volatile.Read(ref _forceDisconnectRaised) != 0
+            || !HasActiveSession)
+        {
+            return;
+        }
+
+        // Un solo loop: si ya está activo, el trigger de salud solo adelanta el próximo intento.
+        if (Interlocked.CompareExchange(ref _reconnectLoopActive, 1, 0) != 0)
+        {
+            if (attemptImmediately)
+            {
+                Interlocked.Exchange(ref _reconnectWakeRequested, 1);
+            }
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        Volatile.Write(ref _reconnectCts, cts);
+        ReconnectLoopAsync(cts, attemptImmediately).SafeFireAndForget("ExchangeRateService.ReconnectLoop");
+    }
+
+    private async Task ReconnectLoopAsync(CancellationTokenSource origin, bool attemptImmediately)
+    {
+        try
+        {
+            await RunReconnectLoopAsync(
+                GetReconnectDelay,
+                WaitReconnectDelayAsync,
+                TryStartHubAsync,
+                _ => RefreshRateAfterReconnectAsync(),
+                () => Volatile.Read(ref _isDisposed) == 0
+                    && Volatile.Read(ref _forceDisconnectRaised) == 0
+                    && HasActiveSession,
+                origin.Token,
+                attemptImmediately).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref _reconnectCts, null, origin) == origin)
+            {
+                origin.Dispose();
+            }
+            Interlocked.Exchange(ref _reconnectLoopActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// 22C-S2: loop acotado y testeable — espera el backoff, intenta conectar y, si lo logra,
+    /// refresca la tasa por HTTP. Expuesto internal con delegados para pruebas deterministas.
+    /// </summary>
+    internal static async Task RunReconnectLoopAsync(
+        Func<int, TimeSpan> getDelay,
+        Func<TimeSpan, CancellationToken, Task> delayAsync,
+        Func<CancellationToken, Task<bool>> connectAsync,
+        Func<CancellationToken, Task> refreshRateAsync,
+        Func<bool> isActive,
+        CancellationToken cancellationToken,
+        bool attemptImmediately = false)
+    {
+        ArgumentNullException.ThrowIfNull(getDelay);
+        ArgumentNullException.ThrowIfNull(delayAsync);
+        ArgumentNullException.ThrowIfNull(connectAsync);
+        ArgumentNullException.ThrowIfNull(refreshRateAsync);
+        ArgumentNullException.ThrowIfNull(isActive);
+
+        for (int attempt = 0; !cancellationToken.IsCancellationRequested && isActive(); attempt++)
+        {
+            if (!(attemptImmediately && attempt == 0))
+            {
+                try
+                {
+                    await delayAsync(getDelay(attempt), cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+
+            if (cancellationToken.IsCancellationRequested || !isActive())
+            {
+                return;
+            }
+
+            bool connected;
+            try
+            {
+                connected = await connectAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                connected = false;
+            }
+
+            if (!connected)
+            {
+                continue;
+            }
+
+            try
+            {
+                await refreshRateAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                // El refresh de tasa es best-effort: el socket ya quedó conectado.
+            }
+
+            return;
+        }
+    }
+
+    private async Task WaitReconnectDelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        // El trigger de salud puede pedir un intento inmediato mientras el loop espera.
+        var remaining = delay;
+        while (remaining > TimeSpan.Zero)
+        {
+            if (Interlocked.Exchange(ref _reconnectWakeRequested, 0) != 0)
+            {
+                return;
+            }
+
+            var slice = remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
+            await Task.Delay(slice, cancellationToken).ConfigureAwait(false);
+            remaining -= slice;
+        }
+    }
+
+    private async Task<bool> TryStartHubAsync(CancellationToken cancellationToken)
+    {
+        var connection = _hubConnection;
+        if (connection is null)
+        {
+            return false;
+        }
+
+        await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _isDisposed) != 0
+                || Volatile.Read(ref _forceDisconnectRaised) != 0
+                || !HasActiveSession)
+            {
+                return false;
+            }
+
+            if (connection.State == HubConnectionState.Connected)
+            {
+                return true;
+            }
+
+            if (connection.State != HubConnectionState.Disconnected)
+            {
+                return false;
+            }
+
+            await connection.StartAsync(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _connectedToken, _userSession?.Token);
+            ClientStateLogger.LogInfo("[SIGNALR] Conexión en tiempo real restablecida tras reintento.", nameof(ExchangeRateService));
+            return connection.State == HubConnectionState.Connected;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ClientStateLogger.LogWarning($"[SIGNALR] Reintento de conexión en tiempo real falló: {ex.Message}", nameof(ExchangeRateService));
+            return false;
+        }
+        finally
+        {
+            _connectionSync.Release();
+        }
+    }
+
+    /// <summary>22C-S2: tras reconectar, la tasa vigente se re-sincroniza por HTTP.</summary>
+    internal Task RefreshRateAfterReconnectAsync() => GetCurrentRateAsync();
+
+    private void CancelReconnectLoop()
+    {
+        Interlocked.Exchange(ref _reconnectWakeRequested, 0);
+        var cts = Volatile.Read(ref _reconnectCts);
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 
     internal void CancelInFlightStart()
     {
@@ -317,6 +583,8 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
             return;
         }
 
+        CancelReconnectLoop();
+        Interlocked.Exchange(ref _intentionalStop, 1);
         Volatile.Write(ref _connectedToken, null);
         try
         {
@@ -326,6 +594,10 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         catch (Exception ex)
         {
             ClientStateLogger.LogWarning($"[SIGNALR] Aviso al detener conexión de tasa por cambio de sesión: {ex.Message}", nameof(ExchangeRateService));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _intentionalStop, 0);
         }
     }
 
@@ -537,24 +809,34 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     internal async Task StopAfterForceDisconnectAsync(CancellationToken cancellationToken = default)
     {
         CancelInFlightStart();
+        // 22C-S2: a revoked session must never be resurrected by the backoff loop.
+        CancelReconnectLoop();
+        Interlocked.Exchange(ref _intentionalStop, 1);
 
-        await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _isDisposed) == 0 && _hubConnection is { } connection)
+            await _connectionSync.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
-                if (stopError is not null)
+                if (Volatile.Read(ref _isDisposed) == 0 && _hubConnection is { } connection)
                 {
-                    ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener la conexión de tasa en tiempo real tras la revocación: {stopError.Message}", nameof(ExchangeRateService));
+                    var stopError = await TryStopHubForRevocationAsync(connection.State, () => connection.StopAsync(cancellationToken)).ConfigureAwait(false);
+                    if (stopError is not null)
+                    {
+                        ClientStateLogger.LogWarning($"[SIGNALR] Fallo al detener la conexión de tasa en tiempo real tras la revocación: {stopError.Message}", nameof(ExchangeRateService));
+                    }
                 }
-            }
 
-            Volatile.Write(ref _connectedToken, null);
+                Volatile.Write(ref _connectedToken, null);
+            }
+            finally
+            {
+                _connectionSync.Release();
+            }
         }
         finally
         {
-            _connectionSync.Release();
+            Interlocked.Exchange(ref _intentionalStop, 0);
         }
 
         RaiseForceDisconnected();
@@ -698,6 +980,8 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         {
             _userSession.SessionChanged -= OnSessionChanged;
         }
+
+        CancelReconnectLoop();
 
         var startCts = Interlocked.Exchange(ref _startCts, null);
         if (startCts is not null)

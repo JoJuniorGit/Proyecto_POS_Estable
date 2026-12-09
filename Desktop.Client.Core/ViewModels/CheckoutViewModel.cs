@@ -21,8 +21,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     private readonly IdempotentAttemptKey _attemptKey = new();
     private string? _attemptSignature;
     private CreateSalesReturnRequest? _lastExchangeRequest;
-    private decimal _batchPaidBefore;
-    private decimal _batchUsd;
 
     // 8.156 (CLEAN-05): preview canónico del servidor (fuente de verdad del gate de cobro).
     private const string CanonicalPreviewConnectionError =
@@ -273,8 +271,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     [RelayCommand]
     private void CancelCheckout()
     {
-        _attemptKey.Reset();
-        _attemptSignature = null;
+        // 22C-S1: the in-flight mutation may already have committed; the key stays until the
+        // server outcome is known so a retry replays instead of duplicating.
         _cts?.Cancel();
     }
 
@@ -1016,9 +1014,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                     // Un solo POST atómico: el lote completo comparte la clave del intento y un
                     // timeout no deja abonos parciales duplicados ni huérfanos.
                     string batchKey = GetAttemptKey(targetSale, rawPayments);
-                    _batchPaidBefore = targetSale.TotalPaidUSD;
-                    _batchUsd = Payments.Sum(p => p.AmountUsd);
-                    await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
+                    var confirmed = await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
+                    CompleteBatchPaymentSuccess(confirmed);
                 }
             }
             else
@@ -1037,8 +1034,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             if (_cts?.IsCancellationRequested == true)
             {
-                _attemptKey.Reset();
-                _attemptSignature = null;
+                // 22C-S1: the canceled request may have committed on the server; keep the key
+                // so an operator retry replays the stored result instead of duplicating it.
                 ShowWarning("Cobro Cancelado", "El proceso de cobro fue cancelado.");
             }
             else
@@ -1052,8 +1049,10 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
         catch (SaleCheckoutUnprocessableException ex)
         {
+            // 422 is a confirmed server rejection (nothing committed): rotate the key.
             if (!await TryReconcileCheckoutAsync(targetSale))
             {
+                _attemptKey.Reset();
                 ShowError("Error al Procesar Cobro", ex.Message);
             }
         }
@@ -1061,6 +1060,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             if (!await TryReconcileCheckoutAsync(targetSale))
             {
+                _attemptKey.Reset();
                 ShowError("Error al Procesar Cobro", ex.Message);
             }
         }
@@ -1101,7 +1101,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         return _attemptKey.GetOrCreate(signature);
     }
 
-    private async Task AddPaymentsBatchAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> rawPayments, string idempotencyKey)
+    private async Task<SaleDto> AddPaymentsBatchAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> rawPayments, string idempotencyKey)
     {
         decimal rate = ResolvePreviewRate();
         var payments = rawPayments.Select(p => new AddPaymentRequestDto
@@ -1114,12 +1114,20 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             ReferenceNumber = p.ReferenceNumber
         }).ToList();
 
-        await _salesService.AddPaymentsBatchToHoldSaleAsync(
+        return await _salesService.AddPaymentsBatchToHoldSaleAsync(
             targetSale.Id,
             payments,
             idempotencyKey,
             _cts?.Token ?? default);
+    }
 
+    /// <summary>
+    /// 22C-S1: only a returned server DTO (fresh commit or idempotent replay) confirms the batch.
+    /// The key is rotated here and never on an uncertain timeout/network outcome.
+    /// </summary>
+    private void CompleteBatchPaymentSuccess(SaleDto confirmed)
+    {
+        System.ArgumentNullException.ThrowIfNull(confirmed);
         _attemptKey.Reset();
         _attemptSignature = null;
         WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
@@ -1173,21 +1181,15 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 return false;
             }
 
-            var sale = await _salesService.GetSaleAsync(targetSale.Id);
-
+            // 22C-S1: an override partial batch is only proven by replaying it with its own key.
+            // TotalPaidUSD can be raised by a concurrent terminal, so sale state must never be
+            // inferred as this batch's success.
             if (IsOverrideMode && !IsFullLiquidation)
             {
-                if (_batchUsd > 0m && sale.TotalPaidUSD + 0.01m >= _batchPaidBefore + _batchUsd)
-                {
-                    _attemptKey.Reset();
-                    _attemptSignature = null;
-                    WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-                    _dialogService?.CloseCurrentModal(-1);
-                    return true;
-                }
-
                 return false;
             }
+
+            var sale = await _salesService.GetSaleAsync(targetSale.Id);
 
             if (string.Equals(sale.Status, "Completed", System.StringComparison.OrdinalIgnoreCase)
                 && sale.InvoiceNumber is int invoiceNumber)

@@ -4,7 +4,7 @@ import { useExchangeRate } from '../context/ExchangeRateContext';
 import { usePosHotkeys } from '../hooks/usePosHotkeys';
 import './PosPage.css';
 import { useScannerTrap } from '../hooks/useScannerTrap';
-import { usePosModalFlow } from '../hooks/usePosModalFlow';
+import { usePosModalFlow, resolveIsAnyModalOpen } from '../hooks/usePosModalFlow';
 import { useMobileBackGuard } from '../hooks/useMobileBackGuard';
 import SearchBar from '../components/pos/SearchBar';
 import EmptyCart from '../components/pos/EmptyCart';
@@ -115,8 +115,28 @@ function PosPageContent({
     handleCloseActiveModal,
   } = usePosModalFlow(isExternalModalOpen, onCloseExternalModal);
 
+  // Intercepción de navegación "Atrás" en móviles para cerrar modales y prevenir pérdida de carritos
+  const {
+    isConfirmExitOpen,
+    handleCancelExit,
+    handleConfirmExit,
+  } = useMobileBackGuard({
+    activeModal,
+    onCloseModal: handleCloseActiveModal,
+    hasItems: items.length > 0,
+    enabled: true,
+  });
+
+  // LOTE 22C (S6): una sola compuerta para atajos y pistola; incluye checkout/confirmaciones.
+  const isAnyModalOpen = resolveIsAnyModalOpen({
+    activeModal,
+    isConfirmClearOpen,
+    isConfirmExitOpen,
+  });
+
   usePosHotkeys({
     activeModal,
+    isAnyModalOpen,
     onCloseActiveModal: handleCloseActiveModal,
     onEscapeBackground: () => {
       searchBarRef.current?.clear();
@@ -177,18 +197,6 @@ function PosPageContent({
         }
       }
     },
-  });
-
-  // Intercepción de navegación "Atrás" en móviles para cerrar modales y prevenir pérdida de carritos
-  const {
-    isConfirmExitOpen,
-    handleCancelExit,
-    handleConfirmExit,
-  } = useMobileBackGuard({
-    activeModal,
-    onCloseModal: handleCloseActiveModal,
-    hasItems: items.length > 0,
-    enabled: true,
   });
 
   useEffect(() => {
@@ -258,7 +266,7 @@ function PosPageContent({
     }
   };
 
-  useScannerTrap(handleScannedCode);
+  useScannerTrap(handleScannedCode, undefined, { enabled: !isAnyModalOpen });
 
 return (
     <div className="pos-page">

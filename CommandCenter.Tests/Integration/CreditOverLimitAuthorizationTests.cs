@@ -863,7 +863,7 @@ public class CreditOverLimitAuthorizationTests
         var settings = new Mock<ISystemSettingsService>();
         settings.Setup(instance => instance.GetSettingAsync("CurrencyFormat")).ReturnsAsync("Venezuelan");
 
-        var controller = new ReceiptsController(new SalesReceiptService(context), new SaleReceiptRenderer(), currentUser.Object, settings.Object);
+        var controller = new ReceiptsController(new SalesReceiptService(context), currentUser.Object, settings.Object);
         AttachUser(controller, int.Parse(userId, CultureInfo.InvariantCulture), role);
         return controller;
     }

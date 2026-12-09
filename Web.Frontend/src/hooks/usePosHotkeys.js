@@ -14,22 +14,26 @@ const FUNCTION_KEY_ACTIONS = Object.freeze({
 /**
  * 14B: resolución pura del atajo POS (sin DOM) para poder probar el gating de modales,
  * inputs y `enabled`. `type` decide preventDefault/stopPropagation en el listener.
- * @param {{ key?: string, code?: string, activeModal?: string|null, isEditingInput?: boolean, enabled?: boolean }} state
+ * `isAnyModalOpen` cubre diálogos locales (confirmar limpiar/salir) que no tienen ruta propia
+ * en `activeModal`: bloquean atajos y dejan Escape a cargo del propio diálogo.
+ * @param {{ key?: string, code?: string, activeModal?: string|null, isAnyModalOpen?: boolean, isEditingInput?: boolean, enabled?: boolean }} state
  * @returns {{ type: 'escape'|'function'|'cart', action: string } | null}
  */
 export function resolvePosHotkey({
   key = '',
   code = '',
   activeModal = null,
+  isAnyModalOpen = false,
   isEditingInput = false,
   enabled = true,
 } = {}) {
   if (!enabled) return null;
 
-  const isAnyModalOpen = Boolean(activeModal);
+  const anyModalOpen = Boolean(activeModal) || Boolean(isAnyModalOpen);
 
   if (key === 'Escape') {
-    return { type: 'escape', action: isAnyModalOpen ? 'closeActiveModal' : 'escapeBackground' };
+    if (anyModalOpen && !activeModal) return null;
+    return { type: 'escape', action: anyModalOpen ? 'closeActiveModal' : 'escapeBackground' };
   }
 
   const isFunctionKey =
@@ -38,11 +42,11 @@ export function resolvePosHotkey({
     !isNaN(Number(key.substring(1)));
 
   if (isFunctionKey) {
-    if (isAnyModalOpen) return { type: 'function', action: 'blockedByModal' };
+    if (anyModalOpen) return { type: 'function', action: 'blockedByModal' };
     return { type: 'function', action: FUNCTION_KEY_ACTIONS[key] || 'unmapped' };
   }
 
-  if (!isAnyModalOpen && !isEditingInput) {
+  if (!anyModalOpen && !isEditingInput) {
     if (key === 'Delete' || key === 'Del') return { type: 'cart', action: 'deleteItem' };
     if (key === '+' || key === 'Add' || code === 'NumpadAdd') return { type: 'cart', action: 'increaseQuantity' };
     if (key === '-' || key === 'Subtract' || code === 'NumpadSubtract') return { type: 'cart', action: 'decreaseQuantity' };
@@ -62,6 +66,7 @@ export function resolvePosHotkey({
  */
 export function usePosHotkeys({
   activeModal = null,
+  isAnyModalOpen = Boolean(activeModal),
   onCloseActiveModal,
   onEscapeBackground,
   onCheckout,
@@ -81,6 +86,7 @@ export function usePosHotkeys({
   // Mantener referencias actualizadas para evitar recrear listeners innecesariamente
   const handlersRef = useRef({
     activeModal,
+    isAnyModalOpen,
     onCloseActiveModal,
     onEscapeBackground,
     onCheckout,
@@ -101,6 +107,7 @@ export function usePosHotkeys({
   useEffect(() => {
     handlersRef.current = {
       activeModal,
+      isAnyModalOpen,
       onCloseActiveModal,
       onEscapeBackground,
       onCheckout,
@@ -119,6 +126,7 @@ export function usePosHotkeys({
     };
   }, [
     activeModal,
+    isAnyModalOpen,
     onCloseActiveModal,
     onEscapeBackground,
     onCheckout,
@@ -149,6 +157,7 @@ export function usePosHotkeys({
         key: e.key,
         code: e.code,
         activeModal: h.activeModal,
+        isAnyModalOpen: h.isAnyModalOpen,
         isEditingInput,
         enabled: h.enabled,
       });
