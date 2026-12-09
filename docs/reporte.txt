@@ -20341,3 +20341,59 @@ D1. Un caller que abra una transaccion manual con un contexto con retry debe env
     CreateExecutionStrategy (regla existente de EF; SaleSyncHandler ya lo hace).
 D2. La serializacion del journal es aceptable por volumen bajo; revisar si crece.
 D3. D13 quedo decidida: React Native + Expo (handoff 06 desbloqueado).
+
+ANEXO CXIII - VENTAS OFFLINE DEL DESKTOP CON OUTBOX REAL (HANDOFF 04-B) - 2026-12-09
+
+A. OBJETIVO
+A1. Que la PC secundaria venda sin hub: carrito local con precios del snapshot, pagos
+    duales/mixto y vuelto; la venta se persiste en SQLite y se envia al hub una sola vez.
+
+B. SOLUCION
+B1. Store SQLite (04-A ampliado): local_sales, local_sale_items, local_sale_payments,
+    local_stock_movements, payment_methods y meta last_business_day. La venta, los items,
+    los pagos, los movimientos y el outbox entran en una transaccion unica; el stock local
+    se descuenta solo para la UI (el hub reconcilia por movimientos).
+B2. OfflineSalesService: borrador local con ids altos (1.5e9+), precios Retail/Wholesale y
+    redondeo cash con el mismo motor del cliente (PricingCalculator/EffectivePriceVesHelper),
+    preview local espejo del checkout (cobertura dual, vuelto y ajuste) y payload identico al
+    contrato del handoff 03 (items, pagos, movimientos, occurredAt, businessDay provisional).
+B3. SalesService: fallback aditivo solo ante falla de transporte con snapshot; los ids
+    locales se rutean al checkout offline. El modo online y sus endpoints no cambian.
+B4. SyncEngine: push del outbox antes del pull. applied/duplicate confirman y actualizan
+    numero interno + dia de negocio; conflict deja la venta en cuarentena visible y
+    reintentable (mismo payload, sin duplicar); rejected no borra la venta. El pull aplica
+    SaleBusinessDayCorrected al historial local.
+B5. PaymentService cachea los metodos activos de la ultima lectura online; sin hub usa la
+    cache. El historial suma ventas locales pendientes/cuarentena y su detalle funciona
+    offline. El POS informa "venta registrada offline" sin numero de factura ni impresion.
+B6. Credito, apartados, adelantos y precio manual offline quedan bloqueados por ser
+    operaciones sensibles (D12/D14) y exigen hub.
+
+C. EVIDENCIA
+C1. Build Release 0/0 (SDK 10.0.404).
+C2. Suite completa CommandCenter.Tests: 4857/4857, 0 fallos, 0 omitidos (2 m 43 s) con
+    PostgreSQL 16.4 real en el puerto 5433.
+C3. Tests nuevos 8/8: OfflineSale_PersistsAfterRestart_AndSyncsOnce,
+    OfflineSale_Replay_NoDuplicate, OfflineSale_NegativeStock_AllowedWhenSettingOn,
+    OfflineSale_QuarantineOnReject_VisibleAndRetryable,
+    OfflineSale_BusinessDayProvisional_CorrectedByHub, OfflineSale_NoPrint_NoInvoiceDisplay,
+    OfflineSale_MixedPayments_ChangeIsDual, OnlineMode_Checkout_Unchanged. Mas el test de
+    chip de cuarentena no bloqueante en DesktopOfflinePresentationTests.
+C4. Commits: 8dde6764 (store + sync + checkout), 95d9c03a (UI offline), 9c38be23 (tests),
+    este commit de documentacion. Rama V0.20-mobile-remoto.
+
+D. LIMITES Y RIESGOS
+D1. La venta pendiente no entra en el cierre del hub hasta sincronizar; la UI lo advierte y
+    el cierre no se bloquea (decision del handoff 04-B).
+D2. El carrito en curso vive en memoria; solo la venta confirmada persiste (recuperacion de
+    borrador offline queda fuera de v1).
+D3. El stock local es una estimacion de UI; variantes con stock compartido pueden diferir
+    hasta la reconciliacion del hub. Los negativos se permiten localmente y el hub decide
+    cuarentena segun Inventory.AllowNegativeStock.
+D4. El payload offline asume el perfil Dual USD/VES (D11 vigente). Perfiles Single u otra
+    secundaria no se validan offline; el hub rechaza/corrige si no corresponden.
+D5. Si el corte de red ocurre con una venta online ya iniciada, el cierre sigue exigiendo
+    hub (no se convierte a venta local); el fallback aplica al iniciar la venta sin hub.
+D6. El dia de negocio provisional usa el ultimo dia confirmado por el hub; cierres no
+    vistos se corrigen al sincronizar (modelo handoff 0).
+
