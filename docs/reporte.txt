@@ -20987,3 +20987,198 @@ C2. RegisterAdvanceModal.lote20.test.jsx no lo descubre el runner (*.test.m?js);
     equivalente vive en customer.test.js. Renombrar o retirar el archivo duplicado.
 C3. Rollover de pares manuales: reconstruir el USD declarado con la tasa de calculo (8dp), no
     con el snapshot 4dp del cierre; agregar un caso USD/EUR con tasa de 5+ decimales.
+
+================================================================================
+ANEXO CXXI: LOTE 21 - FRENTE 3 (S12) RETIRO DE STOCKRESERVATION (2026-12-09)
+================================================================================
+
+A. CAMBIOS
+A1. Se elimina Core/Entities/StockReservation.cs, el DbSet StockReservations, su configuracion
+    EF (FKs, indices, numeric(18,4)), la check CK_Products_ReservedQuantity_NonNegative y
+    Product.ReservedQuantity.
+A2. ProductDto/ProductQuickInfoDto: AvailableQuantity queda definido como StockQuantity.
+A3. Se actualizan mapeos, mask de ProductsController, ProductItemViewModel, E2E mock,
+    InventoryService (CatalogQueries, VariantQueries, StockDeduction, ProductUpdates,
+    ProductCrud, Import), StockCountService.Apply, DatabaseInitializer (convergencia numerica
+    y seed de avance de efectivo), scripts/cleanup-stress-data-products.sql y pruebas.
+A4. Migracion generada (NO aplicada): 20261209061921_RemoveUnusedStockReservations.
+    Up: DropTable StockReservations + DropCheckConstraint + DropColumn ReservedQuantity.
+    Down: recrea columna, check, tabla, FKs e indices. has-pending-model-changes limpio.
+
+B. VERIFICACION
+B1. Focalizados OK: ProductVariantsTests 92, Lote8StockIntegrityUnitTests 7,
+    Lote95AuditClosureTests 9, ProductCostMaskingTests 8, InventoryServiceUnitTests 19,
+    WebApplicationFactorySmokeTests 8, Lote21ReservationRemovalTests 3.
+B2. Lote8StockIntegrity (filtro amplio): 7 OK; 5 tests PostgreSQL fallaron solo por ausencia
+    de TEST_POSTGRES_CONNECTION (carril no configurado), no por el cambio.
+
+C. PENDIENTE
+C1. Auditoria pre-migracion PostgreSQL pendiente: no hay conexion local configurada.
+    Ejecutar antes de aplicar:
+      SELECT count(*) FROM "StockReservations";
+      SELECT count(*) FROM "Products" WHERE "ReservedQuantity" <> 0;
+    Si alguno es > 0, detenerse para decision humana.
+C2. No se ejecuto dotnet ef database update (cambio destructivo; aplicacion fuera de alcance).
+C3. docs/clear-products.ps1 actualizado: ya no referencia StockReservations; parser PowerShell sin errores.
+
+================================================================================
+ANEXO CXXII: LOTE 21 - CIERRE (2026-12-09)
+================================================================================
+
+A. ALCANCE
+A1. Frentes 1-4 implementados (S1-S13), sin commit: el arbol de trabajo queda para revision.
+A2. Migracion 20261209061921_RemoveUnusedStockReservations generada y NO aplicada;
+    dotnet ef migrations has-pending-model-changes queda limpio.
+
+B. GATE
+B1. dotnet build CommandCenter.slnx -c Release -m:1 -> 0 warnings, 0 errors.
+B2. Run-DotNetTestsBatched.ps1 -Configuration Release -MaxBatchSize 1000 -Lane NoDocker
+    -> 5413/5413.
+B3. Web: npm test -> 1101/1101; npm run lint -> 0 warnings, 0 errors; npm run build limpio.
+B4. Backend.API/wwwroot/index.html -> 0 bytes CR.
+
+C. VERIFICACION INDEPENDIENTE
+C1. Verificador independiente PASS tras dos correcciones de S3: ConfirmPickup DateLocal usa
+    el provider configurado; el PDF de estado de cuenta usa la zona horaria del provider.
+
+D. PENDIENTE
+D1. Carril PostgreSQL no ejecutado (sin TEST_POSTGRES_CONNECTION).
+D2. Artefacto de cobertura pendiente.
+D3. Auditoria pre-migracion pendiente: SELECT count(*) FROM "StockReservations";
+    SELECT count(*) FROM "Products" WHERE "ReservedQuantity" <> 0;
+    si alguno es > 0, detenerse para decision humana.
+
+================================================================================
+ANEXO CXXIII: LOTE 22A - CIERRE (2026-12-09)
+================================================================================
+
+A. CAMBIOS
+A1. S1: el preview usa sale.Payments persistidos como fuente de pagos previos,
+    deduplica las filas del request que ya existen y valora las filas restantes
+    como pago actual (monto local real). Los pagos previos proyectan su ancla USD
+    a la tasa de cierre. Caso exacto: venta $10, pago previo $5 a tasa 40, cierre
+    a 30 con 150 Bs.S -> 0 vuelto; inverso a 50 -> 0 vuelto. Las filas
+    SalePayment persistidas no se modifican.
+A2. S2: toda escritura de pago de venta, hold y credito, incluida la electronica,
+    toma el lock de la sesion activa antes de asignar su timestamp. El anulamiento
+    de abono en efectivo sin sesion abierta conserva el rechazo baseline; el
+    anulamiento electronico sin sesion sigue permitido. Con sesion, el lock
+    precede a VoidedAtUtc.
+A3. S3: el cierre manual con actividad financiera y sin DailyClosure se rechaza
+    con el mensaje de Cierre Diario (409). Una sesion vacia puede cerrarse. El
+    rollover posterior al Reporte Z no pasa por el gate manual.
+A4. S4: el seed de comisiones por defecto omite un metodo cuando ya existe
+    cualquier regla (activa o inactiva, de cualquier fecha); una regla
+    desactivada no se resucita y el indice unico se conserva.
+A5. S5: la exportacion CSV ya usa CsvSanitizer.EscapeField desde LOTE 21; se
+    verifico su uso en todos los campos y la ausencia del EscapeCsv local.
+
+B. VERIFICACION
+B1. dotnet build CommandCenter.slnx -c Release -m:1 -> 0 warnings, 0 errors.
+B2. Run-DotNetTestsBatched.ps1 -Configuration Release -MaxBatchSize 1000
+    -Lane NoDocker -> 5436/5436, 0 fallos, 0 omitidos.
+B3. Verificador independiente PASS tras las correcciones de S1 (preview con
+    pagos persistidos y deduplicacion) y de anulamiento de abono en efectivo.
+
+C. PENDIENTE
+C1. Carril PostgreSQL no ejecutado (sin TEST_POSTGRES_CONNECTION).
+C2. Sin commit: el arbol de trabajo queda para revision.
+
+================================================================================
+ANEXO CXXIV: LOTE 22B - CIERRE (2026-12-09)
+================================================================================
+
+A. CAMBIOS
+A1. S1: UpdateCustomerDto.IsActive pasa a bool?; un Cashier no puede desactivar
+    ni reactivar clientes (el valor se descarta antes del servicio) y un valor
+    omitido preserva el estado persistido. Admin/Manager pueden cambiarlo.
+A2. S2: UpdateUserDto.Role e IsActive pasan a nullable; un update parcial de
+    solo nombre/cedula preserva el rol y el estado persistidos. Los guardas de
+    root-admin, autodesactivacion y ultimo admin activo, la deteccion de cambio
+    de credenciales/rol y la rotacion del security stamp usan los valores
+    efectivos.
+A3. S3: los costos de devolucion se enmascaran a null para roles distintos de
+    Admin/Manager en returnable, preview, listado, detalle/resultado, ejecucion
+    y replay idempotente, incluidas las devoluciones anidadas del historial de
+    ventas. Los calculos de rentabilidad del servicio no cambian.
+A4. S4: la politica general de 200 rpm se aplica solo a endpoints sin metadata
+    [EnableRateLimiting]/[DisableRateLimiting]; AuthRateLimit (10/min) se
+    conserva y la solicitud 11 de login en la misma ventana responde 429.
+A5. S5: el extractor acepta Backend.API.exe o Backend.API.dll en la raiz del
+    paquete; se mantiene el rechazo cuando --targetDir apunta a la raiz de
+    instalacion (Desktop.Client.exe).
+A6. S6: el respaldo completo (incluidos archivos podados) se conserva hasta que
+    el nuevo servicio alcanza Running y permanece estable. Un fallo de arranque
+    restaura los binarios, elimina los archivos nuevos, reinicia el servicio
+    anterior, registra el rollback, conserva el respaldo y retorna codigo no
+    cero. Un arranque sano elimina el respaldo y retorna 0.
+A7. S7: la cobertura queda en Lote22BCustomerRbacTests, Lote22BUserPartialUpdateTests,
+    Lote22BReturnCostMaskingTests, AuthRateLimitTests y las pruebas S5/S6 de
+    UpdaterSecurityIntegrationTests; no se modifico codigo de produccion ni tests.
+
+B. GATE
+B1. dotnet build CommandCenter.slnx -c Release -m:1 -> 0 warnings, 0 errors.
+B2. Run-DotNetTestsBatched.ps1 -Configuration Release -MaxBatchSize 1000
+    -Lane NoDocker -> 5463/5463, 0 fallos, 0 omitidos.
+B3. Verificador independiente PASS.
+B4. Carril PostgreSQL omitido (sin TEST_POSTGRES_CONNECTION).
+
+C. RESIDUAL
+C1. Los bloqueos de archivo de Windows durante la restauracion pueden requerir
+    una detencion explicita del servicio antes del rollback; las pruebas con
+    stubs no modelan ese escenario.
+C2. La ruta de excepcion de commit aun elimina un respaldo que quedo restaurado
+    por completo.
+C3. Carril PostgreSQL no ejecutado.
+C4. Sin commit: el arbol de trabajo queda para revision.
+
+================================================================================
+ANEXO CXXV: LOTE 22C - CIERRE (2026-12-09)
+================================================================================
+
+A. CAMBIOS
+A1. S1: se elimino la heuristica de exito parcial por TotalPaidUSD; un timeout
+    incierto reintenta el mismo lote con la Idempotency-Key original y confirma
+    el replay real. Un pago concurrente de otra terminal no puede marcar exito
+    falso.
+A2. S2: ExchangeRateService (WPF) agenda un unico bucle de reconexion acotado
+    5/15/30/60 tras Closed, cancelable en logout/dispose/revocacion, y refresca
+    la tasa por HTTP; la recuperacion del health dispara un intento.
+A3. S3: el signalr Web reconstruye una conexion Disconnected con backoff acotado
+    mientras la sesion esta autenticada, reintenta con online/health y refresca
+    la tasa.
+A4. S4: el carrito, la recuperacion, el item seleccionado y pendingExchange se
+    limpian al cambiar de usuario o cerrar sesion; se preserva el restore
+    inicial del mismo usuario.
+A5. S5: el header del CheckoutModal, pagado, restante y formulario comparten el
+    total del preview fresco del servidor; no se mezclan Bs.S almacenados a una
+    tasa vieja.
+A6. S6: un unico isAnyModalOpen cubre checkout y las confirmaciones de limpiar
+    y salir; las hotkeys y las rafagas del scanner se bloquean detras de
+    cualquier dialogo.
+A7. S7: 10 generadores PDF nombrados comparten PdfDocumentWriter y
+    PdfTextEscape.Escape, conservan los acentos (`Café` -> `Caf\351`) y ya no
+    tienen escapes locales. StockKardex mantiene su escape/contenedor local por
+    alcance aprobado, con cobertura de acentos y estructura.
+A8. S8: el recibo de venta se arma inline; se eliminan IReceiptDocumentRenderer,
+    SaleReceiptRenderer, su registro DI y las pruebas exclusivas del renderer;
+    se quitan 4 package refs sin uso.
+
+B. GATE
+B1. dotnet build CommandCenter.slnx -c Release -m:1 -> 0 warnings, 0 errors.
+B2. Run-DotNetTestsBatched.ps1 -Configuration Release -MaxBatchSize 1000
+    -Lane NoDocker -> 5478/5478, 0 fallos, 0 omitidos.
+B3. npm --prefix Web.Frontend test -> 1122/1122; npm run lint -> 0/0; Vite build
+    limpio; index.html con 0 bytes CR.
+B4. Verificador independiente PASS.
+B5. Carril PostgreSQL omitido (sin TEST_POSTGRES_CONNECTION).
+
+C. LEAN / RESIDUAL
+C1. Lean: +2083/-891 = +1192 neto (produccion +155 neto; incluye tests).
+C2. StockKardex (builder 11) no consolidado: conserva su escape/contenedor
+    local.
+C3. ReceiptDocument queda sin uso.
+C4. Dispose puede descartar la key tras un timeout incierto.
+C5. pos_health_recovered no tiene productor (online es live).
+C6. Carril PostgreSQL no ejecutado.
+C7. Sin commit: el arbol de trabajo queda para revision.
