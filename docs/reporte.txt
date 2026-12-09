@@ -20691,3 +20691,73 @@ E4. RIESGO ABIERTO: ValidatePriceAuthenticityAsync acepta cualquier version hist
     futura del producto (no compara EffectiveAtUtc ni exige la ultima efectiva/activa). Un
     Cajero puede reutilizar una version vieja barata. Requiere 06-C (handoff
     docs/handoffs/2026-12-09-sync-06c-precio-vigencia.md).
+
+ANEXO CXIX - VIGENCIA DE LA VERSION DE PRECIO EN VENTAS OFFLINE (HANDOFF 06-C) - 2026-12-09
+
+A. OBJETIVO
+A1. Cerrar el riesgo abierto del ANEXO CXVIII: 06-B validaba version/precio pero aceptaba
+    cualquier version historica o futura del producto. Un cliente manipulado podia reutilizar
+    una version vieja barata o declarar una futura manteniendo isCustomPrice=false.
+A2. Politica elegida: opcion A estricta (confirmada por el pedido del mantenedor; no B).
+
+B. SOLUCION
+B1. SaleSyncHandler.ValidatePriceAuthenticityAsync rechaza una version cuyo EffectiveAtUtc sea
+    posterior al occurredAt de la venta (el occurredAt ya viene acotado al reloj del hub en
+    SaleSyncPayload.TryRead, incluido el clamp de ventas futuras).
+B2. Para cada linea no manual exige que la version declarada sea la ultima ProductPriceVersion
+    del producto con EffectiveAtUtc <= occurredAt, orden EffectiveAtUtc DESC, CreatedAtUtc DESC
+    y VersionNumber DESC como desempate determinista. La consulta usa el indice existente
+    IX_ProductPriceVersions_Product_EffectiveAtUtc y se resuelve una vez por producto.
+B3. Un snapshot viejo sigue siendo valido solo si no existia otra version efectiva al vender
+    (cambio de precio posterior al occurredAt). Si el hub cambio el precio antes de la venta,
+    la version vieja se rechaza con error que nombra producto, version recibida, version
+    esperada/vigente, numero de version y fecha efectiva.
+B4. El rechazo ocurre antes de la cuarentena por stock: no persiste venta, items, movimientos
+    ni cambios de journal, y no descuenta stock.
+B5. Replay: la busqueda de venta existente sigue antes de toda validacion de precio; el replay
+    identico devuelve duplicate sin revalidar contra el catalogo actual.
+B6. Sin cambios de payload ni de UI. Desktop y Mobile ya envian priceVersionSyncId; el precio
+    manual (isCustomPrice=true) conserva el gate Admin/Manager del ANEXO CXVII.
+
+C. EVIDENCIA
+C1. RED observado: con el handler 06-B y los tests nuevos, OfflineSale_OldPriceVersion_IsRejected
+    y OfflineSale_FuturePriceVersion_IsRejected fallan (la venta manipulada se aplicaba): 2/3.
+C2. Build Release de la solucion completa: correcto, 0 advertencias / 0 errores (SDK 10.0.404).
+C3. OfflineSalesSyncTests 23/23 (19 previos, 1 reescrito y 3 nuevos):
+    OfflineSale_OldPriceVersion_IsRejected (reemplaza al historico aceptado de 06-B),
+    OfflineSale_FuturePriceVersion_IsRejected, OfflineSale_StaleButLatestAtOccurredAt_IsAccepted,
+    OfflineSale_VersionEffectiveExactlyAtOccurredAt_IsAccepted y
+    OfflineSale_SameEffectiveAt_NewerCreatedAtWins. Los tests de version vigente, replay tras
+    cambio de precio, merged por SKU, precio manual y stock siguen verdes.
+C4. Suite completa CommandCenter.Tests: 4809 superados / 67 fallos / 4876 total. Los 67 fallos
+    son exclusivamente del carril PostgreSQL real sin TEST_POSTGRES_CONNECTION (misma linea
+    base de los cierres CXVII/CXVIII; puertos 5432/5433 cerrados en esta sesion). No hay fallos
+    fuera de ese carril.
+C5. Verificacion independiente (gentle-ai-verify): S1/S3/S4/S5 PASS; S2 bloqueado porque el
+    error de version futura no nombraba la version vigente; corregido y recheck acotado PASS
+    (probe de version futura + focus 23/23). S6 se completa con este ANEXO y el commit.
+C6. Tarea ODD: odd/tasks/sync-06c-precio-vigencia.md. Rama V0.20-mobile-remoto.
+C7. Este commit feat(8.223) incluye codigo, tests, handoff, plan y este ANEXO; opencode.json
+    queda fuera del commit (cambio preexistente ajeno a 06-C).
+
+D. LIMITES Y RIESGOS
+D1. Residual de seguridad: occurredAt lo propone el cliente y solo se acota por arriba (clamp
+    al reloj del hub). Un cliente manipulado puede declarar una venta retroactiva y reutilizar
+    una version que era la ultima efectiva en esa fecha pasada. 06-C elimina la reutilizacion
+    de una version futura o no vigente al momento declarado, pero no fija una cota inferior de
+    confianza. Recomendacion: ventana offline/ultimo sync como cota inferior (07/08).
+D2. Un cambio de precio con EffectiveAtUtc retroactivo (factura de proveedor aplicada despues
+    con fecha pasada) puede rechazar una venta offline legitima anterior; el operador revisa y
+    reintenta. Es inherente a la politica A estricta.
+D3. La consulta de version efectiva es una por producto distinto de la venta (N+1 acotado al
+    maximo de 200 items); usa el indice ProductId+EffectiveAtUtc. Si el volumen lo justifica,
+    se puede batchear sin cambiar el contrato.
+D4. La version validada sigue sin persistirse como columna de SaleItem (igual que 06-B); queda
+    en el journal canonico.
+
+E. REVISION
+E1. Verificador independiente con probes propios: tie-break, multi-item, merged por SKU,
+    frontera inclusive y 1 ms futuro, replay con cambio retroactivo y bypass por occurredAt
+    retroactivo. El unico blocker (mensaje S2) quedo cerrado con recheck verde.
+E2. No se agrego un test que consagre el bypass por occurredAt retroactivo como comportamiento
+    esperado; queda documentado como riesgo D1 para una fase posterior.

@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 1
-**Estado:** listo para implementar; decisión de política pendiente
+**Estado:** implementado (2026-12-09, opción A estricta; ANEXO CXIX); pendiente E2E hardware, revisión nativa y carril PostgreSQL real
 **Alcance:** Backend .NET + payloads Desktop/Mobile. No toca UI salvo mensajes.
 **Lee primero:** plan maestro, handoff 06-B, ANEXO CXVIII.
 
@@ -60,11 +60,11 @@ precio bajo, o una versión futura, manteniendo `isCustomPrice=false`. El guard 
 
 ## 5. Acceptance criteria
 
-- [ ] Versión futura rechazada.
-- [ ] Versión vieja reutilizada rechazada/cuarentenada según la política elegida.
-- [ ] Venta legítima con la versión vigente se aplica.
-- [ ] Replay idempotente sin revalidar contra el catálogo actual.
-- [ ] Build 0/0, suite con PostgreSQL, ANEXO y commit.
+- [x] Versión futura rechazada.
+- [x] Versión vieja reutilizada rechazada/cuarentenada según la política elegida.
+- [x] Venta legítima con la versión vigente se aplica.
+- [x] Replay idempotente sin revalidar contra el catálogo actual.
+- [x] Build 0/0, suite con PostgreSQL, ANEXO y commit.
 
 ## 6. Fuera de alcance
 
@@ -74,7 +74,15 @@ precio bajo, o una versión futura, manteniendo `isCustomPrice=false`. El guard 
 
 ## 7. Checklist
 
-- [ ] Elegir política A/B y registrarla en el ANEXO.
-- [ ] Probar versión vieja, futura y legítima.
-- [ ] Verificar replay tras cambio de precio.
-- [ ] ANEXO + commit en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [x] Elegir política A/B y registrarla en el ANEXO.
+- [x] Probar versión vieja, futura y legítima.
+- [x] Verificar replay tras cambio de precio.
+- [x] ANEXO + commit en `V0.20-mobile-remoto`; no push/PR sin autorización.
+
+## 8. Revisión (2026-12-09)
+
+- Política A estricta (no B), registrada en ANEXO CXIX.
+- Build Release 0/0; `OfflineSalesSyncTests` 23/23 con RED previo observado en versión vieja y futura.
+- Suite completa: 4809/4876; 67 fallos exclusivos del carril PostgreSQL real sin `TEST_POSTGRES_CONNECTION` (misma línea base CXVII/CXVIII).
+- Verificación independiente: S1/S3/S4/S5 PASS; blocker S2 (el error de versión futura no nombraba la vigente) corregido y recheck acotado PASS.
+- **Riesgo residual:** `occurredAt` es propuesto por el cliente y solo se acota por arriba; una venta retroactiva declarada puede reutilizar la versión que era la última efectiva en esa fecha pasada. Recomendación: cota inferior de confianza (ventana offline/último sync) en 07/08. Detalle en ANEXO CXIX D1.

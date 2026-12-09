@@ -104,7 +104,9 @@ public class OfflineSalesSyncTests
         await inventory.SaveChangesAsync();
 
         // 06-B: todo producto del hub tiene una versión Legacy (migración D5). La venta offline
-        // declara la versión usada y el hub valida el precio contra ella.
+        // declara la versión usada y el hub valida el precio contra ella. 06-C exige que sea la
+        // última efectiva al occurredAt; la Legacy se ancla bien atrás para no chocar con los
+        // occurredAt fijos de los tests de cierre/día de negocio.
         var version = new ProductPriceVersion
         {
             ProductId = product.Id,
@@ -116,8 +118,8 @@ public class OfflineSalesSyncTests
             ProfitMarginRetail = product.ProfitMarginRetail,
             ProfitMarginWholesale = product.ProfitMarginWholesale,
             Source = ProductPriceVersionSource.Legacy,
-            EffectiveAtUtc = DateTime.UtcNow.AddDays(-2),
-            CreatedAtUtc = DateTime.UtcNow.AddDays(-2)
+            EffectiveAtUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            CreatedAtUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)
         };
         inventory.ProductPriceVersions.Add(version);
         product.ActivePriceVersion = version;
@@ -131,8 +133,11 @@ public class OfflineSalesSyncTests
         Product product,
         decimal retail,
         decimal wholesale,
-        int versionNumber)
+        int versionNumber,
+        DateTime? effectiveAtUtc = null,
+        DateTime? createdAtUtc = null)
     {
+        var effective = effectiveAtUtc ?? DateTime.UtcNow.AddDays(-1);
         var version = new ProductPriceVersion
         {
             ProductId = product.Id,
@@ -143,8 +148,8 @@ public class OfflineSalesSyncTests
             ProfitMarginRetail = product.ProfitMarginRetail,
             ProfitMarginWholesale = product.ProfitMarginWholesale,
             Source = ProductPriceVersionSource.Manual,
-            EffectiveAtUtc = DateTime.UtcNow.AddDays(-1),
-            CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+            EffectiveAtUtc = effective,
+            CreatedAtUtc = createdAtUtc ?? effective
         };
         inventory.ProductPriceVersions.Add(version);
         await inventory.SaveChangesAsync();
@@ -457,8 +462,9 @@ public class OfflineSalesSyncTests
             var first = await sync.PushAsync(PushRequest(device.Id, item));
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(first.Items).Status);
 
-            // 06-B: el replay no revalida contra el catálogo actual. Aunque el producto cambie de
-            // precio/versión después de aplicar, el mismo payload sigue devolviendo duplicate.
+            // 06-B/06-C: el replay no revalida contra el catálogo actual. Aunque el producto cambie
+            // de precio/versión después de aplicar (la versión nueva ya sería la vigente), el mismo
+            // payload sigue devolviendo duplicate.
             product.PriceRetailUSD = 20m;
             product.PriceUSD = 20m;
             product.PriceWholesaleUSD = 18m;
@@ -621,7 +627,7 @@ public class OfflineSalesSyncTests
     }
 
     [Fact]
-    public async Task OfflineSale_HistoricalPriceVersion_IsAccepted()
+    public async Task OfflineSale_OldPriceVersion_IsRejected()
     {
         var (sales, inventory, connection) = CreateDb();
         using (connection)
@@ -631,11 +637,12 @@ public class OfflineSalesSyncTests
             await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
             var device = await SeedDeviceAsync(inventory);
             var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
-            var historicalVersionSyncId = product.ActivePriceVersion!.SyncId;
+            var oldVersionSyncId = product.ActivePriceVersion!.SyncId;
 
-            // El hub ya tiene un precio nuevo (12), pero la venta se hizo con el snapshot viejo
-            // (10) declarado en su versión: la opción A la acepta sin repreciar.
-            var newer = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m, versionNumber: 2);
+            // 06-C (A): el hub cambió el precio a 12 antes de la venta (ocurredAt = ahora - 1h).
+            // La versión vieja (10) ya no era la última efectiva al vender: reutilizarla es tamper.
+            var newer = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m,
+                versionNumber: 2, effectiveAtUtc: DateTime.UtcNow.AddHours(-2));
             product.PriceRetailUSD = 12m;
             product.PriceUSD = 12m;
             product.PriceWholesaleUSD = 10m;
@@ -643,19 +650,174 @@ public class OfflineSalesSyncTests
             await inventory.SaveChangesAsync();
 
             var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
-            var saleSyncId = Guid.CreateVersion7();
             var response = await sync.PushAsync(PushRequest(
                 device.Id,
                 BuildSalePushItem(
-                    saleSyncId,
+                    Guid.CreateVersion7(),
                     product.SyncId,
                     quantity: 1m,
                     unitPrice: 10m,
-                    priceVersionSyncId: historicalVersionSyncId)));
+                    occurredAt: DateTime.UtcNow.AddHours(-1),
+                    priceVersionSyncId: oldVersionSyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("no está vigente", result.Error);
+            Assert.Contains(newer.SyncId.ToString(), result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_FuturePriceVersion_IsRejected()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+            var expectedVersionSyncId = product.ActivePriceVersion!.SyncId;
+
+            // La versión entra en vigencia después de la venta: no puede probar el precio usado.
+            var future = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m,
+                versionNumber: 2, effectiveAtUtc: DateTime.UtcNow.AddHours(1));
+            product.PriceRetailUSD = 12m;
+            product.PriceUSD = 12m;
+            product.ActivePriceVersion = future;
+            await inventory.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 12m,
+                    occurredAt: DateTime.UtcNow.AddHours(-1),
+                    priceVersionSyncId: future.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("posterior a la venta", result.Error);
+            Assert.Contains(expectedVersionSyncId.ToString(), result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_StaleButLatestAtOccurredAt_IsAccepted()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+            var snapshotVersionSyncId = product.ActivePriceVersion!.SyncId;
+
+            // El hub programó el precio 12 para después de la venta: la versión 10 seguía siendo la
+            // última efectiva al occurredAt, así que el snapshot viejo es legítimo y se acepta.
+            var scheduled = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m,
+                versionNumber: 2, effectiveAtUtc: DateTime.UtcNow.AddHours(1));
+            product.PriceRetailUSD = 12m;
+            product.PriceUSD = 12m;
+            product.ActivePriceVersion = scheduled;
+            await inventory.SaveChangesAsync();
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 10m,
+                    occurredAt: DateTime.UtcNow.AddHours(-1),
+                    priceVersionSyncId: snapshotVersionSyncId)));
 
             Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
             var item = await sales.SaleItems.AsNoTracking().SingleAsync();
             Assert.Equal(10m, item.UnitPrice);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_VersionEffectiveExactlyAtOccurredAt_IsAccepted()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+            var occurredAt = DateTime.UtcNow.AddHours(-1);
+
+            // El límite es inclusivo: EffectiveAtUtc == occurredAt ya está vigente al vender.
+            var boundary = await SeedPriceVersionAsync(inventory, product, retail: 11m, wholesale: 10m,
+                versionNumber: 2, effectiveAtUtc: occurredAt);
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 11m,
+                    occurredAt: occurredAt,
+                    priceVersionSyncId: boundary.SyncId)));
+
+            Assert.Equal(SyncPushStatuses.Applied, Assert.Single(response.Items).Status);
+        }
+    }
+
+    [Fact]
+    public async Task OfflineSale_SameEffectiveAt_NewerCreatedAtWins()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m, retail: 10m);
+            var now = DateTime.UtcNow;
+            var sameEffective = now.AddHours(-2);
+
+            // Empate de EffectiveAtUtc: CreatedAtUtc decide cuál es la última efectiva (LWW).
+            var olderCreated = await SeedPriceVersionAsync(inventory, product, retail: 11m, wholesale: 10m,
+                versionNumber: 2, effectiveAtUtc: sameEffective, createdAtUtc: sameEffective);
+            var newerCreated = await SeedPriceVersionAsync(inventory, product, retail: 12m, wholesale: 10m,
+                versionNumber: 3, effectiveAtUtc: sameEffective, createdAtUtc: sameEffective.AddMinutes(1));
+
+            var sync = CreateSyncService(sales, inventory, CreateUser(role: UserRole.Cashier).Object);
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    Guid.CreateVersion7(),
+                    product.SyncId,
+                    quantity: 1m,
+                    unitPrice: 11m,
+                    occurredAt: now.AddHours(-1),
+                    priceVersionSyncId: olderCreated.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("no está vigente", result.Error);
+            Assert.Contains(newerCreated.SyncId.ToString(), result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
         }
     }
 

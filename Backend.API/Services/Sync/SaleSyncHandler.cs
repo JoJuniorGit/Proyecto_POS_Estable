@@ -747,11 +747,13 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
     }
 
     /// <summary>
-    /// 06-B (A): valida que cada línea con isCustomPrice=false corresponda a una versión de precio
-    /// del producto y que el precio coincida con retail/wholesale según la lista, la cantidad y
-    /// las reglas del producto (HasWholesale/MinWholesaleQuantity). La versión puede ser histórica:
-    /// se compara contra sus valores, nunca contra el precio vigente del hub. Una línea manual
-    /// (Admin/Manager) no requiere versión, pero debe tener precio > 0.
+    /// 06-B (A) + 06-C: valida que cada línea con isCustomPrice=false corresponda a una versión de
+    /// precio del producto, que el precio coincida con retail/wholesale según la lista, la cantidad
+    /// y las reglas del producto (HasWholesale/MinWholesaleQuantity), y que la versión sea la última
+    /// efectiva al occurredAt de la venta (EffectiveAtUtc &lt;= occurredAt, desempate CreatedAtUtc).
+    /// Una versión futura respecto de la venta se rechaza: un snapshot viejo solo es legítimo si no
+    /// existía otra versión efectiva cuando se vendió. Una línea manual (Admin/Manager) no requiere
+    /// versión, pero debe tener precio > 0.
     /// </summary>
     private async Task<string?> ValidatePriceAuthenticityAsync(
         OfflineSalePayload payload,
@@ -770,6 +772,10 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
                 .AsNoTracking()
                 .Where(version => versionSyncIds.Contains(version.SyncId))
                 .ToDictionaryAsync(version => version.SyncId, cancellationToken);
+
+        // 06-C: la versión declarada debe ser la última efectiva al occurredAt. Se resuelve una vez
+        // por producto; varios ítems del mismo producto comparten el resultado.
+        var effectiveVersionByProduct = new Dictionary<int, ProductPriceVersion>();
 
         foreach (var item in payload.Items)
         {
@@ -800,6 +806,39 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
                 return $"La versión de precio {versionSyncId} no pertenece al producto '{product.Name}'.";
             }
 
+            if (!effectiveVersionByProduct.TryGetValue(product.Id, out var expectedVersion))
+            {
+                expectedVersion = await ReadLatestEffectivePriceVersionAsync(
+                    product.Id,
+                    payload.OccurredAtUtc,
+                    cancellationToken);
+                if (expectedVersion is null)
+                {
+                    return $"No hay una versión de precio efectiva al {payload.OccurredAtUtc:O} "
+                        + $"para '{product.Name}' (recibida {versionSyncId}, "
+                        + $"efectiva {version.EffectiveAtUtc:O}).";
+                }
+
+                effectiveVersionByProduct[product.Id] = expectedVersion;
+            }
+
+            if (version.EffectiveAtUtc > payload.OccurredAtUtc)
+            {
+                return $"La versión de precio {versionSyncId} de '{product.Name}' entra en vigencia "
+                    + $"el {version.EffectiveAtUtc:O}, posterior a la venta ({payload.OccurredAtUtc:O}): "
+                    + $"la última efectiva al vender era {expectedVersion.SyncId} "
+                    + $"(versión {expectedVersion.VersionNumber}, "
+                    + $"efectiva {expectedVersion.EffectiveAtUtc:O}).";
+            }
+
+            if (expectedVersion.SyncId != versionSyncId)
+            {
+                return $"La versión de precio {versionSyncId} de '{product.Name}' no está vigente "
+                    + $"al {payload.OccurredAtUtc:O}: la última efectiva es {expectedVersion.SyncId} "
+                    + $"(versión {expectedVersion.VersionNumber}, "
+                    + $"efectiva {expectedVersion.EffectiveAtUtc:O}).";
+            }
+
             var expectedUnitPrice = ExpectedUnitPrice(payload.PriceListType, item.Quantity, product, version);
             if (Math.Abs(item.UnitPrice - expectedUnitPrice) > PriceTolerance)
             {
@@ -812,6 +851,23 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
 
         return null;
     }
+
+    /// <summary>
+    /// 06-C (A): última versión de precio del producto efectiva al momento de la venta. El orden
+    /// replica el LWW de la versión activa (EffectiveAtUtc y, en empate, CreatedAtUtc); VersionNumber
+    /// desempata de forma determinista si dos versiones comparten ambas fechas.
+    /// </summary>
+    private async Task<ProductPriceVersion?> ReadLatestEffectivePriceVersionAsync(
+        int productId,
+        DateTime occurredAtUtc,
+        CancellationToken cancellationToken)
+        => await _inventory.ProductPriceVersions
+            .AsNoTracking()
+            .Where(version => version.ProductId == productId && version.EffectiveAtUtc <= occurredAtUtc)
+            .OrderByDescending(version => version.EffectiveAtUtc)
+            .ThenByDescending(version => version.CreatedAtUtc)
+            .ThenByDescending(version => version.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
 
     private static decimal ExpectedUnitPrice(
         string priceListType,
