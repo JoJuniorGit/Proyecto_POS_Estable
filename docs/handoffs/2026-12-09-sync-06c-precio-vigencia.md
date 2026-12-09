@@ -83,6 +83,7 @@ precio bajo, o una versión futura, manteniendo `isCustomPrice=false`. El guard 
 
 - Política A estricta (no B), registrada en ANEXO CXIX.
 - Build Release 0/0; `OfflineSalesSyncTests` 23/23 con RED previo observado en versión vieja y futura.
-- Suite completa: 4809/4876; 67 fallos exclusivos del carril PostgreSQL real sin `TEST_POSTGRES_CONNECTION` (misma línea base CXVII/CXVIII).
+- Suite completa con PostgreSQL 16.4 real: **4876/4876**, 0 fallos, 0 omitidos (2 m 44 s); los 67 tests del carril PG pasan. La corrida sin PG era 4809/4876.
 - Verificación independiente: S1/S3/S4/S5 PASS; blocker S2 (el error de versión futura no nombraba la vigente) corregido y recheck acotado PASS.
 - **Riesgo residual:** `occurredAt` es propuesto por el cliente y solo se acota por arriba; una venta retroactiva declarada puede reutilizar la versión que era la última efectiva en esa fecha pasada. Recomendación: cota inferior de confianza (ventana offline/último sync) en 07/08. Detalle en ANEXO CXIX D1.
+- Work unit **06-D** creado para la cota inferior de `occurredAt` (retrodatación); el 08 depende de 06-D.

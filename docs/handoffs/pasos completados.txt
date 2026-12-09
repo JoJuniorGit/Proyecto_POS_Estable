@@ -195,3 +195,11 @@ Handoff 06-B implementado con opción A: priceVersionSyncId + validación de ver
 - Revisión: replay duplicate, gate Admin/Manager, versión obligatoria/pertenece al producto/precio coincide.
 - ABIERTO: acepta versiones históricas o futuras; un Cajero puede reutilizar una versión vieja barata. Requiere 06-C (acotar EffectiveAtUtc: última <= occurredAt o activa).
 Siguiente: 06-C (vigencia de precio) antes de 08; 07 instalador puede ir en paralelo.
+
+paso 06-C
+Handoff 06-C implementado (opción A estricta): versión vigente al occurredAt.
+- Commit 3b980d8f; ANEXO CXIX.
+- Evidencia: build 0/0; OfflineSalesSyncTests 23/23; suite completa 4876/4876 con PostgreSQL 16.4 (2m44s).
+- Revisión: versión futura/no vigente rechazada; error nombra la vigente; replay duplicate; RED observado.
+- ABIERTO: occurredAt retrodatable (MinOccurredAt 2000); requiere 06-D (cota inferior/días cerrados) antes de 08.
+Siguiente: 06-D antes de 08; 07 instalador puede ir en paralelo.

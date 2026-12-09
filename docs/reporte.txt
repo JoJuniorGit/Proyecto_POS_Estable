@@ -20761,3 +20761,7 @@ E1. Verificador independiente con probes propios: tie-break, multi-item, merged 
     retroactivo. El unico blocker (mensaje S2) quedo cerrado con recheck verde.
 E2. No se agrego un test que consagre el bypass por occurredAt retroactivo como comportamiento
     esperado; queda documentado como riesgo D1 para una fase posterior.
+E3. Revision 2026-12-09: suite completa con PostgreSQL 16.4 real: 4876/4876, 0 fallos,
+    0 omitidos (2 m 44 s). Los 67 tests del carril PG pasan; la corrida sin PG era 4809/4876.
+E4. Work unit 06-D creado para la cota inferior de occurredAt (retrodatacion); el 08 depende
+    de 06-D.

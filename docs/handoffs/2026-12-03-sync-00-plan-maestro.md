@@ -57,8 +57,9 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 | 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 (decidida) | App móvil v1 (React Native + Expo) |
 | 06-B | `2026-12-09-sync-06b-precio-autenticidad.md` | 1–2 | 06 | Validación server-side del precio offline (completado, ANEXO CXVIII) |
 | 06-C | `2026-12-09-sync-06c-precio-vigencia.md` | 1 | 06-B | Acotar versión de precio por vigencia (completado, ANEXO CXIX) |
+| 06-D | `2026-12-09-sync-06d-occurredat-cota-inferior.md` | 1 | 06-C | Cota inferior de `occurredAt` y días cerrados (siguiente) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
-| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 07 | E2E multi-dispositivo + gate de release |
+| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 06-D, 07 | E2E multi-dispositivo + gate de release |
 | — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
 
 ## 5. Protocolo de sesión
@@ -89,7 +90,8 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - **Hub = punto único de fallo**; backup diario y restore probado antes de producción.
 - **Cursor de pull (resuelto en 01-B):** la secuencia del journal se asigna dentro del advisory lock y el orden coincide con el commit. Es un invariante a no romper.
 - **App móvil** es el entregable más grande; el stack ya está decidido (React Native + Expo), el riesgo es el tamaño, no la decisión.
-- **Vigencia de precio offline (06-C):** 06-B valida versión/precio, pero acepta cualquier versión histórica o futura; falta acotar por `EffectiveAtUtc`. Un cliente manipulado puede reutilizar una versión vieja barata. Cerrar antes de producción. **06-C implementado (ANEXO CXIX):** versión futura y versión no vigente al `occurredAt` rechazadas; residual: `occurredAt` retroactivo propuesto por el cliente (ver ANEXO CXIX D1).
+- **Vigencia de precio offline (06-C, resuelto):** se valida la última versión efectiva al `occurredAt`, versión futura rechazada y precio autenticado.
+- **Cota inferior de `occurredAt` (06-D):** 06-C no impide retrodatar la venta (`MinOccurredAt = 2000`); un cliente manipulado puede reutilizar una versión vieja. Cerrar antes de producción/08. **06-C implementado (ANEXO CXIX):** versión futura y versión no vigente al `occurredAt` rechazadas; residual: `occurredAt` retroactivo propuesto por el cliente (ver ANEXO CXIX D1).
 
 ## 8. Referencias
 
