@@ -1,0 +1,151 @@
+paso 0 
+Implementado en V0.20-mobile-remoto (sin push/PR):
+- Backend: Invoicing.Enabled (default false) con GET/PUT /api/settings/invoicing auditado; Sale.BusinessDay y DailyClosure.BusinessDay/UsedCutoff; BusinessDayResolver; corte elegido en /api/dailyclosure y /api/shifts/close; ventana de esperados hasta el corte; reasignación transaccional de ventas; historial por día de negocio; migración con backfill conservador; etiqueta Factura/Comprobante en recibos.
+- Desktop: toggle Admin, selector fecha/hora de corte visible solo con facturación off, etiquetas “Comprobante”, historial con día de negocio.
+- Web: InvoicingContext, tarjeta “Ventas y Facturación”, datetime-local de corte, etiquetas y Reporte Z con día de negocio.
+- Decisión aplicada: con facturación off, Admin/Manager/Cashier pueden elegir la hora; validación de futuro, 24 h y cierre previo, con auditoría. InvoiceNumber sigue siendo consecutivo interno.
+- Migración: 20261203120000_AddInvoicingSwitchAndBusinessDay (escrita a mano; el default false deja apagada la facturación en instalaciones existentes, documentado en el ANEXO CV).
+Verificación bloqueada por entorno: no hay .NET SDK instalado (solo runtime 8.0.22; el proyecto usa .NET 10), así que no pude ejecutar build, tests ni dotnet ef. Web tampoco tiene node_modules. No instalé dependencias. Agregué tests enfocados y revisión estática, pero no afirmo 0/0 ni suite verde.
+Para cerrar la evidencia:
+dotnet build CommandCenter.slnx -c Release
+dotnet test
+dotnet ef migrations has-pending-model-changes --project Sales.Module --startup-project Backend.API
+cd Web.Frontend
+npm ci
+npm test
+npm run lint
+Commits: d3eb1c17 backend/migración/tests, 184b3922 Desktop, e6afff71 Web/docs, más 59a5dc17, 86ba91f0, b4f85903. opencode.json y los handoffs sin commitear quedaron intactos.
+Riesgo principal: la migración y los cambios C# no fueron compilados en este entorno; el primer build es la validación pendiente.
+
+paso 01
+Handoff 01 completado y verificado
+Resultado: núcleo de sincronización server-side implementado en V0.20-mobile-remoto, con suite completa en verde.
+Qué quedó
+- Entidades: SyncDevice, SyncChange (Sequence identity + (DeviceId, ClientChangeId) único), SyncEntityAlias, SyncCursor.
+- Identidad: SyncId Guid único en Product, Sale, Customer, Supplier, SupplierInvoice, DailyClosure, sin tocar PK int ni FKs.
+- API: POST /api/sync/push, GET /api/sync/pull, GET /api/sync/snapshot, POST /api/sync/devices/{id}/revoke (Admin). Dispositivo ajeno/revocado → 403; inexistente → 404.
+- Settings: SystemSetting LWW con auditoría (AppliedByUserId/AppliedAtUtc), emitido en el mismo SaveChanges que el setting. ExchangeRate excluido (handoff 02).
+- Hooks: ISyncEntityHandler + SyncAliasService, listos para catálogo/precios.
+Decisiones y desvíos (reporte pedido)
+1. El journal vive en InventoryDbContext: permite setting + evento atómicos y cubre entero el handoff 02.
+2. Transacción por ítem en vez de por batch: habilita rejected por ítem y recupera un replay concurrente por violación única sin savepoints.
+3. El pull devuelve también los cambios propios; el cliente los ignora por ClientChangeId.
+4. Backfill histórico con gen_random_uuid() (v4); las filas nuevas usan Guid.CreateVersion7(). La unicidad es lo que importa, no el orden de filas viejas.
+5. Riesgo residual documentado: una transacción que asigna una Sequence baja y commitea tarde puede quedar bajo un cursor ya avanzado. Mitigación sugerida: re-pull con solape (idempotente) o advisory lock si el handoff 03 lo exige.
+Precondiciones del handoff 0 reparadas
+El proyecto de tests no compilaba (método truncado en DailyClosureServiceUnitTests) y /openapi/v1.json devolvía 500 por el default opcional DateOnly en DailyClosureResponseDto. También se corrigieron seeds sin BusinessDay, el orden del CancellationToken y una fixture de migración. Sin esto no había evidencia posible.
+Evidencia
+- dotnet build CommandCenter.slnx -c Release: 0 warnings / 0 errores.
+- dotnet test con PostgreSQL 16.4 real (instancia portable temporal): 4794/4794, 0 fallos.
+- SyncCoreTests 6/6, SyncCoreMigrationTests 1/1 (Up desde cero + backfill único/no nulo), MigrationIndexDriftTests 3/3 (incluye snapshot EF == modelo).
+- dotnet ef migrations list ubica ambas migraciones al final; migrations script genera SQL válido. No hubo push/PR.
+Commits
+7495398e precondiciones · df7d89aa schema/migraciones · 982ee6a3 protocolo/settings · 4b0f72ba OpenAPI/fixtures · 370814f4 ANEXO CVI + tarea ODD.
+Nota: git status conserva opencode.json modificado y los docs de handoffs previos sin trackear; no los toqué. Siguiente paso natural: handoff 02 (snapshot de catálogo, precios versionados, dedupe por SKU y tasa append-only).
+
+paso 02
+Handoff 02 implementado y verificado
+Commits en V0.20-mobile-remoto:
+- 4cad5fc6 — versiones de precio append-only y tasa histórica
+- 568dcd9f — snapshot de catálogo, dedupe por SKU y handlers de sync
+- f14f9ff6 — ANEXO CVII y tarea ODD
+Qué quedó
+- ProductPriceVersion inmutable + Product.ActivePriceVersionId; migración 20261203190000_AddCatalogSyncRevisions con backfill de versión 1 para todos los productos existentes (incluidos eliminados lógicos).
+- Snapshot paginado GET /api/sync/snapshot?deviceId=&page=&pageSize=: productos con versión activa, categorías, settings, tasa vigente, counts, hasMore y checksum SHA-256 canónico.
+- Dedupe por SKU normalizado: alias local→global, evento ProductMerge, sin segundo producto. SKU eliminado se rechaza (duplicate_sku_deleted), política documentada y testeada.
+- Tasa append-only: varias filas por fecha, EffectiveAtUtc/Source, vigente por EffectiveAtUtc → CreatedAtUtc → Id, journal ExchangeRate en el mismo SaveChanges. Ventas conservan su snapshot.
+- Deltas del hub: además del push, se journalizan cambios locales (ProductPriceVersion, Product, Category) para que los dispositivos los reciban por pull.
+- 13 tests nuevos de catálogo + test de migración real; ANEXO CVII en docs/reporte.txt.
+Evidencia
+- dotnet build CommandCenter.slnx -c Release: 0 errores, 0 warnings.
+- dotnet test con PostgreSQL 16.4 real: 4807/4807, 0 fallos.
+- CatalogSyncMigrationTests 1/1 sobre migración real desde AddSyncCore.
+- Snapshot de 1.100 productos: 11 páginas, 1.218.133 bytes, 858 ms (SQLite in-memory). Se detuvo la instancia portable de PostgreSQL usada para la evidencia.
+Desviación consciente (importante)
+No eliminé las escrituras de Product.PriceUSD/PriceRetailUSD/...: quedan como proyección de compatibilidad de la versión activa. La historia canónica e inmutable es ProductPriceVersion y ninguna versión se actualiza ni borra. Quitar esas columnas exige migrar todos los lectores (Sales, Desktop, Web) y rompería los handoffs 04/06; quedó documentado en odd/tasks/sync-catalogo-precios.md (A1) y en el ANEXO.
+Pendiente por alcance
+- El enlace server-side de líneas de factura offline al producto global (LinkProductToLine) queda para el handoff 04, que es quien introduce facturas offline. El evento ProductMerge ya lleva el globalSyncId para que el cliente lo resuelva.
+- Clientes mínimos excluidos del snapshot v1 (solo consumidor final); documentado.
+- Sin push, PR ni merge: quedan como tu decisión.
+No revisé Web/Desktop (no se tocaron) ni el enlace de líneas de factura offline. Riesgo: hasta que la fase 04/06 migre los lectores a ProductPriceVersion, las columnas de precio de Product siguen siendo una caché que debe mantenerse sincronizada por el writer; cualquier código nuevo que las escriba por fuera de él rompería la garantía de historial.
+
+paso 03
+Handoff 03 implementado y commiteado
+Commits en V0.20-mobile-remoto (sin push, sin PR):
+- 7e740d36 — feat(8.215): ventas offline append-only, stock idempotente y reconciliacion
+- fcb5bc78 — docs(8.215): ANEXO CVIII y tarea ODD de ventas offline
+Qué quedó
+- Venta append-only por SyncId (SaleSyncHandler + SaleSyncPayload): hash canónico del payload, replay idéntico → duplicate con resultado/secuencia almacenados, mismo SyncId con payload distinto → rejected. Venta completa persistida (ítems/pagos); nunca se edita ni borra.
+- Validación Zero-Trust: aritmética de líneas/totales, cobertura dual de pagos, producto/método de pago existentes, reloj futuro acotado, CashAdvance rechazado en v1. Los snapshots de precio/tasa se conservan como históricos.
+- Stock por movimientos: StockMovement.SyncId único + SaleSyncId, migración con backfill gen_random_uuid(); un movimiento reutilizado por otra venta se rechaza. AllowNegativeStock=true permite negativos.
+- Cuarentena reversible: setting apagado + negativo → SaleStatus.Quarantined sin stock ni factura, visible en reconciliación; el reintento del mismo payload la aplica cuando el stock lo permite o se habilita el setting.
+- Día de negocio: recalculado con el último cierre (antes/después del corte); si difiere se persiste el correcto, se devuelve en el resultado y se emite SaleBusinessDayCorrected.
+- Numeración/comprobantes: InvoiceNumber asignado en el hub (secuencia real); con Invoicing.Enabled=false no se expone número ni se encola impresión.
+- Historial: SaleHistoryDto.SyncId; filtro/orden por BusinessDay + Date verificado.
+- Reconciliación: GET /api/sync/reconciliation (Admin/Manager) con aplicadas, cuarentenas, movimientos, negativos y diferencias contra el ledger.
+- Producto fusionado por SKU: la venta offline resuelve la identidad global vía eventos ProductMerge.
+Evidencia
+- dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+- dotnet test con PostgreSQL 16.4 real (puerto 5433): 4820/4820.
+- OfflineSalesSyncTests 11/11, OfflineSalesMigrationTests 1/1, OfflineSalesPostgresTests 1/1.
+Decisiones que debés conocer
+- Se conservó la política del handoff 0 de cierres por sesión/turno, no un cierre único por día de negocio (SRE-10); documentado como desviación consciente.
+- El E2E manual multi-dispositivo (vender offline → reconectar → historial) pertenece a 04/06/08; acá se cubre el mismo flujo por push de integración.
+- La cuarentena no tiene UI de resolución en v1; es visible y reintentable.
+- El SDK 10.0.404 se instaló user-local y PostgreSQL portable quedó detenido; no se tocaron archivos ajenos (docs/handoffs/, opencode.json).
+No hice push ni PR. Lo siguiente natural es el handoff 04 (store local + outbox del Desktop) contra este contrato de push.
+No verifiqué impresión física real ni clientes offline: no existen todavía. Riesgo a vigilar: los precios del payload se aceptan como snapshot histórico y no se reprecian contra el catálogo actual.
+
+paso 04
+Handoff 04-A entregado — store local, catálogo y sync del Desktop
+Esta sesión implementa 04-A (store local + catálogo), la primera de las tres sub-sesiones que el propio handoff separa. 04-B (ventas offline) y 04-C (edición de catálogo/facturas) no se tocaron: hacer la venta offline a medias obliga a resolver carrito local, caja, día de negocio y cuarentena, y eso es otra sesión.
+Qué quedó
+- Store SQLite en Desktop.Client.Core/Sync (ILocalStore + SqliteLocalStore): productos, categorías, versiones de precio, settings, tasa, alias local→global y outbox. Archivo %LOCALAPPDATA%\ProyectoPOS\offline\local.db, WAL + busy_timeout, decimales TEXT.
+- Snapshot verificable: paginado, SyncSnapshotChecksum compartido, reemplazo transaccional. Un checksum inválido no toca el store.
+- Deltas por cursor: Product, Category, ProductPriceVersion (LWW), SystemSetting, ExchangeRate y ProductMerge. Los cambios propios se saltan por ClientChangeId del outbox.
+- Sync client/engine/coordinator: SyncApiClient sin ResilienceHandler (el coordinador es dueño del backoff), SyncCoordinator hosted con backoff+jitter, cancelación al cerrar, estados y purga de outbox confirmado (7 días).
+- Offline-first aditivo: producto, categorías y tasa caen al store solo ante fallas de transporte y con snapshot completo. Un 400/401/403/409/500 sigue propagándose; el modo online no cambió.
+- Sesión sin hub: un token DPAPI válido se conserva si el hub no responde por red/timeout; 401/403 sigue cerrando sesión.
+- UI: chip de estado en MainWindow (sincronizado/offline/sincronizando/pendientes/sin vincular) + última sync y error en tooltip. El POS no inicia venta si no hay snapshot local.
+- Defecto corregido del handoff 02: el journal guardaba Product/ProductPriceVersion sin precios; un segundo dispositivo no podía reconstruirlos. Ahora persiste el payload aplicable completo y la versión usa su propio SyncId. Test push→pull agregado.
+Evidencia
+- dotnet build CommandCenter.slnx -c Release: 0 warnings / 0 errores.
+- dotnet test con PostgreSQL 16.4 real (5433): 4831/4831, 0 fallos.
+- 11 tests nuevos: store/restart, snapshot+checksum, mismatch, deltas/cursor, skip de propios, backoff, purga, UI no bloqueante, regresión online, sesión offline y journal roundtrip.
+- Smoke WPF Desktop.Client.exe --e2e: arrancó, mostró MainWindow, inició el host y creó local.db sin crash.
+Commits (rama V0.20-mobile-remoto, sin push/PR/merge)
+- f9f5f0c5 — fix journal con payload completo.
+- 51963395 — store SQLite + motor de sync.
+- f0e5a237 — catálogo/tasa offline-first + UI.
+- 51686cdc / 9166d3a3 — ANEXO CIX, tarea ODD, mapa de paridad y evidencia.
+Límites que quedan documentados
+- Sin registro de SyncDevice (handoff 05): el cliente lee SyncDeviceId de client_settings; sin él queda "Sin vincular". Los tests usan transporte falso.
+- 04-B: carrito/checkout local, push real del outbox, caja y día de negocio, cuarentena local.
+- 04-C: alta/edición de producto offline, versiones de precio locales y facturas.
+- IDs locales del catálogo offline son disjuntos de los del hub; mezclar ambos dentro de una misma sesión se resuelve con el carrito local de 04-B.
+- El snapshot no expone costo; operaciones sensibles (usuarios, settings globales, tasa, precios masivos) siguen exigiendo online.
+Siguiente paso natural: sesión 04-B. Si querés, la arranco con el contrato de venta del handoff 03 ya implementado.
+
+paso 05
+Handoff 05 implementado y cerrado en V0.20-mobile-remoto.
+Qué quedó
+- Claim remoto con TLS obligatorio fuera de loopback (sin TLS → 503), aceptando IP pública o privada; código corto de 8 caracteres alias del token de 192 bits, TTL/usos configurables y bloqueo por fuerza bruta (429).
+- Alta real de SyncDevice (nombre, plataforma, fingerprint, usuario, last seen) autenticando credenciales con IAuthService; el código no otorga rol.
+- GET /api/sync/devices (Admin) + revocación existente; el Desktop borra su SyncDeviceId al recibir el 403 de revocado.
+- Rate limiting por IP en claim/info, auditoría sin secretos y ForwardedHeaders solo desde proxies conocidos.
+- UI WPF: código copiable con vigencia, endpoint público y lista Admin con revocar confirmado. Docs en REVERSE_PROXY.md + INSTALLATION-advanced.md, ANEXO CX.
+Verificación
+- Build Release 0/0. Suite completa 4847/4847 con PostgreSQL 16.4 real (16 tests nuevos, incluidos los 8 exigidos por el handoff).
+- Commits: f2643887 (backend), 79ed581b (desktop), 7b48aa1a (docs/ANEXO). Sin push ni PR.
+Límites honestos
+- RDD está on, pero gentle-ai review assess da unassessable en OpenCode y el subagente verificador fue denegado por permiso; la verificación fue del padre (build + suite + diff). Queda registrado en el ANEXO.
+- No se desplegó túnel/proxy ni se probó un teléfono físico: el claim remoto se simula con IP pública + TLS. La UI de vinculación del cliente secundario corresponde al handoff 06.
+- La primera corrida completa falló por el arranque del PostgreSQL portable; la corrida limpia posterior es la evidencia.
+No verifiqué un despliegue real de Caddy ni hardware móvil. Riesgo a vigilar: si ForwardedHeaders:KnownProxies no incluye el proxy, el claim remoto quedará en 503 o la IP se verá como loopback.
+
+paso 06
+Estado verificado: estás en V0.20-mobile-remoto, handoff 05 cerrado (7b48aa1a), y el 06 está bloqueado exactamente donde dice: D13. No puedo iniciar sin esa decisión — es del mantenedor, no técnica de código.
+Mi lectura técnica, para que decidas con contexto:
+- El argumento fuerte de MAUI ("un solo lenguaje y compartir DTOs") está debilitado por el propio handoff: los contratos se generan desde OpenAPI, así que no compartís DTOs a mano igual. Y MAUI en Windows exige workloads y tiene ciclo de iteración más lento.
+- React Native + Expo ya está recomendado y cubre todo lo que necesitás con módulos de primera parte: expo-sqlite, cámara, distribución por APK. El costo real es un tercer lenguaje (TS) en el repo — pero el equipo ya escribe React en el cliente web.
+- Flutter queda descartado salvo que lo prefieras por algo concreto.

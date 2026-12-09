@@ -66,7 +66,7 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Settings | Settings globales | OK | Pendiente (lectura) | `SettingsController` | — | Móvil lee; no muta |
 | Settings | Switch de facturación | OK | Pendiente | Handoff 0 + tests de facturación | — | `Invoicing.Enabled`, default false |
 | Vínculo | Pairing LAN + QR | OK | Pendiente | `PairingController`, tests | — | Token efímero single-use |
-| Vínculo | Pairing por internet | Pendiente | Pendiente | Handoff 05 | — | Requiere TLS y registro de dispositivos |
+| Vínculo | Pairing por internet | OK | Pendiente | Handoff 05: `f2643887` (backend), `79ed581b` (desktop); `PairingRemoteTests` | — | Código corto, TLS obligatorio, registro/revocación; falta cliente móvil (06) |
 | Sync | Outbox / cursor / idempotencia | Parcial | Pendiente | Handoff 01 + cursor/purga local 04-A (`SyncCoordinator_PurgesAcknowledgedOutbox`) | — | Falta push real del cliente (04-B/04-C) |
 | Sync | Snapshot catálogo/precios | OK | Pendiente | Handoff 02 + store local 04-A (`LocalStore_PersistsSnapshot_AfterRestart`, `Snapshot_Roundtrip_...`) | — | Completo offline en la PC secundaria |
 | Sync | Ventas offline / historial | Parcial | Pendiente | Handoff 03 (hub) + tests de venta | — | Cliente local de venta en 04-B |
@@ -91,6 +91,7 @@ Para cada fila marcada como comparable:
 | Fecha | Commit | Fila(s) | PC (resultado) | Móvil (resultado) | Verificador | Nota |
 |---|---|---|---|---|---|---|
 | 2026-12-08 | `51963395`, `f0e5a237`, `f9f5f0c5` | Sync snapshot/outbox, Precios versionado, Offline PC | Build 0/0; suite 4831/4831; 11 tests nuevos de store/sync/UI | — | Sesión 04-A | Catálogo/tasa/sesión offline; ventas y edición quedan 04-B/04-C |
+| 2026-12-09 | `f2643887`, `79ed581b`, `7b48aa1a` | Pairing por internet | Build 0/0; suite 4847/4847; 16 tests nuevos | — | Sesión 05 | Claim remoto simulado con IP pública + TLS; sin proxy desplegado ni hardware físico |
 
 ## 7. Criterio de cierre del mapa
 

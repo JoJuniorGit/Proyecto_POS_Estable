@@ -20276,3 +20276,36 @@ D4. Las sesiones de pairing y el bloqueo por codigo viven en memoria: un reinici
     backend invalida el codigo vigente (el operador genera uno nuevo).
 D5. La lista admin de dispositivos se implemento en el dialogo WPF; la Web reutiliza
     los endpoints si se agrega mas adelante.
+
+ANEXO CXI - PLAN OFFLINE-FIRST Y HANDOFFS DE SINCRONIZACION - 2026-12-09
+
+A. ALCANCE
+A1. Se registran los documentos de planificacion del feature offline-first multi-dispositivo:
+    docs/handoffs/2026-12-03-sync-00-plan-maestro.md y handoffs 01-08, mas
+    docs/mapa-paridad-pc-movil.md y docs/handoffs/pasos completados.txt.
+A2. El plan define topologia estrella (hub = PC principal), store SQLite por dispositivo,
+    UUIDv7 + outbox + cursor, precios append-only, stock negativo con reconciliacion,
+    comprobantes off, dedupe por SKU y pairing remoto con registro/revocacion.
+A3. La desviacion del handoff 0 sobre cierres por sesion/turno se mantiene como decision
+    consciente del mantenedor; no se modifica en este ANEXO.
+
+B. EVIDENCIA
+B1. Build Release con SDK 10.0.404 user-local: 0 warnings / 0 errores (2026-12-09).
+B2. Spot check DesktopLocalStoreTests: 5/5 en 531 ms, sin PostgreSQL.
+B3. Los commits de implementacion 01-05 ya estan registrados en ANEXOS CVI-CX; este ANEXO
+    solo incorpora la planificacion y el mapa de paridad.
+B4. Revision del .txt de pasos completados: commits verificados contra git log; endpoints
+    push/pull/snapshot/devices/reconciliation/claim presentes.
+
+C. RIESGOS ABIERTOS
+C1. Cursor de pull: SyncService.PullAsync clampa after al LastPulledSequence y avanza a la
+    secuencia maxima; una transaccion con Sequence baja que commitea tarde puede quedar
+    invisible. Pendiente mitigacion (watermark de seguridad, advisory lock o secuencia
+    ordenada por commit). Bloquea la confianza multi-dispositivo antes de 04-B/06.
+C2. Pairing remoto sin review independiente: assess unassessable y verificador denegado;
+    verificacion del padre. Deuda de gobierno documentada.
+C3. 04-B/04-C y 06-08 pendientes; D13 (stack movil) sin decidir.
+
+D. PROXIMO PASO
+D1. Cerrar C1 con un work unit corto antes de construir el cliente de ventas offline.
+D2. Decidir D13 en paralelo; 04-B/04-C no dependen del stack movil.

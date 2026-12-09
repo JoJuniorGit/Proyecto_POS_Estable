@@ -1,0 +1,91 @@
+# Plan maestro — Offline-first multi-dispositivo (PC ↔ móvil)
+
+**Rama:** `V0.20-mobile-remoto`
+**Fecha:** 2026-12-03
+**Estado:** diseño de fases; implementación no iniciada
+**Alcance:** Backend .NET, Desktop WPF, Web React (solo lo mínimo), app móvil, instalador, QA
+**No incluye:** cambios de facturación/cierre (ver handoff `2026-11-30`), OCR, facturación fiscal
+
+Punto de entrada para cualquier sesión. Leer completo antes de abrir el handoff asignado.
+
+---
+
+## 1. Objetivo
+
+Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store local: catálogo y listas de precio **completos sin internet**, alta de productos, actualización de precios por factura/lista, ventas e historial local. Al recuperar internet, cada dispositivo sincroniza contra un **hub** (la PC principal) y los cambios se propagan al resto de forma idempotente, sin pérdida de cambios y sin duplicar productos.
+
+## 2. Decisiones cerradas
+
+- **D1 Topología estrella.** Hub único = PC principal (Backend.API + PostgreSQL). Sin malla P2P entre teléfonos.
+- **D2 Store local por dispositivo.** SQLite en PC secundaria y móvil. PostgreSQL del hub es la fuente canónica.
+- **D3 Identidad de sync.** UUIDv7 en entidades sincronizables + tabla alias `id local ↔ id global` para el legado `int`.
+- **D4 Outbox append-only + cursor.** Cada dispositivo encola cambios; `push` → hub aplica y asigna secuencia global → `pull` por cursor. Aplicación idempotente por UUID de cambio.
+- **D5 Precios append-only.** Cada cambio crea una **versión nueva**; el puntero a la versión activa es LWW; facturas y ventas referencian la versión usada. Nunca `UPDATE` in-place de precios.
+- **D6 Stock negativo permitido.** Usa `Inventory.AllowNegativeStock` (ya existe en `Core/Constants/SettingKeys.cs`). La venta se aplica una sola vez por UUID; reporte de reconciliación al sincronizar.
+- **D7 Comprobantes off.** `Invoicing.Enabled` (default `false`, diseñado en handoff `2026-11-30`, sección 3.1). Sin impresión; número interno invisible; el hub lo asigna al sincronizar.
+- **D8 Día de negocio.** Asignación local offline con el último corte conocido; el servidor reconcilia al sincronizar (modelo en handoff `2026-11-30`, secciones 3.2/3.3).
+- **D9 Dedupe de productos en el hub por SKU normalizado.** El SKU es único **por base** (`IX_Products_SKU` filtrado, `InventoryDbContext.cs:52-55`), no entre bases. Si el SKU existe: alias + enlace de línea de factura, nunca segunda inserción.
+- **D10 Pairing remoto.** El token efímero single-use actual se extiende a internet con TLS y registro/revocación por dispositivo (hoy no existe registro de dispositivos).
+- **D11 Settings y tasa BCV replicados.** Setting LWW con auditoría; tasa append-only con timestamp efectivo. La venta siempre guarda su snapshot de tasa.
+- **D12 Alcance de la app móvil v1.** Auth offline, catálogo/lista completa, alta de productos, precios, ventas, historial, sync y pairing, **con estos cortes:** sin caja chica, crédito, cierres ni reportes en v1.
+- **D13 Stack móvil (decisión bloqueante).** No iniciar el handoff 06 sin elegir. Recomendado React Native/Expo (reutiliza React del equipo); alternativa .NET MAUI (un solo lenguaje).
+- **D14 Auth offline.** Token cacheado + PIN local con hash y ventana configurable; RBAC congelado en el dispositivo; operaciones sensibles (settings, usuarios, precios masivos) exigen online. Se implementa en el handoff 06.
+
+## 3. Modelo de sync (resumen)
+
+1. **Primer vínculo:** snapshot completo (catálogo, precios, settings, tasa, clientes).
+2. **Después:** push del outbox → hub valida/aplica → secuencia global → pull de cambios > cursor.
+3. **Reintentos:** idempotentes por UUID; el cliente puede reintentar sin duplicar.
+4. **Conflictos:** producto = registro LWW con auditoría; precio = versiones (no hay conflicto destructivo); venta = append-only (no hay conflicto).
+5. **Stock:** se replican **movimientos**, no cantidades absolutas. El stock local se deriva; al sincronizar se reconcilia.
+6. **Borrados:** lógicos (`IsDeleted`) replicados; nada se borra físicamente.
+
+## 4. Fases, handoffs y dependencias
+
+| # | Handoff | Sesiones | Depende de | Entrega |
+|---|---------|----------|------------|---------|
+| 0 | `2026-11-30-switch-facturacion-cierre-hora-historial.md` | 1–2 | — | `BusinessDay`, switch de facturación, hora de cierre |
+| 01 | `2026-12-03-sync-01-nucleo.md` | 2 | 0 | Identidad, outbox, protocolo, settings |
+| 02 | `2026-12-03-sync-02-catalogo-precios.md` | 2 | 01 | Snapshot/deltas, precios versionados, dedupe, tasa |
+| 03 | `2026-12-03-sync-03-ventas-historial.md` | 2 | 01, 02, 0 | Ventas offline, historial, negativos, numeración |
+| 04 | `2026-12-03-sync-04-desktop-offline.md` | 2–3 | 02, 03 | WPF store local, catálogo, ventas y edición |
+| 05 | `2026-12-03-sync-05-pairing-remoto.md` | 1 | 01 | Vínculo por internet + registro/revocación |
+| 06 | `2026-12-03-sync-06-app-movil.md` | 3–4 | 02, 03, 05, D13 | App móvil v1 |
+| 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
+| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 07 | E2E multi-dispositivo + gate de release |
+| — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
+
+## 5. Protocolo de sesión
+
+1. Leer este documento y el handoff asignado completos.
+2. `git status` limpio en `V0.20-mobile-remoto`; no crear otras ramas.
+3. Implementar **solo** el alcance del handoff; no adelantar fases.
+4. Build/tests indicados en el handoff; registrar fallos ambientales, no ocultarlos.
+5. ANEXO en `docs/reporte.txt` y commit `feat(8.2xx): ...` (coordinar numeración).
+6. Actualizar `docs/mapa-paridad-pc-movil.md` si la fase toca funcionalidad comparable PC ↔ móvil.
+7. Reportar archivos, tests, evidencia y riesgos. **No push/PR/merge sin autorización.**
+
+## 6. Definición de done global
+
+- [ ] Dos PCs + un teléfono operan offline con catálogo y listas de precio completos.
+- [ ] Cambios concurrentes de precio se conservan como versiones; ninguno se pierde.
+- [ ] Ventas offline aparecen una sola vez en historial; stock negativo reconciliado.
+- [ ] SKU duplicado entre dispositivos se fusiona sin duplicar producto.
+- [ ] Pairing por internet con revocación por dispositivo.
+- [ ] Instalador reproducible + backup/restore probado.
+- [ ] E2E del handoff 08 en verde y mapa de paridad sin gaps injustificados.
+
+## 7. Riesgos
+
+- **Producto LWW** puede pisar campos no-precio; la auditoría es obligatoria.
+- **Stock negativo** puede ocultar sobreventa; el reporte de reconciliación es parte del entregable.
+- **Auth offline** amplía la superficie si se roba el dispositivo; PIN + ventana + revocación.
+- **Hub = punto único de fallo**; backup diario y restore probado antes de producción.
+- **App móvil** es el entregable más grande; no arrancar sin stack decidido (D13).
+
+## 8. Referencias
+
+- Handoff base: `docs/handoffs/2026-11-30-switch-facturacion-cierre-hora-historial.md`
+- Guías: `docs/coding-guidelines-core.md`, `-backend.md`, `-wpf.md`, `-web.md`, `-qa.md`
+- Instalación/proxy: `docs/INSTALLATION.md`, `docs/INSTALLATION-advanced.md`, `docs/REVERSE_PROXY.md`
+- Mapa de paridad: `docs/mapa-paridad-pc-movil.md`
