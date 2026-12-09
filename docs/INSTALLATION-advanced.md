@@ -9,6 +9,7 @@
 - **Auto-crear la BD** elimina incidentes 503: la instalación pasa a ser "copiar, registrar, arrancar".
 - **Rotar `Admin123!`** en producción: el cambio de contraseña forzado cubre la exposición inicial.
 - **Acceso de dispositivos externos:** limitar `remoteip` a IP concreta en lugar de `localsubnet`.
+- **Vínculo de dispositivos por internet:** el pairing remoto exige TLS; expóngalo con reverse proxy, certificado confiable y `ForwardedHeaders:KnownProxies`, y revise `Pairing:*` y los límites de tasa. Detalle y flujo completo en `docs/REVERSE_PROXY.md`.
 - **HTTPS real:** importar `.cer` en almacén raíz de confianza de cada caja.
 
 ### Windows Defender / SmartScreen

@@ -20196,3 +20196,83 @@ D5. Los IDs int del catalogo offline son locales y disjuntos de los del hub; mez
     local de 04-B. El costo local no existe (el snapshot no expone costo).
 D6. Operaciones sensibles (usuarios, settings globales, tasa manual, precios masivos) siguen
     exigiendo online.
+
+ANEXO CX - PAIRING REMOTO DE DISPOSITIVOS (HANDOFF 05) - 2026-12-09
+
+A. DECISIONES Y ALCANCE
+A1. El claim remoto exige TLS fuera de loopback: sin TLS responde 503 tanto desde LAN
+    como desde internet. Se elimino el 403 por IP no privada del camino anterior; con
+    TLS se admite IP publica o privada. Loopback conserva la excepcion de desarrollo.
+A2. El vinculo usa un codigo legible de 8 caracteres (ABCD-EFGH, alfabeto sin
+    ambiguedad) que resuelve al mismo secreto efimero de 192 bits del QR. TTL default
+    10 min (Pairing:CodeTtlMinutes), usos configurables (Pairing:MaxUses, default 1).
+    Pairing:PublicEndpoint opcional hace que el QR anuncie el endpoint de internet; el
+    vinculo manual LAN sigue mostrando la URL privada.
+A3. El claim autentica cedula/password con IAuthService y registra SyncDevice (Name,
+    Platform, Fingerprint, UserId, LastSeenAtUtc, Active). El codigo solo autoriza el
+    alta: el rol proviene del usuario; PasswordChangeRequired se rechaza como el login.
+A4. Fingerprint informativo (<=128), no autentica ni bloquea re-vinculos. Migracion
+    AddSyncDeviceFingerprint con default '' y snapshot EF actualizado.
+A5. GET /api/sync/devices (Admin) lista activos/revocados. El POST de revocacion
+    existente corta push/pull (403). El Desktop borra su SyncDeviceId local en el
+    siguiente contacto al recibir el 403 con el mensaje compartido SyncDeviceMessages.
+A6. Rate limiting por IP: PairingClaimRateLimit (10/min) y PairingInfoRateLimit
+    (30/min), configurables en RateLimiting:*. Ademas, por codigo: tras
+    Pairing:MaxFailedAttempts (5) credenciales invalidas el codigo queda bloqueado y
+    responde 429 hasta vencer.
+A7. Auditoria en logs/security-audit.log: emision (hash de sesion), claim exitoso
+    (deviceId, usuario, IP, plataforma), claim rechazado (IP y motivo) y bloqueo por
+    fuerza bruta. Nunca se registran token, codigo ni contrasena.
+A8. ForwardedHeaders sigue confiando solo en proxies declarados. Un cliente que
+    falsifica X-Forwarded-For conserva su IP real: info remoto sigue 403 y claim sin
+    TLS sigue 503. El info remoto mantiene Admin/Manager + security stamp +
+    must_change_password.
+A9. UI Desktop (PairingQrDialog): codigo copiable con vigencia, endpoint publico
+    copiable y lista de dispositivos vinculados con revocacion confirmada, visible solo
+    para Admin (403/401 ocultan la seccion). Web no se modifica (no era requisito).
+A10. Documentacion: docs/REVERSE_PROXY.md (vias de exposicion, config Pairing:*,
+     Tailscale 100.64/10 solo como publica+TLS, flujo de claim) y referencia en
+     docs/INSTALLATION-advanced.md.
+
+B. EVIDENCIA
+B1. dotnet build CommandCenter.slnx -c Release: 0 warnings, 0 errores.
+B2. dotnet test con PostgreSQL 16.4 real (binarios portables en %TEMP%\pgsql16,
+    localhost:5432, TEST_POSTGRES_CONNECTION): 4847 superadas, 0 fallos, 0 omitidas
+    (5 m 33 s). La primera corrida completa posterior al arranque del servidor registro
+    66 fallos de lane sin conexion; la corrida limpia es la evidencia.
+B3. Tests nuevos (16): Claim_FromPublicIp_WithoutTls_Rejected,
+    Claim_FromPublicIp_WithTlsAndValidCode_Accepted, Claim_ExpiredToken_Rejected,
+    Claim_SingleUse_SecondClaimRejected, Claim_RevokedDevice_Rejected,
+    PairingInfo_Remote_RequiresAdminAndStamp,
+    ForwardedHeaders_SpoofedByClient_StillForbidden, RateLimit_Claim_BlocksBruteForce,
+    SyncDevices_List_ReturnsActiveAndRevoked,
+    SyncCoordinator_RevokedDevice_UnlinksOnRevokedForbidden,
+    InitializeAsync_ParsesPairingCodeRemoteEndpointAndDevices,
+    InitializeAsync_WhenDevicesEndpointIsForbidden_HidesAdminSection,
+    RevokeDeviceAsync_PostsRevokeAndReloadsDevices, CopyCodeCommand_CopiesPairingCode,
+    CopyEndpointCommand_CopiesRemoteEndpoint y
+    Dialog_ShowsPairingCodeRemoteEndpointAndAdminDeviceList.
+B4. Regresion: tests de pairing previos, ForwardedHeadersIntegrationTests,
+    ClientHttpContractTests y suite completa en verde.
+B5. RDD activo (global): `gentle-ai review assess` respondio `unassessable` porque
+    OpenCode no es un runtime elegible para revision inmutable; el subagente verificador
+    independiente fue denegado por permiso del runtime. La verificacion fue del padre
+    (build 0/0, suite completa y revision del diff), sin sustituir veredicto nativo ni
+    consentimiento del candidato.
+
+C. COMMITS
+C1. f2643887 feat(8.217): pairing remoto con codigo corto y registro de dispositivos.
+C2. 79ed581b feat(8.217): UI de codigo de vinculo y revocacion en el desktop.
+C3. este commit docs(8.217): ANEXO CX y tarea ODD.
+
+D. LIMITES Y PENDIENTES
+D1. No se desplego tunnel/proxy ni se probo un telefono real: el claim desde internet
+    se simula con IP publica + TLS en los tests (handoff 06 traera el cliente movil).
+D2. La UI de vinculacion del cliente secundario (formulario codigo + credenciales) no
+    forma parte del handoff 05; el backend y el emisor del hub quedan listos.
+D3. Tailscale (100.64.0.0/10) no se agrego a la lista de IPs privadas: se admite como
+    IP publica solo con TLS. WireGuard/ZeroTier 10.x requiere TLS o el proxy TLS.
+D4. Las sesiones de pairing y el bloqueo por codigo viven en memoria: un reinicio del
+    backend invalida el codigo vigente (el operador genera uno nuevo).
+D5. La lista admin de dispositivos se implemento en el dialogo WPF; la Web reutiliza
+    los endpoints si se agrega mas adelante.
