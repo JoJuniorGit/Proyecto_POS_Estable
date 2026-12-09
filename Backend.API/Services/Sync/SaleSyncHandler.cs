@@ -1020,9 +1020,14 @@ public sealed class SaleSyncHandler : ISyncEntityHandler
 
     private async Task<LastClosure?> ReadLastClosureAsync(CancellationToken cancellationToken)
     {
+        // 06-D: el "último cierre" es el del día de negocio más nuevo, no el último insertado.
+        // Un cierre retroactivo (Admin, hasta 24 h) puede tener Id mayor y no debe reabrir un
+        // día posterior ya cerrado. Desempate determinista por corte e Id.
         var last = await _sales.DailyClosures
             .AsNoTracking()
-            .OrderByDescending(closure => closure.Id)
+            .OrderByDescending(closure => closure.BusinessDay)
+            .ThenByDescending(closure => closure.ClosureDate)
+            .ThenByDescending(closure => closure.Id)
             .Select(closure => new { closure.ClosureDate, closure.BusinessDay })
             .FirstOrDefaultAsync(cancellationToken);
 

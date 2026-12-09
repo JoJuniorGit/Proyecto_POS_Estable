@@ -1129,6 +1129,44 @@ public class OfflineSalesSyncTests
     }
 
     [Fact]
+    public async Task OfflineSale_BackdatedClosureInsertedLast_DoesNotReopenNewerClosedDay()
+    {
+        var (sales, inventory, connection) = CreateDb();
+        using (connection)
+        using (sales)
+        using (inventory)
+        {
+            await TestDatabaseFactory.SeedStandardSalesDataAsync(sales);
+            var device = await SeedDeviceAsync(inventory);
+            var product = await SeedProductAsync(inventory, stock: 10m);
+
+            // Cierre del día más nuevo (Id 1) y luego un cierre retroactivo del día anterior (Id 2).
+            await SeedClosureAsync(sales, Utc(2026, 12, 8, 20, 0), new DateOnly(2026, 12, 8));
+            await SeedClosureAsync(sales, Utc(2026, 12, 7, 20, 0), new DateOnly(2026, 12, 7));
+
+            var sync = CreateSyncService(sales, inventory, CreateUser().Object);
+            var occurredAt = Utc(2026, 12, 8, 19, 0); // antes del corte del 8, día ya cerrado
+            var saleSyncId = Guid.CreateVersion7();
+
+            var response = await sync.PushAsync(PushRequest(
+                device.Id,
+                BuildSalePushItem(
+                    saleSyncId,
+                    product.SyncId,
+                    occurredAt: occurredAt,
+                    businessDay: new DateOnly(2026, 12, 8),
+                    priceVersionSyncId: product.ActivePriceVersion!.SyncId)));
+
+            var result = Assert.Single(response.Items);
+            Assert.Equal(SyncPushStatuses.Rejected, result.Status);
+            Assert.Contains("día de negocio cerrado", result.Error);
+            Assert.Contains("2026-12-08T20:00", result.Error);
+            Assert.False(await sales.Sales.AnyAsync());
+            Assert.Equal(10m, (await inventory.Products.AsNoTracking().SingleAsync()).StockQuantity);
+        }
+    }
+
+    [Fact]
     public async Task OfflineSale_OccurredAtBeforeFirstClosure_IsAllowed()
     {
         var (sales, inventory, connection) = CreateDb();
