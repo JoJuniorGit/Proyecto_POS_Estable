@@ -20679,3 +20679,15 @@ D4. La version validada no se persiste como columna de SaleItem; queda en el jou
 D5. Cambios de HasWholesale/MinWholesaleQuantity no estan versionados: se validan con las
     reglas vigentes del producto. Si el flag cambia entre la venta offline y el sync, una
     venta mayorista legitima puede rechazarse; el operador reajusta la lista y reintenta.
+
+E. REVISION 2026-12-09 (POST-COMMIT)
+E1. Suite completa con PostgreSQL 16.4 real en el puerto 5433: 4872/4872, 0 fallos,
+    0 omitidos (3 m 2 s). Los 67 tests del carril PostgreSQL pasan.
+E2. La primera corrida completa tuvo 1 fallo en CartRecoveryRateHydrationTests (test
+    unitario de carrito, ajeno a 06-B). Aislado: 6/6; rerun completo: 4872/4872. Es un
+    flake de estado compartido del messenger, no una regresion de este cambio.
+E3. Movil: npm test 32/32, tsc --noEmit limpio; build Release 0/0.
+E4. RIESGO ABIERTO: ValidatePriceAuthenticityAsync acepta cualquier version historica o
+    futura del producto (no compara EffectiveAtUtc ni exige la ultima efectiva/activa). Un
+    Cajero puede reutilizar una version vieja barata. Requiere 06-C (handoff
+    docs/handoffs/2026-12-09-sync-06c-precio-vigencia.md).

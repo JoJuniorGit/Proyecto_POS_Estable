@@ -186,3 +186,12 @@ Handoff 06 implementado: app móvil v1 React Native + Expo.
 - ABIERTO CRÍTICO: el hub no valida unitPrice contra catálogo/versión cuando isCustomPrice=false; un cliente manipulado puede mandar precio bajo. Requiere 06-B: priceVersionSyncId en el payload o validación contra la versión vigente al occurredAt.
 - Pendiente: E2E en teléfono real/modo avión/TLS real/APK; appliedRateSource fijo en Bcv; cleartext solo dev.
 Siguiente: 06-B (autenticidad de precio) antes de 08; 07 instalador puede ir en paralelo.
+
+paso 06-B
+Handoff 06-B implementado con opción A: priceVersionSyncId + validación de versión/precio.
+- Commit b000b295; ANEXO CXVIII.
+- Evidencia: build 0/0; móvil 32/32; typecheck 0; OfflineSalesSyncTests+DesktopOfflineSalesTests 28/28; suite completa 4872/4872 con PostgreSQL 16.4 (3m2s).
+- Primera corrida: 1 flake en CartRecoveryRateHydrationTests (unidad, ajeno a 06-B); aislado 6/6 y rerun verde.
+- Revisión: replay duplicate, gate Admin/Manager, versión obligatoria/pertenece al producto/precio coincide.
+- ABIERTO: acepta versiones históricas o futuras; un Cajero puede reutilizar una versión vieja barata. Requiere 06-C (acotar EffectiveAtUtc: última <= occurredAt o activa).
+Siguiente: 06-C (vigencia de precio) antes de 08; 07 instalador puede ir en paralelo.

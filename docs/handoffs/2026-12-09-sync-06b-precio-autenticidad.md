@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 1–2
-**Estado:** implementado (2026-12-09, opción A; ANEXO CXVIII); pendiente E2E hardware y revisión nativa
+**Estado:** implementado (2026-12-09, opción A; ANEXO CXVIII); pendiente E2E hardware, revisión nativa y vigencia de versión (06-C)
 **Alcance:** Backend .NET + payloads de Desktop y Mobile. No toca UI salvo mensajes.
 **Lee primero:** plan maestro, handoff 06, ANEXO CXVII.
 
@@ -87,7 +87,14 @@ No aceptar: seguir confiando en `unitPrice` sin validación.
 
 ## 7. Checklist
 
-- [ ] Decidir A o B y registrarlo en el ANEXO.
-- [ ] Probar tamper con rol Cashier y venta legítima Admin.
-- [ ] Verificar que el replay no se rompe.
-- [ ] ANEXO + commit en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [x] Decidir A o B y registrarlo en el ANEXO.
+- [x] Probar tamper con rol Cashier y venta legítima Admin.
+- [x] Verificar que el replay no se rompe.
+- [x] ANEXO + commit en `V0.20-mobile-remoto`; no push/PR sin autorización.
+
+## 8. Revisión (2026-12-09)
+
+- Build 0/0; Mobile 32/32; typecheck 0; focused 28/28.
+- Suite completa con PostgreSQL 16.4 real: **4872/4872**, 0 fallos (3 m 2 s). La primera corrida tuvo 1 flake en `CartRecoveryRateHydrationTests` (unidad, ajeno a 06-B); aislado 6/6 y rerun verde.
+- **Riesgo abierto:** la validación acepta cualquier versión histórica o futura del producto; un Cajero puede reutilizar una versión vieja barata. Handoff 06-C para acotar vigencia (`EffectiveAtUtc`, última efectiva o activa).
+- Revisión nativa unavailable (runtime no elegible); verificación del padre. E2E hardware/APK pendiente.
