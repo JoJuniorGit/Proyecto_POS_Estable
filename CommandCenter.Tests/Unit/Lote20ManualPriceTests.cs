@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Events;
+using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -124,5 +125,28 @@ public class Lote20ManualPriceTests
         Assert.True(item.IsCustomPrice);
         Assert.Equal(0.71m, updated.TotalUSD);
         Assert.Equal(500m, updated.TotalBsS);
+    }
+
+    public static TheoryData<decimal, decimal, decimal, bool> ToleranceCases => new()
+    {
+        { 10m, 1.00m, 11.00m, false },
+        { 10m, 1.00m, 10.10m, true },
+        { 0.92456m, 1.00m, 1.50m, false },
+        { 0.92456m, 1.00m, 0.92m, true },
+        { 700m, 0.71m, 500.00m, true },
+        { 700m, 1.00m, 750.00m, false }
+    };
+
+    [Theory]
+    [MemberData(nameof(ToleranceCases))]
+    public void IsConsistent_WhenRateAndPricesVary_AppliesRoundedOnePercentTolerance(
+        decimal appliedRate,
+        decimal customUnitPriceUsd,
+        decimal customUnitPriceLocal,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            ManualPriceConsistency.IsConsistent(customUnitPriceUsd, customUnitPriceLocal, appliedRate));
     }
 }

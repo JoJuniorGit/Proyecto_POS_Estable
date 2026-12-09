@@ -45,6 +45,16 @@ public interface ICashDrawerService
     Task<CashDrawerSessionResponseDto> CloseSessionAsync(decimal actualClosingBalanceLocal, decimal currentExchangeRate, decimal? actualClosingBalanceUsd = null, CancellationToken cancellationToken = default);
     Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lote 20: rollover con los montos nativos declarados por método (moneda propia del método).
+    /// Evita reconstruir el USD declarado dividiendo el arqueo local por el snapshot de tasa.
+    /// <c>null</c> conserva el comportamiento legacy de reconstrucción por división.
+    /// </summary>
+    Task RolloverSessionAfterClosureAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        CancellationToken cancellationToken = default);
+
     Task<CashTransactionResponseDto> AddTransactionAsync(
         int sessionId,
         CashTransactionType type,

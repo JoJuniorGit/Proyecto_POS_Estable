@@ -726,6 +726,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 resolvedRate.CalculationRate,
                 localCurrency);
 
+            // Lote 20: el rollover recibe el arqueo declarado en la moneda nativa de cada método.
+            // Evita reconstruir el USD dividiendo por el snapshot de tasa y el faltante fantasma.
+            var declaredNativeAmounts = reportDetails
+                .GroupBy(detail => detail.PaymentMethodId)
+                .ToDictionary(group => group.Key, group => group.First().DeclaredAmount);
+
             var resolvedUser = await ResolveUserDetailsAsync(command.UserId, cancellationToken);
 
             var dailyClosure = new DailyClosure
@@ -752,7 +758,10 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 cancellationToken);
             // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
             // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
-            await _cashDrawerService.RolloverSessionAfterClosureAsync(resolvedRate.SnapshotRate, cancellationToken);
+            await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                resolvedRate.SnapshotRate,
+                declaredNativeAmounts,
+                cancellationToken);
 
             var result = new CloseShiftResult(
                 savedClosure.Id,

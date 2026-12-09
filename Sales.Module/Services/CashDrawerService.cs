@@ -413,7 +413,16 @@ public class CashDrawerService : ICashDrawerService
         return MapSession(await ExecuteWithinTransactionAsync());
     }
 
-    public async Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default)
+    public Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default)
+        => RolloverSessionAfterClosureAsync(
+            currentExchangeRate,
+            declaredNativeAmountsByMethodId: null,
+            cancellationToken: cancellationToken);
+
+    public async Task RolloverSessionAfterClosureAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        CancellationToken cancellationToken = default)
     {
         var activeSession = await LoadActiveSessionEntityAsync(cancellationToken);
         if (activeSession == null) return;
@@ -433,7 +442,11 @@ public class CashDrawerService : ICashDrawerService
         var closure = await LoadLatestClosureForSessionAsync(activeSession.Id, cancellationToken);
         var declaredAmounts = closure is null
             ? new Dictionary<int, DeclaredSessionAmount>()
-            : await ResolveDeclaredSessionAmountsAsync(closure, allowedCurrencies, cancellationToken);
+            : await ResolveDeclaredSessionAmountsAsync(
+                closure,
+                allowedCurrencies,
+                declaredNativeAmountsByMethodId,
+                cancellationToken);
 
         var openingAmountByMethodId = carryOverMethodBalances
             .ToDictionary(entry => entry.Row.PaymentMethodId, entry => entry.Balance);
@@ -546,13 +559,14 @@ public class CashDrawerService : ICashDrawerService
     }
 
     /// <summary>
-    /// Lote 20: traduce el arqueo declarado del cierre (en moneda local por renglón) al monto
-    /// nativo de cada método físico. Un método USD se reconstruye dividiendo por la tasa anclada
-    /// del cierre; el resto usa el monto local tal cual.
+    /// Lote 20: traduce el arqueo declarado del cierre al monto nativo de cada método físico.
+    /// Cuando el llamador entrega el mapa nativo (moneda propia del método) se usa tal cual; el
+    /// fallback divide por la tasa anclada del cierre solo para llamadores legacy sin mapa.
     /// </summary>
     private async Task<Dictionary<int, DeclaredSessionAmount>> ResolveDeclaredSessionAmountsAsync(
         DailyClosure closure,
         HashSet<string> allowedCurrencies,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
         CancellationToken cancellationToken)
     {
         var declared = new Dictionary<int, DeclaredSessionAmount>();
@@ -584,16 +598,23 @@ public class CashDrawerService : ICashDrawerService
                 continue;
             }
 
-            var detail = detailByMethodId[method.Id];
-            decimal amount = string.Equals(currency, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal)
-                ? PricingCalculator.ToUSD(detail.ActualAmountBsS, closure.ExchangeRate, 4)
-                : detail.ActualAmountBsS;
+            decimal amount = declaredNativeAmountsByMethodId is null
+                ? ResolveLegacyDeclaredAmount(closure, detailByMethodId[method.Id], currency)
+                : declaredNativeAmountsByMethodId.GetValueOrDefault(method.Id);
 
             declared[method.Id] = new DeclaredSessionAmount(Math.Max(0m, amount), currency);
         }
 
         return declared;
     }
+
+    private static decimal ResolveLegacyDeclaredAmount(
+        DailyClosure closure,
+        ClosureDetail detail,
+        string currency)
+        => string.Equals(currency, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal)
+            ? PricingCalculator.ToUSD(detail.ActualAmountBsS, closure.ExchangeRate, 4)
+            : detail.ActualAmountBsS;
 
     private async Task PostRolloverSettlementAsync(
         int sessionId,
