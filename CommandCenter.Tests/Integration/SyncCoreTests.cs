@@ -254,6 +254,27 @@ public class SyncCoreTests
         Assert.Equal(changes[^1].Sequence, pulled.NextSequence);
     }
 
+    [Fact]
+    public async Task SyncDevices_List_ReturnsActiveAndRevoked()
+    {
+        await using var db = CreateInMemoryDb();
+        var active = await SeedDeviceAsync(db);
+        var revoked = await SeedDeviceAsync(db, userId: 2);
+
+        var user = CreateUser();
+        var service = CreateService(db, user.Object);
+        await service.RevokeAsync(revoked.Id);
+
+        var devices = await service.ListDevicesAsync();
+
+        Assert.Equal(2, devices.Count);
+        Assert.Contains(devices, device => device.Id == active.Id && device.Status == "Active");
+        var revokedDto = Assert.Single(devices, device => device.Id == revoked.Id);
+        Assert.Equal("Revoked", revokedDto.Status);
+        Assert.NotNull(revokedDto.RevokedAtUtc);
+        Assert.Equal(1, revokedDto.RevokedByUserId);
+    }
+
     private static SyncChange NewChange(Guid deviceId, Guid clientChangeId, Guid entitySyncId, string payload = "{}")
         => new()
         {

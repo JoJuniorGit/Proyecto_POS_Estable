@@ -18,6 +18,12 @@ public class SyncDevice
 
     public string Platform { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Huella informativa declarada por el cliente (handoff 05). No autentica ni bloquea
+    /// re-vínculos: la autorización es el código y las credenciales del claim.
+    /// </summary>
+    public string Fingerprint { get; set; } = string.Empty;
+
     public SyncDeviceStatus Status { get; set; } = SyncDeviceStatus.Active;
 
     /// <summary>Usuario dueño del dispositivo; el push/pull exige que coincida con el JWT.</summary>

@@ -245,6 +245,7 @@ public class InventoryDbContext : DbContext
             entity.HasKey(d => d.Id);
             entity.Property(d => d.Name).IsRequired().HasMaxLength(150);
             entity.Property(d => d.Platform).IsRequired().HasMaxLength(32);
+            entity.Property(d => d.Fingerprint).IsRequired().HasMaxLength(128).HasDefaultValue(string.Empty);
             entity.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
             entity.HasIndex(d => d.UserId).HasDatabaseName("IX_SyncDevices_UserId");
         });

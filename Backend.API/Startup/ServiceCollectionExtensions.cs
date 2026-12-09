@@ -299,6 +299,32 @@ public static class ServiceCollectionExtensions
                         QueueLimit = 0
                     }));
 
+            // Handoff 05: el pairing remoto se expone a internet; claim e info tienen límites
+            // propios por IP además del bloqueo por código que aplica PairingController.
+            var pairingClaimPermit = Math.Max(1, builder.Configuration.GetValue<int>("RateLimiting:PairingClaimPerMinute", 10));
+            options.AddPolicy("PairingClaimRateLimit", httpContext =>
+                System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = pairingClaimPermit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
+            var pairingInfoPermit = Math.Max(1, builder.Configuration.GetValue<int>("RateLimiting:PairingInfoPerMinute", 30));
+            options.AddPolicy("PairingInfoRateLimit", httpContext =>
+                System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = pairingInfoPermit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             var generalApiPermit = Math.Max(1, builder.Configuration.GetValue<int>("RateLimiting:GeneralApiRateLimit", 200));
 
             options.AddPolicy("GeneralApiRateLimit", httpContext =>

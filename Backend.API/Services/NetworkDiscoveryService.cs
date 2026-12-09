@@ -30,13 +30,38 @@ public class ServerPairingInfo
     public bool IsHttpsEnabled { get; set; }
     public List<NetworkInterfaceInfo> NetworkInterfaces { get; set; } = new();
     public string QrPayload { get; set; } = string.Empty;
+
+    /// <summary>Handoff 05: código legible de 8 caracteres que resuelve al mismo secreto del QR.</summary>
+    public string PairingCode { get; set; } = string.Empty;
+
+    public DateTime? PairingCodeExpiresAtUtc { get; set; }
+
+    /// <summary>Endpoint público configurado (Pairing:PublicEndpoint); vacío si solo hay LAN.</summary>
+    public string RemoteEndpoint { get; set; } = string.Empty;
+}
+
+public enum PairingSecretStatus
+{
+    Invalid = 0,
+    Ready = 1,
+    Locked = 2,
+    Expired = 3,
+    Exhausted = 4
 }
 
 public interface INetworkDiscoveryService
 {
     ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true);
     List<NetworkInterfaceInfo> GetPhysicalIPv4Interfaces();
-    bool TryClaimPairingToken(string? token);
+
+    /// <summary>Estado del secreto (token del QR o código corto) sin consumirlo.</summary>
+    PairingSecretStatus InspectPairingSecret(string? secret);
+
+    /// <summary>Consume un uso del secreto de forma atómica. Acepta token o código corto.</summary>
+    bool TryClaimPairingSecret(string? secret);
+
+    /// <summary>Registra un intento fallido contra el código; true cuando alcanza el bloqueo.</summary>
+    bool RegisterFailedPairingAttempt(string? secret);
 }
 
 public class NetworkDiscoveryService : INetworkDiscoveryService
@@ -51,23 +76,72 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
     // 8.9-M4: token de emparejamiento efímero de un solo uso. El QR ya no es una URL estática:
     // incorpora un secreto aleatorio (192 bits) de corta vida y consumo único, de modo que un QR
     // fotografiado o capturado en la LAN no pueda reutilizarse para emparejar otro dispositivo.
-    private const int PairingTokenTtlMinutes = 10;
+    // Handoff 05: el mismo secreto se expone como código legible de 8 caracteres para el vínculo
+    // manual por internet; ambos caminos consumen la misma sesión.
     private const int PairingTokenKeyBytes = 24;
+    private const int PairingCodeLength = 8;
+    private const string PairingCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    private const int DefaultPairingTtlMinutes = 10;
+    private const int DefaultPairingMaxUses = 1;
+    private const int DefaultPairingMaxFailedAttempts = 5;
+
     private readonly ConcurrentDictionary<string, PairingTokenEntry> _pairingTokens = new();
+    private readonly TimeSpan _pairingTtl;
+    private readonly int _pairingMaxUses;
+    private readonly int _pairingMaxFailedAttempts;
+    private readonly string _publicEndpoint;
+
+    /// <summary>Constructor sin configuración para tests y usos directos (defaults seguros).</summary>
+    public NetworkDiscoveryService()
+        : this(null)
+    {
+    }
+
+    public NetworkDiscoveryService(Microsoft.Extensions.Configuration.IConfiguration? configuration)
+    {
+        var ttlMinutes = configuration?.GetValue<int?>("Pairing:CodeTtlMinutes");
+        _pairingTtl = TimeSpan.FromMinutes(ttlMinutes ?? DefaultPairingTtlMinutes);
+        var maxUses = configuration?.GetValue<int?>("Pairing:MaxUses");
+        _pairingMaxUses = Math.Max(1, maxUses ?? DefaultPairingMaxUses);
+        var maxFailed = configuration?.GetValue<int?>("Pairing:MaxFailedAttempts");
+        _pairingMaxFailedAttempts = Math.Max(1, maxFailed ?? DefaultPairingMaxFailedAttempts);
+        _publicEndpoint = (configuration?["Pairing:PublicEndpoint"] ?? string.Empty).Trim().TrimEnd('/');
+    }
 
     private sealed class PairingTokenEntry
     {
         public required DateTime CreatedUtc { get; init; }
-        public bool Used { get; set; }
+        public required string Code { get; init; }
+        public int UsesConsumed { get; init; }
+        public int FailedAttempts { get; init; }
+        public DateTime? LockedUntilUtc { get; init; }
     }
 
     private static string CreatePairingToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(PairingTokenKeyBytes));
 
+    private static string CreatePairingCode()
+    {
+        Span<char> buffer = stackalloc char[PairingCodeLength + 1];
+        for (var i = 0; i < PairingCodeLength; i++)
+        {
+            // El guion a mitad de código facilita la lectura sin cambiar el secreto.
+            buffer[i < PairingCodeLength / 2 ? i : i + 1] = PairingCodeAlphabet[RandomNumberGenerator.GetInt32(PairingCodeAlphabet.Length)];
+        }
+
+        buffer[PairingCodeLength / 2] = '-';
+        return new string(buffer);
+    }
+
+    private static string NormalizeCode(string code)
+        => new string(code.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+
     private void PrunePairingTokens()
     {
-        var cutoff = DateTime.UtcNow - TimeSpan.FromMinutes(PairingTokenTtlMinutes);
+        var cutoff = DateTime.UtcNow - _pairingTtl;
         foreach (var kvp in _pairingTokens)
         {
+            // Estrictamente anterior: con TTL 0 la entrada recién creada se conserva y el
+            // estado reportado es Expired (no Invalid), lo que hace observable el vencimiento.
             if (kvp.Value.CreatedUtc < cutoff)
             {
                 _pairingTokens.TryRemove(kvp.Key, out _);
@@ -75,44 +149,141 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
         }
     }
 
-    private string GetOrCreatePairingToken()
+    private bool TryResolveSecret(string? secret, out string token, out PairingTokenEntry entry)
+    {
+        token = string.Empty;
+        entry = null!;
+        if (string.IsNullOrWhiteSpace(secret)) return false;
+
+        var candidate = secret.Trim();
+        if (_pairingTokens.TryGetValue(candidate, out var direct))
+        {
+            token = candidate;
+            entry = direct;
+            return true;
+        }
+
+        var normalized = NormalizeCode(candidate);
+        if (normalized.Length == 0) return false;
+
+        foreach (var kvp in _pairingTokens)
+        {
+            if (string.Equals(NormalizeCode(kvp.Value.Code), normalized, StringComparison.Ordinal))
+            {
+                token = kvp.Key;
+                entry = kvp.Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsUsable(PairingTokenEntry entry, DateTime now)
+        => now - entry.CreatedUtc < _pairingTtl
+           && (entry.LockedUntilUtc is null || now >= entry.LockedUntilUtc)
+           && entry.UsesConsumed < _pairingMaxUses;
+
+    private (string Token, PairingTokenEntry Entry) GetOrCreatePairingSession()
     {
         PrunePairingTokens();
         var now = DateTime.UtcNow;
 
-        // Reutilizar el token vigente y sin usar: si el cajero reabre el dialogo QR o el cliente
-        // reintenta GET /info, el QR mostrado sigue siendo válido.
+        // Reutilizar la sesión vigente: si el cajero reabre el diálogo QR o el cliente reintenta
+        // GET /info, el código mostrado sigue siendo válido hasta agotar usos o vencer.
         foreach (var kvp in _pairingTokens)
         {
-            if (!kvp.Value.Used && now - kvp.Value.CreatedUtc <= TimeSpan.FromMinutes(PairingTokenTtlMinutes))
+            if (IsUsable(kvp.Value, now))
             {
-                return kvp.Key;
+                return (kvp.Key, kvp.Value);
             }
         }
 
         var token = CreatePairingToken();
-        _pairingTokens[token] = new PairingTokenEntry { CreatedUtc = now };
-        return token;
+        var entry = new PairingTokenEntry
+        {
+            CreatedUtc = now,
+            Code = CreatePairingCode()
+        };
+        _pairingTokens[token] = entry;
+        Core.Logging.AppLogger.LogSecurityAudit(
+            $"[PAIRING_CODE_ISSUED] session={SessionTag(token)} expiresAtUtc={now + _pairingTtl:O} maxUses={_pairingMaxUses}.");
+        return (token, entry);
     }
 
-    public bool TryClaimPairingToken(string? token)
+    private static string SessionTag(string token)
+        => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)))[..8];
+
+    public PairingSecretStatus InspectPairingSecret(string? secret)
     {
-        if (string.IsNullOrWhiteSpace(token)) return false;
-
         PrunePairingTokens();
-        if (!_pairingTokens.TryGetValue(token, out var entry)) return false;
+        if (!TryResolveSecret(secret, out _, out var entry)) return PairingSecretStatus.Invalid;
 
-        if (DateTime.UtcNow - entry.CreatedUtc > TimeSpan.FromMinutes(PairingTokenTtlMinutes)) return false;
+        var now = DateTime.UtcNow;
+        if (now - entry.CreatedUtc >= _pairingTtl) return PairingSecretStatus.Expired;
+        if (entry.LockedUntilUtc is not null && now < entry.LockedUntilUtc) return PairingSecretStatus.Locked;
+        if (entry.UsesConsumed >= _pairingMaxUses) return PairingSecretStatus.Exhausted;
+        return PairingSecretStatus.Ready;
+    }
 
-        // Consumo único (single-use): solo un dispositivo puede reclamar el token.
-        if (entry.Used) return false;
-        if (_pairingTokens.TryUpdate(token, new PairingTokenEntry { CreatedUtc = entry.CreatedUtc, Used = true }, entry))
+    public bool TryClaimPairingSecret(string? secret)
+    {
+        PrunePairingTokens();
+        if (!TryResolveSecret(secret, out var token, out var entry)) return false;
+
+        while (true)
         {
-            return true;
-        }
+            var now = DateTime.UtcNow;
+            if (!IsUsable(entry, now)) return false;
 
-        // Carrera perdida: otro reclamante consumió el token primero.
-        return false;
+            var updated = new PairingTokenEntry
+            {
+                CreatedUtc = entry.CreatedUtc,
+                Code = entry.Code,
+                UsesConsumed = entry.UsesConsumed + 1,
+                FailedAttempts = entry.FailedAttempts,
+                LockedUntilUtc = entry.LockedUntilUtc
+            };
+
+            if (_pairingTokens.TryUpdate(token, updated, entry)) return true;
+
+            // Carrera perdida: otro reclamante consumió el secreto primero.
+            if (!_pairingTokens.TryGetValue(token, out entry!)) return false;
+        }
+    }
+
+    public bool RegisterFailedPairingAttempt(string? secret)
+    {
+        PrunePairingTokens();
+        if (!TryResolveSecret(secret, out var token, out var entry)) return false;
+
+        while (true)
+        {
+            var attempts = entry.FailedAttempts + 1;
+            var locked = attempts >= _pairingMaxFailedAttempts;
+            var updated = new PairingTokenEntry
+            {
+                CreatedUtc = entry.CreatedUtc,
+                Code = entry.Code,
+                UsesConsumed = entry.UsesConsumed,
+                FailedAttempts = attempts,
+                // El bloqueo dura lo que reste de la sesión: el código no se puede adivinar.
+                LockedUntilUtc = locked ? entry.CreatedUtc + _pairingTtl : entry.LockedUntilUtc
+            };
+
+            if (_pairingTokens.TryUpdate(token, updated, entry))
+            {
+                if (locked)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[PAIRING_CODE_LOCKED] session={SessionTag(token)} attempts={attempts}.");
+                }
+
+                return locked;
+            }
+
+            if (!_pairingTokens.TryGetValue(token, out entry!)) return false;
+        }
     }
 
     public ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true)
@@ -138,7 +309,10 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
 
         // 8.9-M4: el QR incorpora el secreto efímero de emparejamiento (single-use). No se
         // publica un QR remoto cuando falta TLS: el claim remoto se rechaza por política.
-        var pairingToken = isHttpsEnabled ? GetOrCreatePairingToken() : string.Empty;
+        // Handoff 05: si hay endpoint público configurado, el QR apunta a internet; el vínculo
+        // manual LAN sigue mostrando la URL privada en PrimaryHttpsUrl.
+        var session = isHttpsEnabled ? GetOrCreatePairingSession() : ((string, PairingTokenEntry)?)null;
+        var qrBase = !string.IsNullOrEmpty(_publicEndpoint) ? _publicEndpoint : httpsUrl;
 
         return new ServerPairingInfo
         {
@@ -151,7 +325,10 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
             PrimaryHttpsUrl = httpsUrl,
             IsHttpsEnabled = isHttpsEnabled,
             NetworkInterfaces = interfaces,
-            QrPayload = isHttpsEnabled ? $"{httpsUrl}/?paired=true&pair={pairingToken}" : string.Empty
+            QrPayload = isHttpsEnabled ? $"{qrBase}/?paired=true&pair={session!.Value.Item1}" : string.Empty,
+            PairingCode = session?.Item2.Code ?? string.Empty,
+            PairingCodeExpiresAtUtc = session is null ? null : session.Value.Item2.CreatedUtc + _pairingTtl,
+            RemoteEndpoint = _publicEndpoint
         };
     }
 

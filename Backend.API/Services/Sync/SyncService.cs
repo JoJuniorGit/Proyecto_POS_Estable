@@ -393,6 +393,26 @@ public sealed class SyncService
         return SyncSnapshotChecksum.Hash(string.Join('\n', lines));
     }
 
+    /// <summary>Handoff 05: listado de dispositivos (activos y revocados) para el panel Admin.</summary>
+    public async Task<IReadOnlyList<SyncDeviceDto>> ListDevicesAsync(CancellationToken cancellationToken = default)
+        => await _context.SyncDevices
+            .AsNoTracking()
+            .OrderByDescending(device => device.CreatedAtUtc)
+            .Select(device => new SyncDeviceDto
+            {
+                Id = device.Id,
+                Name = device.Name,
+                Platform = device.Platform,
+                Fingerprint = device.Fingerprint,
+                Status = device.Status == SyncDeviceStatus.Revoked ? "Revoked" : "Active",
+                UserId = device.UserId,
+                CreatedAtUtc = device.CreatedAtUtc,
+                LastSeenAtUtc = device.LastSeenAtUtc,
+                RevokedAtUtc = device.RevokedAtUtc,
+                RevokedByUserId = device.RevokedByUserId
+            })
+            .ToListAsync(cancellationToken);
+
     public async Task<SyncDeviceDto> RevokeAsync(Guid deviceId, CancellationToken cancellationToken = default)
     {
         if (deviceId == Guid.Empty)
@@ -565,7 +585,7 @@ public sealed class SyncService
 
         if (device.Status == SyncDeviceStatus.Revoked)
         {
-            throw new UnauthorizedAccessException("El dispositivo fue revocado.");
+            throw new UnauthorizedAccessException(Core.Common.SyncDeviceMessages.Revoked);
         }
 
         return device;
@@ -634,6 +654,7 @@ public sealed class SyncService
             Id = device.Id,
             Name = device.Name,
             Platform = device.Platform,
+            Fingerprint = device.Fingerprint,
             Status = device.Status.ToString(),
             UserId = device.UserId,
             CreatedAtUtc = device.CreatedAtUtc,

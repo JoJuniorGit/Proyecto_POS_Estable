@@ -75,6 +75,13 @@ public class SyncController : ControllerBase
         return Ok(await _syncService.SnapshotAsync(deviceId, page, pageSize, cancellationToken));
     }
 
+    /// <summary>Handoff 05: dispositivos activos y revocados para el panel de administración.</summary>
+    [HttpGet("devices")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<IReadOnlyList<SyncDeviceDto>>> ListDevicesAsync(
+        CancellationToken cancellationToken = default)
+        => Ok(await _syncService.ListDevicesAsync(cancellationToken));
+
     [HttpPost("devices/{id:guid}/revoke")]
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<SyncDeviceDto>> RevokeAsync(

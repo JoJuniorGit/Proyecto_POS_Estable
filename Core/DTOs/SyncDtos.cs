@@ -243,6 +243,9 @@ public sealed class SyncDeviceDto
 
     public string Platform { get; set; } = string.Empty;
 
+    /// <summary>Huella informativa del cliente (handoff 05); no participa de la autorización.</summary>
+    public string Fingerprint { get; set; } = string.Empty;
+
     public string Status { get; set; } = string.Empty;
 
     public int UserId { get; set; }
