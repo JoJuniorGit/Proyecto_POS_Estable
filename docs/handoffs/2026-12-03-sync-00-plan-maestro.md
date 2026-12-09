@@ -93,8 +93,10 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 - **Vigencia de precio offline (06-C, resuelto):** se valida la última versión efectiva al `occurredAt`, versión futura rechazada y precio autenticado.
 - **Cota inferior de `occurredAt` (06-D, resuelto):** el hub rechaza una venta anterior al
   inicio del día abierto (corte del último cierre) menos 5 min de skew, antes de precio y
-  stock. Una venta legítima de un día cerrado queda rechazada por diseño: si el negocio la
-  necesita, exige un flujo de ajuste autorizado. Detalle en ANEXO CXX.
+  stock. El último cierre se selecciona por `BusinessDay` → `ClosureDate` → `Id` (fix de
+  revisión: antes por `Id`, un cierre retroactivo podía reabrir un día más nuevo). Una venta
+  legítima de un día cerrado queda rechazada por diseño: si el negocio la necesita, exige un
+  flujo de ajuste autorizado. Detalle en ANEXO CXX.
 
 ## 8. Referencias
 

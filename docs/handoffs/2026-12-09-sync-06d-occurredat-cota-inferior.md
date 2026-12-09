@@ -78,7 +78,9 @@ venta con `occurredAt` de un día de negocio ya cerrado puede alterar historial/
 
 - Política A (no B), registro en ANEXO CXX.
 - Backend: `SaleSyncHandler.ValidateOccurredAtLowerBoundAsync` (cota `ClosureDate - 5 min`,
-  último cierre por `Id` desc) corre tras el replay y antes de precio, cuarentena y stock.
+  último cierre por `BusinessDay` desc → `ClosureDate` → `Id`; fix de revisión al orden por
+  `Id`, que permitía a un cierre retroactivo insertado después reabrir un día más nuevo)
+  corre tras el replay y antes de precio, cuarentena y stock.
   `ResolveServerBusinessDayAsync` reutiliza la misma lectura del último cierre. Sin cambios
   de payload ni UI.
 - RED observado con el handler 06-C (3/28); focus `OfflineSalesSyncTests` 29/29 (6 nuevos,
@@ -86,6 +88,9 @@ venta con `occurredAt` de un día de negocio ya cerrado puede alterar historial/
 - Suite completa `CommandCenter.Tests`: 4815/4882; los 67 fallos son exclusivamente el carril
   PostgreSQL real sin `TEST_POSTGRES_CONNECTION` (puertos 5432/5433 cerrados), misma línea
   base de CXVIII/CXIX.
+- Suite completa con PostgreSQL 16.4 real: **4883/4883**, 0 fallos, 0 omitidos (3 m); baseline
+  sin el fix de orden 4882/4882. Focus `OfflineSalesSyncTests` 30/30 (29 + test de cierre
+  retroactivo). Fix `ReadLastClosureAsync`: BusinessDay → ClosureDate → Id.
 - Verificación independiente: S1-S5 PASS, sin blockers; S6 se cierra con ANEXO CXX y el commit.
   Probes durables del verificador incorporados (precedencia fecha > precio > stock; frontera
   al segundo 06:54:59).

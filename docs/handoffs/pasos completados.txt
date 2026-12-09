@@ -203,3 +203,11 @@ Handoff 06-C implementado (opción A estricta): versión vigente al occurredAt.
 - Revisión: versión futura/no vigente rechazada; error nombra la vigente; replay duplicate; RED observado.
 - ABIERTO: occurredAt retrodatable (MinOccurredAt 2000); requiere 06-D (cota inferior/días cerrados) antes de 08.
 Siguiente: 06-D antes de 08; 07 instalador puede ir en paralelo.
+
+paso 06-D
+Handoff 06-D implementado: cota inferior de occurredAt contra el último cierre.
+- Commits a1664730, cfb5a69f; fix de orden 6b533e2c; ANEXO CXX.
+- Evidencia: build 0/0; OfflineSalesSyncTests 30/30; suite completa 4883/4883 con PostgreSQL 16.4 (3m); baseline 4882/4882.
+- Revisión: retrodatada rechazada, sin cierre permitida, skew/frontera, precedencia fecha>precio>stock; fix último cierre por BusinessDay (un cierre retroactivo insertado después podía reabrir un día más nuevo).
+- Residual: venta legítima fuera del skew queda en outbox sin flujo de regularización; el skew asigna al día cerrado; cuarentena reintentada no revalida 06-D; 07/E2E hardware pendientes.
+Siguiente: 07 instalador; 08 E2E (depende de 06-D y 07).
