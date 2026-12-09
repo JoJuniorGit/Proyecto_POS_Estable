@@ -347,6 +347,12 @@ public class SaleHistoryDto
     public int? InvoiceNumber { get; set; }
     public DateTime Date { get; set; }
     public DateOnly BusinessDay { get; set; }
+
+    /// <summary>Identidad interna de sync (handoff 03); permite reintentar una venta local en cuarentena.</summary>
+    public Guid SyncId { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanRetrySync => string.Equals(Status, "Quarantine", System.StringComparison.Ordinal);
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime DateLocal => Date.Kind == DateTimeKind.Utc
         ? Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Date)

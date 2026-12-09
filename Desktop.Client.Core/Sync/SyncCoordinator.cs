@@ -10,7 +10,8 @@ public sealed record SyncStatusSnapshot(
     DateTime? LastSyncedAtUtc,
     string? LastError,
     bool HasSnapshot,
-    string DeviceName);
+    string DeviceName,
+    int QuarantinedChanges = 0);
 
 public interface ISyncCoordinator
 {
@@ -163,6 +164,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Unlinked,
                 IsLinked: false,
@@ -170,7 +172,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc,
                 LastError: null,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
             return;
         }
 
@@ -178,6 +181,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Idle,
                 IsLinked: true,
@@ -185,7 +189,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc,
                 LastError: null,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
             return;
         }
 
@@ -200,6 +205,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
 
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Synced,
                 IsLinked: true,
@@ -207,12 +213,14 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc ?? DateTime.UtcNow,
                 LastError: null,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
         }
         catch (SyncHubUnavailableException ex)
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Offline,
                 IsLinked: true,
@@ -220,7 +228,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc,
                 LastError: ex.Message,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
             throw;
         }
         catch (SyncHubRejectedException ex) when (IsRevokedDevice(ex))
@@ -234,6 +243,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
 
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Unlinked,
                 IsLinked: false,
@@ -241,7 +251,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc,
                 LastError: ex.Message,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -252,6 +263,7 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
         {
             var state = await _localStore.GetSnapshotStateAsync(cancellationToken).ConfigureAwait(false);
             var pending = await _localStore.GetPendingOutboxCountAsync(cancellationToken).ConfigureAwait(false);
+            var quarantined = await _localStore.GetQuarantinedSaleCountAsync(cancellationToken).ConfigureAwait(false);
             UpdateStatus(new SyncStatusSnapshot(
                 SyncRunState.Error,
                 IsLinked: true,
@@ -259,7 +271,8 @@ public sealed class SyncCoordinator : ISyncCoordinator, IHostedService, IDisposa
                 LastSyncedAtUtc: state.LastSyncedAtUtc,
                 LastError: ex.Message,
                 HasSnapshot: state.HasSnapshot,
-                DeviceName: deviceName));
+                DeviceName: deviceName,
+                QuarantinedChanges: quarantined));
             throw;
         }
     }

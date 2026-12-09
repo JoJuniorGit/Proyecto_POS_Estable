@@ -64,9 +64,12 @@ public sealed partial class SqliteLocalStore
                 case SyncEntityTypes.ProductMerge:
                     await ApplyProductMergeAsync(connection, transaction, change, cancellationToken).ConfigureAwait(false);
                     break;
+                case SyncEntityTypes.SaleBusinessDayCorrected:
+                    await ApplySaleBusinessDayCorrectionAsync(connection, transaction, change, cancellationToken).ConfigureAwait(false);
+                    break;
                 default:
-                    // Sale/SaleBusinessDayCorrected pertenecen a 04-B; los tipos nuevos de fases
-                    // posteriores se ignoran sin bloquear el cursor de este dispositivo.
+                    // Sale de otros dispositivos y los tipos de fases posteriores no se aplican al
+                    // POS local; se ignoran sin bloquear el cursor de este dispositivo.
                     break;
             }
 

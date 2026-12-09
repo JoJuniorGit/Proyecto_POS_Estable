@@ -5,18 +5,21 @@ using Core.DTOs;
 using System.Collections.Generic;
 using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Messages;
+using Desktop.Client.Sync;
 
 namespace Desktop.Client.Services;
 
 public class SalesService : ISalesService
 {
     private readonly HttpClient _httpClient;
+    private readonly OfflineSalesService? _offlineSales;
     private readonly object _saleLock = new object();
     private SaleDto? _currentSale;
 
-    public SalesService(HttpClient httpClient)
+    public SalesService(HttpClient httpClient, OfflineSalesService? offlineSales = null)
     {
         _httpClient = httpClient;
+        _offlineSales = offlineSales;
     }
 
     public SaleDto? CurrentSale
@@ -38,6 +41,11 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> GetSaleAsync(int saleId)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            return await RequireOfflineSales().GetSaleAsync(saleId);
+        }
+
         var response = await _httpClient.GetAsync($"api/sales/{saleId}");
         response.EnsureSuccessStatusCode();
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception($"Sale #{saleId} not found.");
@@ -62,15 +70,42 @@ public class SalesService : ISalesService
     public async Task<SaleDto> StartSaleAsync(int? cashierId = null)
     {
         string url = cashierId.HasValue ? $"api/sales/start?cashierId={cashierId.Value}" : "api/sales/start";
-        var _response = await _httpClient.PostAsync(url, null);
-        _response.EnsureSuccessStatusCode();
-        var sale = await _response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to start sale.");
-        SetCurrentSale(sale);
-        return sale;
+        try
+        {
+            var _response = await _httpClient.PostAsync(url, null);
+            _response.EnsureSuccessStatusCode();
+            var sale = await _response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to start sale.");
+            SetCurrentSale(sale);
+            return sale;
+        }
+        catch (Exception exception) when (_offlineSales is not null && OfflineFallback.ShouldFallback(exception))
+        {
+            // 04-B: sin hub y con snapshot local, el POS abre una venta local; el cajero no espera.
+            var localSale = await _offlineSales!.StartSaleAsync(cashierId);
+            Core.Logging.ClientStateLogger.LogWarning(
+                "[OFFLINE] StartSale: el hub no responde; se inicia una venta local pendiente de sync.",
+                nameof(SalesService));
+            SetCurrentSale(localSale);
+            return localSale;
+        }
     }
 
     public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            if (customUnitPriceUSD.HasValue || customUnitPriceBsS.HasValue || !string.IsNullOrWhiteSpace(authorizationToken))
+            {
+                throw new System.InvalidOperationException(
+                    "La modificación manual de precios es una operación sensible: requiere conexión con el hub.");
+            }
+
+            var localSale = await RequireOfflineSales().AddItemAsync(
+                saleId, productId, quantity, exchangeRate, null, null);
+            SetCurrentSale(localSale);
+            return localSale;
+        }
+
         var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUSD = customUnitPriceUSD, CustomUnitPriceBsS = customUnitPriceBsS };
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/items")
         {
@@ -121,6 +156,13 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            var localSale = await RequireOfflineSales().RemoveItemAsync(saleId, itemId, exchangeRate);
+            SetCurrentSale(localSale);
+            return localSale;
+        }
+
         var _response = await _httpClient.DeleteAsync($"api/sales/{saleId}/items/{itemId}?exchangeRate={exchangeRate.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         _response.EnsureSuccessStatusCode();
         var sale = await _response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to remove item.");
@@ -130,6 +172,13 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            var localSale = await RequireOfflineSales().UpdateItemQuantityAsync(saleId, itemId, quantity, exchangeRate);
+            SetCurrentSale(localSale);
+            return localSale;
+        }
+
         var _request = new { Quantity = quantity, ExchangeRate = exchangeRate };
         var _response = await _httpClient.PutAsJsonAsync($"api/sales/{saleId}/items/{itemId}", _request);
         if (!_response.IsSuccessStatusCode)
@@ -154,6 +203,13 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            var localSale = await RequireOfflineSales().UpdatePriceListAsync(saleId, priceListType);
+            SetCurrentSale(localSale);
+            return localSale;
+        }
+
         var _request = new { PriceListType = priceListType };
         var _response = await _httpClient.PutAsJsonAsync($"api/sales/{saleId}/price-list", _request);
         if (!_response.IsSuccessStatusCode)
@@ -169,6 +225,15 @@ public class SalesService : ISalesService
 
     public async Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            var localInvoice = await RequireOfflineSales().CompleteSaleAsync(
+                saleId, exchangeRate, payments, cashierId, isPendingPickup, cancellationToken);
+            // 04-B: la venta local no emite número; el POS informa "pendiente de sincronizar".
+            WeakReferenceMessenger.Default.Send(new SaleCompletedNotificationMessage(localInvoice));
+            return localInvoice;
+        }
+
         var _request = new { ExchangeRate = exchangeRate, Payments = payments, RoundingAdjustment = roundingAdjustment, CashierId = cashierId, IsPendingPickup = isPendingPickup };
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/complete")
         {
@@ -190,6 +255,11 @@ public class SalesService : ISalesService
 
     public async Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments)
     {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            return await RequireOfflineSales().GetCheckoutPreviewAsync(saleId, exchangeRate, payments);
+        }
+
         // 8.156 (CLEAN-05): mismo body del web (exchangeRate + payments con amountLocal);
         // la respuesta es la fuente canónica del redondeo fiscal y del estado de pago total.
         var _request = new { ExchangeRate = exchangeRate, Payments = payments };
@@ -201,20 +271,53 @@ public class SalesService : ISalesService
 
     public async Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        // 04-B: las ventas locales pendientes/cuarentena se suman a la primera página del historial
+        // del hub. Si el hub no responde, el historial local completo sigue disponible.
+        var localPending = _offlineSales is null
+            ? new List<SaleHistoryDto>()
+            : await _offlineSales.GetLocalHistoryAsync(startDate, endDate, search, includeConfirmed: false, limit: 100, cancellationToken);
+
         var _url = $"api/sales/history?page={page}&pageSize={pageSize}";
         if (startDate.HasValue) _url += $"&startDate={startDate.Value:yyyy-MM-dd}";
         if (endDate.HasValue) _url += $"&endDate={endDate.Value:yyyy-MM-dd}";
         if (!string.IsNullOrWhiteSpace(search)) _url += $"&search={System.Uri.EscapeDataString(search.Trim())}";
 
-        var _response = await _httpClient.GetAsync(_url, cancellationToken);
-        _response.EnsureSuccessStatusCode();
+        try
+        {
+            var _response = await _httpClient.GetAsync(_url, cancellationToken);
+            _response.EnsureSuccessStatusCode();
 
-        var _result = await _response.Content.ReadFromJsonAsync<SalesHistoryResponse>(cancellationToken: cancellationToken);
-        return (_result?.Items ?? new List<SaleHistoryDto>(), _result?.TotalCount ?? 0);
+            var _result = await _response.Content.ReadFromJsonAsync<SalesHistoryResponse>(cancellationToken: cancellationToken);
+            var items = (_result?.Items ?? new List<SaleHistoryDto>()).ToList();
+            var total = _result?.TotalCount ?? 0;
+
+            if (page <= 1 && localPending.Count > 0)
+            {
+                items.InsertRange(0, localPending);
+                total += localPending.Count;
+            }
+
+            return (items, total);
+        }
+        catch (Exception exception) when (_offlineSales is not null && OfflineFallback.ShouldFallback(exception))
+        {
+            var localAll = await _offlineSales!.GetLocalHistoryAsync(
+                startDate, endDate, search, includeConfirmed: true, limit: 200, cancellationToken);
+            Core.Logging.ClientStateLogger.LogWarning(
+                "[OFFLINE] GetSalesHistory: el hub no responde; se muestra solo el historial local.",
+                nameof(SalesService));
+            return (localAll, localAll.Count);
+        }
     }
 
     public async Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default)
     {
+        if (saleId < 0 && _offlineSales is not null)
+        {
+            return await _offlineSales.GetLocalHistoryDetailAsync(saleId, cancellationToken)
+                ?? throw new KeyNotFoundException($"Venta local #{saleId} no encontrada.");
+        }
+
         var _response = await _httpClient.GetAsync($"api/sales/{saleId}/history-detail", cancellationToken);
         _response.EnsureSuccessStatusCode();
 
@@ -224,6 +327,7 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request)
     {
+        EnsureOnlineSaleOperation(saleId, "Guardar en espera requiere conexión con el hub.");
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/hold")
         {
             Content = JsonContent.Create(request)
@@ -242,6 +346,7 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request)
     {
+        EnsureOnlineSaleOperation(saleId, "Los abonos requieren conexión con el hub.");
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/payments")
         {
             Content = JsonContent.Create(request)
@@ -283,6 +388,7 @@ public class SalesService : ISalesService
 
     public async Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default)
     {
+        EnsureOnlineSaleOperation(saleId, "Anular una venta requiere conexión con el hub.");
         using var response = await _httpClient.PostAsync($"api/sales/{saleId}/cancel", null, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
@@ -400,6 +506,7 @@ public class SalesService : ISalesService
 
     public async Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId)
     {
+        EnsureOnlineSaleOperation(saleId, "Asignar un cliente requiere conexión con el hub.");
         var response = await _httpClient.PutAsJsonAsync($"api/sales/{saleId}/customer", new { CustomerId = customerId });
         if (!response.IsSuccessStatusCode)
         {
@@ -757,6 +864,7 @@ public class SalesService : ISalesService
         string? idempotencyKey = null,
         System.Threading.CancellationToken cancellationToken = default)
     {
+        EnsureOnlineSaleOperation(saleId, "La venta a crédito requiere conexión con el hub.");
         var effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey) ? idempotencyKey : Guid.NewGuid().ToString("N");
         var request = new { ExchangeRate = exchangeRate, Payments = payments, CashierId = cashierId, IdempotencyKey = effectiveKey };
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/complete-credit")
@@ -880,6 +988,17 @@ public class SalesService : ISalesService
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    private OfflineSalesService RequireOfflineSales()
+        => _offlineSales ?? throw new System.InvalidOperationException("El modo offline no está disponible en este cliente.");
+
+    private static void EnsureOnlineSaleOperation(int saleId, string message)
+    {
+        if (OfflineSalesService.IsLocalSaleId(saleId))
+        {
+            throw new System.InvalidOperationException(message);
+        }
     }
 
     private static async Task ThrowCreditErrorAsync(

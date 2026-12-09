@@ -140,6 +140,9 @@ public partial class App : Application
         builder.Services.AddSingleton<IClientSettingsStore, ClientSettingsStore>();
         builder.Services.AddSingleton<ISaleRecoveryStore, SaleRecoveryStore>();
         builder.Services.AddSingleton<ILocalStore>(_ => new SqliteLocalStore());
+        // 04-B: checkout local, outbox de ventas y caché de métodos de pago.
+        builder.Services.AddSingleton(sp => new Desktop.Client.Sync.OfflineSalesService(
+            sp.GetRequiredService<ILocalStore>()));
         builder.Services.AddSingleton<ISubnetScannerService, SubnetScannerService>();
         builder.Services.AddSingleton<IConnectionManager, ConnectionManager>();
         builder.Services.AddSingleton<IDialogService, WpfDialogService>();
@@ -296,7 +299,7 @@ public partial class App : Application
         builder.Services.AddSingleton<ISalesService>(sp => 
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("SalesApi");
-            return new SalesService(httpClient);
+            return new SalesService(httpClient, sp.GetRequiredService<Desktop.Client.Sync.OfflineSalesService>());
         });
 
         ConfigureClient(builder.Services.AddHttpClient<IPaymentService, PaymentService>(client =>

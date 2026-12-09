@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Core.Common;
 using Core.DTOs;
 
@@ -8,7 +10,8 @@ public sealed record SyncEngineResult(
     int PulledChanges,
     int AppliedChanges,
     long Cursor,
-    bool HasSnapshot);
+    bool HasSnapshot,
+    int PushedChanges = 0);
 
 public interface ISyncEngine
 {
@@ -25,6 +28,8 @@ public sealed class SyncEngine : ISyncEngine
     internal const int PullPageSize = 200;
     internal const int MaxPullPages = 1_000;
     internal const int MaxSnapshotPages = 10_000;
+    internal const int PushBatchSize = 200;
+    internal const int MaxPushBatches = 50;
 
     private readonly ILocalStore _store;
     private readonly ISyncApiClient _api;
@@ -68,6 +73,10 @@ public sealed class SyncEngine : ISyncEngine
         var pulled = 0;
         var applied = 0;
 
+        // 04-B: el outbox se envía antes del pull para que el cursor de este ciclo ya incluya los
+        // cambios propios aplicados por el hub (el pull los salta por ClientChangeId).
+        var pushed = await PushOutboxAsync(deviceId, cancellationToken).ConfigureAwait(false);
+
         for (var page = 0; page < MaxPullPages; page++)
         {
             var response = await _api.PullAsync(deviceId, cursor, PullPageSize, cancellationToken).ConfigureAwait(false);
@@ -93,8 +102,196 @@ public sealed class SyncEngine : ISyncEngine
         }
 
         await _store.SetSyncErrorAsync(null, cancellationToken).ConfigureAwait(false);
-        return new SyncEngineResult(snapshotCompleted, pulled, applied, cursor, HasSnapshot: true);
+        return new SyncEngineResult(snapshotCompleted, pulled, applied, cursor, HasSnapshot: true, pushed);
     }
+
+    /// <summary>
+    /// 04-B: push idempotente del outbox. Un replay del mismo ClientChangeId devuelve el resultado
+    /// almacenado del hub; un conflicto deja la venta en cuarentena local sin borrarla.
+    /// </summary>
+    private async Task<int> PushOutboxAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var pushed = 0;
+
+        for (var batch = 0; batch < MaxPushBatches; batch++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var due = await _store.GetDueOutboxAsync(_utcNow(), PushBatchSize, cancellationToken).ConfigureAwait(false);
+            if (due.Count == 0)
+            {
+                break;
+            }
+
+            var request = new SyncPushRequest
+            {
+                DeviceId = deviceId,
+                Changes = due.Select(ToPushItem).ToList()
+            };
+
+            var response = await _api.PushAsync(request, cancellationToken).ConfigureAwait(false);
+            var results = response.Items
+                .GroupBy(item => item.ClientChangeId)
+                .ToDictionary(group => group.Key, group => group.First());
+
+            foreach (var item in due)
+            {
+                if (!results.TryGetValue(item.ClientChangeId, out var result))
+                {
+                    // Un hub que omite el ítem no puede dejarlo "due" para siempre: backoff corto.
+                    await _store.MarkOutboxAttemptAsync(
+                        item.ClientChangeId,
+                        LocalOutboxStatus.Pending,
+                        "El hub no devolvió resultado para el cambio; se reintentará.",
+                        _utcNow().AddMinutes(5),
+                        acknowledgedAtUtc: null,
+                        cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                pushed++;
+                await ApplyPushResultAsync(item, result, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (due.Count < PushBatchSize)
+            {
+                break;
+            }
+        }
+
+        return pushed;
+    }
+
+    private static SyncPushItem ToPushItem(LocalOutboxItem item)
+    {
+        JsonElement? payload = null;
+        if (!string.IsNullOrWhiteSpace(item.PayloadJson))
+        {
+            using var document = JsonDocument.Parse(item.PayloadJson);
+            payload = document.RootElement.Clone();
+        }
+
+        return new SyncPushItem
+        {
+            ClientChangeId = item.ClientChangeId,
+            EntityType = item.EntityType,
+            EntitySyncId = item.EntitySyncId,
+            Operation = item.Operation,
+            Payload = payload,
+            BaseSequence = item.BaseSequence
+        };
+    }
+
+    private async Task ApplyPushResultAsync(
+        LocalOutboxItem item,
+        SyncPushItemResult result,
+        CancellationToken cancellationToken)
+    {
+        var now = _utcNow();
+        switch (result.Status)
+        {
+            case SyncPushStatuses.Applied:
+            case SyncPushStatuses.Duplicate:
+            {
+                if (string.Equals(item.EntityType, SyncEntityTypes.Sale, StringComparison.Ordinal))
+                {
+                    var outcome = ReadSaleResult(result.Result);
+                    await _store.MarkLocalSaleSyncResultAsync(
+                        item.EntitySyncId,
+                        LocalSaleStatus.Confirmed,
+                        outcome.HubSaleId,
+                        outcome.InvoiceNumber,
+                        outcome.BusinessDay,
+                        conflictReason: null,
+                        confirmedAtUtc: now,
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (outcome.BusinessDay is { } businessDay)
+                    {
+                        await _store.SetLastKnownBusinessDayAsync(businessDay, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                await _store.MarkOutboxAttemptAsync(
+                    item.ClientChangeId,
+                    result.Status,
+                    result.Error,
+                    nextAttemptAtUtc: null,
+                    acknowledgedAtUtc: now,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            case SyncPushStatuses.Conflict:
+            case SyncPushStatuses.Rejected:
+            {
+                var reason = string.IsNullOrWhiteSpace(result.Error)
+                    ? (result.Status == SyncPushStatuses.Conflict
+                        ? "El hub dejó la venta en cuarentena."
+                        : "El hub rechazó la venta; requiere revisión manual.")
+                    : result.Error!;
+
+                if (string.Equals(item.EntityType, SyncEntityTypes.Sale, StringComparison.Ordinal))
+                {
+                    await _store.MarkLocalSaleSyncResultAsync(
+                        item.EntitySyncId,
+                        LocalSaleStatus.Quarantined,
+                        hubSaleId: null,
+                        invoiceNumber: null,
+                        businessDay: null,
+                        conflictReason: reason,
+                        confirmedAtUtc: null,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                await _store.MarkOutboxAttemptAsync(
+                    item.ClientChangeId,
+                    result.Status,
+                    reason,
+                    nextAttemptAtUtc: null,
+                    acknowledgedAtUtc: null,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            default:
+                await _store.MarkOutboxAttemptAsync(
+                    item.ClientChangeId,
+                    LocalOutboxStatus.Pending,
+                    $"Estado de push desconocido: {result.Status}.",
+                    now.AddMinutes(5),
+                    acknowledgedAtUtc: null,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+        }
+    }
+
+    private static SalePushOutcome ReadSaleResult(JsonElement? result)
+    {
+        if (result is not { ValueKind: JsonValueKind.Object } element)
+        {
+            return new SalePushOutcome(null, null, null);
+        }
+
+        return new SalePushOutcome(
+            LocalJson.GetInt(element, "saleId"),
+            LocalJson.GetInt(element, "invoiceNumber"),
+            TryReadBusinessDay(element));
+    }
+
+    private static DateOnly? TryReadBusinessDay(JsonElement element)
+    {
+        var raw = LocalJson.GetString(element, "businessDay");
+        return DateOnly.TryParseExact(
+            raw,
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var businessDay)
+            ? businessDay
+            : null;
+    }
+
+    private sealed record SalePushOutcome(int? HubSaleId, int? InvoiceNumber, DateOnly? BusinessDay);
 
     private async Task<LocalSnapshotData> FetchSnapshotAsync(Guid deviceId, CancellationToken cancellationToken)
     {

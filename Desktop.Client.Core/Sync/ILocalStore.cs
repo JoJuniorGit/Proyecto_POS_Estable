@@ -129,4 +129,51 @@ public interface ILocalStore
         CancellationToken cancellationToken = default);
 
     Task<int> PurgeAcknowledgedOutboxAsync(DateTime olderThanUtc, CancellationToken cancellationToken = default);
+
+    // ── 04-B: ventas offline, outbox real y caché de métodos de pago ─────────────────────────
+
+    /// <summary>Último día de negocio conocido (resultado del hub); null si nunca se sincronizó una venta.</summary>
+    Task<DateOnly?> GetLastKnownBusinessDayAsync(CancellationToken cancellationToken = default);
+
+    Task SetLastKnownBusinessDayAsync(DateOnly businessDay, CancellationToken cancellationToken = default);
+
+    /// <summary>Métodos de pago activos persistidos por la última lectura online.</summary>
+    Task<List<PaymentMethodDto>> GetCachedPaymentMethodsAsync(CancellationToken cancellationToken = default);
+
+    Task SavePaymentMethodsAsync(IReadOnlyList<PaymentMethodDto> methods, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Persiste la venta confirmada (ítems, pagos y movimientos), descuenta el stock local para la UI
+    /// e inserta el cambio de outbox en una única transacción. Devuelve el id local de la venta.
+    /// </summary>
+    Task<int> SaveOfflineSaleAsync(OfflineSaleRecord sale, CancellationToken cancellationToken = default);
+
+    Task<List<LocalSaleSummary>> GetLocalSalesAsync(
+        DateTime? startDate,
+        DateTime? endDate,
+        string? search,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<LocalSaleDetail?> GetLocalSaleByLocalIdAsync(int localId, CancellationToken cancellationToken = default);
+
+    Task<LocalSaleDetail?> GetLocalSaleBySyncIdAsync(Guid saleSyncId, CancellationToken cancellationToken = default);
+
+    Task MarkLocalSaleSyncResultAsync(
+        Guid saleSyncId,
+        string status,
+        int? hubSaleId,
+        int? invoiceNumber,
+        DateOnly? businessDay,
+        string? conflictReason,
+        DateTime? confirmedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Corrección de día de negocio emitida por el hub (<c>SaleBusinessDayCorrected</c>).</summary>
+    Task ApplySaleBusinessDayCorrectionAsync(Guid saleSyncId, DateOnly businessDay, CancellationToken cancellationToken = default);
+
+    /// <summary>Vuelve a poner en cola el mismo outbox de una venta en cuarentena, sin crear otra venta.</summary>
+    Task<bool> RetryLocalSaleAsync(Guid saleSyncId, DateTime nowUtc, CancellationToken cancellationToken = default);
+
+    Task<int> GetQuarantinedSaleCountAsync(CancellationToken cancellationToken = default);
 }
