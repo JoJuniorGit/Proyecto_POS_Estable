@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -699,4 +701,335 @@ public class AuthorizationNotificationViewModelTests
         }
 
         Assert.Equal(AuthorizationNotificationViewModel.MaxPendingRequests, harness.Vm.QueuedCount);
-    }}
+    }
+
+    // ── Tarjeta financiera estructurada, semáforo y cola navegable (Paridad 1:1 Web) ──
+
+    private static IDisposable WithCurrencyProfile(
+        MonetaryProfileDto? profile = null,
+        MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan)
+    {
+        var previousFormat = CurrencyDisplay.Current;
+        CurrencyDisplay.Current = format;
+        CurrencyDisplay.SetMonetaryProfile(profile);
+        return new ActionDisposable(() =>
+        {
+            CurrencyDisplay.Current = previousFormat;
+            CurrencyDisplay.SetMonetaryProfile(null);
+        });
+    }
+
+    private sealed class ActionDisposable : IDisposable
+    {
+        private readonly Action _onDispose;
+        public ActionDisposable(Action onDispose) => _onDispose = onDispose;
+        public void Dispose() => _onDispose();
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_ManualPriceOverride_FormatsThousandsAndLineTotalInDualMode()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"productName":"Aceite 1L","quantity":3,"customUnitPriceUsd":3.2,"customUnitPriceLocal":3000}""");
+
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(101, actionType: "ManualPriceOverride", context: doc.RootElement.Clone()));
+
+        var detail = h.Vm.CurrentDetail;
+        Assert.Equal("Precio Manual", h.Vm.CurrentActionTitle);
+        Assert.Equal("TagEditOutline", h.Vm.CurrentActionIconKind);
+        Assert.Equal("Factura #445", h.Vm.CurrentReferenceDisplay);
+        Assert.True(detail.HasStructuredContent);
+        Assert.Equal("Aceite 1L", detail.PrimaryHeading);
+        Assert.Equal("× 3", detail.PrimaryBadgeText);
+        Assert.Equal(2, detail.Metrics.Count);
+        Assert.Equal("PRECIO USD", detail.Metrics[0].Label);
+        Assert.Equal("$ 3,20", detail.Metrics[0].Value);
+        Assert.Equal("PRECIO BS.S", detail.Metrics[1].Label);
+        Assert.Equal("Bs.S 3.000,00", detail.Metrics[1].Value);
+        Assert.Equal("Total línea (× 3): $ 9,60 · Bs.S 9.000,00", detail.FooterCalloutText);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_ManualPriceOverride_SingleModeHidesSecondaryMetric()
+    {
+        var singleCop = new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Single,
+            PrimaryCurrencyCode = "COP",
+            PrimaryCurrencySymbol = "COP",
+            SecondaryCurrencyCode = null,
+            SecondaryCurrencySymbol = null,
+            IsConfigured = true
+        };
+        using var _ = WithCurrencyProfile(singleCop, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"productName":"Café molido","quantity":2,"customUnitPriceUsd":1500,"customUnitPriceLocal":1500}""");
+
+        var item = new AuthorizationNotificationItem
+        {
+            RequestId = 102,
+            ActionType = "ManualPriceOverride",
+            Context = doc.RootElement.Clone(),
+            Message = "fallback"
+        };
+
+        var detail = AuthorizationNotificationViewModel.BuildStructuredDetail(item);
+
+        Assert.True(detail.HasStructuredContent);
+        var metric = Assert.Single(detail.Metrics);
+        Assert.Equal("PRECIO COP", metric.Label);
+        Assert.Equal("COP 1.500,00", metric.Value);
+        Assert.Equal("Total línea (× 2): COP 3.000,00", detail.FooterCalloutText);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_CreditOverLimit_ShowsMetricsAndExcessCallout()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"customerName":"Comercial Los Andes","financedUSD":1250.5,"availableCreditUSD":250.25}""");
+
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(103, actionType: "CreditOverLimit", context: doc.RootElement.Clone()));
+
+        var detail = h.Vm.CurrentDetail;
+        Assert.Equal("Sobregiro de Crédito", h.Vm.CurrentActionTitle);
+        Assert.Equal("CreditCardOutline", h.Vm.CurrentActionIconKind);
+        Assert.True(detail.HasStructuredContent);
+        Assert.Equal("Comercial Los Andes", detail.PrimaryHeading);
+        Assert.Equal(2, detail.Metrics.Count);
+        Assert.Equal("MONTO FINANCIADO", detail.Metrics[0].Label);
+        Assert.Equal("$ 1.250,50", detail.Metrics[0].Value);
+        Assert.Equal("CRÉDITO DISPONIBLE", detail.Metrics[1].Label);
+        Assert.Equal("$ 250,25", detail.Metrics[1].Value);
+        Assert.Equal("Exceso: $ 1.000,25", detail.FooterCalloutText);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_PettyCashExpense_NormalAndCancellation_DualAndSingle()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var normalDoc = JsonDocument.Parse(
+            """{"sessionId":42,"expenseId":18,"category":2,"beneficiary":"Ferretería Central","concept":"Cerradura","isCancellation":false,"amountBsS":3000,"amountUsd":82.5}""");
+
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(104, saleId: null, actionType: "PettyCashExpense", context: normalDoc.RootElement.Clone()));
+
+        var normalDetail = h.Vm.CurrentDetail;
+        Assert.Equal("Gasto de Caja Chica", h.Vm.CurrentActionTitle);
+        Assert.Equal("CashMinus", h.Vm.CurrentActionIconKind);
+        Assert.Equal("Sesión #42", h.Vm.CurrentReferenceDisplay);
+        Assert.Equal("Mantenimiento y Reparaciones", normalDetail.PrimaryHeading);
+        Assert.Null(normalDetail.PrimaryBadgeText);
+        Assert.Equal("Gasto #18", normalDetail.SecondaryHeading);
+        Assert.Equal(2, normalDetail.MetadataLines.Count);
+        Assert.Equal("Beneficiario", normalDetail.MetadataLines[0].Label);
+        Assert.Equal("Ferretería Central", normalDetail.MetadataLines[0].Value);
+        Assert.Equal("Concepto", normalDetail.MetadataLines[1].Label);
+        Assert.Equal("Cerradura", normalDetail.MetadataLines[1].Value);
+        Assert.Equal(2, normalDetail.Metrics.Count);
+        Assert.Equal("Bs.S 3.000,00", normalDetail.Metrics[0].Value);
+        Assert.Equal("$ 82,50", normalDetail.Metrics[1].Value);
+
+        using var cancelDoc = JsonDocument.Parse(
+            """{"sessionId":42,"category":2,"isCancellation":true,"amountBsS":3000,"amountUsd":82.5}""");
+        var cancelDetail = AuthorizationNotificationViewModel.BuildStructuredDetail(new AuthorizationNotificationItem
+        {
+            RequestId = 105,
+            ActionType = "PettyCashExpense",
+            Context = cancelDoc.RootElement.Clone()
+        });
+        Assert.Equal("ANULACIÓN", cancelDetail.PrimaryBadgeText);
+
+        var singleCop = new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Single,
+            PrimaryCurrencyCode = "COP",
+            PrimaryCurrencySymbol = "COP",
+            IsConfigured = true
+        };
+        using var __ = WithCurrencyProfile(singleCop, MoneyDisplayFormat.Venezuelan);
+        var singleDetail = AuthorizationNotificationViewModel.BuildStructuredDetail(new AuthorizationNotificationItem
+        {
+            RequestId = 106,
+            ActionType = "PettyCashExpense",
+            Context = cancelDoc.RootElement.Clone()
+        });
+        var singleMetric = Assert.Single(singleDetail.Metrics);
+        Assert.Equal("COP", singleMetric.Label);
+        Assert.Equal("COP 82,50", singleMetric.Value);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_SalesReturn_IncludesLinesAndCustomPrices()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"customerName":"Pedro Díaz","totalReturnedBsS":3000.5,"resolutionType":1,"exchangePriceListType":"Wholesale","returnLines":[{"originalOrderItemId":7,"goodConditionQty":1,"damagedMermaQty":2,"custodyReleasedQty":0.5}],"exchangeCustomPrices":[{"productId":9,"quantity":1},{"productId":10,"quantity":2}]}""");
+
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(107, actionType: "SalesReturn", context: doc.RootElement.Clone()));
+
+        var detail = h.Vm.CurrentDetail;
+        Assert.Equal("Devolución / Cambio", h.Vm.CurrentActionTitle);
+        Assert.Equal("KeyboardReturn", h.Vm.CurrentActionIconKind);
+        Assert.Equal("Cambio por Mercancía", detail.PrimaryHeading);
+        Assert.Equal("Lista Mayorista", detail.PrimaryBadgeText);
+        Assert.Equal("Cliente: Pedro Díaz", detail.SecondaryHeading);
+        Assert.Equal(2, detail.MetadataLines.Count);
+        Assert.Equal("Unidades", detail.MetadataLines[0].Label);
+        Assert.Equal("1 buen estado · 2 merma · 0,5 custodia", detail.MetadataLines[0].Value);
+        Assert.Equal("Precios manuales", detail.MetadataLines[1].Label);
+        Assert.Equal("2 productos en el cambio", detail.MetadataLines[1].Value);
+        var metric = Assert.Single(detail.Metrics);
+        Assert.Equal("TOTAL DEVUELTO BS.S", metric.Label);
+        Assert.Equal("Bs.S 3.000,50", metric.Value);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_CustomerAdvanceRefund_FormatsRefundAmountByCurrency()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"customerName":"María Gómez","currency":"USD","amount":1250.75}""");
+
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(108, saleId: null, actionType: "CustomerAdvanceRefund", context: doc.RootElement.Clone()));
+
+        var detail = h.Vm.CurrentDetail;
+        Assert.Equal("Reembolso de Anticipo", h.Vm.CurrentActionTitle);
+        Assert.Equal("CashRefund", h.Vm.CurrentActionIconKind);
+        Assert.Equal("María Gómez", detail.PrimaryHeading);
+        var metric = Assert.Single(detail.Metrics);
+        Assert.Equal("MONTO A REEMBOLSAR", metric.Label);
+        Assert.Equal("$ 1.250,75", metric.Value);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_WithoutContext_FallsBackToMessageAndDefaultActionVisual()
+    {
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(109, saleId: null, actionType: "UnknownAction", context: null));
+
+        var detail = h.Vm.CurrentDetail;
+        Assert.Equal("Autorización", h.Vm.CurrentActionTitle);
+        Assert.Equal("ShieldAlertOutline", h.Vm.CurrentActionIconKind);
+        Assert.False(detail.HasStructuredContent);
+        Assert.Equal(h.Vm.CurrentMessage, detail.FallbackMessage);
+    }
+
+    [Fact]
+    public void CountdownUrgencyAndProgress_FollowSemaphoreThresholds()
+    {
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(201, expiresAt: Start.AddSeconds(60)));
+
+        Assert.Equal(AuthorizationCountdownUrgency.Normal, h.Vm.CountdownUrgency);
+        Assert.Equal(100d, h.Vm.CountdownProgressPercent, 1);
+
+        // 31s restantes -> Normal (> 30s)
+        h.Now = Start.AddSeconds(29);
+        h.Timer.RaiseTick();
+        Assert.Equal(31, h.Vm.RemainingSeconds);
+        Assert.Equal(AuthorizationCountdownUrgency.Normal, h.Vm.CountdownUrgency);
+
+        // 30s restantes -> Warning (15..30s) y 50%
+        h.Now = Start.AddSeconds(30);
+        h.Timer.RaiseTick();
+        Assert.Equal(30, h.Vm.RemainingSeconds);
+        Assert.Equal(AuthorizationCountdownUrgency.Warning, h.Vm.CountdownUrgency);
+        Assert.Equal(50d, h.Vm.CountdownProgressPercent, 1);
+
+        // 15s restantes -> Warning (límite inferior inclusivo)
+        h.Now = Start.AddSeconds(45);
+        h.Timer.RaiseTick();
+        Assert.Equal(15, h.Vm.RemainingSeconds);
+        Assert.Equal(AuthorizationCountdownUrgency.Warning, h.Vm.CountdownUrgency);
+        Assert.Equal(25d, h.Vm.CountdownProgressPercent, 1);
+
+        // 14s restantes -> Critical (< 15s)
+        h.Now = Start.AddSeconds(46);
+        h.Timer.RaiseTick();
+        Assert.Equal(14, h.Vm.RemainingSeconds);
+        Assert.Equal(AuthorizationCountdownUrgency.Critical, h.Vm.CountdownUrgency);
+        Assert.InRange(h.Vm.CountdownProgressPercent, 23d, 24d);
+    }
+
+    [Fact]
+    public void QueueNavigation_MovesSelectionClearsReasonAndClampsOnRemoval()
+    {
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(1, cashier: "Cajero 01"));
+        h.RaiseRequested(BuildRequested(2, cashier: "Cajero 02", saleId: 446));
+        h.RaiseRequested(BuildRequested(3, cashier: "Cajero 03", saleId: 447));
+
+        Assert.Equal(0, h.Vm.SelectedQueueIndex);
+        Assert.Equal("1 de 3", h.Vm.QueuePositionText);
+        Assert.False(h.Vm.PreviousRequestCommand.CanExecute(null));
+        Assert.True(h.Vm.NextRequestCommand.CanExecute(null));
+
+        h.Vm.Reason = "Observación temporal";
+        h.Vm.ResolveError = "Error previo";
+
+        h.Vm.NextRequestCommand.Execute(null);
+        Assert.Equal(1, h.Vm.SelectedQueueIndex);
+        Assert.Equal("2 de 3", h.Vm.QueuePositionText);
+        Assert.Equal(2, h.Vm.CurrentRequest!.RequestId);
+        Assert.Empty(h.Vm.Reason);
+        Assert.Empty(h.Vm.ResolveError);
+        Assert.True(h.Vm.PreviousRequestCommand.CanExecute(null));
+        Assert.True(h.Vm.NextRequestCommand.CanExecute(null));
+
+        h.Vm.NextRequestCommand.Execute(null);
+        Assert.Equal(2, h.Vm.SelectedQueueIndex);
+        Assert.Equal("3 de 3", h.Vm.QueuePositionText);
+        Assert.False(h.Vm.NextRequestCommand.CanExecute(null));
+
+        // Al remover la solicitud seleccionada en el último índice, hace clamp seguro al nuevo último.
+        h.RaiseExpired(3);
+        Assert.Equal(1, h.Vm.SelectedQueueIndex);
+        Assert.Equal("2 de 2", h.Vm.QueuePositionText);
+        Assert.Equal(2, h.Vm.CurrentRequest!.RequestId);
+
+        h.Vm.PreviousRequestCommand.Execute(null);
+        Assert.Equal(0, h.Vm.SelectedQueueIndex);
+        Assert.Equal("1 de 2", h.Vm.QueuePositionText);
+        Assert.Equal(1, h.Vm.CurrentRequest!.RequestId);
+    }
+
+    [Fact]
+    public async Task IsSubmitting_DisablesCommandsWhileResolutionIsInFlight()
+    {
+        var h = new Harness();
+        h.RaiseRequested(BuildRequested(1));
+        h.RaiseRequested(BuildRequested(2, cashier: "Cajero 02"));
+
+        var tcs = new TaskCompletionSource<AuthorizationResolveInfo>();
+        h.Hub.Setup(x => x.ResolveAuthorizationAsync(1, true, null)).Returns(tcs.Task);
+
+        Assert.False(h.Vm.IsSubmitting);
+        Assert.True(h.Vm.IsNotSubmitting);
+        Assert.True(h.Vm.ApproveCommand.CanExecute(null));
+        Assert.True(h.Vm.RejectCommand.CanExecute(null));
+        Assert.True(h.Vm.NextRequestCommand.CanExecute(null));
+
+        var approveTask = h.Vm.ApproveCommand.ExecuteAsync(null);
+
+        Assert.True(h.Vm.IsSubmitting);
+        Assert.False(h.Vm.IsNotSubmitting);
+        Assert.False(h.Vm.ApproveCommand.CanExecute(null));
+        Assert.False(h.Vm.RejectCommand.CanExecute(null));
+        Assert.False(h.Vm.NextRequestCommand.CanExecute(null));
+
+        tcs.SetResult(new AuthorizationResolveInfo("Approved", "Yo Mismo", null));
+        await approveTask;
+
+        Assert.False(h.Vm.IsSubmitting);
+        Assert.True(h.Vm.IsNotSubmitting);
+        Assert.True(h.Vm.ApproveCommand.CanExecute(null));
+        Assert.True(h.Vm.RejectCommand.CanExecute(null));
+        Assert.Equal(1, h.Vm.QueuedCount);
+    }
+}

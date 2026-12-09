@@ -37,7 +37,9 @@ public sealed class RequestMetricsRegistry
 
     private sealed class EndpointMetric
     {
-        private readonly List<double> _samples = new();
+        private readonly double[] _samples = new double[MaxSamples];
+        private int _writeIndex;
+        private int _count;
         private long _total;
         private long _errors;
         private double _sumMs;
@@ -55,17 +57,21 @@ public sealed class RequestMetricsRegistry
             {
                 _maxMs = milliseconds;
             }
-            _samples.Add(milliseconds);
-            if (_samples.Count > MaxSamples)
+            _samples[_writeIndex] = milliseconds;
+            _writeIndex = (_writeIndex + 1) % MaxSamples;
+            if (_count < MaxSamples)
             {
-                _samples.RemoveAt(0);
+                _count++;
             }
         }
 
         public EndpointMetricSnapshot ToSnapshot(string key)
         {
-            var sorted = _samples.OrderBy(v => v).ToList();
-            double p95 = sorted.Count == 0 ? 0 : sorted[(int)Math.Ceiling(sorted.Count * 0.95) - 1];
+            // p95 is computed over the retained ring window; average/max stay lifetime aggregates.
+            var sorted = new double[_count];
+            Array.Copy(_samples, sorted, _count);
+            Array.Sort(sorted);
+            double p95 = sorted.Length == 0 ? 0 : sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1];
             double avg = _total == 0 ? 0 : _sumMs / _total;
             return new EndpointMetricSnapshot(key, _total, _errors, avg, _maxMs, p95);
         }

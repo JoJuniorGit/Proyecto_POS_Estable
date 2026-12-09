@@ -41,7 +41,7 @@ public static class VerifiedPackageCopy
             return null;
         }
 
-        if (!actualHash.Equals(expectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (!UpdateSignatureVerifier.HashMatches(expectedHash.Trim(), actualHash))
         {
             log($"[Updater] ERROR CRÍTICO DE INTEGRIDAD: Hash calculado ({actualHash}) no coincide con esperado ({expectedHash}). Cancelando actualización.");
             TryDeleteFile(verifiedPackagePath);

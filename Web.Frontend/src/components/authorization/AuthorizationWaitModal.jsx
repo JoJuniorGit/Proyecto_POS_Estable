@@ -182,6 +182,26 @@ export default function AuthorizationWaitModal({
                 </span>
               </div>
             )}
+            {context.financedUSD != null && (
+              <>
+                {context.customerName && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Cliente</span>
+                    <span className="awm-context-value">{context.customerName}</span>
+                  </div>
+                )}
+                <div className="awm-context-row">
+                  <span className="awm-context-label">Monto a financiar</span>
+                  <span className="awm-context-value">{`${primaryCurrencySymbol} ${Number(context.financedUSD).toFixed(2)}`}</span>
+                </div>
+                {context.availableCreditUSD != null && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Crédito disponible</span>
+                    <span className="awm-context-value">{`${primaryCurrencySymbol} ${Number(context.availableCreditUSD).toFixed(2)}`}</span>
+                  </div>
+                )}
+              </>
+            )}
             {context.customerCreditCurrency && context.customerCreditAmount != null && (
               <>
                 {context.customerName && (

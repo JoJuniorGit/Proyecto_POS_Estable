@@ -48,8 +48,19 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _allowNegativeStock;
 
+    public bool ManualPriceAdminAllowed => true;
+
     [ObservableProperty]
-    private string _timeZoneAutoSaveStatus = "Auto-guardado";
+    private bool _manualPriceManagerAllowed = true;
+
+    [ObservableProperty]
+    private bool _manualPriceCashierAllowed;
+
+    [ObservableProperty]
+    private string _manualPricePolicyStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _timeZoneAutoSaveStatus = "✓ Guardado";
 
     [ObservableProperty]
     private string _selectedTimeZoneCurrentTimeDisplay = DateTime.Now.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
@@ -71,6 +82,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _selectedTimeZone, value))
             {
                 UpdateTimeZonePreview(value);
+                RefreshBackupOverviewDisplayForTimeZone();
                 OnSelectedTimeZoneChangedAsync(value).SafeFireAndForget("Settings.TimeZoneChanged");
             }
         }
@@ -86,11 +98,13 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         IDialogService? dialogService = null,
         IConnectionManager? connectionManager = null,
         IDispatcherInvoker? dispatcherInvoker = null,
-        IProfitabilityClientService? profitabilityService = null)
+        IProfitabilityClientService? profitabilityService = null,
+        IBackupClientService? backupService = null)
     {
         _paymentService = paymentService;
         _settingsService = settingsService;
         _profitabilityService = profitabilityService;
+        _backupService = backupService;
         UserSession = userSession;
         _dialogService = dialogService;
         _connectionManager = connectionManager;
@@ -122,6 +136,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 LoadTimeZonesAsync(),
                 LoadCurrencyFormatAsync(),
                 LoadAllowNegativeStockAsync(),
+                LoadManualPriceOverridePolicyAsync(),
                 // 8.184-T4 (S2): pol�ticas globales de precios y redondeo (fallback silencioso a defaults).
                 LoadPricingPoliciesAsync(),
                 // Comisiones del adelanto de efectivo (lectura Admin/Manager; escritura solo Admin).
@@ -130,6 +145,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 LoadPaymentMethodFeeRulesAsync());
             await LoadAdvanceExpirationDaysAsync();
             await LoadReturnWindowDaysAsync();
+            await LoadBackupOverviewAsync();
             _hasLoaded = true;
             StartupTimeline.Mark("Wpf.Settings.Load.Done");
         }
@@ -140,6 +156,43 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private async Task LoadAllowNegativeStockAsync()
     {
         AllowNegativeStock = await _settingsService.GetAllowNegativeStockAsync();
+    }
+
+    private async Task LoadManualPriceOverridePolicyAsync()
+    {
+        var policy = await _settingsService.GetManualPriceOverridePolicyAsync();
+        var roles = policy?.AllowedRoles ?? new System.Collections.Generic.List<string> { "Admin", "Manager" };
+        ManualPriceManagerAllowed = roles.Any(r => string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase));
+        ManualPriceCashierAllowed = roles.Any(r => string.Equals(r, "Cashier", StringComparison.OrdinalIgnoreCase));
+        ManualPricePolicyStatus = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SaveManualPriceOverridePolicyAsync()
+    {
+        if (UserSession?.CanMutateSettings != true)
+        {
+            return;
+        }
+
+        var roles = new System.Collections.Generic.List<string> { "Admin" };
+        if (ManualPriceManagerAllowed) roles.Add("Manager");
+        if (ManualPriceCashierAllowed) roles.Add("Cashier");
+
+        try
+        {
+            var updated = await _settingsService.SetManualPriceOverridePolicyAsync(roles);
+            ManualPriceManagerAllowed = updated.AllowedRoles.Any(r => string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase));
+            ManualPriceCashierAllowed = updated.AllowedRoles.Any(r => string.Equals(r, "Cashier", StringComparison.OrdinalIgnoreCase));
+            ManualPricePolicyStatus = "✓ Guardado";
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al guardar permisos de precio manual: {ex.Message}", nameof(SettingsViewModel));
+            ManualPricePolicyStatus = string.Empty;
+            await LoadManualPriceOverridePolicyAsync();
+            _dialogService?.ShowError("Permisos de Precio Manual", "No se pudo guardar la configuración de roles. Intente nuevamente.");
+        }
     }
 
     [RelayCommand]
@@ -474,7 +527,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var zone = value ?? TimeZoneInfo.Local;
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone);
-        SelectedTimeZoneCurrentTimeDisplay = localNow.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
+        SelectedTimeZoneCurrentTimeDisplay =
+            localNow.ToString("hh:mm tt", Core.Helpers.MoneyFormat.Culture).Replace('\u00A0', ' ');
     }
 
     private async Task OnSelectedTimeZoneChangedAsync(TimeZoneInfo? value)

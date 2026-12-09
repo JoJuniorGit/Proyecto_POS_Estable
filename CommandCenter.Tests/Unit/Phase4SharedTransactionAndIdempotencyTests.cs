@@ -13,7 +13,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -549,7 +549,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
         {
             var mockInventory = new Mock<IInventoryService>();
             mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(45m);
-            var mockMediator = new Mock<IMediator>();
+            var mockMediator = new Mock<IDomainEventDispatcher>();
             var session = new CashDrawerSession { Id = 1, Status = CashDrawerStatus.Open };
             salesContext.CashDrawerSessions.Add(session);
             await salesContext.SaveChangesAsync();
@@ -626,7 +626,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
     {
         using var salesContext = TestDatabaseFactory.CreateSalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

@@ -10,7 +10,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -997,7 +997,7 @@ public class CreditReturnTests
             .Setup(inventoryService => inventoryService.UpdateStockBatchAsync(It.IsAny<IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var mediator = new Mock<IMediator>();
+        var mediator = new Mock<IDomainEventDispatcher>();
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(drawer => drawer.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))

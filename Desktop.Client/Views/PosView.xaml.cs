@@ -10,6 +10,7 @@ namespace Desktop.Client.Views;
 public partial class PosView : UserControl
 {
     private KeyboardWedgeScannerListener? _scannerListener;
+    private Window? _ownerWindow;
 
     public PosView()
     {
@@ -20,6 +21,16 @@ public partial class PosView : UserControl
 
     private void PosView_Loaded(object sender, RoutedEventArgs e)
     {
+        if (_ownerWindow != null)
+        {
+            _ownerWindow.PreviewKeyDown -= OwnerWindow_PreviewKeyDown;
+        }
+        _ownerWindow = Window.GetWindow(this);
+        if (_ownerWindow != null)
+        {
+            _ownerWindow.PreviewKeyDown += OwnerWindow_PreviewKeyDown;
+        }
+
         _scannerListener?.Dispose();
         _scannerListener = new KeyboardWedgeScannerListener(async code =>
         {
@@ -33,8 +44,23 @@ public partial class PosView : UserControl
 
     private void PosView_Unloaded(object sender, RoutedEventArgs e)
     {
+        if (_ownerWindow != null)
+        {
+            _ownerWindow.PreviewKeyDown -= OwnerWindow_PreviewKeyDown;
+            _ownerWindow = null;
+        }
+
         _scannerListener?.Dispose();
         _scannerListener = null;
+    }
+
+    private void OwnerWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled) return;
+        if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            TryHandleManualPriceF6(e);
+        }
     }
 
     private void UserControl_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -43,6 +69,27 @@ public partial class PosView : UserControl
         {
             e.Handled = true;
             FocusSearch();
+            return;
+        }
+
+        if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            TryHandleManualPriceF6(e);
+        }
+    }
+
+    private void TryHandleManualPriceF6(KeyEventArgs e)
+    {
+        if (!IsVisible || !IsEnabled) return;
+        var ownerWindow = _ownerWindow ?? Window.GetWindow(this);
+        if (ownerWindow != null && !ownerWindow.IsActive) return;
+
+        e.Handled = true;
+        if (DataContext is ViewModels.PosViewModel vm)
+        {
+            Core.Common.TaskExtensions.SafeFireAndForget(
+                vm.HandleManualPriceShortcutAsync(),
+                "PosView.F6");
         }
     }
 

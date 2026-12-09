@@ -1,17 +1,8 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using Backend.API.Jobs;
 using Core.DTOs;
 using Core.Entities;
-using Core.Interfaces;
-using Inventory.Module.Data;
-using Inventory.Module.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -28,68 +19,6 @@ public class Phase3ConcurrencyAndReservationTests
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
         return new SalesDbContext(options);
-    }
-
-    private InventoryDbContext CreateInMemoryInventoryDbContext(string? dbName = null)
-    {
-        var options = new DbContextOptionsBuilder<InventoryDbContext>()
-            .UseInMemoryDatabase(databaseName: dbName ?? Guid.NewGuid().ToString())
-            .Options;
-        return new InventoryDbContext(options);
-    }
-
-    [Fact]
-    public async Task ReservationExpiryJob_ReleasesExpiredUnconfirmedReservations()
-    {
-        var dbName = Guid.NewGuid().ToString();
-        var services = new ServiceCollection();
-        services.AddDbContext<InventoryDbContext>(opt => opt.UseInMemoryDatabase(dbName));
-        services.AddScoped<IInventoryService, InventoryService>();
-        services.AddLogging();
-        var serviceProvider = services.BuildServiceProvider();
-
-        using (var scope = serviceProvider.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            var product = new Product
-            {
-                Id = 100,
-                SKU = "EXP-01",
-                Name = "Producto Prueba Expiracion",
-                StockQuantity = 10m,
-                ReservedQuantity = 3m,
-                PriceUSD = 5m
-            };
-            db.Products.Add(product);
-
-            var expiredReservation = new StockReservation
-            {
-                Id = 1,
-                ProductId = 100,
-                Quantity = 3m,
-                ExpiryDate = DateTime.UtcNow.AddMinutes(-10),
-                IsConfirmed = false
-            };
-            db.StockReservations.Add(expiredReservation);
-            await db.SaveChangesAsync();
-        }
-
-        var job = new ReservationExpiryJob(serviceProvider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ReservationExpiryJob>.Instance);
-
-        int releasedCount = await job.RunExpiryCycleAsync(CancellationToken.None);
-
-        Assert.Equal(1, releasedCount);
-
-        using (var scope = serviceProvider.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            var product = await db.Products.FindAsync(100);
-            Assert.NotNull(product);
-            Assert.Equal(0m, product.ReservedQuantity);
-
-            var remainingReservations = await db.StockReservations.CountAsync();
-            Assert.Equal(0, remainingReservations);
-        }
     }
 
     [Fact]

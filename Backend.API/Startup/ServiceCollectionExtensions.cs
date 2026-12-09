@@ -67,8 +67,8 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
-        builder.Services.AddScoped<IReservationService>(sp => sp.GetRequiredService<InventoryService>());
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
+        builder.Services.AddScoped<IManualPricePolicy, Core.Services.ManualPricePolicy>();
         // 8.211-T1 (S1/S2/S3): perfil monetario configurable (contrato, persistencia y API).
         builder.Services.AddScoped<IMonetaryProfileService, MonetaryProfileService>();
         // 8.211-T2a (S4): tasas manuales por par (USD/VES sigue en ExchangeRateHistory).
@@ -169,13 +169,14 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
-        builder.Services.AddHostedService<Backend.API.Jobs.ReservationExpiryJob>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupProcessRunner, Backend.API.Services.Backup.BackupProcessRunner>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IPostgresToolLocator, Backend.API.Services.Backup.PostgresToolLocator>();
+        builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupHistoryJournal, Backend.API.Services.Backup.BackupHistoryJournal>();
+        builder.Services.AddScoped<Core.Interfaces.IBackupService, Backend.API.Services.Backup.DatabaseBackupService>();
+        builder.Services.AddHostedService<Backend.API.Jobs.DatabaseBackupBackgroundService>();
 
-        builder.Services.AddMediatR(cfg =>
-        {
-            cfg.RegisterServicesFromAssembly(typeof(Sales.Module.Services.SalesService).Assembly);
-            cfg.RegisterServicesFromAssembly(typeof(Inventory.Module.Services.InventoryService).Assembly);
-        });
+        builder.Services.AddScoped<Core.Events.IDomainEventDispatcher, Core.Events.DomainEventDispatcher>();
+        builder.Services.AddScoped<Core.Events.IDomainEventHandler<Core.Events.SaleMadeEvent>, Inventory.Module.EventHandlers.InventorySaleMadeEventHandler>();
 
         builder.Services.AddHttpClient<BcvScraperService>();
         builder.Services.AddHostedService<Backend.API.Services.CacheMetricsLoggerService>();
@@ -284,7 +285,6 @@ public static class ServiceCollectionExtensions
 
         builder.Services.AddSingleton<Backend.API.Metrics.RequestMetricsRegistry>();
         builder.Services.AddSingleton<Backend.API.Services.IAuthorizationHubRateLimiter, Backend.API.Services.AuthorizationHubRateLimiter>();
-        builder.Services.AddSingleton<Sales.Module.Receipts.IReceiptDocumentRenderer, Sales.Module.Receipts.SaleReceiptRenderer>();
         builder.Services.AddScoped<Sales.Module.Receipts.ISalesReceiptService, Sales.Module.Receipts.SalesReceiptService>();
 
         builder.Services.AddRateLimiter(options =>
@@ -318,6 +318,7 @@ public static class ServiceCollectionExtensions
 
         var allowedOriginsConfig = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
         var allowedOriginsSet = new HashSet<string>(allowedOriginsConfig, StringComparer.OrdinalIgnoreCase);
+        bool isDevelopment = builder.Environment.IsDevelopment();
 
         builder.Services.AddCors(options =>
         {
@@ -332,35 +333,7 @@ public static class ServiceCollectionExtensions
                     return;
                 }
 
-                policy.SetIsOriginAllowed(origin =>
-                {
-                    if (string.IsNullOrWhiteSpace(origin)) return false;
-
-                    if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
-                    {
-                        var host = uri.Host;
-                        int port = uri.Port;
-                        bool isAllowedPort = port == 5000 || port == 5001 || port == 5173 || port == 80 || port == 443 || port == 4173;
-                        if (!isAllowedPort) return false;
-
-                        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Equals("127.0.0.1") || host.Equals("::1"))
-                            return true;
-
-                        if (!builder.Environment.IsDevelopment()) return false;
-
-                        if (System.Net.IPAddress.TryParse(host, out var ip))
-                        {
-                            var bytes = ip.GetAddressBytes();
-                            if (bytes.Length == 4)
-                            {
-                                if (bytes[0] == 10) return true;
-                                if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-                                if (bytes[0] == 192 && bytes[1] == 168) return true;
-                            }
-                        }
-                    }
-                    return false;
-                })
+                policy.SetIsOriginAllowed(origin => IsOriginAllowed(origin, allowedOriginsSet, isDevelopment))
                 .AllowAnyMethod()
                 .AllowAnyHeader()
                 .AllowCredentials();
@@ -410,5 +383,41 @@ public static class ServiceCollectionExtensions
         });
 
         return builder;
+    }
+
+    internal static bool IsOriginAllowed(
+        string? origin,
+        IReadOnlySet<string> configuredOrigins,
+        bool isDevelopment)
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return false;
+
+        if (configuredOrigins.Count > 0)
+        {
+            return configuredOrigins.Contains(origin)
+                || configuredOrigins.Any(o => string.Equals(o, origin, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Automatic localhost/LAN origins are a Development-only convenience.
+        // Outside Development the explicit Cors:AllowedOrigins list is the only source.
+        if (!isDevelopment) return false;
+
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            int port = uri.Port;
+            bool isAllowedPort = port == 5000 || port == 5001 || port == 5173 || port == 80 || port == 443 || port == 4173;
+            if (!isAllowedPort) return false;
+
+            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // Uri.Host keeps IPv6 literals bracketed ([::1], [::ffff:10.0.0.5]).
+            if (System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip))
+            {
+                return Core.Helpers.PrivateNetworkAddress.IsPrivateOrLoopback(ip);
+            }
+        }
+        return false;
     }
 }

@@ -10,7 +10,6 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -338,7 +337,6 @@ public partial class ProductVariantsTests
             IsFractional = true,
             UnitOfMeasure = UnitOfMeasureType.Kg,
             StockQuantity = 50m,
-            ReservedQuantity = 5m,
             LowStockThreshold = 10m,
             IsStockShared = true,
             HasIndependentPricing = true,
@@ -372,7 +370,6 @@ public partial class ProductVariantsTests
         var persisted = await GetProductFromDbAsync(db, product.Id);
         Assert.NotNull(persisted);
         Assert.Equal(0m, persisted.StockQuantity);
-        Assert.Equal(0m, persisted.ReservedQuantity);
         Assert.Equal(0m, persisted.LowStockThreshold);
         Assert.False(persisted.IsFractional);
         Assert.Equal(UnitOfMeasureType.Und, persisted.UnitOfMeasure);

@@ -28,7 +28,7 @@ public interface IConnectionManager
     event EventHandler<ConnectionStatusEventArgs>? ConnectionStatusChanged;
 
     Task<bool> InitializeAsync();
-    Task<bool> TestAndSetServerAddressAsync(string newAddress, bool savePermanent = true);
+    Task<bool> TestAndSetServerAddressAsync(string newAddress, bool savePermanent = true, string? expectedThumbprint = null);
     Task<bool> AutoRecoverAsync(CancellationToken ct = default);
     void NotifyConnectionFailed(string? error = null);
     void NotifyConnectionRestored();
@@ -161,11 +161,14 @@ public class ConnectionManager : IConnectionManager, IDisposable
         return false;
     }
 
-    public async Task<bool> TestAndSetServerAddressAsync(string newAddress, bool savePermanent = true)
+    public async Task<bool> TestAndSetServerAddressAsync(string newAddress, bool savePermanent = true, string? expectedThumbprint = null)
     {
         if (string.IsNullOrWhiteSpace(newAddress)) return false;
 
-        var clean = ServerPortResolver.NormalizeHttpsAddress(newAddress);
+        // 15C/S7-S8: una URL de emparejamiento pegada incluye query (?pair=&thumbprint=);
+        // la dirección de transporte se normaliza sin ella y la huella se aplica como Case A.
+        var rawAddress = StripQueryAndFragment(newAddress);
+        var clean = ServerPortResolver.NormalizeHttpsAddress(rawAddress);
 
         if (clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !IsLoopbackOnly(clean))
         {
@@ -176,31 +179,61 @@ public class ConnectionManager : IConnectionManager, IDisposable
 
         if (!clean.EndsWith("/")) clean += "/";
 
-        Status = ConnectionStatus.Connecting;
-        RaiseStatusChanged();
+        string? expectedHost = Uri.TryCreate(clean, UriKind.Absolute, out var parsedAddress) ? parsedAddress.Host : null;
+        bool hasExpectedThumbprint = !string.IsNullOrWhiteSpace(expectedThumbprint)
+            && !string.IsNullOrWhiteSpace(expectedHost);
 
-        var probe = await _scannerService.ProbeSingleHostAsync(clean, ServerPortResolver.Resolve(clean), 1000);
-        if (probe != null)
+        CertificatePinning.ClearLastFailure();
+        if (hasExpectedThumbprint)
         {
-            lock (_lock)
-            {
-                CurrentServerAddress = probe.BaseUrl;
-                CurrentMachineName = probe.MachineName;
-                Status = ConnectionStatus.Connected;
-
-                if (savePermanent)
-                {
-                    _settingsStore.UpdateServerAddress(probe.BaseUrl, probe.MachineName);
-                }
-            }
-
-            RaiseStatusChanged();
-            return true;
+            CertificatePinning.ExpectThumbprint(expectedHost!, expectedThumbprint!);
         }
 
-        Status = ConnectionStatus.Disconnected;
-        RaiseStatusChanged("El servidor no respondió a la prueba de conexión o el certificado TLS no coincide.");
-        return false;
+        try
+        {
+            Status = ConnectionStatus.Connecting;
+            RaiseStatusChanged();
+
+            var probe = await _scannerService.ProbeSingleHostAsync(clean, ServerPortResolver.Resolve(clean), 1000);
+            if (probe != null)
+            {
+                lock (_lock)
+                {
+                    CurrentServerAddress = probe.BaseUrl;
+                    CurrentMachineName = probe.MachineName;
+                    Status = ConnectionStatus.Connected;
+
+                    if (savePermanent)
+                    {
+                        _settingsStore.UpdateServerAddress(probe.BaseUrl, probe.MachineName);
+                    }
+                }
+
+                RaiseStatusChanged();
+                return true;
+            }
+
+            Status = ConnectionStatus.Disconnected;
+            var failure = CertificatePinning.LastFailure;
+            RaiseStatusChanged(string.IsNullOrWhiteSpace(failure)
+                ? "El servidor no respondió a la prueba de conexión o el certificado TLS no coincide."
+                : failure);
+            return false;
+        }
+        finally
+        {
+            if (hasExpectedThumbprint)
+            {
+                CertificatePinning.ClearExpectedThumbprint(expectedHost!);
+            }
+        }
+    }
+
+    private static string StripQueryAndFragment(string address)
+    {
+        int terminator = address.IndexOfAny(new[] { '?', '#' });
+        var trimmed = terminator >= 0 ? address[..terminator] : address;
+        return trimmed.Trim();
     }
 
     public async Task<bool> AutoRecoverAsync(CancellationToken ct = default)

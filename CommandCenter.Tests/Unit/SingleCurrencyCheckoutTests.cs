@@ -7,7 +7,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -59,7 +59,7 @@ public class SingleCurrencyCheckoutTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerService,
             new Mock<ISystemSettingsService>().Object,
             monetaryProfileService: monetaryProfileService);

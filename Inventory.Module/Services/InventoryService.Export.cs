@@ -12,6 +12,8 @@ namespace Inventory.Module.Services;
 
 public partial class InventoryService
 {
+    // Mismo techo que la exportación de Kardex: evita materializar catálogos desmesurados.
+    private const int MaxExportRows = StockKardexService.MaxExportRows;
 
     public async Task<byte[]> ExportProductsAsync(string format, bool activeOnly, string? filter = null, CancellationToken cancellationToken = default)
     {
@@ -30,10 +32,33 @@ public partial class InventoryService
         if (!string.IsNullOrWhiteSpace(filter))
         {
             var cleanFilter = filter.Trim().ToLower();
-            query = query.Where(p => p.SKU.ToLower().Contains(cleanFilter) || p.Name.ToLower().Contains(cleanFilter));
+            if (_context.Database.IsNpgsql())
+            {
+                var pattern = ToLikePattern(cleanFilter);
+                query = query.Where(p => EF.Functions.ILike(p.SKU, pattern) || EF.Functions.ILike(p.Name, pattern));
+            }
+            else
+            {
+                query = query.Where(p => p.SKU.ToLower().Contains(cleanFilter) || p.Name.ToLower().Contains(cleanFilter));
+            }
+        }
+
+        string maxRowsMessage =
+            $"La exportación excede el máximo permitido ({MaxExportRows:N0} filas). Acote el filtro.";
+        int rowCount = await query.CountAsync(cancellationToken);
+        if (rowCount > MaxExportRows)
+        {
+            throw new ArgumentException(maxRowsMessage, nameof(filter));
         }
 
         var products = await query.OrderBy(p => p.SKU).ToListAsync(cancellationToken);
+        if (products.Count > MaxExportRows)
+        {
+            // Guarda post-materialización: el catálogo pudo crecer entre CountAsync y el ToList.
+            throw new ArgumentException(maxRowsMessage, nameof(filter));
+        }
+
+        var productIds = products.Select(p => p.Id).ToList();
 
         var groupKeysById = await _context.Products
             .AsNoTracking()
@@ -41,18 +66,28 @@ public partial class InventoryService
             .ToDictionaryAsync(p => p.Id, p => !string.IsNullOrWhiteSpace(p.GroupKey) ? p.GroupKey : p.Name, cancellationToken);
 
         // 8.179-T1 (S5): "Categorías" = rutas de TODAS las categorías asignadas, separadas por "; ".
-        var categoryPathsById = await BuildCategoryPathMapAsync(cancellationToken);
-        var categoryLinks = await _context.ProductCategories.AsNoTracking()
-            .Select(pc => new { pc.ProductId, pc.CategoryId })
-            .ToListAsync(cancellationToken);
-        var categoriesByProduct = categoryLinks
-            .GroupBy(link => link.ProductId)
-            .ToDictionary(
-                group => group.Key,
-                group => string.Join("; ", group
-                    .Select(link => categoryPathsById.TryGetValue(link.CategoryId, out var path) ? path : null)
-                    .Where(path => !string.IsNullOrEmpty(path))
-                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)));
+        // Lote 14C: solo se cruzan las categorías de los productos exportados y sus ancestros.
+        var categoriesByProduct = new Dictionary<int, string>();
+        if (productIds.Count > 0)
+        {
+            var categoryLinks = await _context.ProductCategories.AsNoTracking()
+                .Where(pc => productIds.Contains(pc.ProductId))
+                .Select(pc => new { pc.ProductId, pc.CategoryId })
+                .ToListAsync(cancellationToken);
+
+            var categoryPathsById = await BuildCategoryPathMapAsync(
+                categoryLinks.Select(link => link.CategoryId).Distinct().ToList(),
+                cancellationToken);
+
+            categoriesByProduct = categoryLinks
+                .GroupBy(link => link.ProductId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => string.Join("; ", group
+                        .Select(link => categoryPathsById.TryGetValue(link.CategoryId, out var path) ? path : null)
+                        .Where(path => !string.IsNullOrEmpty(path))
+                        .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)));
+        }
 
         bool isXlsx = string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase) || string.Equals(format, "excel", StringComparison.OrdinalIgnoreCase);
 
@@ -201,11 +236,53 @@ public partial class InventoryService
         }
     }
 
-    // 8.179-T1 (S5): rutas legibles de todas las categorías, indexadas por Id (helper compartido).
-    private async Task<Dictionary<int, string>> BuildCategoryPathMapAsync(CancellationToken cancellationToken)
+    // 8.179-T1 (S5): rutas legibles de las categorías referenciadas y sus ancestros, por Id.
+    private async Task<Dictionary<int, string>> BuildCategoryPathMapAsync(
+        List<int> categoryIds,
+        CancellationToken cancellationToken)
     {
-        var categories = await _context.Categories.AsNoTracking().ToListAsync(cancellationToken);
-        return CategoryHierarchy.BuildPaths(categories);
+        if (categoryIds.Count == 0)
+        {
+            return new Dictionary<int, string>();
+        }
+
+        var byId = await _context.Categories.AsNoTracking()
+            .Where(category => categoryIds.Contains(category.Id))
+            .ToDictionaryAsync(category => category.Id, cancellationToken);
+
+        var pendingParentIds = byId.Values
+            .Select(category => category.ParentCategoryId)
+            .Where(parentId => parentId.HasValue && !byId.ContainsKey(parentId!.Value))
+            .Select(parentId => parentId!.Value)
+            .Distinct()
+            .ToList();
+
+        // Se cargan los ancestros nivel a nivel: la ruta completa necesita cada padre.
+        while (pendingParentIds.Count > 0)
+        {
+            var parents = await _context.Categories.AsNoTracking()
+                .Where(category => pendingParentIds.Contains(category.Id))
+                .ToListAsync(cancellationToken);
+
+            if (parents.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var parent in parents)
+            {
+                byId[parent.Id] = parent;
+            }
+
+            pendingParentIds = parents
+                .Select(category => category.ParentCategoryId)
+                .Where(parentId => parentId.HasValue && !byId.ContainsKey(parentId!.Value))
+                .Select(parentId => parentId!.Value)
+                .Distinct()
+                .ToList();
+        }
+
+        return CategoryHierarchy.BuildPaths(byId.Values.ToList());
     }
 
     private static (decimal cost, decimal marginRetail, decimal priceRetail, decimal marginWholesale, decimal priceWholesale, decimal minWholesaleQty, bool hasWholesale) ResolveImportPricing(Core.DTOs.ProductImportDto dto)

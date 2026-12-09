@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { formatProductDisplayPrice } from './formatters.js';
+import { formatProductDisplayPrice, parseAmount, amountToCents } from './formatters.js';
 
 describe('formatters.js formatProductDisplayPrice', () => {
   it('1. Returns "—" for group header with independent pricing', () => {
@@ -152,5 +152,52 @@ describe('formatters.js resolveBsSPrice', () => {
     const { resolveBsSPrice } = await import('./formatters.js');
     assert.strictEqual(resolveBsSPrice(3.333, 0, 50), 166.65);
     assert.strictEqual(resolveBsSPrice(1, 0, 1.001), 1.01);
+  });
+});
+
+// 14B/S1: regla inequívoca de miles — "1.500" es 1500, nunca 1.5.
+describe('formatters.js parseAmount thousands rule [14B/S1]', () => {
+  it('1. treats the thousands pattern as thousands in parseAmount and amountToCents', () => {
+    assert.strictEqual(parseAmount('1.500'), 1500);
+    assert.strictEqual(amountToCents('1.500'), 150000);
+    assert.strictEqual(parseAmount('1.234'), 1234);
+    assert.strictEqual(amountToCents('1.234'), 123400);
+  });
+
+  it('2. keeps mixed thousands + decimal format intact', () => {
+    assert.strictEqual(parseAmount('12.345,67'), 12345.67);
+    assert.strictEqual(amountToCents('12.345,67'), 1234567);
+  });
+
+  it('3. keeps single-separator decimals unchanged', () => {
+    assert.strictEqual(parseAmount('1,50'), 1.5);
+    assert.strictEqual(parseAmount('1.5'), 1.5);
+    assert.strictEqual(amountToCents('1,50'), 150);
+    assert.strictEqual(amountToCents('1.5'), 150);
+  });
+
+  it('4. preserves negative handling and currency prefixes', () => {
+    assert.strictEqual(parseAmount('-1.500'), -1500);
+    assert.strictEqual(parseAmount('-12.345,67'), -12345.67);
+    assert.strictEqual(parseAmount('Bs.S 1.500'), 1500);
+    assert.strictEqual(parseAmount('$ 12.345,67'), 12345.67);
+    assert.strictEqual(amountToCents('Bs.S 1.500'), 150000);
+  });
+
+  it('5. rejects malformed separator sequences and non-numeric text', () => {
+    assert.strictEqual(parseAmount('1..500'), 0);
+    assert.strictEqual(parseAmount('12,345,,67'), 0);
+    assert.strictEqual(parseAmount('abc'), 0);
+    assert.strictEqual(parseAmount('1,2,3'), 0);
+    assert.strictEqual(parseAmount('1.2.3'), 0);
+    assert.strictEqual(parseAmount('12,34.56'), 0);
+    assert.strictEqual(parseAmount('1.23,45'), 0);
+    assert.strictEqual(parseAmount('1,23,45'), 0);
+  });
+
+  it('6. accepts valid US/international thousands-grouped formats', () => {
+    assert.strictEqual(parseAmount('1,234.56'), 1234.56);
+    assert.strictEqual(parseAmount('1,234,567.89'), 1234567.89);
+    assert.strictEqual(parseAmount('1,234,567'), 1234567);
   });
 });

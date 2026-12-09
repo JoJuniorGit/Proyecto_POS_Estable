@@ -6,6 +6,8 @@ using Xunit;
 
 namespace CommandCenter.Tests;
 
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class WpfDialogServiceTests
 {
     // Helper: creates WpfDialogService with a null ISalesService stub (safe for UI-suppressed tests)

@@ -58,17 +58,31 @@ public class ReceivablesController : ControllerBase
         [FromServices] IReceivablesExportService exportService = null!,
         CancellationToken cancellationToken = default)
     {
+        filter ??= new PaidReceivablesFilterDto();
+        string requestedFormat = (format ?? "csv").Trim().ToLowerInvariant();
         try
         {
-            var file = await exportService.ExportPaidAsync(
-                filter ?? new PaidReceivablesFilterDto(),
-                mode,
-                format,
-                cancellationToken);
-            return File(file.Content, file.ContentType, file.FileName);
+            if (requestedFormat != "csv")
+            {
+                var file = await exportService.ExportPaidAsync(filter, mode, requestedFormat, cancellationToken);
+                return File(file.Content, file.ContentType, file.FileName);
+            }
+
+            // Validate mode/format/cap before starting the response: once headers are sent a
+            // validation failure can no longer become a 400 ProblemDetails.
+            string fileName = await exportService.ValidatePaidExportAsync(filter, mode, requestedFormat, cancellationToken);
+            Response.ContentType = "text/csv; charset=utf-8";
+            Response.Headers["Content-Disposition"] = $"attachment; filename=\"{fileName}\"";
+            await exportService.ExportPaidCsvAsync(filter, mode, Response.Body, cancellationToken);
+            return new EmptyResult();
         }
         catch (ArgumentException ex)
         {
+            if (Response.HasStarted)
+            {
+                throw;
+            }
+
             return this.ApiBadRequest(ex.Message);
         }
     }

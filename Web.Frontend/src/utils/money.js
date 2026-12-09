@@ -33,7 +33,9 @@ export function usdToBs(usd, rate) {
 }
 
 /**
- * Converts a Bs.S amount to USD preserving 4 decimal places of the official BCV exchange rate in integer scale.
+ * Converts a Bs.S amount to USD with the SAME inverse as the backend
+ * `PricingCalculator.EffectiveUsdFromBsS`: divide by the rate and round to 4 decimals
+ * (away from zero for positive values). Single source of truth for the Web conversion.
  * @param {number|string} bs
  * @param {number|string} rate
  * @returns {number}
@@ -42,11 +44,8 @@ export function bsToUsd(bs, rate) {
   const amountBs = Number(bs) || 0;
   const exchangeRate = Number(rate) || 0;
   if (exchangeRate <= 0 || amountBs <= 0) return 0;
-  const parsedCents = Math.round(amountBs * 100);
-  const rateScaled = Math.round(exchangeRate * 10000);
-  if (rateScaled <= 0) return 0;
-  const usdCents = Math.round((parsedCents * 10000) / rateScaled);
-  return usdCents / 100;
+  // Guarded to positive values above, so Math.round is AwayFromZero at 4 decimals.
+  return Math.round((amountBs / exchangeRate) * 10000) / 10000;
 }
 
 /**

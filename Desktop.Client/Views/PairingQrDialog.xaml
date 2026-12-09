@@ -587,6 +587,47 @@
                                     </Button>
                                 </Grid>
                             </Border>
+
+                            <!-- Fila 4: huella TLS para comparación manual (15C/S6) -->
+                            <Border BorderBrush="#E2E8F0"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="16,12">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CertThumbprint}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <materialDesign:PackIcon Kind="ShieldCheckOutline"
+                                                             Width="19" Height="19"
+                                                             Foreground="#475569"
+                                                             VerticalAlignment="Top"
+                                                             Margin="0,1,10,0"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="Huella TLS SHA-256 (comparar con la Caja Principal)"
+                                                   FontSize="11.5"
+                                                   Foreground="#475569"/>
+                                        <TextBlock Text="{Binding FormattedCertThumbprint}"
+                                                   FontFamily="Consolas"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#6D28D9"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,3,0,0"
+                                                   AutomationProperties.AutomationId="PairingQr_CertThumbprint"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </Border>
 

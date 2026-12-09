@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -52,7 +52,7 @@ public class CashAdvanceProfitabilitySnapshotTests
         var salesService = new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerMock.Object,
             settings.Object);
         var drawer = new CashDrawerService(context);
@@ -124,7 +124,7 @@ public class CashAdvanceProfitabilitySnapshotTests
         var service = new SalesService(
             context,
             new Mock<IInventoryService>().Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object);
 

@@ -7,7 +7,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -26,12 +25,13 @@ namespace CommandCenter.Tests.Unit;
 
 public class SalesServiceUnitTests
 {
-    private (SalesService service, SalesDbContext context, Mock<IInventoryService> inventoryMock, Mock<IMediator> mediatorMock, Mock<ICashDrawerService> cashDrawerMock) CreateService()
+    private (SalesService service, SalesDbContext context, Mock<IInventoryService> inventoryMock, Mock<IDomainEventDispatcher> mediatorMock, Mock<ICashDrawerService> cashDrawerMock) CreateService(
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
         inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<ISystemSettingsService>();
 
@@ -39,7 +39,7 @@ public class SalesServiceUnitTests
             .Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var service = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object);
+        var service = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object, timeZoneProvider: timeZoneProvider);
         return (service, context, inventoryMock, mediatorMock, cashDrawerMock);
     }
 
@@ -188,7 +188,7 @@ public class SalesServiceUnitTests
         Assert.NotNull(saved);
         Assert.Equal(SaleStatus.Completed, saved.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Once);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -305,7 +305,57 @@ public class SalesServiceUnitTests
 
         Assert.Equal("Delivered", detail.DeliveryStatus);
         Assert.NotNull(detail.PickupDate);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfirmPickupAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+
+        context.Customers.Add(new Customer
+        {
+            Id = 210,
+            Name = "Lucia",
+            CedulaOrRif = "V-210",
+            IsDefault = false
+        });
+
+        var sale = new Sale
+        {
+            Id = 51,
+            InvoiceNumber = 902,
+            CustomerId = 210,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            AppliedRate = 50m,
+            Status = SaleStatus.Completed,
+            DeliveryStatus = SaleDeliveryStatus.PendingPickup,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            Items = new List<SaleItem>
+            {
+                new()
+                {
+                    Id = 1,
+                    SaleId = 51,
+                    ProductId = 1,
+                    ProductName = "Custodia Prod",
+                    Quantity = 1m,
+                    UnitPrice = 10m,
+                    UnitPriceBsS = 500m,
+                    Subtotal = 10m,
+                    SubtotalBsS = 500m
+                }
+            }
+        };
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var detail = await service.ConfirmPickupAsync(51);
+
+        Assert.Equal(16, detail.DateLocal.Day);
+        Assert.Equal(0, detail.DateLocal.Hour);
+        Assert.Equal(30, detail.DateLocal.Minute);
     }
 
     [Fact]
@@ -540,6 +590,94 @@ public class SalesServiceUnitTests
     }
 
     [Fact]
+    public void SaleHistoryDto_DateLocal_FallsBackToVenezuelaAndAcceptsExplicitOverride()
+    {
+        var dto = new SaleHistoryDto
+        {
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc)
+        };
+
+        Assert.Equal(new DateTime(2026, 1, 15, 18, 30, 0), dto.DateLocal);
+
+        var overridden = new DateTime(2026, 1, 16, 0, 30, 0);
+        dto.DateLocal = overridden;
+
+        Assert.Equal(overridden, dto.DateLocal);
+    }
+
+    [Fact]
+    public async Task GetSalesHistoryAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+        context.Sales.Add(new Sale
+        {
+            Id = 201,
+            InvoiceNumber = 900,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            Status = SaleStatus.Completed,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            FinalPaidAmountBsS = 500m,
+            AppliedRate = 50m
+        });
+        await context.SaveChangesAsync();
+
+        var (items, _) = await service.GetSalesHistoryAsync(1, 20, null, null);
+
+        var dto = items.Single(s => s.InvoiceNumber == 900);
+        Assert.Equal(16, dto.DateLocal.Day);
+        Assert.Equal(0, dto.DateLocal.Hour);
+        Assert.Equal(30, dto.DateLocal.Minute);
+    }
+
+    [Fact]
+    public async Task GetSaleHistoryDetailAsync_UsesConfiguredTimeZoneForDateLocal()
+    {
+        var (service, context, _, _, _) = CreateService(new FixedTimeZoneProvider(PlusTwoZone));
+        context.Sales.Add(new Sale
+        {
+            Id = 202,
+            InvoiceNumber = 901,
+            Date = new DateTime(2026, 1, 15, 22, 30, 0, DateTimeKind.Utc),
+            Status = SaleStatus.Completed,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            FinalPaidAmountBsS = 500m,
+            AppliedRate = 50m
+        });
+        await context.SaveChangesAsync();
+
+        var detail = await service.GetSaleHistoryDetailAsync(202);
+
+        Assert.Equal(16, detail.DateLocal.Day);
+        Assert.Equal(0, detail.DateLocal.Hour);
+        Assert.Equal(30, detail.DateLocal.Minute);
+    }
+
+    private static readonly TimeZoneInfo PlusTwoZone =
+        TimeZoneInfo.CreateCustomTimeZone("Test+02", TimeSpan.FromHours(2), "Test +02", "Test +02");
+
+    private sealed class FixedTimeZoneProvider : ITimeZoneProvider
+    {
+        private readonly TimeZoneInfo _timeZone;
+
+        public FixedTimeZoneProvider(TimeZoneInfo timeZone)
+        {
+            _timeZone = timeZone;
+        }
+
+        public Task<TimeZoneInfo> GetTimeZoneInfoAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_timeZone);
+
+        public Task<string> GetTimeZoneIdAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_timeZone.Id);
+
+        public void Invalidate()
+        {
+        }
+    }
+
+    [Fact]
     public async Task SalesHistoryViewModel_WhenSelectedSaleChanges_PreloadsImmediately_ThenLoadsFullDetails()
     {
         var mockClientSalesService = new Mock<Desktop.Client.Services.ISalesService>();
@@ -594,7 +732,13 @@ public class SalesServiceUnitTests
         Assert.True(dispatcherInvoked);
 
         // 2. Esperar debounce de 200ms + llamada a la API
-        await Task.Delay(400);
+        var detailWaitWatch = System.Diagnostics.Stopwatch.StartNew();
+        while ((vm.IsDetailDebouncing || vm.IsDetailFetching || vm.SelectedSaleItems.Count == 0)
+               && vm.DetailErrorMessage == null
+               && detailWaitWatch.ElapsedMilliseconds < 2500)
+        {
+            await Task.Delay(25);
+        }
 
         Assert.NotEmpty(vm.SelectedSaleItems);
         Assert.Single(vm.SelectedSaleItems);
@@ -713,7 +857,7 @@ public class SalesServiceUnitTests
 
         var added = await service.AddItemAsync(
             sale.Id, 21, 2m, 50m,
-            customUnitPriceUsd: 10m,
+            customUnitPriceUsd: 12m,
             customUnitPriceLocal: 600m,
             isPriceOverrideAuthorized: true);
 
@@ -724,6 +868,148 @@ public class SalesServiceUnitTests
         var updated = await service.UpdateExchangeRateAsync(sale.Id, 60m);
 
         Assert.Equal(600m, updated.Items.Single().UnitPriceBsS);
-        Assert.Equal(10m, updated.Items.Single().UnitPrice);
-    }}
+        Assert.Equal(12m, updated.Items.Single().UnitPrice);
+    }
+
+    [Fact]
+    public async Task UpdateExchangeRateAsync_OnHold_WhenNewTotalBelowPaid_ThrowsArgumentException()
+    {
+        var (service, context, inventoryMock, _, _) = CreateService();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        const int actorId = 42;
+        var sale = new Sale
+        {
+            Id = 901,
+            Status = SaleStatus.OnHold,
+            AppliedRate = 50m,
+            Subtotal = 100m,
+            SubtotalBsS = 5000m,
+            TotalUSD = 100m,
+            TotalBsS = 5000m,
+            PriceListType = "Retail",
+            CustomerId = 1,
+            CustomerName = "Consumidor Final",
+            ClaimedByUserId = actorId,
+            ClaimAction = SaleClaimAction.Editing,
+            ClaimedByUserName = "Actor 42",
+            ClaimedAtUtc = DateTime.UtcNow
+        };
+        sale.Items.Add(new SaleItem
+        {
+            ProductId = 22,
+            ProductName = "Producto Tarifa",
+            Quantity = 1m,
+            UnitPrice = 100m,
+            UnitPriceBsS = 5000m,
+            Subtotal = 100m,
+            SubtotalBsS = 5000m,
+            IsCustomPrice = false
+        });
+        sale.Payments.Add(new SalePayment
+        {
+            PaymentMethodId = 1,
+            Amount = 60m,
+            AmountBsS = 3000m,
+            ExchangeRate = 50m
+        });
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var repricedProduct = new ProductBuilder()
+            .WithId(22)
+            .WithSku("SKU-22")
+            .WithName("Producto Tarifa")
+            .WithCostAndMargin(20m, 100m)
+            .BuildSaleProductInfo(); // PriceRetailUSD = 40m (< 60m paid)
+        inventoryMock
+            .Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(60m);
+        inventoryMock
+            .Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SaleProductInfoDto> { repricedProduct });
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateExchangeRateAsync(sale.Id, 60m, actingUserId: actorId));
+
+        Assert.Contains("no puede ser menor al monto que ya ha sido abonado", ex.Message);
+
+        context.ChangeTracker.Clear();
+        var persisted = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
+        Assert.Equal(50m, persisted.AppliedRate);
+        Assert.Equal(100m, persisted.TotalUSD);
+        Assert.Equal(5000m, persisted.TotalBsS);
+    }
+
+    [Fact]
+    public async Task UpdateExchangeRateAsync_OnHold_WhenNewTotalAtOrAbovePaid_Succeeds()
+    {
+        var (service, context, inventoryMock, _, _) = CreateService();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        const int actorId = 42;
+        var sale = new Sale
+        {
+            Id = 902,
+            Status = SaleStatus.OnHold,
+            AppliedRate = 50m,
+            Subtotal = 100m,
+            SubtotalBsS = 5000m,
+            TotalUSD = 100m,
+            TotalBsS = 5000m,
+            PriceListType = "Retail",
+            CustomerId = 1,
+            CustomerName = "Consumidor Final",
+            ClaimedByUserId = actorId,
+            ClaimAction = SaleClaimAction.Editing,
+            ClaimedByUserName = "Actor 42",
+            ClaimedAtUtc = DateTime.UtcNow
+        };
+        sale.Items.Add(new SaleItem
+        {
+            ProductId = 23,
+            ProductName = "Producto Tarifa",
+            Quantity = 1m,
+            UnitPrice = 100m,
+            UnitPriceBsS = 5000m,
+            Subtotal = 100m,
+            SubtotalBsS = 5000m,
+            IsCustomPrice = false
+        });
+        sale.Payments.Add(new SalePayment
+        {
+            PaymentMethodId = 1,
+            Amount = 60m,
+            AmountBsS = 3000m,
+            ExchangeRate = 50m
+        });
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var repricedProduct = new ProductBuilder()
+            .WithId(23)
+            .WithSku("SKU-23")
+            .WithName("Producto Tarifa")
+            .WithCostAndMargin(30m, 100m)
+            .BuildSaleProductInfo(); // PriceRetailUSD = 60m (== 60m paid)
+        inventoryMock
+            .Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(60m);
+        inventoryMock
+            .Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SaleProductInfoDto> { repricedProduct });
+
+        var updated = await service.UpdateExchangeRateAsync(sale.Id, 60m, actingUserId: actorId);
+
+        Assert.Equal(60m, updated.AppliedRate);
+        Assert.Equal(60m, updated.TotalUSD);
+        Assert.Equal(3600m, updated.TotalBsS);
+
+        context.ChangeTracker.Clear();
+        var persisted = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
+        Assert.Equal(60m, persisted.AppliedRate);
+        Assert.Equal(60m, persisted.TotalUSD);
+        Assert.Equal(3600m, persisted.TotalBsS);
+    }
+}
 

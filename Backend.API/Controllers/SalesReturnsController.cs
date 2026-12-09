@@ -36,19 +36,51 @@ public class SalesReturnsController : ControllerBase
     private readonly ISystemSettingsService _settingsService;
     private readonly IdempotencyRequestResolver _idempotencyResolver;
     private readonly IAuthorizationCoordinator? _authorizationCoordinator;
+    private readonly IManualPricePolicy? _manualPricePolicy;
 
     public SalesReturnsController(
         ISalesReturnService salesReturnService,
         ICurrentUserService currentUserService,
         ISystemSettingsService settingsService,
         IIdempotencyService? idempotencyService = null,
-        IAuthorizationCoordinator? authorizationCoordinator = null)
+        IAuthorizationCoordinator? authorizationCoordinator = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
         _authorizationCoordinator = authorizationCoordinator;
+        _manualPricePolicy = manualPricePolicy;
+    }
+
+    private UserRole? ResolveActorRole()
+    {
+        if (User?.IsInRole("Admin") == true) return UserRole.Admin;
+        if (User?.IsInRole("Manager") == true) return UserRole.Manager;
+        if (User?.IsInRole("Cashier") == true) return UserRole.Cashier;
+        if (User?.IsInRole("Driver") == true) return UserRole.Driver;
+        return _currentUserService.UserRole;
+    }
+
+    private bool CanViewReturnCosts() => ReturnCostMasker.CanViewCosts(ResolveActorRole());
+
+    private async Task<bool> IsDirectManualPriceAllowedAsync(CancellationToken cancellationToken)
+    {
+        UserRole? role = ResolveActorRole();
+
+        if (!role.HasValue)
+        {
+            return false;
+        }
+
+        if (_manualPricePolicy is not null)
+        {
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role.Value, cancellationToken);
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.ManualPriceOverrideAllowedRoles);
+        return Core.Services.ManualPricePolicy.ParseStoredOrDefault(raw).Contains(role.Value);
     }
 
     [HttpGet("sales/{saleId:int}/returnable")]
@@ -61,7 +93,8 @@ public class SalesReturnsController : ControllerBase
         try
         {
             var result = await _salesReturnService.GetReturnableSaleAsync(saleId, cancellationToken);
-            return Ok(result);
+            // LOTE 22B (S3): el costo de venta es información de margen; solo Admin/Manager lo ven.
+            return Ok(CanViewReturnCosts() ? result : ReturnCostMasker.Mask(result));
         }
         catch (KeyNotFoundException ex)
         {
@@ -87,7 +120,7 @@ public class SalesReturnsController : ControllerBase
         try
         {
             var preview = await _salesReturnService.PreviewReturnAsync(saleId, request, cancellationToken);
-            return Ok(preview);
+            return Ok(CanViewReturnCosts() ? preview : ReturnCostMasker.Mask(preview));
         }
         catch (KeyNotFoundException ex)
         {
@@ -110,7 +143,7 @@ public class SalesReturnsController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var returns = await _salesReturnService.GetReturnsForSaleAsync(saleId, cancellationToken);
-        return Ok(returns);
+        return Ok(CanViewReturnCosts() ? returns : ReturnCostMasker.Mask(returns));
     }
 
     [HttpGet("{returnId:int}")]
@@ -126,7 +159,7 @@ public class SalesReturnsController : ControllerBase
             return this.ApiNotFound($"Devolución #{returnId} no encontrada.");
         }
 
-        return Ok(result);
+        return Ok(CanViewReturnCosts() ? result : ReturnCostMasker.Mask(result));
     }
 
     [HttpPost("sales/{saleId:int}")]
@@ -166,6 +199,13 @@ public class SalesReturnsController : ControllerBase
             parseNumericBodyAsInvoice: false);
         if (resolved.ShouldStop)
         {
+            // LOTE 22B (S3): el replay idempotente entrega el cuerpo persistido por el servicio,
+            // que contiene los costos reales; se enmascara también en este borde.
+            if (!CanViewReturnCosts() && resolved.BlockingResult is ContentResult replayContent)
+            {
+                replayContent.Content = ReturnCostMasker.MaskReturnCostsJson(replayContent.Content ?? string.Empty);
+            }
+
             return (ActionResult<SalesReturnResultDto>)resolved.BlockingResult!;
         }
 
@@ -179,7 +219,12 @@ public class SalesReturnsController : ControllerBase
         SalesReturnAuthorizationContext? authCtx = null;
         System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? consumeAuthorization = null;
         bool isElevated = User.IsInRole("Admin") || User.IsInRole("Manager");
-        if (isElevated)
+        var requestedCustomPrices = ExtractExchangeCustomPrices(request, (int)request.ResolutionType);
+        bool requiresManualPriceTokenForElevated = isElevated
+            && requestedCustomPrices.Count > 0
+            && !await IsDirectManualPriceAllowedAsync(cancellationToken);
+
+        if (isElevated && !requiresManualPriceTokenForElevated)
         {
             authorizedByUserId = actorUserId;
             // Lote 10 residual: tambien el camino elevado debe detectar que la resolucion cambio
@@ -265,7 +310,7 @@ public class SalesReturnsController : ControllerBase
         }
 
         // Lote 10 (S2): el permiso de precio manual en el cambio se deriva de las lineas custom
-        // reales, nunca de un true incondicional por rol.
+        // reales y de la política configurable (o del token de autorización consumido).
         bool isPriceOverrideAuthorized = ExtractExchangeCustomPrices(request, effectiveResolution ?? (int)request.ResolutionType).Count > 0;
 
         try
@@ -284,7 +329,7 @@ public class SalesReturnsController : ControllerBase
                 requestPath,
                 consumeAuthorization);
 
-            return Ok(result);
+            return Ok(CanViewReturnCosts() ? result : ReturnCostMasker.Mask(result));
         }
         catch (Sales.Module.DTOs.AuthorizationConsumeFailedException consumptionFailure)
         {
@@ -480,5 +525,141 @@ public class SalesReturnsController : ControllerBase
             ["authorizationAction"] = "SalesReturn",
             ["authorizationContext"] = contextMap
         };
+    }
+}
+
+/// <summary>
+/// LOTE 22B (S3): enmascarado de costos de devolución en el borde HTTP. Admin/Manager
+/// conservan los valores reales; cualquier otro rol recibe <c>null</c>. Los cálculos de
+/// rentabilidad del servicio no se tocan: solo se oculta la foto de costo de la respuesta.
+/// </summary>
+internal static class ReturnCostMasker
+{
+    internal static bool CanViewCosts(UserRole? role)
+        => role is UserRole.Admin or UserRole.Manager;
+
+    internal static ReturnableSaleDto Mask(ReturnableSaleDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        MaskReturnableItems(dto.Items);
+        MaskSummaries(dto.PreviousReturns);
+        return dto;
+    }
+
+    internal static SalesReturnPreviewDto Mask(SalesReturnPreviewDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        MaskItems(dto.Lines);
+        return dto;
+    }
+
+    internal static IReadOnlyList<SalesReturnSummaryDto> Mask(IReadOnlyList<SalesReturnSummaryDto> summaries)
+    {
+        ArgumentNullException.ThrowIfNull(summaries);
+        MaskSummaries(summaries);
+        return summaries;
+    }
+
+    internal static SalesReturnResultDto Mask(SalesReturnResultDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        MaskItems(dto.Items);
+        return dto;
+    }
+
+    internal static SaleHistoryDto Mask(SaleHistoryDto dto)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        MaskSummaries(dto.SalesReturns);
+        return dto;
+    }
+
+    /// <summary>
+    /// Enmascara un replay idempotente ya serializado. El servicio persiste el cuerpo con los
+    /// costos reales y el replay se entrega como JSON crudo, así que se neutralizan ambos
+    /// nombres de propiedad (camelCase del contrato y PascalCase del serializador interno).
+    /// </summary>
+    internal static string MaskReturnCostsJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return json;
+        }
+
+        try
+        {
+            var root = System.Text.Json.Nodes.JsonNode.Parse(json);
+            MaskCostProperties(root);
+            return root?.ToJsonString() ?? json;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return json;
+        }
+    }
+
+    private static void MaskCostProperties(System.Text.Json.Nodes.JsonNode? node)
+    {
+        switch (node)
+        {
+            case System.Text.Json.Nodes.JsonObject jsonObject:
+                foreach (var property in jsonObject.ToList())
+                {
+                    if (property.Key.Equals("unitCostAtSale", StringComparison.OrdinalIgnoreCase)
+                        || property.Key.Equals("unitCostAtSaleUsd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        jsonObject[property.Key] = null;
+                        continue;
+                    }
+
+                    MaskCostProperties(property.Value);
+                }
+                break;
+            case System.Text.Json.Nodes.JsonArray jsonArray:
+                foreach (var child in jsonArray)
+                {
+                    MaskCostProperties(child);
+                }
+                break;
+        }
+    }
+
+    private static void MaskReturnableItems(IEnumerable<ReturnableSaleItemDto>? items)
+    {
+        if (items == null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            item.UnitCostAtSaleUsd = null;
+        }
+    }
+
+    private static void MaskItems(IEnumerable<SalesReturnItemDto>? items)
+    {
+        if (items == null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            item.UnitCostAtSale = null;
+        }
+    }
+
+    private static void MaskSummaries(IEnumerable<SalesReturnSummaryDto>? summaries)
+    {
+        if (summaries == null)
+        {
+            return;
+        }
+
+        foreach (var summary in summaries)
+        {
+            MaskItems(summary.Items);
+        }
     }
 }

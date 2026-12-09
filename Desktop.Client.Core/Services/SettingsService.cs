@@ -75,6 +75,31 @@ public class SettingsService : ISettingsService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<ManualPriceOverridePolicyDto> GetManualPriceOverridePolicyAsync()
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<ManualPriceOverridePolicyDto>("api/settings/manual-price-override-roles");
+            return response ?? new ManualPriceOverridePolicyDto();
+        }
+        catch
+        {
+            return new ManualPriceOverridePolicyDto();
+        }
+    }
+
+    public async Task<ManualPriceOverridePolicyDto> SetManualPriceOverridePolicyAsync(System.Collections.Generic.IReadOnlyList<string> allowedRoles)
+    {
+        var request = new UpdateManualPriceOverridePolicyRequest
+        {
+            AllowedRoles = new System.Collections.Generic.List<string>(allowedRoles)
+        };
+        using var response = await _httpClient.PutAsJsonAsync("api/settings/manual-price-override-roles", request);
+        response.EnsureSuccessStatusCode();
+        var updated = await response.Content.ReadFromJsonAsync<ManualPriceOverridePolicyDto>();
+        return updated ?? new ManualPriceOverridePolicyDto { AllowedRoles = request.AllowedRoles };
+    }
+
     // 8.184-T3 (S4): molde allow-negative-stock — lectura al abrir cada superficie; ante error o
     // respuesta vacía rigen los defaults del sistema (ExactMath / ExactMath / piso activo).
     public async Task<PricingPoliciesDto> GetPricingPoliciesAsync()

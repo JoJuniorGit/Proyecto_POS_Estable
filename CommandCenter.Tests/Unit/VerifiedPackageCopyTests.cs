@@ -51,7 +51,7 @@ public class VerifiedPackageCopyTests : IDisposable
 
         string targetDir = Path.Combine(_tempRoot, "target");
         Directory.CreateDirectory(targetDir);
-        UpdatePackageExtractor.Extract(verifiedPath!, targetDir);
+        UpdatePackageExtractor.Extract(verifiedPath!, targetDir).DeleteBackup();
 
         Assert.Equal("VERIFIED-PAYLOAD", File.ReadAllText(Path.Combine(targetDir, "Backend.API.dll")));
 
@@ -69,6 +69,35 @@ public class VerifiedPackageCopyTests : IDisposable
 
         Assert.Null(verifiedPath);
         Assert.Contains(loggedMessages, m => m.Contains("ERROR CRÍTICO DE INTEGRIDAD"));
+    }
+
+    [Fact]
+    public void CopyAndVerify_WithMalformedExpectedHash_ReturnsNull_AndLogsIntegrityError()
+    {
+        string packagePath = Path.Combine(_tempRoot, "package.zip");
+        CreatePackage(packagePath, "Backend.API.dll", "PAYLOAD");
+        var loggedMessages = new List<string>();
+
+        string? verifiedPath = VerifiedPackageCopy.CopyAndVerify(packagePath, new string('G', 64), msg => loggedMessages.Add(msg));
+
+        Assert.Null(verifiedPath);
+        Assert.Contains(loggedMessages, m => m.Contains("ERROR CRÍTICO DE INTEGRIDAD"));
+    }
+
+    [Fact]
+    public void CopyAndVerify_WithLowercaseExpectedHash_AcceptsByNormalizingToBytes()
+    {
+        string packagePath = Path.Combine(_tempRoot, "package.zip");
+        CreatePackage(packagePath, "Backend.API.dll", "PAYLOAD");
+        string expectedHash = ComputeHash(packagePath).ToLowerInvariant();
+
+        string? verifiedPath = VerifiedPackageCopy.CopyAndVerify(packagePath, expectedHash);
+
+        Assert.NotNull(verifiedPath);
+        if (verifiedPath != null && File.Exists(verifiedPath))
+        {
+            File.Delete(verifiedPath);
+        }
     }
 
     private static void CreatePackage(string packagePath, string entryName, string content)

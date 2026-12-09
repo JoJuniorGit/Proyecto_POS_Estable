@@ -9,7 +9,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Sales.Module.Data;
@@ -50,7 +49,6 @@ public partial class SalesReturnService : ISalesReturnService
     private readonly ITimeZoneProvider? _timeZoneProvider;
     private readonly ISalesClaimNotifier? _salesClaimNotifier;
     private readonly IHoldOrderNotifier? _holdOrderNotifier;
-    private readonly IMediator? _mediator;
     private readonly ILogger<SalesReturnService>? _logger;
 
     public SalesReturnService(
@@ -65,7 +63,6 @@ public partial class SalesReturnService : ISalesReturnService
         ITimeZoneProvider? timeZoneProvider = null,
         ISalesClaimNotifier? salesClaimNotifier = null,
         IHoldOrderNotifier? holdOrderNotifier = null,
-        IMediator? mediator = null,
         ILogger<SalesReturnService>? logger = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
@@ -79,7 +76,6 @@ public partial class SalesReturnService : ISalesReturnService
         _timeZoneProvider = timeZoneProvider;
         _salesClaimNotifier = salesClaimNotifier;
         _holdOrderNotifier = holdOrderNotifier;
-        _mediator = mediator;
         _logger = logger;
     }
 

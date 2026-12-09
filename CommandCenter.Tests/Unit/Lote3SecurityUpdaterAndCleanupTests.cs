@@ -110,7 +110,7 @@ public sealed class Lote3SecurityUpdaterAndCleanupTests
                 }
             }
 
-            UpdatePackageExtractor.Extract(zipPath, targetDir);
+            UpdatePackageExtractor.Extract(zipPath, targetDir).DeleteBackup();
 
             Assert.Contains("\"Preserved\": \"prod\"", File.ReadAllText(prodConfigPath));
             Assert.Contains("\"Preserved\": \"dev\"", File.ReadAllText(devConfigPath));

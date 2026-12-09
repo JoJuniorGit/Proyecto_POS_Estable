@@ -8,6 +8,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:controls="clr-namespace:Desktop.Client.Controls"
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
+             xmlns:converters="clr-namespace:Desktop.Client.Converters"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              mc:Ignorable="d" 
              d:DesignHeight="700" d:DesignWidth="900">
@@ -18,6 +19,7 @@
                 <ResourceDictionary Source="pack://application:,,,/Desktop.Client;component/Styles/EnterpriseTableSystem.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+            <converters:SingleCurrencyGridLengthConverter x:Key="SingleCurrencyGridLengthConverter"/>
         <helpers:BindingProxy x:Key="Proxy" Data="{Binding}" />
         <Style x:Key="LocalExpectedAutomationStyle" TargetType="TextBlock">
             <Style.Triggers>
@@ -95,13 +97,171 @@
             </Setter>
         </Style>
 
-        <Style x:Key="PettyCashKpiCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource MaterialDesignPaper}"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+        <Style x:Key="PettyCashHeaderButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="HeaderButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HeaderButtonBorder" Property="Background" Value="#F1F5F9"/>
+                                <Setter TargetName="HeaderButtonBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HeaderButtonBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="HeaderButtonBorder" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PettyCashSegmentButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="SegmentBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#0F172A"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PettyCashRowIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RowButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RowButtonBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RowButtonBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PettyCashKpiLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#475569"/>
+        </Style>
+
+        <Style x:Key="PettyCashKpiValueStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="PettyCashKpiSuffixStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="Margin" Value="4,0,0,2"/>
+            <Setter Property="VerticalAlignment" Value="Bottom"/>
+        </Style>
+
+        <Style x:Key="PettyCashColumnHeaderStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Background" Value="#F8FAFC"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <Style x:Key="PettyCashColumnHeaderRightStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource PettyCashColumnHeaderStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        </Style>
+
+        <Style x:Key="PettyCashColumnHeaderCenterStyle" TargetType="DataGridColumnHeader" BasedOn="{StaticResource PettyCashColumnHeaderStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,0"/>
+        </Style>
+
+        <Style x:Key="PettyCashTextCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+
+        <Style x:Key="PettyCashNumericCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        </Style>
+
+        <Style x:Key="PettyCashCenteredCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource EnterpriseTableCellStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="PettyCashTextCellTextStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableMetaTextStyle}">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
+        </Style>
+
+        <Style x:Key="PettyCashAmountTextStyle" TargetType="TextBlock" BasedOn="{StaticResource EnterpriseTableNumericTextStyle}">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CanCancel}" Value="False">
+                    <Setter Property="Foreground" Value="#94A3B8"/>
+                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -432,15 +592,13 @@
                 <Border Grid.Row="0" Grid.RowSpan="2" Margin="0,0,0,20"
                         AutomationProperties.AutomationId="CashDrawer_PettyCashPanel"
                         Background="#FFFFFF"
-                        BorderBrush="#E2E8F0"
+                        BorderBrush="#CBD5E1"
                         BorderThickness="1"
                         CornerRadius="12"
                         Padding="0"
-                        Effect="{StaticResource EnterpriseCardShadow}"
                         Visibility="{Binding IsPettyCashPanelOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -448,304 +606,433 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Título + acciones -->
-                        <Grid Grid.Row="0" Margin="16,12,16,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
+                        <!-- Cabecera compacta: identidad del módulo + acciones. -->
+                        <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1"
+                                Padding="18,12" CornerRadius="12,12,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
 
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <materialDesign:PackIcon Kind="CashMinus" Width="20" Height="20" Foreground="#B45309" VerticalAlignment="Center"/>
-                                <TextBlock Text="CAJA CHICA DEL TURNO" FontSize="13" FontWeight="Bold" Foreground="#B45309"
-                                           Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding PettyCashSummary}" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                           Margin="14,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8"
+                                        Background="#FFF7ED" BorderBrush="#FED7AA" BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="CashMinus" Width="18" Height="18" Foreground="#C2410C"
+                                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
 
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button Command="{Binding RegisterPettyCashExpenseCommand}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashRegisterButton"
-                                        Style="{DynamicResource MaterialDesignOutlinedButton}"
-                                        Foreground="#B45309" BorderBrush="#B45309" Height="32" Padding="12,0" Margin="0,0,8,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="Plus" Width="16" Height="16" VerticalAlignment="Center"/>
-                                        <TextBlock Text="REGISTRAR GASTO" FontSize="11" FontWeight="Bold" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Caja Chica del Turno" FontSize="16" FontWeight="Bold"
+                                               Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="Gastos del turno activo" FontSize="11.5" Foreground="#64748B"
+                                               Margin="0,1,0,0" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Command="{Binding RegisterPettyCashExpenseCommand}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashRegisterButton"
+                                            Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                            Height="36" Padding="16,0" FontSize="13" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="Plus" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="Registrar Gasto" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding RefreshPettyCashCommand}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashRefreshButton"
+                                            Style="{StaticResource PettyCashHeaderButtonStyle}"
+                                            ToolTip="Refrescar gastos de caja chica" Margin="0,0,8,0">
+                                        <materialDesign:PackIcon Kind="Refresh" Width="18" Height="18" Foreground="#334155"/>
+                                    </Button>
+                                    <Button Command="{Binding ShowCashMovementsSectionCommand}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashClosePanelButton"
+                                            Style="{StaticResource PettyCashHeaderButtonStyle}"
+                                            ToolTip="Volver a movimientos de caja">
+                                        <materialDesign:PackIcon Kind="Close" Width="18" Height="18" Foreground="#334155"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Barra KPI unificada: una sola superficie con cuatro celdas iguales. -->
+                        <Border Grid.Row="1" Margin="18,12,18,0" Height="62"
+                                Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource SingleCurrencyGridLengthConverter}, ConverterParameter='1*'}"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Padding="14,0">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="GASTOS ACTIVOS" Style="{StaticResource PettyCashKpiLabelStyle}"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <!-- La barra KPI es ahora la fuente del resumen: expone "N activo(s)"
+                                                 como nombre accesible sin duplicar el texto en pantalla. -->
+                                            <TextBlock Text="{Binding PettyCashActiveCount}" Style="{StaticResource PettyCashKpiValueStyle}"
+                                                       AutomationProperties.Name="{Binding PettyCashActiveCount, StringFormat='{}{0} activo(s) del turno'}"/>
+                                            <TextBlock Text="del turno" Style="{StaticResource PettyCashKpiSuffixStyle}"/>
+                                        </StackPanel>
                                     </StackPanel>
-                                </Button>
-                                <Button Command="{Binding RefreshPettyCashCommand}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashRefreshButton"
-                                        Style="{DynamicResource MaterialDesignIconButton}"
-                                        ToolTip="Refrescar gastos de caja chica" Height="32" Width="32" Margin="0,0,8,0">
-                                    <materialDesign:PackIcon Kind="Refresh" Width="18" Height="18"/>
-                                </Button>
-                                <Button Command="{Binding ShowCashMovementsSectionCommand}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashClosePanelButton"
-                                        Style="{DynamicResource MaterialDesignIconButton}"
-                                        ToolTip="Volver a movimientos de caja" Height="32" Width="32">
-                                    <materialDesign:PackIcon Kind="Close" Width="18" Height="18"/>
-                                </Button>
-                            </StackPanel>
-                        </Grid>
+                                </Border>
 
-                        <!-- Saldos físicos del turno (arqueo ciego para no supervisores) -->
-                        <!-- Resumen detallado de la subsección Caja Chica. -->
-                        <UniformGrid Grid.Row="1" Columns="4" Margin="16,0,16,10">
-                            <Border Style="{StaticResource PettyCashKpiCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="GASTOS ACTIVOS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                    <TextBlock Text="{Binding PettyCashActiveCount}" FontSize="22" FontWeight="ExtraBold" Foreground="#B45309" Margin="0,2,0,0"/>
-                                    <TextBlock Text="del turno" FontSize="10" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource PettyCashKpiCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="TOTAL ACTIVO LOCAL" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                    <TextBlock Text="{Binding PettyCashActiveTotalBsSDisplay}" FontSize="18" FontWeight="ExtraBold" Foreground="#B45309" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="solo gastos activos" FontSize="10" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource PettyCashKpiCardStyle}"
-                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                                <StackPanel>
-                                    <TextBlock Text="TOTAL ACTIVO USD" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                    <TextBlock Text="{Binding PettyCashActiveTotalUsdDisplay}" FontSize="18" FontWeight="ExtraBold" Foreground="#B45309" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="equivalente del turno" FontSize="10" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource PettyCashKpiCardStyle}" Background="#F8FAFC" Opacity="0.95">
-                                <StackPanel>
-                                    <TextBlock Text="ANULADOS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                    <TextBlock Text="{Binding PettyCashCancelledCount}" FontSize="22" FontWeight="ExtraBold" Foreground="#64748B" Margin="0,2,0,0"/>
-                                    <TextBlock Text="no afectan el saldo" FontSize="10" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
+                                <Border Grid.Column="1" Padding="14,0" BorderBrush="#E2E8F0" BorderThickness="1,0,0,0">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="TOTAL ACTIVO LOCAL" Style="{StaticResource PettyCashKpiLabelStyle}"/>
+                                        <TextBlock Text="{Binding PettyCashActiveTotalBsSDisplay}" FontSize="18" FontWeight="Bold"
+                                                   Foreground="#C2410C" Typography.NumeralAlignment="Tabular"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
 
-                        <!-- Barra de control de Caja Chica: mismos chips y búsqueda que Movimientos. -->
-                        <Grid Grid.Row="2" Margin="16,0,16,10">
+                                <Border Grid.Column="2" Padding="14,0" BorderBrush="#E2E8F0" BorderThickness="1,0,0,0"
+                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="TOTAL ACTIVO USD" Style="{StaticResource PettyCashKpiLabelStyle}"/>
+                                        <TextBlock Text="{Binding PettyCashActiveTotalUsdDisplay}" FontSize="18" FontWeight="Bold"
+                                                   Foreground="#C2410C" Typography.NumeralAlignment="Tabular"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="3" Padding="14,0" BorderBrush="#E2E8F0" BorderThickness="1,0,0,0">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="ANULADOS" Style="{StaticResource PettyCashKpiLabelStyle}"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding PettyCashCancelledCount}" Style="{StaticResource PettyCashKpiValueStyle}" Foreground="#475569"/>
+                                            <TextBlock Text="no afectan saldo" Style="{StaticResource PettyCashKpiSuffixStyle}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Barra única: filtros segmentados + liquidez + búsqueda. -->
+                        <Grid Grid.Row="2" Margin="18,10,18,10" Height="36">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Command="{Binding SetPettyCashFilterCommand}"
-                                        CommandParameter="{x:Static vm:PettyCashSectionFilter.All}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashFilterAll"
-                                        Margin="0,0,4,0">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource MovementFilterChipStyle}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.All}">
-                                                    <Setter Property="Background" Value="#EDE9FE"/>
-                                                    <Setter Property="Foreground" Value="#5B21B6"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock Text="Todos"/>
-                                </Button>
-                                <Button Command="{Binding SetPettyCashFilterCommand}"
-                                        CommandParameter="{x:Static vm:PettyCashSectionFilter.Active}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashFilterActive"
-                                        Margin="0,0,4,0">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource MovementFilterChipStyle}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.Active}">
-                                                    <Setter Property="Background" Value="#DCFCE7"/>
-                                                    <Setter Property="Foreground" Value="#166534"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock Text="Activos"/>
-                                </Button>
-                                <Button Command="{Binding SetPettyCashFilterCommand}"
-                                        CommandParameter="{x:Static vm:PettyCashSectionFilter.Cancelled}"
-                                        AutomationProperties.AutomationId="CashDrawer_PettyCashFilterCancelled">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource MovementFilterChipStyle}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.Cancelled}">
-                                                    <Setter Property="Background" Value="#FEE2E2"/>
-                                                    <Setter Property="Foreground" Value="#B91C1C"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                    <TextBlock Text="Anulados"/>
-                                </Button>
-                            </StackPanel>
+                            <Border Grid.Column="0" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1"
+                                    CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Command="{Binding SetPettyCashFilterCommand}"
+                                            CommandParameter="{x:Static vm:PettyCashSectionFilter.All}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashFilterAll"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PettyCashSegmentButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.All}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <TextBlock Text="Todos"/>
+                                    </Button>
+                                    <Button Command="{Binding SetPettyCashFilterCommand}"
+                                            CommandParameter="{x:Static vm:PettyCashSectionFilter.Active}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashFilterActive"
+                                            Margin="0,0,2,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PettyCashSegmentButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.Active}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <TextBlock Text="Activos"/>
+                                    </Button>
+                                    <Button Command="{Binding SetPettyCashFilterCommand}"
+                                            CommandParameter="{x:Static vm:PettyCashSectionFilter.Cancelled}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashFilterCancelled">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PettyCashSegmentButtonStyle}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.Cancelled}">
+                                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <TextBlock Text="Anulados"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
 
-                            <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                    CornerRadius="8" Height="38" Width="280">
+                            <!-- Arqueo ciego: la cápsula solo existe para supervisores; el desglose USD solo en Dual. -->
+                            <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,12,0"
+                                    Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+                                    CornerRadius="8" Height="34" Padding="10,0"
+                                    Visibility="{Binding CanViewTheoreticalBalance, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="ScaleBalance" Width="15" Height="15" Foreground="#047857"
+                                                             VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="Efectivo físico:" FontSize="12" FontWeight="SemiBold" Foreground="#065F46"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding PettyCashPhysicalBalanceBsSDisplay}"
+                                               AutomationProperties.AutomationId="CashDrawer_PettyCashBalanceBsSText"
+                                               FontSize="12.5" FontWeight="Bold" Foreground="#047857"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="|" FontSize="11" Foreground="#A7F3D0" Margin="8,0" VerticalAlignment="Center"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding PettyCashPhysicalBalanceUsdDisplay}"
+                                               AutomationProperties.AutomationId="CashDrawer_PettyCashBalanceUsdText"
+                                               FontSize="12.5" FontWeight="Bold" Foreground="#047857"
+                                               Typography.NumeralAlignment="Tabular"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Grid.Column="1" Text="Cargando..." FontSize="11" Foreground="#64748B"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"
+                                       Visibility="{Binding IsPettyCashLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                            <Border Grid.Column="2" Style="{StaticResource EnterpriseSearchFrameStyle}"
+                                    Width="280" Height="36">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="18" Height="18"
-                                                             Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,2,0"/>
-                                    <TextBox Grid.Column="1"
-                                             AutomationProperties.AutomationId="CashDrawer_PettyCashSearchInput"
-                                             Text="{Binding PettyCashSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             materialDesign:HintAssist.Hint="Buscar vale, concepto o beneficiario..."
-                                             materialDesign:TextFieldAssist.HasClearButton="True"
-                                             BorderThickness="0" Background="Transparent"
-                                             VerticalAlignment="Center" FontSize="12" Foreground="#1E293B"
-                                             Padding="6,0,10,0"/>
+                                    <materialDesign:PackIcon Grid.Column="0" Kind="Magnify" Width="16" Height="16"
+                                                             Foreground="#475569" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                                    <Grid Grid.Column="1">
+                                        <TextBox AutomationProperties.AutomationId="CashDrawer_PettyCashSearchInput"
+                                                 Text="{Binding PettyCashSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource EnterpriseSearchTextBoxStyle}"
+                                                 FontSize="12" Foreground="#0F172A" Padding="2,0,4,0"
+                                                 FocusVisualStyle="{x:Null}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Buscar vale, concepto o beneficiario..." FontSize="12" Foreground="#64748B"
+                                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                                   TextTrimming="CharacterEllipsis" Margin="2,0,26,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PettyCashSearchText}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <Button Grid.Column="2" Command="{Binding ClearPettyCashSearchCommand}"
+                                            AutomationProperties.AutomationId="CashDrawer_PettyCashSearchClear"
+                                            Style="{StaticResource EnterpriseSearchClearButtonStyle}"
+                                            Width="28" Height="28" Margin="0,0,4,0"
+                                            ToolTip="Limpiar búsqueda"
+                                            Visibility="{Binding PettyCashSearchText, Converter={StaticResource StringToVisibilityConverter}}">
+                                        <materialDesign:PackIcon Kind="Close" Width="14" Height="14"/>
+                                    </Button>
                                 </Grid>
                             </Border>
                         </Grid>
 
-                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="16,0,16,10">
-                            <materialDesign:PackIcon Kind="ScaleBalance" Width="16" Height="16" Foreground="{DynamicResource MaterialDesignBodyLight}" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Efectivo físico {0}:'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding PettyCashPhysicalBalanceBsSDisplay}"
-                                       AutomationProperties.AutomationId="CashDrawer_PettyCashBalanceBsSText"
-                                       FontSize="12" FontWeight="Bold" Foreground="#0F766E" Margin="4,0,16,0" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
-                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                                <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Efectivo físico {0}:'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBodyLight}" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding PettyCashPhysicalBalanceUsdDisplay}"
-                                           AutomationProperties.AutomationId="CashDrawer_PettyCashBalanceUsdText"
-                                           FontSize="12" FontWeight="Bold" Foreground="#0F766E" Margin="4,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <TextBlock Text="Cargando..." FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="14,0,0,0" VerticalAlignment="Center"
-                                       Visibility="{Binding IsPettyCashLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                        </StackPanel>
+                        <!-- Tabla enterprise: cabecera fija de 36 px y cuerpo exclusivo para el estado vacío. -->
+                        <Border Grid.Row="3" Margin="18,0,18,0" Background="#FFFFFF"
+                                BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                            <Grid>
+                                <controls:PerformantDataGrid
+                                          AutomationProperties.AutomationId="CashDrawer_PettyCashGrid"
+                                          ItemsSource="{Binding FilteredPettyCashExpenses}"
+                                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                          SelectionUnit="FullRow" SelectionMode="Single"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#F1F5F9"
+                                          VerticalGridLinesBrush="Transparent"
+                                          RowHeaderWidth="0"
+                                          RowHeight="40"
+                                          ColumnHeaderHeight="36"
+                                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                          Background="#FFFFFF"
+                                          RowBackground="#FFFFFF"
+                                          BorderThickness="0"
+                                          EnableRowVirtualization="True"
+                                          EnableColumnVirtualization="True"
+                                          VirtualizingStackPanel.IsVirtualizing="True"
+                                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                          VirtualizingPanel.ScrollUnit="Pixel"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                          ColumnHeaderStyle="{StaticResource PettyCashColumnHeaderStyle}"
+                                          RowStyle="{StaticResource EnterpriseTableRowStyle}"
+                                          materialDesign:DataGridAssist.CellPadding="14,4,14,4">
+                                    <controls:PerformantDataGrid.Columns>
+                                        <DataGridTextColumn Header="VALE" Binding="{Binding VoucherCode}" Width="90"
+                                                            CellStyle="{StaticResource PettyCashTextCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashTextCellTextStyle}"/>
+                                        <DataGridTextColumn Header="FECHA / HORA" Binding="{Binding CreatedAtDisplay}" Width="130"
+                                                            CellStyle="{StaticResource PettyCashTextCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashTextCellTextStyle}"/>
+                                        <DataGridTextColumn Header="CATEGORÍA" Binding="{Binding CategoryLabel}" Width="160"
+                                                            CellStyle="{StaticResource PettyCashTextCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashTextCellTextStyle}"/>
+                                        <DataGridTemplateColumn Header="CONCEPTO / BENEFICIARIO" Width="*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ConceptDisplay}" FontWeight="SemiBold" FontSize="13"
+                                                                   Foreground="#0F172A" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding ConceptDisplay}"/>
+                                                        <TextBlock Text="{Binding BeneficiaryDisplay}" FontSize="11"
+                                                                   Foreground="#64748B" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding BeneficiaryDisplay}"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='MONTO {0}'}"
+                                                            Binding="{Binding Expense.AmountBsS, Converter={StaticResource LocalAmountConverter}}" Width="120"
+                                                            HeaderStyle="{StaticResource PettyCashColumnHeaderRightStyle}"
+                                                            CellStyle="{StaticResource PettyCashNumericCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashAmountTextStyle}"/>
+                                        <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='MONTO {0}'}"
+                                                            Binding="{Binding Expense.AmountUsd, Converter={StaticResource PrimaryAmountConverter}}"
+                                                            Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
+                                                            Width="110"
+                                                            HeaderStyle="{StaticResource PettyCashColumnHeaderRightStyle}"
+                                                            CellStyle="{StaticResource PettyCashNumericCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashAmountTextStyle}"/>
+                                        <DataGridTemplateColumn Header="ESTADO" Width="92"
+                                                                HeaderStyle="{StaticResource PettyCashColumnHeaderCenterStyle}"
+                                                                CellStyle="{StaticResource PettyCashCenteredCellStyle}">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border CornerRadius="10" Padding="10,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding CanCancel}" Value="False">
+                                                                        <Setter Property="Background" Value="#FEE2E2"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="Bold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding CanCancel}" Value="False">
+                                                                            <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="AUTORIZADOR" Binding="{Binding AuthorizerDisplay}" Width="110"
+                                                            CellStyle="{StaticResource PettyCashTextCellStyle}"
+                                                            ElementStyle="{StaticResource PettyCashTextCellTextStyle}"/>
+                                        <DataGridTemplateColumn Header="" Width="96"
+                                                                HeaderStyle="{StaticResource PettyCashColumnHeaderCenterStyle}"
+                                                                CellStyle="{StaticResource PettyCashCenteredCellStyle}">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Button Command="{Binding Data.PrintPettyCashVoucherCommand, Source={StaticResource Proxy}}"
+                                                                CommandParameter="{Binding}"
+                                                                AutomationProperties.Name="Descargar vale del gasto"
+                                                                Style="{StaticResource PettyCashRowIconButtonStyle}"
+                                                                ToolTip="Descargar / imprimir vale">
+                                                            <materialDesign:PackIcon Kind="FilePdfBox" Width="15" Height="15" Foreground="#334155"/>
+                                                        </Button>
+                                                        <Button Command="{Binding Data.CancelPettyCashExpenseCommand, Source={StaticResource Proxy}}"
+                                                                CommandParameter="{Binding}"
+                                                                AutomationProperties.Name="Anular gasto de caja chica"
+                                                                Style="{StaticResource PettyCashRowIconButtonStyle}"
+                                                                Margin="4,0,0,0"
+                                                                ToolTip="Anular gasto (solo activos)"
+                                                                Visibility="{Binding CanCancel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                            <materialDesign:PackIcon Kind="Cancel" Width="15" Height="15" Foreground="#B91C1C"/>
+                                                        </Button>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </controls:PerformantDataGrid.Columns>
+                                </controls:PerformantDataGrid>
 
-                        <!-- Listado virtualizado del turno -->
-                        <controls:PerformantDataGrid Grid.Row="4"
-                                  AutomationProperties.AutomationId="CashDrawer_PettyCashGrid"
-                                  ItemsSource="{Binding FilteredPettyCashExpenses}"
-                                  AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
-                                  SelectionUnit="FullRow" SelectionMode="Single"
-                                  HeadersVisibility="Column"
-                                  GridLinesVisibility="Horizontal"
-                                  HorizontalGridLinesBrush="#F1F5F9"
-                                  VerticalGridLinesBrush="Transparent"
-                                  RowHeaderWidth="0"
-                                  RowHeight="46"
-                                  ColumnHeaderHeight="40"
-                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                  Background="#FFFFFF"
-                                  RowBackground="#FFFFFF"
-                                  BorderThickness="0"
-                                  EnableRowVirtualization="True"
-                                  EnableColumnVirtualization="True"
-                                  VirtualizingStackPanel.IsVirtualizing="True"
-                                  VirtualizingStackPanel.VirtualizationMode="Recycling"
-                                  VirtualizingPanel.ScrollUnit="Pixel"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                  materialDesign:DataGridAssist.CellPadding="14,6,14,6"
-                                  materialDesign:DataGridAssist.ColumnHeaderPadding="14,10,14,10">
-                            <controls:PerformantDataGrid.ColumnHeaderStyle>
-                                <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource StandardHeaderStyle}"/>
-                            </controls:PerformantDataGrid.ColumnHeaderStyle>
-                            <controls:PerformantDataGrid.Columns>
-                                <DataGridTextColumn Header="VALE" Binding="{Binding VoucherCode}" Width="90"/>
-                                <DataGridTextColumn Header="FECHA / HORA" Binding="{Binding CreatedAtDisplay}" Width="130"/>
-                                <DataGridTextColumn Header="CATEGORÍA" Binding="{Binding CategoryLabel}" Width="170"/>
-                                <DataGridTemplateColumn Header="CONCEPTO / BENEFICIARIO" Width="*">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel VerticalAlignment="Center" Margin="0,2">
-                                                <TextBlock Text="{Binding ConceptDisplay}" FontWeight="SemiBold" FontSize="12"
-                                                           Foreground="{DynamicResource MaterialDesignBody}" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding BeneficiaryDisplay}" FontSize="10"
-                                                           Foreground="{DynamicResource MaterialDesignBodyLight}" TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='MONTO {0}'}"
-                                                    Binding="{Binding Expense.AmountBsS, Converter={StaticResource LocalAmountConverter}}" Width="120"/>
-                                <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='MONTO {0}'}"
-                                                    Binding="{Binding Expense.AmountUsd, Converter={StaticResource PrimaryAmountConverter}}"
-                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                                    Width="110"/>
-                                <DataGridTemplateColumn Header="ESTADO" Width="100">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Border CornerRadius="10" Padding="10,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="#DCFCE7"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding CanCancel}" Value="False">
-                                                                <Setter Property="Background" Value="#FEE2E2"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="Bold">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#166534"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding CanCancel}" Value="False">
-                                                                    <Setter Property="Foreground" Value="#B91C1C"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </Border>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="AUTORIZADOR" Binding="{Binding AuthorizerDisplay}" Width="110"/>
-                                <DataGridTemplateColumn Header="ACCIONES" Width="170">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Command="{Binding Data.PrintPettyCashVoucherCommand, Source={StaticResource Proxy}}"
-                                                        CommandParameter="{Binding}"
-                                                        AutomationProperties.Name="Descargar vale del gasto"
-                                                        Style="{DynamicResource MaterialDesignIconButton}" Height="28" Width="28"
-                                                        ToolTip="Descargar / imprimir vale">
-                                                    <materialDesign:PackIcon Kind="FilePdfBox" Width="16" Height="16" Foreground="#B45309"/>
-                                                </Button>
-                                                <Button Command="{Binding Data.CancelPettyCashExpenseCommand, Source={StaticResource Proxy}}"
-                                                        CommandParameter="{Binding}"
-                                                        AutomationProperties.Name="Anular gasto de caja chica"
-                                                        Style="{DynamicResource MaterialDesignIconButton}" Height="28" Width="28"
-                                                        ToolTip="Anular gasto (solo activos)"
-                                                        Visibility="{Binding CanCancel, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                    <materialDesign:PackIcon Kind="Cancel" Width="16" Height="16" Foreground="#B91C1C"/>
-                                                </Button>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </controls:PerformantDataGrid.Columns>
-                        </controls:PerformantDataGrid>
+                                <!-- Estado vacío bajo la cabecera: nunca se monta sobre las columnas. -->
+                                <Grid Margin="0,36,0,0" MinHeight="130" IsHitTestVisible="False"
+                                      Visibility="{Binding HasFilteredPettyCashExpenses, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480">
+                                        <Border Width="36" Height="36" CornerRadius="18" Background="#F1F5F9"
+                                                HorizontalAlignment="Center">
+                                            <materialDesign:PackIcon Kind="CashMinus" Width="18" Height="18" Foreground="#64748B"
+                                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding PettyCashEmptyMessage}" FontSize="13.5" FontWeight="SemiBold"
+                                                   Foreground="#334155" TextAlignment="Center" TextWrapping="Wrap"
+                                                   Margin="0,10,0,0"/>
+                                        <TextBlock Text="Haga clic en «+ Registrar Gasto» para emitir un nuevo vale."
+                                                   FontSize="12" Foreground="#64748B" TextAlignment="Center" TextWrapping="Wrap"
+                                                   Margin="0,4,0,0"
+                                                   Visibility="{Binding HasPettyCashExpenses, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
 
-                        <TextBlock Grid.Row="4" Text="{Binding PettyCashEmptyMessage}"
-                                   FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                   HorizontalAlignment="Center" Margin="0,28,0,28"
-                                   Visibility="{Binding HasFilteredPettyCashExpenses, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
-
-                        <!-- Footer de la tarjeta: mismo lenguaje que el paginador de Movimientos. -->
-                        <Border Grid.Row="5" Background="#FFFFFF" BorderBrush="#E2E8F0"
-                                BorderThickness="0,1,0,0" Padding="16,10">
+                        <!-- Pie fijo: conteo del turno y resumen solo cuando hay filtro o búsqueda activos. -->
+                        <Border Grid.Row="4" Background="#F8FAFC" BorderBrush="#E2E8F0"
+                                BorderThickness="0,1,0,0" CornerRadius="0,0,10,10" Padding="18,9">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" FontSize="11" Foreground="#64748B" VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" FontSize="12" Foreground="#475569" VerticalAlignment="Center">
                                     <Run Text="Mostrando"/>
-                                    <Run Text="{Binding FilteredPettyCashExpenses.Count, Mode=OneWay}" FontWeight="Bold"/>
+                                    <Run Text="{Binding FilteredPettyCashExpenses.Count, Mode=OneWay}" FontWeight="SemiBold"/>
                                     <Run Text="de"/>
-                                    <Run Text="{Binding PettyCashExpenses.Count, Mode=OneWay}" FontWeight="Bold"/>
+                                    <Run Text="{Binding PettyCashExpenses.Count, Mode=OneWay}" FontWeight="SemiBold"/>
                                     <Run Text="gastos del turno"/>
                                 </TextBlock>
-                                <TextBlock Grid.Column="1" Text="{Binding PettyCashSummary}" FontSize="11"
-                                           FontWeight="SemiBold" Foreground="#B45309" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding PettyCashSummary}" FontSize="12"
+                                           FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding PettyCashFilter}" Value="{x:Static vm:PettyCashSectionFilter.All}"/>
+                                                        <Condition Binding="{Binding PettyCashSearchText}" Value=""/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </Grid>
                         </Border>
                     </Grid>

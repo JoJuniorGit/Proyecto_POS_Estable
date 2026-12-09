@@ -7,7 +7,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -46,7 +46,7 @@ public class ManagementClaimPostgresTests
         return new SalesService(
             context,
             inventory.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             cashDrawer.Object,
             Mock.Of<ISystemSettingsService>(),
             creditService: new CreditService(context));

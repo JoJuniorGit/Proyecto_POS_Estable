@@ -154,12 +154,15 @@ function RegisterPageContent() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [sessionData, historyData] = await Promise.all([
-        api.get('/api/cashdrawer/active-session'),
-        api.get(`/api/cashdrawer/history?limit=${HISTORY_FETCH_LIMIT}`).catch((err) => {
+      const historyPromise = canViewTheoreticalBalance
+        ? api.get(`/api/cashdrawer/history?limit=${HISTORY_FETCH_LIMIT}`).catch((err) => {
           console.warn('[RegisterPage] No se pudo cargar historial de caja:', err);
           return [];
-        }),
+        })
+        : Promise.resolve([]);
+      const [sessionData, historyData] = await Promise.all([
+        api.get('/api/cashdrawer/active-session'),
+        historyPromise,
       ]);
       setSession(sessionData);
       setHistoryTransactions(historyData || []);

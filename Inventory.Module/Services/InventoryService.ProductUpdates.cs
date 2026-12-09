@@ -27,7 +27,6 @@ public partial class InventoryService
         bool originalHasIndependentPricing = entry.OriginalValues.GetValue<bool>(nameof(Product.HasIndependentPricing));
         decimal originalConversionFactor = entry.OriginalValues.GetValue<decimal>(nameof(Product.ConversionFactor));
         decimal originalStockQuantity = entry.OriginalValues.GetValue<decimal>(nameof(Product.StockQuantity));
-        decimal originalReservedQuantity = entry.OriginalValues.GetValue<decimal>(nameof(Product.ReservedQuantity));
 
         EnsureGroupFlagsUnchanged(product, originalIsGroupHeader, originalIsStockShared, originalHasIndependentPricing);
         await EnsureUnmarkingGroupWithoutVariantsAsync(product, cancellationToken);
@@ -36,7 +35,6 @@ public partial class InventoryService
             existing,
             originalConversionFactor,
             originalStockQuantity,
-            originalReservedQuantity,
             cancellationToken);
 
         product.SKU = SkuNormalizer.Normalize(product.SKU);
@@ -60,7 +58,7 @@ public partial class InventoryService
             }
         }
 
-        await PersistProductUpdateAsync(existing, product, cancellationToken);
+        await PersistProductUpdateAsync(product, cancellationToken);
 
         InvalidateProductSkuCache(product.SKU);
         if (product.IsGroupHeader || product.ParentProductId != null)
@@ -98,7 +96,6 @@ public partial class InventoryService
         Product existing,
         decimal originalConversionFactor,
         decimal originalStockQuantity,
-        decimal originalReservedQuantity,
         System.Threading.CancellationToken cancellationToken)
     {
         if (product.IsCashAdvance)
@@ -107,11 +104,11 @@ public partial class InventoryService
         }
         else if (product.IsGroupHeader)
         {
-            ApplyGroupHeaderUpdateRules(product, existing, originalStockQuantity, originalReservedQuantity);
+            ApplyGroupHeaderUpdateRules(product, existing, originalStockQuantity);
         }
         else if (product.ParentProductId.HasValue)
         {
-            await ApplyVariantUpdateRulesAsync(product, originalConversionFactor, originalStockQuantity, originalReservedQuantity, cancellationToken);
+            await ApplyVariantUpdateRulesAsync(product, originalConversionFactor, originalStockQuantity, cancellationToken);
         }
         else
         {
@@ -122,8 +119,7 @@ public partial class InventoryService
     private static void ApplyGroupHeaderUpdateRules(
         Product product,
         Product existing,
-        decimal originalStockQuantity,
-        decimal originalReservedQuantity)
+        decimal originalStockQuantity)
     {
         product.ConversionFactor = 1.0000m;
         if (string.IsNullOrWhiteSpace(product.SKU))
@@ -133,14 +129,13 @@ public partial class InventoryService
         product.ParentProductId = null;
         if (!product.IsStockShared)
         {
-            if (originalStockQuantity != 0m || originalReservedQuantity > 0m)
+            if (originalStockQuantity != 0m)
             {
                 throw new InvalidOperationException(
-                    $"No se puede convertir '{product.Name}' (SKU {product.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({originalStockQuantity:G29}) o reservas activas ({originalReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                    $"No se puede convertir '{product.Name}' (SKU {product.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({originalStockQuantity:G29}). Ajuste el stock a 0 primero.");
             }
 
             product.StockQuantity = 0m;
-            product.ReservedQuantity = 0m;
             product.LowStockThreshold = 0m;
         }
         if (string.IsNullOrWhiteSpace(product.GroupKey))
@@ -157,7 +152,6 @@ public partial class InventoryService
         Product product,
         decimal originalConversionFactor,
         decimal originalStockQuantity,
-        decimal originalReservedQuantity,
         System.Threading.CancellationToken cancellationToken)
     {
         var parent = await _context.Products.FindAsync(new object[] { product.ParentProductId!.Value }, cancellationToken);
@@ -169,14 +163,13 @@ public partial class InventoryService
 
             if (parent.IsStockShared)
             {
-                if (originalStockQuantity != 0m || originalReservedQuantity > 0m)
+                if (originalStockQuantity != 0m)
                 {
                     throw new InvalidOperationException(
-                        $"No se puede vincular '{product.Name}' (SKU {product.SKU}) al grupo con stock compartido '{parent.Name}' mientras tenga stock propio ({originalStockQuantity:G29}) o reservas activas ({originalReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                        $"No se puede vincular '{product.Name}' (SKU {product.SKU}) al grupo con stock compartido '{parent.Name}' mientras tenga stock propio ({originalStockQuantity:G29}). Ajuste el stock a 0 primero.");
                 }
 
                 product.StockQuantity = 0m;
-                product.ReservedQuantity = 0m;
                 product.LowStockThreshold = 0m;
                 decimal factor = product.ConversionFactor > 0 ? product.ConversionFactor : (originalConversionFactor > 0 ? originalConversionFactor : 1.0000m);
                 if (factor < 0.0001m || factor > 1_000_000m)
@@ -201,10 +194,24 @@ public partial class InventoryService
         }
     }
 
-    private async Task PersistProductUpdateAsync(Product existing, Product product, System.Threading.CancellationToken cancellationToken)
+    private async Task PersistProductUpdateAsync(Product product, System.Threading.CancellationToken cancellationToken)
     {
+        bool isRetryAttempt = false;
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
+            // SRE-08 (8.171) retry hygiene: a transient failure leaves the previous attempt's
+            // entities tracked and dirty. As in SalesService.Deliveries, only retries clear the
+            // tracker and reload the row by id; the first attempt keeps the caller's tracked row
+            // so its xmin token still rejects stale edits instead of silently re-applying them.
+            if (isRetryAttempt)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            isRetryAttempt = true;
+
+            var existing = await _context.Products.FindAsync(new object[] { product.Id }, cancellationToken);
+            if (existing == null) throw new KeyNotFoundException($"Product {product.Id} not found");
+
             await using var tx = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
 
             _context.Entry(existing).CurrentValues.SetValues(product);

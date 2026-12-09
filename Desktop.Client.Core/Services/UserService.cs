@@ -79,9 +79,12 @@ public class UserService : IUserService
         return true;
     }
 
-    private static async Task<string> ExtractErrorMessageAsync(HttpResponseMessage response, string fallback)
+    private static async Task<string> ExtractErrorMessageAsync(
+        HttpResponseMessage response,
+        string fallback,
+        bool treatUnauthorizedAsInvalidCredentials = true)
     {
-        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && treatUnauthorizedAsInvalidCredentials)
         {
             return "Cédula o contraseña incorrecta.";
         }
@@ -95,28 +98,19 @@ public class UserService : IUserService
             if (response.Content != null)
             {
                 var body = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrWhiteSpace(body))
+                if (!string.IsNullOrWhiteSpace(body) &&
+                    !body.Contains("<html", StringComparison.OrdinalIgnoreCase))
                 {
-                    try
+                    var parsed = ApiErrorParser.FromBody(body, fallback);
+                    if (!string.Equals(parsed, body, StringComparison.Ordinal))
                     {
-                        using var json = System.Text.Json.JsonDocument.Parse(body);
-                        if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
-                        {
-                            if (json.RootElement.TryGetProperty("message", out var msgProp) ||
-                                json.RootElement.TryGetProperty("Message", out msgProp))
-                            {
-                                var text = msgProp.GetString();
-                                if (!string.IsNullOrWhiteSpace(text)) return text;
-                            }
-                        }
+                        return parsed;
                     }
-                    catch (Exception jsonEx)
+
+                    var trimmed = body.TrimStart();
+                    if (!trimmed.StartsWith('{') && !trimmed.StartsWith('[') && body.Length < 300)
                     {
-                        Core.Logging.ClientStateLogger.LogError($"Non-JSON error payload in UserService: {jsonEx.Message}", nameof(UserService));
-                        if (!body.Contains("<html", StringComparison.OrdinalIgnoreCase) && body.Length < 300)
-                        {
-                            return body;
-                        }
+                        return body;
                     }
                 }
             }
@@ -134,7 +128,10 @@ public class UserService : IUserService
         using var response = await _httpClient.GetAsync("api/users");
         if (!response.IsSuccessStatusCode)
         {
-            string message = await ExtractErrorMessageAsync(response, "No se pudieron cargar los usuarios.");
+            string message = await ExtractErrorMessageAsync(
+                response,
+                "No se pudieron cargar los usuarios.",
+                treatUnauthorizedAsInvalidCredentials: false);
             Core.Logging.ClientStateLogger.LogError(message, nameof(UserService));
             throw new InvalidOperationException(message);
         }
@@ -147,8 +144,10 @@ public class UserService : IUserService
         var response = await _httpClient.PostAsJsonAsync("api/users", dto);
         if (!response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            string msg = err != null && err.ContainsKey("message") ? err["message"] : "Error al crear usuario.";
+            string msg = await ExtractErrorMessageAsync(
+                response,
+                "Error al crear usuario.",
+                treatUnauthorizedAsInvalidCredentials: false);
             throw new System.Exception(msg);
         }
         return await response.Content.ReadFromJsonAsync<UserDto>();
@@ -159,8 +158,10 @@ public class UserService : IUserService
         var response = await _httpClient.PutAsJsonAsync($"api/users/{id}", dto);
         if (!response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            string msg = err != null && err.ContainsKey("message") ? err["message"] : "Error al actualizar usuario.";
+            string msg = await ExtractErrorMessageAsync(
+                response,
+                "Error al actualizar usuario.",
+                treatUnauthorizedAsInvalidCredentials: false);
             throw new System.Exception(msg);
         }
         return await response.Content.ReadFromJsonAsync<UserDto>();
@@ -171,8 +172,10 @@ public class UserService : IUserService
         var response = await _httpClient.DeleteAsync($"api/users/{id}");
         if (!response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            string msg = err != null && err.ContainsKey("message") ? err["message"] : "Error al desactivar usuario.";
+            string msg = await ExtractErrorMessageAsync(
+                response,
+                "Error al desactivar usuario.",
+                treatUnauthorizedAsInvalidCredentials: false);
             throw new System.Exception(msg);
         }
         return response.IsSuccessStatusCode;
@@ -183,20 +186,10 @@ public class UserService : IUserService
         var response = await _httpClient.PostAsync($"api/users/{id}/reactivate", null);
         if (!response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            string msg = err != null && err.ContainsKey("message") ? err["message"] : "Error al reactivar usuario.";
-            throw new System.Exception(msg);
-        }
-        return response.IsSuccessStatusCode;
-    }
-
-    public async Task<bool> PermanentDeleteUserAsync(int id)
-    {
-        var response = await _httpClient.DeleteAsync($"api/users/{id}/permanent");
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            string msg = err != null && err.ContainsKey("message") ? err["message"] : "Error al eliminar usuario permanentemente.";
+            string msg = await ExtractErrorMessageAsync(
+                response,
+                "Error al reactivar usuario.",
+                treatUnauthorizedAsInvalidCredentials: false);
             throw new System.Exception(msg);
         }
         return response.IsSuccessStatusCode;

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:controls="clr-namespace:Desktop.Client.Controls"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              mc:Ignorable="d"
@@ -20,6 +21,17 @@
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
             <converters:DualOnlyVisibilityConverter x:Key="DualOnlyVisibilityConverter"/>
+            <converters:InverseBooleanConverter x:Key="InverseBooleanConverter"/>
+            <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
+            <converters:BackupIntervalLabelConverter x:Key="BackupIntervalLabelConverter"/>
+            <converters:BackupDayLabelConverter x:Key="BackupDayLabelConverter"/>
+            <converters:TimeZoneFriendlyNameConverter x:Key="TimeZoneFriendlyNameConverter"/>
+
+            <Style x:Key="SettingsAdvancedFieldLabelStyle" TargetType="TextBlock"
+                   BasedOn="{StaticResource SettingsFormLabelStyle}">
+                <Setter Property="MinHeight" Value="30"/>
+                <Setter Property="Margin" Value="0,0,0,4"/>
+            </Style>
 
             <Style x:Key="SettingsSectionTabItem" TargetType="TabItem">
                 <Setter Property="Width" Value="248"/>
@@ -151,21 +163,22 @@
                                                            Style="{StaticResource SettingsSectionSubtitleStyle}"/>
                                             </StackPanel>
                                         </StackPanel>
-                                        <Border Grid.Column="1" CornerRadius="999" Padding="9,4"
-                                                VerticalAlignment="Center">
+                                        <Border Grid.Column="1">
                                             <Border.Style>
-                                                <Style TargetType="Border">
+                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
                                                     <Setter Property="Background" Value="#F1F5F9"/>
+                                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding CurrencyFormatAutoSaveStatus}" Value="✓ Guardado">
                                                             <Setter Property="Background" Value="#DCFCE7"/>
+                                                            <Setter Property="BorderBrush" Value="#BBF7D0"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <TextBlock Text="{Binding CurrencyFormatAutoSaveStatus}" FontSize="10.5" FontWeight="SemiBold">
+                                            <TextBlock Text="{Binding CurrencyFormatAutoSaveStatus}">
                                                 <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
                                                         <Setter Property="Foreground" Value="#64748B"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding CurrencyFormatAutoSaveStatus}" Value="✓ Guardado">
@@ -248,20 +261,22 @@
                                                            Style="{StaticResource SettingsSectionSubtitleStyle}"/>
                                             </StackPanel>
                                         </StackPanel>
-                                        <Border Grid.Column="1" CornerRadius="999" Padding="9,4" VerticalAlignment="Center">
+                                        <Border Grid.Column="1">
                                             <Border.Style>
-                                                <Style TargetType="Border">
+                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
                                                     <Setter Property="Background" Value="#F1F5F9"/>
+                                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding PricingPoliciesAutoSaveStatus}" Value="✓ Guardado">
                                                             <Setter Property="Background" Value="#DCFCE7"/>
+                                                            <Setter Property="BorderBrush" Value="#BBF7D0"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <TextBlock Text="{Binding PricingPoliciesAutoSaveStatus}" FontSize="10.5" FontWeight="SemiBold">
+                                            <TextBlock Text="{Binding PricingPoliciesAutoSaveStatus}">
                                                 <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
                                                         <Setter Property="Foreground" Value="#64748B"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding PricingPoliciesAutoSaveStatus}" Value="✓ Guardado">
@@ -368,66 +383,98 @@
 
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="170"/>
+                                            <ColumnDefinition Width="200" MinWidth="180"/>
                                             <ColumnDefinition Width="16"/>
-                                            <ColumnDefinition Width="170"/>
+                                            <ColumnDefinition Width="200" MinWidth="180"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="40"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
 
-                                        <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Transferencia / Pago Móvil" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                            <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBox Grid.Column="0" Text="{Binding TransferCommissionText, UpdateSourceTrigger=PropertyChanged}"
-                                                             Style="{StaticResource SettingsTextBoxStyle}"
-                                                             AutomationProperties.AutomationId="Settings_TransferCommissionInput"
-                                                             IsEnabled="{Binding UserSession.CanMutateSettings}"/>
-                                                    <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="0,8,8,0"
-                                                            Padding="8,0" Margin="0,0,1,0">
-                                                        <TextBlock Text="%" FontSize="12" FontWeight="SemiBold" Foreground="#64748B"
-                                                                   VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </Grid>
-                                            </Border>
-                                        </StackPanel>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Transferencia / Pago Móvil"
+                                                   Style="{StaticResource SettingsFormLabelStyle}"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="Efectivo"
+                                                   Style="{StaticResource SettingsFormLabelStyle}"/>
 
-                                        <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Efectivo" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                            <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBox Grid.Column="0" Text="{Binding CashCommissionText, UpdateSourceTrigger=PropertyChanged}"
-                                                             Style="{StaticResource SettingsTextBoxStyle}"
-                                                             AutomationProperties.AutomationId="Settings_CashCommissionInput"
-                                                             IsEnabled="{Binding UserSession.CanMutateSettings}"/>
-                                                    <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="0,8,8,0"
-                                                            Padding="8,0" Margin="0,0,1,0">
-                                                        <TextBlock Text="%" FontSize="12" FontWeight="SemiBold" Foreground="#64748B"
-                                                                   VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </Grid>
-                                            </Border>
-                                        </StackPanel>
+                                        <Border Grid.Row="1" Grid.Column="0"
+                                                Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasTransferCommissionError}"
+                                                IsEnabled="{Binding CanEditCashAdvanceCommission}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="38"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         Text="{Binding TransferCommissionText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}"
+                                                         behaviors:PercentageInputBehavior.IsEnabled="True"
+                                                         AutomationProperties.AutomationId="Settings_TransferCommissionInput"/>
+                                                <Border Grid.Column="1" Width="38" Background="#F8FAFC"
+                                                        BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
+                                                        CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="%" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="#475569"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
 
-                                        <TextBlock Grid.Column="3" Text="{Binding CashAdvanceCommissionStatus}"
+                                        <Border Grid.Row="1" Grid.Column="2"
+                                                Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasCashCommissionError}"
+                                                IsEnabled="{Binding CanEditCashAdvanceCommission}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="38"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0"
+                                                         Text="{Binding CashCommissionText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}"
+                                                         behaviors:PercentageInputBehavior.IsEnabled="True"
+                                                         AutomationProperties.AutomationId="Settings_CashCommissionInput"/>
+                                                <Border Grid.Column="1" Width="38" Background="#F8FAFC"
+                                                        BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
+                                                        CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="%" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="#475569"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding CashAdvanceCommissionStatus}"
                                                    Visibility="{Binding HasCashAdvanceCommissionStatus, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                    Foreground="#475569" FontSize="12" TextWrapping="Wrap"
-                                                   VerticalAlignment="Bottom" Margin="14,0,14,10"/>
+                                                   VerticalAlignment="Center" Margin="14,0,14,0"/>
 
-                                        <Button Grid.Column="4" Content="Guardar comisiones"
-                                                Command="{Binding SaveCashAdvanceCommissionCommand}"
-                                                AutomationProperties.AutomationId="Settings_SaveCashAdvanceCommissionButton"
-                                                IsEnabled="{Binding CanSaveCashAdvanceCommission}"
-                                                Style="{StaticResource SettingsPrimaryButtonStyle}"
-                                                Height="40" VerticalAlignment="Bottom"/>
+                                        <StackPanel Grid.Row="1" Grid.Column="4" Orientation="Horizontal"
+                                                    VerticalAlignment="Bottom" HorizontalAlignment="Right">
+                                            <TextBlock Text="✓ Guardado" Foreground="#15803D" FontSize="12"
+                                                       FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       Margin="0,0,10,0"
+                                                       Visibility="{Binding IsCashAdvanceCommissionSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                            <Button Content="Guardar comisiones"
+                                                    Command="{Binding SaveCashAdvanceCommissionCommand}"
+                                                    AutomationProperties.AutomationId="Settings_SaveCashAdvanceCommissionButton"
+                                                    IsEnabled="{Binding CanSaveCashAdvanceCommission}"
+                                                    Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                                    Height="40" Padding="18,0" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding TransferCommissionError}"
+                                                   Visibility="{Binding HasTransferCommissionError, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="#DC2626" FontSize="11.5" FontWeight="SemiBold"
+                                                   TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding CashCommissionError}"
+                                                   Visibility="{Binding HasCashCommissionError, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="#DC2626" FontSize="11.5" FontWeight="SemiBold"
+                                                   TextWrapping="Wrap" Margin="2,4,0,0"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -445,17 +492,21 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource SettingsIconBadgeStyle}">
                                                 <materialDesign:PackIcon Kind="WalletOutline" Width="18" Height="18" Foreground="#6D28D9"
                                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="680">
+                                            <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center" MaxWidth="680">
                                                 <TextBlock Text="Métodos de Pago Aceptados" Style="{StaticResource SettingsSectionTitleStyle}"/>
                                                 <TextBlock Text="Configure la lista de métodos de pago, renómbrelos o reordénelos según la prioridad en el Punto de Venta (POS)."
                                                            Style="{StaticResource SettingsSectionSubtitleStyle}"/>
                                             </StackPanel>
-                                        </StackPanel>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Command="{Binding AddNewMethodCommand}" IsEnabled="{Binding UserSession.CanMutateSettings}"
                                                     Style="{StaticResource SettingsPrimaryButtonStyle}" Height="38"
@@ -483,11 +534,11 @@
                                                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                                                      HorizontalGridLinesBrush="#F1F5F9" VerticalGridLinesBrush="Transparent"
-                                                                     ColumnHeaderHeight="42" RowHeight="48" MinHeight="220"
+                                                                     ColumnHeaderHeight="36" RowHeight="44" MinRowHeight="44" MinHeight="220"
                                                                      BorderThickness="0" Background="Transparent"
                                                                      RowBackground="#FFFFFF" AlternatingRowBackground="#FFFFFF"
                                                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                                                                     ColumnHeaderStyle="{StaticResource SettingsTableHeaderStyle}"
+                                                                     ColumnHeaderStyle="{StaticResource SettingsPaymentsTableHeaderStyle}"
                                                                      CellStyle="{StaticResource SettingsTableCellStyle}">
                                             <controls:PerformantDataGrid.RowStyle>
                                                 <Style TargetType="DataGridRow" BasedOn="{StaticResource SettingsTableRowStyle}">
@@ -499,17 +550,16 @@
                                                 </Style>
                                             </controls:PerformantDataGrid.RowStyle>
                                             <controls:PerformantDataGrid.Columns>
-                                                <DataGridTemplateColumn Header="ORDEN" Width="80">
+                                                <DataGridTemplateColumn Header="ORDEN" Width="64">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                                                 <Button Command="{Binding DataContext.MoveUpCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
-                                                                        Width="26" Height="26"
                                                                         ToolTip="Subir posición">
                                                                     <Button.Style>
-                                                                        <Style TargetType="Button" BasedOn="{StaticResource SettingsIconButtonStyle}">
+                                                                        <Style TargetType="Button" BasedOn="{StaticResource SettingsOrderIconButtonStyle}">
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding IsFirst}" Value="True">
                                                                                     <Setter Property="Opacity" Value="0.3"/>
@@ -523,10 +573,9 @@
                                                                 <Button Command="{Binding DataContext.MoveDownCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
-                                                                        Width="26" Height="26"
                                                                         ToolTip="Bajar posición" Margin="2,0,0,0">
                                                                     <Button.Style>
-                                                                        <Style TargetType="Button" BasedOn="{StaticResource SettingsIconButtonStyle}">
+                                                                        <Style TargetType="Button" BasedOn="{StaticResource SettingsOrderIconButtonStyle}">
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding IsLast}" Value="True">
                                                                                     <Setter Property="Opacity" Value="0.3"/>
@@ -542,16 +591,18 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="NOMBRE DEL MÉTODO" Width="320" MinWidth="180">
+                                                <DataGridTemplateColumn Header="NOMBRE DEL MÉTODO" Width="*" MinWidth="150"
+                                                                        HeaderStyle="{StaticResource SettingsPaymentsTableHeaderLeftStyle}">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
-                                                                       Foreground="#0F172A" VerticalAlignment="Center" Margin="12,0"/>
+                                                                       Foreground="#0F172A" VerticalAlignment="Center" Margin="12,0"
+                                                                       TextTrimming="CharacterEllipsis"/>
                                                         </DataTemplate>
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="TIPO" Width="Auto">
+                                                <DataGridTemplateColumn Header="TIPO" Width="96">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <Button Command="{Binding DataContext.TogglePaymentTypeCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
@@ -559,12 +610,12 @@
                                                                     IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                     Style="{StaticResource SettingsBareButtonStyle}"
                                                                     ToolTip="Clic para alternar entre Físico y Digital"
-                                                                    HorizontalAlignment="Left" Margin="12,0">
-                                                                <Border CornerRadius="999" Height="24" Padding="10,0" BorderThickness="1" VerticalAlignment="Center">
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <Border>
                                                                     <Border.Style>
-                                                                        <Style TargetType="Border">
+                                                                        <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
                                                                             <Setter Property="Background" Value="#F1F5F9"/>
-                                                                            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                                                                            <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding IsCash}" Value="True">
                                                                                     <Setter Property="Background" Value="#DCFCE7"/>
@@ -573,9 +624,9 @@
                                                                             </Style.Triggers>
                                                                         </Style>
                                                                     </Border.Style>
-                                                                    <TextBlock FontSize="10.5" FontWeight="SemiBold">
+                                                                    <TextBlock>
                                                                         <TextBlock.Style>
-                                                                            <Style TargetType="TextBlock">
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
                                                                                 <Setter Property="Text" Value="DIGITAL"/>
                                                                                 <Setter Property="Foreground" Value="#334155"/>
                                                                                 <Style.Triggers>
@@ -593,31 +644,30 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="MONEDA" Width="Auto">
+                                                <DataGridTemplateColumn Header="MONEDA" Width="88">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
-                                                            <Border CornerRadius="999" Height="24" MaxHeight="24" Width="58" Padding="8,0" BorderThickness="1"
-                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Border>
                                                                 <Border.Style>
-                                                                    <Style TargetType="Border">
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
                                                                         <Setter Property="Background" Value="#F5F3FF"/>
                                                                         <Setter Property="BorderBrush" Value="#DDD6FE"/>
                                                                         <Style.Triggers>
                                                                             <DataTrigger Binding="{Binding Currency}" Value="USD">
-                                                                                <Setter Property="Background" Value="#F1F5F9"/>
-                                                                                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                                                <Setter Property="Background" Value="#EFF6FF"/>
+                                                                                <Setter Property="BorderBrush" Value="#BFDBFE"/>
                                                                             </DataTrigger>
                                                                         </Style.Triggers>
                                                                     </Style>
                                                                 </Border.Style>
-                                                                <TextBlock Text="{Binding Currency}" FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold"
-                                                                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular">
+                                                                <TextBlock Text="{Binding Currency}" FontFamily="Consolas"
+                                                                           Typography.NumeralAlignment="Tabular">
                                                                     <TextBlock.Style>
-                                                                        <Style TargetType="TextBlock">
-                                                                            <Setter Property="Foreground" Value="#5B21B6"/>
+                                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                            <Setter Property="Foreground" Value="#6D28D9"/>
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding Currency}" Value="USD">
-                                                                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                                                                    <Setter Property="Foreground" Value="#1D4ED8"/>
                                                                                 </DataTrigger>
                                                                             </Style.Triggers>
                                                                         </Style>
@@ -628,10 +678,10 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="ESTADO ACTIVO" Width="130">
+                                                <DataGridTemplateColumn Header="ESTADO ACTIVO" Width="116">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
-                                                            <ToggleButton Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                            <ToggleButton Style="{StaticResource SettingsPosToggleSwitchStyle}"
                                                                           IsChecked="{Binding IsActive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                                           Command="{Binding DataContext.SetActiveStatusCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                           CommandParameter="{Binding}"
@@ -642,7 +692,7 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="REQUIERE REFERENCIA" Width="180">
+                                                <DataGridTemplateColumn Header="REQUIERE REFERENCIA" Width="150">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
                                                             <CheckBox Style="{StaticResource SettingsCheckBoxStyle}"
@@ -656,26 +706,25 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
-                                                <DataGridTemplateColumn Header="ACCIONES" Width="105">
+                                                <DataGridTemplateColumn Header="ACCIONES" Width="92">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
-                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                                 <Button Command="{Binding DataContext.RenameMethodCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
-                                                                        Style="{StaticResource SettingsIconButtonStyle}"
-                                                                        ToolTip="Renombrar método"
-                                                                        AutomationProperties.Name="Renombrar método de pago"
-                                                                        Width="28" Height="28">
+                                                                        Style="{StaticResource SettingsEditIconButtonStyle}"
+                                                                        ToolTip="Editar método"
+                                                                        AutomationProperties.Name="Editar método de pago">
                                                                     <materialDesign:PackIcon Kind="Pencil" Width="15" Height="15"/>
                                                                 </Button>
                                                                 <Button Command="{Binding DataContext.DeleteMethodCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
-                                                                        Style="{StaticResource SettingsDangerIconButtonStyle}"
-                                                                        ToolTip="Eliminar método de pago"
+                                                                        Style="{StaticResource SettingsDeleteIconButtonStyle}"
+                                                                        ToolTip="Eliminar método"
                                                                         AutomationProperties.Name="Eliminar método de pago"
-                                                                        Width="28" Height="28" Margin="4,0,0,0">
+                                                                        Margin="6,0,0,0">
                                                                     <materialDesign:PackIcon Kind="Delete" Width="15" Height="15"/>
                                                                 </Button>
                                                             </StackPanel>
@@ -688,6 +737,7 @@
                                 </Grid>
                             </Border>
 
+                            <!-- FEE-RULES-SECTION:START -->
                             <!-- F4: reglas de comisión -->
                             <Border Style="{StaticResource SettingsCardStyle}"
                                     AutomationProperties.AutomationId="Settings_PaymentMethodFeesCard"
@@ -712,13 +762,20 @@
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Command="{Binding NewFeeRuleCommand}"
                                                     AutomationProperties.AutomationId="Settings_NewPaymentMethodFeeButton"
-                                                    Style="{StaticResource SettingsPrimaryButtonStyle}" Height="38" Padding="14,0"
-                                                    Margin="0,0,10,0">
+                                                    Style="{StaticResource SettingsPrimaryButtonStyle}" Height="36" Padding="14,0"
+                                                    Margin="0,0,10,0"
+                                                    Visibility="{Binding IsFeeRuleFormVisible, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
                                                 <StackPanel Orientation="Horizontal">
                                                     <materialDesign:PackIcon Kind="Plus" Width="17" Height="17" VerticalAlignment="Center" Margin="0,0,5,0"/>
                                                     <TextBlock Text="Nueva Regla" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
+                                            <Button Content="Cerrar formulario"
+                                                    Command="{Binding CancelFeeRuleEditCommand}"
+                                                    AutomationProperties.AutomationId="Settings_ClosePaymentMethodFeeFormButton"
+                                                    Style="{StaticResource SettingsSecondaryButtonStyle}" Height="36" Padding="14,0"
+                                                    Margin="0,0,10,0"
+                                                    Visibility="{Binding IsFeeRuleFormVisible, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                             <ProgressBar Style="{DynamicResource MaterialDesignCircularProgressBar}" Value="0"
                                                          IsIndeterminate="True" Width="20" Height="20"
                                                          Visibility="{Binding IsFeeRuleLoading, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
@@ -730,128 +787,386 @@
                                                Foreground="#B45309" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
                                                Margin="0,0,0,12"/>
 
-                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                            CornerRadius="10" Padding="14" Margin="0,0,0,14"
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
+                                            CornerRadius="10" Padding="18,16" Margin="0,0,0,14"
                                             Visibility="{Binding IsFeeRuleFormVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                                         <StackPanel>
-                                            <WrapPanel>
-                                                <StackPanel Width="220" Margin="0,0,12,10">
+                                            <TextBlock Text="{Binding FeeRuleFormTitle}"
+                                                       FontSize="13" FontWeight="Bold" Foreground="#334155"
+                                                       Margin="0,0,0,12"/>
+
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="1.5*"/>
+                                                    <ColumnDefinition Width="1*"/>
+                                                    <ColumnDefinition Width="0.9*"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
                                                     <TextBlock Text="Método de pago" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                                        <ComboBox ItemsSource="{Binding FeeEligiblePaymentMethods}" DisplayMemberPath="Name"
-                                                                  SelectedItem="{Binding SelectedFeePaymentMethod, Mode=TwoWay}"
-                                                                  IsEnabled="{Binding IsNewFeeRule}"
-                                                                  Style="{StaticResource SettingsComboBoxStyle}"/>
-                                                    </Border>
+                                                    <Grid>
+                                                        <Border Style="{StaticResource SettingsFeeFieldFrameStyle}"
+                                                                Tag="{Binding FeeMethodNameHasError}"
+                                                                Visibility="{Binding IsFeePaymentMethodEditable, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                            <ComboBox IsEditable="True" StaysOpenOnEdit="True" IsTextSearchEnabled="False"
+                                                                      ItemsSource="{Binding FeeMethodSuggestions}"
+                                                                      Text="{Binding FeePaymentMethodName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                      AutomationProperties.Name="Método de pago"
+                                                                      Style="{StaticResource SettingsFeeEditableComboBoxStyle}"/>
+                                                        </Border>
+                                                        <Border Style="{StaticResource SettingsFeeFieldFrameStyle}" Background="#F8FAFC"
+                                                                Visibility="{Binding IsFeePaymentMethodEditable, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                                            <TextBlock Text="{Binding FeePaymentMethodName}"
+                                                                       FontSize="12.5" Foreground="#334155"
+                                                                       Margin="12,0" VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                        </Border>
+                                                    </Grid>
+                                                    <TextBlock Text="El método no se puede cambiar mientras se edita la regla."
+                                                               Style="{StaticResource SettingsHelperStyle}"
+                                                               Visibility="{Binding IsFeePaymentMethodEditable, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
                                                 </StackPanel>
-                                                <StackPanel Width="170" Margin="0,0,12,10">
+
+                                                <StackPanel Grid.Column="1" Margin="0,0,12,0">
                                                     <TextBlock Text="Tipo de comisión" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                                    <Border Style="{StaticResource SettingsFeeFieldFrameStyle}">
                                                         <ComboBox ItemsSource="{Binding FeeTypeOptions}" DisplayMemberPath="DisplayName"
                                                                   SelectedItem="{Binding SelectedFeeTypeOption, Mode=TwoWay}"
+                                                                  AutomationProperties.Name="Tipo de comisión"
                                                                   Style="{StaticResource SettingsComboBoxStyle}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <StackPanel Width="130" Margin="0,0,12,10"
-                                                            Visibility="{Binding ShowFeePercentage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                    <TextBlock Text="Porcentaje (%)" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                                        <TextBox Text="{Binding FeePercentageText, UpdateSourceTrigger=PropertyChanged}"
-                                                                 Style="{StaticResource SettingsTextBoxStyle}"/>
-                                                    </Border>
+
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="{Binding FeeValueLabel}" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <Border Grid.Column="0"
+                                                                Tag="{Binding FeeValueHasError}"
+                                                                Visibility="{Binding ShowFeePercentage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsFeeFieldFrameStyle}">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding ShowFeeFixedAmount}" Value="False">
+                                                                            <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="44"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBox Grid.Column="0"
+                                                                         Text="{Binding FeePercentageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}"
+                                                                         behaviors:StrictDecimalInputBehavior.IsEnabled="True"
+                                                                         InputMethod.IsInputMethodEnabled="False"
+                                                                         AutomationProperties.Name="Porcentaje de comisión"/>
+                                                                <Border Grid.Column="1" Background="#F8FAFC"
+                                                                        BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
+                                                                        CornerRadius="0,7,7,0" SnapsToDevicePixels="True">
+                                                                    <TextBlock Text="{Binding FeeValueSuffix}"
+                                                                               FontSize="11.5" FontWeight="SemiBold" Foreground="#475569"
+                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Border>
+
+                                                        <Border Tag="{Binding FeeValueHasError}"
+                                                                Visibility="{Binding ShowFeeFixedAmount, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsFeeFieldFrameStyle}">
+                                                                    <Setter Property="Grid.Column" Value="1"/>
+                                                                    <Setter Property="Margin" Value="6,0,0,0"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding ShowFeePercentage}" Value="False">
+                                                                            <Setter Property="Grid.Column" Value="0"/>
+                                                                            <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                                                            <Setter Property="Margin" Value="0"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="44"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBox Grid.Column="0"
+                                                                         Text="{Binding FeeFixedAmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}"
+                                                                         behaviors:StrictDecimalInputBehavior.IsEnabled="True"
+                                                                         InputMethod.IsInputMethodEnabled="False"
+                                                                         AutomationProperties.Name="Monto fijo de comisión"/>
+                                                                <Border Grid.Column="1" Background="#F8FAFC"
+                                                                        BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
+                                                                        CornerRadius="0,7,7,0" SnapsToDevicePixels="True">
+                                                                    <TextBlock Text="{Binding FeeFixedSuffix}"
+                                                                               FontSize="11.5" FontWeight="SemiBold" Foreground="#475569"
+                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Border>
+                                                    </Grid>
                                                 </StackPanel>
-                                                <StackPanel Width="130" Margin="0,0,12,10"
-                                                            Visibility="{Binding ShowFeeFixedAmount, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                    <TextBlock Text="Monto fijo" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                                        <TextBox Text="{Binding FeeFixedAmountText, UpdateSourceTrigger=PropertyChanged}"
-                                                                 Style="{StaticResource SettingsTextBoxStyle}"/>
-                                                    </Border>
-                                                </StackPanel>
-                                                <StackPanel Width="110" Margin="0,0,12,10">
+                                            </Grid>
+
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="1*"/>
+                                                    <ColumnDefinition Width="1*"/>
+                                                    <ColumnDefinition Width="1*"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
                                                     <TextBlock Text="Moneda" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                                    <Border Style="{StaticResource SettingsFeeFieldFrameStyle}">
                                                         <ComboBox ItemsSource="{Binding FeeCurrencyOptions}"
                                                                   SelectedItem="{Binding FeeCurrencyCode, Mode=TwoWay}"
+                                                                  AutomationProperties.Name="Moneda de la comisión"
                                                                   Style="{StaticResource SettingsComboBoxStyle}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <StackPanel Width="150" Margin="0,0,12,10">
+
+                                                <StackPanel Grid.Column="1" Margin="0,0,12,0">
                                                     <TextBlock Text="Vigente desde" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <DatePicker SelectedDate="{Binding FeeEffectiveFromDate, Mode=TwoWay}" MinHeight="40"/>
+                                                    <Border Style="{StaticResource SettingsFeeFieldFrameStyle}"
+                                                            Tag="{Binding FeeDateHasError}">
+                                                        <DatePicker SelectedDate="{Binding FeeEffectiveFromDate, Mode=TwoWay}"
+                                                                    AutomationProperties.Name="Vigente desde"
+                                                                    Style="{StaticResource SettingsFeeDatePickerStyle}"/>
+                                                    </Border>
                                                 </StackPanel>
-                                                <StackPanel Width="150" Margin="0,0,12,10">
-                                                    <TextBlock Text="Vigente hasta" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <DatePicker SelectedDate="{Binding FeeEffectiveToDate, Mode=TwoWay}" MinHeight="40"/>
+
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Vigente hasta (opcional)" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                                    <Border Style="{StaticResource SettingsFeeFieldFrameStyle}"
+                                                            Tag="{Binding FeeDateHasError}">
+                                                        <DatePicker SelectedDate="{Binding FeeEffectiveToDate, Mode=TwoWay}"
+                                                                    Tag="Sin vencimiento"
+                                                                    AutomationProperties.Name="Vigente hasta"
+                                                                    Style="{StaticResource SettingsFeeDatePickerStyle}"/>
+                                                    </Border>
                                                 </StackPanel>
-                                                <StackPanel Width="100" Margin="0,0,12,10" VerticalAlignment="Center">
-                                                    <TextBlock Text="Activa" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                                    <CheckBox Style="{StaticResource SettingsCheckBoxStyle}"
-                                                              IsChecked="{Binding IsFeeRuleActive, Mode=TwoWay}" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </WrapPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <Button Content="Cancelar" Command="{Binding CancelFeeRuleEditCommand}"
-                                                        Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                                        Height="36" Margin="0,0,8,0"/>
-                                                <Button Content="Guardar Regla" Command="{Binding SaveFeeRuleCommand}"
-                                                        IsEnabled="{Binding CanSaveFeeRule}"
-                                                        Style="{StaticResource SettingsPrimaryButtonStyle}"
-                                                        Height="36"/>
+                                            </Grid>
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0"
+                                                        Visibility="{Binding HasFeeRuleValidationError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <materialDesign:PackIcon Kind="AlertCircleOutline" Width="14" Height="14"
+                                                                         Foreground="#DC2626" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding FeeRuleValidationMessage}"
+                                                           Foreground="#DC2626" FontSize="11.5" FontWeight="SemiBold"
+                                                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                             </StackPanel>
+
+                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"
+                                                    Padding="0,12,0,0" Margin="0,14,0,0">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <ToggleButton Style="{StaticResource SettingsPosToggleSwitchStyle}"
+                                                                      IsChecked="{Binding IsFeeRuleActive, Mode=TwoWay}"
+                                                                      AutomationProperties.Name="Regla activa"/>
+                                                        <TextBlock Text="Regla activa" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="#334155" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="Cancelar" Command="{Binding CancelFeeRuleEditCommand}"
+                                                                Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                                Height="38" Padding="16,0"/>
+                                                        <Button Content="Guardar Regla" Command="{Binding SaveFeeRuleCommand}"
+                                                                IsEnabled="{Binding CanSaveFeeRule}"
+                                                                Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                                                Height="38" Padding="18,0" Margin="10,0,0,0"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
                                         </StackPanel>
                                     </Border>
 
                                     <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
-                                            Background="#FFFFFF" Padding="0">
+                                            Background="#FFFFFF" Padding="0" ClipToBounds="True">
                                         <controls:PerformantDataGrid ItemsSource="{Binding PaymentMethodFeeRules}"
                                                                      AutomationProperties.AutomationId="Settings_PaymentMethodFeesGrid"
                                                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                                                                     HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                                                     CanUserResizeRows="False" HeadersVisibility="Column" RowHeaderWidth="0"
+                                                                     GridLinesVisibility="Horizontal"
                                                                      HorizontalGridLinesBrush="#F1F5F9" VerticalGridLinesBrush="Transparent"
-                                                                     ColumnHeaderHeight="42" RowHeight="42" MinHeight="200"
-                                                                     BorderThickness="0" Background="Transparent"
+                                                                     ColumnHeaderHeight="36" RowHeight="40" MinHeight="0" MinRowHeight="40"
+                                                                     BorderThickness="0" Background="Transparent" Padding="0"
+                                                                     VerticalAlignment="Top"
                                                                      RowBackground="#FFFFFF" AlternatingRowBackground="#FFFFFF"
                                                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                                                                     ColumnHeaderStyle="{StaticResource SettingsTableHeaderStyle}"
-                                                                     CellStyle="{StaticResource SettingsTableCellStyle}">
-                                            <controls:PerformantDataGrid.RowStyle>
-                                                <Style TargetType="DataGridRow" BasedOn="{StaticResource SettingsTableRowStyle}">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                            <Setter Property="Opacity" Value="0.55"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </controls:PerformantDataGrid.RowStyle>
+                                                                     VirtualizingStackPanel.IsVirtualizing="True"
+                                                                     VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                                     ColumnHeaderStyle="{StaticResource SettingsPaymentsTableHeaderStyle}"
+                                                                     CellStyle="{StaticResource SettingsTableCellStretchStyle}"
+                                                                     RowStyle="{StaticResource SettingsTableRowStyle}">
                                             <controls:PerformantDataGrid.Columns>
-                                                <DataGridTextColumn Header="MÉTODO" Binding="{Binding PaymentMethodName}" Width="*"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="TIPO" Binding="{Binding FeeTypeDisplay}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="VALOR" Binding="{Binding FeeValueDisplay}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="MONEDA" Binding="{Binding CurrencyCode}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="DESDE" Binding="{Binding EffectiveFromDisplay}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="HASTA" Binding="{Binding EffectiveToDisplay}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTextColumn Header="ESTADO" Binding="{Binding StatusDisplay}" Width="Auto"
-                                                                    ElementStyle="{StaticResource SettingsTableTextStyle}"/>
-                                                <DataGridTemplateColumn Header="ACCIONES" Width="105">
+                                                <DataGridTemplateColumn Header="MÉTODO" Width="1.8*"
+                                                                        HeaderStyle="{StaticResource SettingsPaymentsTableHeaderLeftStyle}">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
-                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                            <TextBlock Text="{Binding PaymentMethodName}"
+                                                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                                       Margin="12,0" VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="TIPO" Width="1*"
+                                                                        HeaderStyle="{StaticResource SettingsPaymentsTableHeaderLeftStyle}">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding FeeTypeDisplay}"
+                                                                       FontSize="12.5" Foreground="#475569"
+                                                                       Margin="12,0" VerticalAlignment="Center"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="VALOR" Width="0.9*"
+                                                                        HeaderStyle="{StaticResource SettingsPaymentsTableHeaderRightStyle}">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding FeeValueDisplay}"
+                                                                       FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"
+                                                                       TextAlignment="Right" HorizontalAlignment="Stretch"
+                                                                       Margin="12,0" VerticalAlignment="Center"
+                                                                       Typography.NumeralAlignment="Tabular"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="MONEDA" Width="0.8*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Border>
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                        <Setter Property="Background" Value="#F5F3FF"/>
+                                                                        <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding CurrencyCode}" Value="USD">
+                                                                                <Setter Property="Background" Value="#EFF6FF"/>
+                                                                                <Setter Property="BorderBrush" Value="#BFDBFE"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock Text="{Binding CurrencyCode}">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                            <Setter Property="Foreground" Value="#6D28D9"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding CurrencyCode}" Value="USD">
+                                                                                    <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="DESDE" Width="1*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding EffectiveFromDisplay}"
+                                                                       FontSize="12.5" Foreground="#475569"
+                                                                       TextAlignment="Center" HorizontalAlignment="Stretch"
+                                                                       VerticalAlignment="Center"
+                                                                       Typography.NumeralAlignment="Tabular"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="HASTA" Width="0.9*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding EffectiveToDisplay}"
+                                                                       Typography.NumeralAlignment="Tabular">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="FontSize" Value="12.5"/>
+                                                                        <Setter Property="Foreground" Value="#0F172A"/>
+                                                                        <Setter Property="TextAlignment" Value="Center"/>
+                                                                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                                                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding EffectiveToUtc}" Value="{x:Null}">
+                                                                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="ESTADO" Width="0.95*">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Border>
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                        <Setter Property="Background" Value="#DCFCE7"/>
+                                                                        <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                                                <Setter Property="Background" Value="#F1F5F9"/>
+                                                                                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock Text="{Binding StatusDisplay}">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                            <Setter Property="Foreground" Value="#15803D"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                                                                    <Setter Property="Foreground" Value="#64748B"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="ACCIONES" Width="Auto" MinWidth="92">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                                 <Button Command="{Binding DataContext.EditFeeRuleCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
-                                                                        CommandParameter="{Binding}" Style="{StaticResource SettingsIconButtonStyle}"
-                                                                        ToolTip="Editar regla" Width="28" Height="28">
+                                                                        CommandParameter="{Binding}"
+                                                                        Style="{StaticResource SettingsEditIconButtonStyle}"
+                                                                        ToolTip="Editar regla"
+                                                                        AutomationProperties.Name="Editar regla de comisión">
                                                                     <materialDesign:PackIcon Kind="Pencil" Width="15" Height="15"/>
                                                                 </Button>
                                                                 <Button Command="{Binding DataContext.DeleteFeeRuleCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
                                                                         CommandParameter="{Binding}" IsEnabled="{Binding IsActive}"
-                                                                        Style="{StaticResource SettingsDangerIconButtonStyle}"
-                                                                        ToolTip="Desactivar regla" Width="28" Height="28" Margin="4,0,0,0">
+                                                                        Style="{StaticResource SettingsDeleteIconButtonStyle}"
+                                                                        ToolTip="Desactivar regla"
+                                                                        AutomationProperties.Name="Desactivar regla de comisión"
+                                                                        Margin="6,0,0,0">
                                                                     <materialDesign:PackIcon Kind="Delete" Width="15" Height="15"/>
                                                                 </Button>
                                                             </StackPanel>
@@ -863,6 +1178,7 @@
                                     </Border>
                                 </StackPanel>
                             </Border>
+                            <!-- FEE-RULES-SECTION:END -->
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
@@ -897,8 +1213,10 @@
                                                            Style="{StaticResource SettingsSectionSubtitleStyle}"/>
                                             </StackPanel>
                                         </StackPanel>
-                                        <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="999" Padding="9,4" VerticalAlignment="Center">
-                                            <TextBlock Text="Auto-guardado" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"/>
+                                        <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1"
+                                                Style="{StaticResource SettingsPillStyle}">
+                                            <TextBlock Text="Auto-guardado" Foreground="#64748B"
+                                                       Style="{StaticResource SettingsPillTextStyle}"/>
                                         </Border>
                                     </Grid>
                                     <Border Style="{StaticResource SettingsToggleCardStyle}">
@@ -1043,10 +1361,10 @@
                                                 <TextBlock Grid.Column="1" Text="Servidor Backend" FontSize="16" FontWeight="SemiBold"
                                                            Foreground="#0F172A" VerticalAlignment="Center" Margin="12,0,0,0"/>
                                             </StackPanel>
-                                            <Border Grid.Column="1" CornerRadius="999" Padding="8,3" BorderThickness="1" VerticalAlignment="Center">
+                                            <Border Grid.Column="1">
                                                 <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="#FEE2E2"/>
+                                                    <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                        <Setter Property="Background" Value="#FEF2F2"/>
                                                         <Setter Property="BorderBrush" Value="#FECACA"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding ConnectionStatusText}" Value="Conectado">
@@ -1056,11 +1374,11 @@
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Ellipse Width="6" Height="6" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center">
                                                         <Ellipse.Style>
                                                             <Style TargetType="Ellipse">
-                                                                <Setter Property="Fill" Value="#B91C1C"/>
+                                                                <Setter Property="Fill" Value="#DC2626"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding ConnectionStatusText}" Value="Conectado">
                                                                         <Setter Property="Fill" Value="#16A34A"/>
@@ -1069,9 +1387,9 @@
                                                             </Style>
                                                         </Ellipse.Style>
                                                     </Ellipse>
-                                                    <TextBlock Text="{Binding ConnectionStatusText}" FontSize="10.5" FontWeight="SemiBold">
+                                                    <TextBlock Text="{Binding ConnectionStatusText}">
                                                         <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
                                                                 <Setter Property="Foreground" Value="#B91C1C"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding ConnectionStatusText}" Value="Conectado">
@@ -1185,31 +1503,41 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Style="{StaticResource SettingsIconBadgeStyle}">
+
+                                        <Grid Grid.Column="0" Margin="0,0,16,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}"
+                                                    Width="36" Height="36" VerticalAlignment="Top">
                                                 <materialDesign:PackIcon Kind="Web" Width="18" Height="18" Foreground="#6D28D9"
                                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="680">
-                                                <TextBlock Text="Zona Horaria Global" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="Zona Horaria Global" Style="{StaticResource SettingsSectionTitleStyle}"
+                                                           TextWrapping="Wrap"/>
                                                 <TextBlock Text="Define el corte diario de ventas, cierres de caja y reportes financieros."
                                                            Style="{StaticResource SettingsSectionSubtitleStyle}"/>
                                             </StackPanel>
-                                        </StackPanel>
-                                        <Border Grid.Column="1" CornerRadius="999" Padding="9,4" VerticalAlignment="Center">
+                                        </Grid>
+
+                                        <Border Grid.Column="1">
                                             <Border.Style>
-                                                <Style TargetType="Border">
+                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
                                                     <Setter Property="Background" Value="#F1F5F9"/>
+                                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding TimeZoneAutoSaveStatus}" Value="✓ Guardado">
                                                             <Setter Property="Background" Value="#DCFCE7"/>
+                                                            <Setter Property="BorderBrush" Value="#BBF7D0"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <TextBlock Text="{Binding TimeZoneAutoSaveStatus}" FontSize="10.5" FontWeight="SemiBold">
+                                            <TextBlock Text="{Binding TimeZoneAutoSaveStatus}">
                                                 <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
                                                         <Setter Property="Foreground" Value="#64748B"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding TimeZoneAutoSaveStatus}" Value="✓ Guardado">
@@ -1224,66 +1552,726 @@
 
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="320"/>
+                                            <ColumnDefinition Width="1.1*"/>
                                             <ColumnDefinition Width="16"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
+
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Zona Horaria" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                            <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                            <TextBlock Text="Zona horaria" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                            <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="42" MinHeight="42"
+                                                    BorderBrush="#94A3B8">
                                                 <ComboBox ItemsSource="{Binding AvailableTimeZones}"
                                                           SelectedItem="{Binding SelectedTimeZone, Mode=TwoWay}"
                                                           IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                          Height="40"
                                                           Style="{StaticResource SettingsComboBoxStyle}">
                                                     <ComboBox.ItemTemplate>
                                                         <DataTemplate>
-                                                            <TextBlock Text="{Binding DisplayName}"/>
+                                                            <TextBlock Text="{Binding DisplayName, Converter={StaticResource TimeZoneFriendlyNameConverter}}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       ToolTip="{Binding DisplayName}"/>
                                                         </DataTemplate>
                                                     </ComboBox.ItemTemplate>
                                                 </ComboBox>
                                             </Border>
                                         </StackPanel>
+
                                         <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                                CornerRadius="10" Padding="16,10" VerticalAlignment="Bottom">
-                                            <StackPanel>
-                                                <TextBlock Text="HORA ACTUAL EN ZONA SELECCIONADA" FontSize="10.5" FontWeight="SemiBold"
-                                                           Foreground="#64748B" Margin="0,0,0,6"/>
+                                                CornerRadius="8" Padding="14,0" Height="42" VerticalAlignment="Bottom">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="HORA LOCAL ACTUAL" FontSize="10.5" FontWeight="Bold"
+                                                           Foreground="#64748B"/>
                                                 <TextBlock Text="{Binding SelectedTimeZoneCurrentTimeDisplay}"
-                                                           FontSize="15" FontWeight="Bold" Foreground="#0F172A"
-                                                           FontFamily="Consolas" Typography.NumeralAlignment="Tabular"/>
+                                                           FontSize="14.5" FontWeight="Bold" Foreground="#0F172A"
+                                                           Typography.NumeralAlignment="Tabular" Margin="0,1,0,0"/>
                                             </StackPanel>
                                         </Border>
                                     </Grid>
                                 </StackPanel>
                             </Border>
 
+                            <!-- Permisos de Precio Manual (solo Admin) -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    AutomationProperties.AutomationId="Settings_ManualPriceRolesCard"
+                                    Visibility="{Binding UserSession.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0" Margin="0,0,16,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}" VerticalAlignment="Top">
+                                                <materialDesign:PackIcon Kind="ShieldKeyOutline" Width="18" Height="18" Foreground="#6D28D9"
+                                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="Permisos de Precio Manual" Style="{StaticResource SettingsSectionTitleStyle}"
+                                                           TextWrapping="Wrap"/>
+                                                <TextBlock Text="Define qué roles pueden fijar precio manual directo en POS sin solicitar aprobación."
+                                                           Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Border Grid.Column="1"
+                                                Visibility="{Binding ManualPricePolicyStatus, Converter={StaticResource StringToVisibilityConverter}}">
+                                            <Border.Style>
+                                                <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                    <Setter Property="Background" Value="#F1F5F9"/>
+                                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ManualPricePolicyStatus}" Value="✓ Guardado">
+                                                            <Setter Property="Background" Value="#DCFCE7"/>
+                                                            <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding ManualPricePolicyStatus}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                        <Setter Property="Foreground" Value="#64748B"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ManualPricePolicyStatus}" Value="✓ Guardado">
+                                                                <Setter Property="Foreground" Value="#15803D"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </Grid>
+
+                                    <UniformGrid Columns="3">
+                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                                                CornerRadius="8" Height="44" Padding="12,0" Margin="0,0,12,0"
+                                                AutomationProperties.AutomationId="Settings_ManualPriceRole_Admin">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Kind="LockOutline" Width="13" Height="13"
+                                                                         Foreground="#64748B" VerticalAlignment="Center"/>
+                                                <WrapPanel Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Administrador" FontSize="12"
+                                                               FontWeight="SemiBold" Foreground="#334155"
+                                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                    <Border Background="#E2E8F0" BorderBrush="#CBD5E1"
+                                                            Style="{StaticResource SettingsPillStyle}" Margin="0,1,0,0">
+                                                        <TextBlock Text="Siempre activo" Foreground="#475569"
+                                                                   Style="{StaticResource SettingsPillTextStyle}"/>
+                                                    </Border>
+                                                </WrapPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <CheckBox Style="{StaticResource SettingsRoleCapsuleStyle}"
+                                                  Content="Supervisor / Gerente"
+                                                  IsChecked="{Binding ManualPriceManagerAllowed, Mode=TwoWay}"
+                                                  Command="{Binding SaveManualPriceOverridePolicyCommand}"
+                                                  IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                  Margin="0,0,12,0"
+                                                  AutomationProperties.AutomationId="Settings_ManualPriceRole_Manager"/>
+                                        <CheckBox Style="{StaticResource SettingsRoleCapsuleStyle}"
+                                                  Content="Cajero"
+                                                  IsChecked="{Binding ManualPriceCashierAllowed, Mode=TwoWay}"
+                                                  Command="{Binding SaveManualPriceOverridePolicyCommand}"
+                                                  IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                  AutomationProperties.AutomationId="Settings_ManualPriceRole_Cashier"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Copias de Seguridad (solo Admin) -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    AutomationProperties.AutomationId="Settings_BackupsCard"
+                                    Visibility="{Binding UserSession.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Grid Grid.Column="0" Margin="0,0,16,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}"
+                                                    Width="36" Height="36" VerticalAlignment="Top">
+                                                <materialDesign:PackIcon Kind="DatabaseCheckOutline" Width="18" Height="18"
+                                                                         Foreground="#6D28D9"
+                                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <WrapPanel>
+                                                    <TextBlock Text="Copias de Seguridad" Style="{StaticResource SettingsSectionTitleStyle}"
+                                                               Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                    <Border Margin="0,1,0,0">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                                                <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsBackupHealthy}" Value="False">
+                                                                        <Setter Property="Background" Value="#FEF3C7"/>
+                                                                        <Setter Property="BorderBrush" Value="#FDE68A"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding BackupHealthStatusText}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsBackupHealthy}" Value="False">
+                                                                            <Setter Property="Foreground" Value="#B45309"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </WrapPanel>
+                                                <TextBlock Text="Protege automáticamente tus ventas, inventario y clientes."
+                                                           Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Respaldar Ahora" Command="{Binding RunManualBackupCommand}"
+                                                    Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                                    IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                    Height="36" Padding="16,0" Margin="0,0,8,0"/>
+                                            <Button Content="Verificar Copia" Command="{Binding VerifyLatestBackupCommand}"
+                                                    Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                    IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                    Height="36" Padding="14,0"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="8"
+                                            Padding="12,8" Margin="0,0,0,12"
+                                            AutomationProperties.AutomationId="Settings_BackupAlertBanner"
+                                            Visibility="{Binding HasBackupAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="DatabaseAlertOutline" Width="16" Height="16"
+                                                                     Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding BackupAlertBannerText}" Foreground="#92400E"
+                                                       FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                                            CornerRadius="10" Margin="0,0,0,14">
+                                        <UniformGrid Columns="4" MinHeight="58">
+                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,1,0" Padding="12,9">
+                                                <StackPanel>
+                                                    <TextBlock Text="ÚLTIMA COPIA" FontSize="10" FontWeight="Bold"
+                                                               Foreground="#64748B" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding BackupLastRunDisplay}" FontSize="12.5"
+                                                               FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,0"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding BackupLastRunDisplay}"
+                                                               Typography.NumeralAlignment="Tabular"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,1,0" Padding="12,9">
+                                                <StackPanel>
+                                                    <TextBlock Text="ÚLTIMA VERIFICACIÓN" FontSize="10" FontWeight="Bold"
+                                                               Foreground="#64748B" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding BackupLastVerifyDisplay}" FontSize="12.5"
+                                                               FontWeight="SemiBold" Margin="0,3,0,0"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding BackupLastVerifyDisplay}"
+                                                               Typography.NumeralAlignment="Tabular">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#0F172A"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasBackupVerify}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,1,0" Padding="12,9">
+                                                <StackPanel>
+                                                    <TextBlock Text="PRÓXIMA COPIA" FontSize="10" FontWeight="Bold"
+                                                               Foreground="#64748B" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding BackupNextRunDisplay}" FontSize="12.5"
+                                                               FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,0"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding BackupNextRunDisplay}"
+                                                               Typography.NumeralAlignment="Tabular"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Padding="12,9">
+                                                <StackPanel>
+                                                    <TextBlock Text="ESPACIO USADO" FontSize="10" FontWeight="Bold"
+                                                               Foreground="#64748B" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding BackupStorageSummary}" FontSize="12.5"
+                                                               FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,0"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding BackupStorageSummary}"/>
+                                                    <TextBlock Text="{Binding BackupStorageDetail}" FontSize="10.5"
+                                                               Foreground="#64748B" Margin="0,2,0,0"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding BackupStorageDetail}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                    </Border>
+
+                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                                            ToolTip="{Binding BackupFolderTooltip}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0" Margin="0,0,12,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Kind="ClockOutline" Width="16" Height="16"
+                                                                         Foreground="#64748B" VerticalAlignment="Center"
+                                                                         Margin="0,0,8,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding BackupScheduleSummary}"
+                                                           FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"
+                                                           VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource SettingsAdvancedToggleStyle}"
+                                                          IsChecked="{Binding IsBackupAdvancedExpanded, Mode=TwoWay}"
+                                                          AutomationProperties.AutomationId="Settings_BackupAdvancedToggle"
+                                                          VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Margin="0,0,0,14"
+                                                Visibility="{Binding IsBackupAdvancedExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.15*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="0.95*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="1.2*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="0.95*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Frecuencia" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
+                                                           Margin="0,0,0,4"/>
+                                                <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="36" MinHeight="36">
+                                                    <ComboBox ItemsSource="{Binding BackupIntervalOptions}"
+                                                              SelectedItem="{Binding BackupIntervalHours}"
+                                                              Height="34"
+                                                              Style="{StaticResource SettingsComboBoxStyle}">
+                                                        <ComboBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Converter={StaticResource BackupIntervalLabelConverter}}"/>
+                                                            </DataTemplate>
+                                                        </ComboBox.ItemTemplate>
+                                                    </ComboBox>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Hora programada" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
+                                                           Margin="0,0,0,4"/>
+                                                <TextBox Text="{Binding BackupPreferredLocalTime, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsPlainTextBoxStyle}"
+                                                         ToolTip="Ejemplo: 23:30"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="Día de verificación" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
+                                                           Margin="0,0,0,4"/>
+                                                <Border Style="{StaticResource SettingsFieldFrameStyle}" Height="36" MinHeight="36">
+                                                    <ComboBox ItemsSource="{Binding BackupVerifyDayOptions}"
+                                                              SelectedItem="{Binding BackupWeeklyVerifyDay}"
+                                                              Height="34"
+                                                              Style="{StaticResource SettingsComboBoxStyle}">
+                                                        <ComboBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Converter={StaticResource BackupDayLabelConverter}}"/>
+                                                            </DataTemplate>
+                                                        </ComboBox.ItemTemplate>
+                                                    </ComboBox>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="6">
+                                                <TextBlock Text="Conservar por" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
+                                                           Margin="0,0,0,4"/>
+                                                <Grid>
+                                                    <TextBox Text="{Binding BackupRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                             Style="{StaticResource SettingsPlainTextBoxStyle}"
+                                                             ToolTip="Días de historial que se conservan"/>
+                                                    <TextBlock Text="días" FontSize="10.5" Foreground="#94A3B8"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                               Margin="0,0,10,0" IsHitTestVisible="False"/>
+                                                </Grid>
+                                            </StackPanel>
+
+                                            <Button Grid.Column="8" Content="Guardar Cambios"
+                                                    Command="{Binding SaveBackupSettingsCommand}"
+                                                    IsEnabled="{Binding IsBackupBusy, Converter={StaticResource InverseBooleanConverter}}"
+                                                    Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                                    Height="36" Padding="14,0" VerticalAlignment="Bottom"/>
+                                        </Grid>
+
+                                        <Border Height="1" Background="#E2E8F0" Margin="0,12,0,10"/>
+
+                                        <StackPanel>
+                                            <TextBlock Text="Ubicación de guardado" Style="{StaticResource SettingsFormLabelStyle}"
+                                                       Margin="0,0,0,4"/>
+                                            <TextBox Text="{Binding BackupDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource SettingsPlainTextBoxStyle}"/>
+                                            <TextBlock Text="Solo modificar bajo soporte técnico." FontSize="10.5"
+                                                       Foreground="#94A3B8" Margin="2,4,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <TextBlock Text="{Binding BackupFeedbackMessage}" Foreground="#15803D" FontSize="11.5"
+                                               Margin="0,0,0,4"
+                                               Visibility="{Binding BackupFeedbackMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding BackupErrorMessage}" Foreground="#B91C1C" FontSize="11.5"
+                                               TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Visibility="{Binding BackupErrorMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                                    <TextBlock Text="HISTORIAL DE COPIAS" FontSize="10.5" FontWeight="Bold"
+                                               Foreground="#64748B" Margin="2,2,0,8"/>
+
+                                    <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10"
+                                            Background="#FFFFFF">
+                                        <StackPanel>
+                                        <controls:PerformantDataGrid ItemsSource="{Binding BackupHistory}"
+                                                                     AutomationProperties.AutomationId="Settings_BackupHistoryGrid"
+                                                                     AutoGenerateColumns="False" CanUserAddRows="False"
+                                                                     CanUserDeleteRows="False" CanUserResizeRows="False"
+                                                                     HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                                                     HorizontalGridLinesBrush="#F1F5F9"
+                                                                     VerticalGridLinesBrush="Transparent"
+                                                                     ColumnHeaderHeight="36" RowHeight="40" MinHeight="160"
+                                                                     MaxHeight="276" BorderThickness="0" Background="Transparent"
+                                                                     RowBackground="#FFFFFF" AlternatingRowBackground="#FFFFFF"
+                                                                     HorizontalScrollBarVisibility="Auto"
+                                                                     VerticalScrollBarVisibility="Auto"
+                                                                     ColumnHeaderStyle="{StaticResource SettingsBackupTableHeaderStyle}"
+                                                                     CellStyle="{StaticResource SettingsTableCellStyle}">
+                                            <controls:PerformantDataGrid.RowStyle>
+                                                <Style TargetType="DataGridRow" BasedOn="{StaticResource SettingsTableRowStyle}">
+                                                    <Setter Property="MinHeight" Value="40"/>
+                                                </Style>
+                                            </controls:PerformantDataGrid.RowStyle>
+                                            <controls:PerformantDataGrid.Columns>
+                                                <DataGridTemplateColumn Header="FECHA Y HORA" Width="1.3*" MinWidth="150">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding LocalDateDisplay}"
+                                                                       Style="{StaticResource SettingsTableTextStyle}"
+                                                                       TextWrapping="Wrap"
+                                                                       ToolTip="{Binding LocalDateDisplay}"
+                                                                       Typography.NumeralAlignment="Tabular"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="TIPO" Width="1.2*" MinWidth="140">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding TypeDisplay}"
+                                                                       Style="{StaticResource SettingsTableTextStyle}"
+                                                                       TextWrapping="Wrap"
+                                                                       ToolTip="{Binding TypeDisplay}"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="ESTADO" Width="1.0*" MinWidth="125">
+                                                    <DataGridTemplateColumn.HeaderStyle>
+                                                        <Style TargetType="DataGridColumnHeader"
+                                                               BasedOn="{StaticResource SettingsBackupTableHeaderStyle}">
+                                                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                                        </Style>
+                                                    </DataGridTemplateColumn.HeaderStyle>
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Border>
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                        <Setter Property="Background" Value="#F1F5F9"/>
+                                                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding StatusDisplay}" Value="Completada">
+                                                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                                                                <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding StatusDisplay}" Value="No completada">
+                                                                                <Setter Property="Background" Value="#FEF2F2"/>
+                                                                                <Setter Property="BorderBrush" Value="#FECACA"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding StatusDisplay}" Value="En curso">
+                                                                                <Setter Property="Background" Value="#F5F3FF"/>
+                                                                                <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <StackPanel Orientation="Horizontal"
+                                                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                    <Ellipse Width="6" Height="6" Margin="0,0,6,0"
+                                                                             VerticalAlignment="Center">
+                                                                        <Ellipse.Style>
+                                                                            <Style TargetType="Ellipse">
+                                                                                <Setter Property="Fill" Value="#94A3B8"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="Completada">
+                                                                                        <Setter Property="Fill" Value="#16A34A"/>
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="No completada">
+                                                                                        <Setter Property="Fill" Value="#DC2626"/>
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="En curso">
+                                                                                        <Setter Property="Fill" Value="#7C3AED"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Ellipse.Style>
+                                                                    </Ellipse>
+                                                                    <TextBlock Text="{Binding StatusDisplay}"
+                                                                               ToolTip="{Binding StatusTooltip}">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                                <Setter Property="Foreground" Value="#64748B"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="Completada">
+                                                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="No completada">
+                                                                                        <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger Binding="{Binding StatusDisplay}" Value="En curso">
+                                                                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="DETALLE" Width="0.9*" MinWidth="105">
+                                                    <DataGridTemplateColumn.HeaderStyle>
+                                                        <Style TargetType="DataGridColumnHeader"
+                                                               BasedOn="{StaticResource SettingsBackupTableHeaderStyle}">
+                                                            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+                                                        </Style>
+                                                    </DataGridTemplateColumn.HeaderStyle>
+                                                    <DataGridTemplateColumn.CellStyle>
+                                                        <Style TargetType="DataGridCell"
+                                                               BasedOn="{StaticResource SettingsTableCellStretchStyle}"/>
+                                                    </DataGridTemplateColumn.CellStyle>
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding DetailDisplay}"
+                                                                       Style="{StaticResource SettingsTableTextStyle}"
+                                                                       HorizontalAlignment="Right" TextAlignment="Right"
+                                                                       TextWrapping="Wrap"
+                                                                       ToolTip="{Binding DetailDisplay}"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="ACCIÓN" Width="Auto" MinWidth="112">
+                                                    <DataGridTemplateColumn.HeaderStyle>
+                                                        <Style TargetType="DataGridColumnHeader"
+                                                               BasedOn="{StaticResource SettingsBackupTableHeaderStyle}">
+                                                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                                        </Style>
+                                                    </DataGridTemplateColumn.HeaderStyle>
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="8,0">
+                                                                <Button Command="{Binding DataContext.DownloadBackupCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                        CommandParameter="{Binding Log}"
+                                                                        ToolTip="{Binding DownloadTooltip}"
+                                                                        HorizontalAlignment="Center">
+                                                                    <Button.Style>
+                                                                        <Style TargetType="Button"
+                                                                               BasedOn="{StaticResource SettingsTableActionButtonStyle}">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding CanDownload}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Button.Style>
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <materialDesign:PackIcon Kind="Download" Width="13" Height="13"
+                                                                                                 Margin="0,0,5,0"/>
+                                                                        <TextBlock Text="Descargar" FontWeight="SemiBold"
+                                                                                   VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                                <TextBlock Text="—" Foreground="#94A3B8" FontSize="13"
+                                                                           FontWeight="SemiBold"
+                                                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding CanDownload}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                            </controls:PerformantDataGrid.Columns>
+                                        </controls:PerformantDataGrid>
+
+                                        <Border Style="{StaticResource EnterprisePaginationFooterStyle}"
+                                                CornerRadius="0,0,10,10" Padding="16,10"
+                                                AutomationProperties.AutomationId="Settings_BackupHistoryPagination">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding BackupHistoryPageSummary}"
+                                                           Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
+
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Command="{Binding BackupHistoryFirstPageCommand}"
+                                                            IsEnabled="{Binding CanGoToBackupFirstPage}"
+                                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                                            Margin="0,0,4,0" ToolTip="Primera Página">
+                                                        <materialDesign:PackIcon Kind="PageFirst" Width="18" Height="18"/>
+                                                    </Button>
+                                                    <Button Command="{Binding BackupHistoryPreviousPageCommand}"
+                                                            IsEnabled="{Binding CanGoToBackupPreviousPage}"
+                                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                                            Margin="0,0,6,0" ToolTip="Página Anterior">
+                                                        <materialDesign:PackIcon Kind="ChevronLeft" Width="18" Height="18"/>
+                                                    </Button>
+
+                                                    <ItemsControl ItemsSource="{Binding BackupHistoryPageNumbers}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <StackPanel Orientation="Horizontal"/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Button Command="{Binding DataContext.BackupHistoryGoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding PageNumber}"
+                                                                        Content="{Binding PageNumber}"
+                                                                        Style="{StaticResource EnterprisePagerNumberButtonStyle}"
+                                                                        Margin="2,0"/>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+
+                                                    <Button Command="{Binding BackupHistoryNextPageCommand}"
+                                                            IsEnabled="{Binding CanGoToBackupNextPage}"
+                                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                                            Margin="6,0,4,0" ToolTip="Página Siguiente">
+                                                        <materialDesign:PackIcon Kind="ChevronRight" Width="18" Height="18"/>
+                                                    </Button>
+                                                    <Button Command="{Binding BackupHistoryLastPageCommand}"
+                                                            IsEnabled="{Binding CanGoToBackupLastPage}"
+                                                            Style="{StaticResource EnterprisePagerButtonStyle}"
+                                                            Margin="0,0,10,0" ToolTip="Última Página">
+                                                        <materialDesign:PackIcon Kind="PageLast" Width="18" Height="18"/>
+                                                    </Button>
+
+                                                    <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,10,0"/>
+
+                                                    <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
+                                                               Margin="0,0,6,0" Foreground="#334155"/>
+                                                    <TextBox Text="{Binding BackupHistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="Settings_BackupHistoryTargetPage"
+                                                             Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
+                                                             Width="50" Height="30" Margin="0,0,6,0">
+                                                        <TextBox.InputBindings>
+                                                            <KeyBinding Key="Return" Command="{Binding BackupHistorySubmitGoToPageCommand}"/>
+                                                        </TextBox.InputBindings>
+                                                    </TextBox>
+                                                    <Button Command="{Binding BackupHistorySubmitGoToPageCommand}"
+                                                            Style="{StaticResource EnterprisePagerGoButtonStyle}"
+                                                            ToolTip="Ir a la página especificada">
+                                                        <materialDesign:PackIcon Kind="ArrowRight" Width="16" Height="16"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
                             <TextBlock Text="ZONA DE ACCIONES CRÍTICAS" FontSize="11.5" FontWeight="SemiBold"
                                        Foreground="#B45309" Margin="4,8,0,8"/>
-                            <Border Style="{StaticResource SettingsCardStyle}" BorderBrush="#FDE68A"
-                                    BorderThickness="4,1,1,1" Background="#FFFDF7"
+                            <Border Style="{StaticResource SettingsCardStyle}" Background="#FFFBEB"
+                                    BorderBrush="#FDE68A" BorderThickness="1" Padding="18,16"
                                     AutomationProperties.AutomationId="Settings_RestartCard">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Width="38" Height="38" CornerRadius="8" Background="#FEF3C7" VerticalAlignment="Center">
-                                            <materialDesign:PackIcon Kind="AlertCircleOutline" Width="20" Height="20" Foreground="#D97706"
+
+                                    <Grid Grid.Column="0" Margin="0,0,16,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="38" Height="38" CornerRadius="8" Background="#FEF3C7"
+                                                VerticalAlignment="Top">
+                                            <materialDesign:PackIcon Kind="AlertCircleOutline" Width="20" Height="20"
+                                                                     Foreground="#D97706"
                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
-                                        <StackPanel Margin="12,0,20,0" VerticalAlignment="Center" MaxWidth="700">
-                                            <TextBlock Text="Reiniciar Sistema" Style="{StaticResource SettingsSectionTitleStyle}"/>
-                                            <TextBlock Text="Reinicia el servicio del sistema POS cuando presente lentitud o comportamiento anómalo. Las ventas y la configuración se conservan; la caja se restablece en segundos."
-                                                       Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Reiniciar Sistema" FontSize="15" FontWeight="Bold"
+                                                       Foreground="#0F172A" TextWrapping="Wrap"/>
+                                            <TextBlock Text="Reinicia la aplicación si notas lentitud o algún inconveniente. Tus ventas y datos se conservan intactos; el sistema vuelve en segundos."
+                                                       FontSize="12.5" Foreground="#64748B" TextWrapping="Wrap"
+                                                       Margin="0,3,0,0"/>
                                         </StackPanel>
-                                    </StackPanel>
+                                    </Grid>
+
                                     <Button Grid.Column="1" Command="{Binding RestartSystemCommand}"
                                             AutomationProperties.AutomationId="Settings_RestartButton"
                                             IsEnabled="{Binding UserSession.CanMutateSettings}"
                                             Style="{StaticResource SettingsWarningButtonStyle}"
-                                            Height="40" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                            ToolTip="Reiniciar el servicio del sistema POS">
+                                            Height="38" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            ToolTip="Reinicia la aplicación de escritorio">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <ProgressBar Style="{DynamicResource MaterialDesignCircularProgressBar}" Value="0"
                                                          IsIndeterminate="True" Width="18" Height="18" Margin="0,0,8,0"

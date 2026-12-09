@@ -12,6 +12,7 @@ namespace CommandCenter.Tests.Unit.E2E;
 /// presupuesto de intentos, sin enmascarar el resultado lógico de la operación ni propagar de más.
 /// Son tests puros (sin fixture ni app) y no están gated.
 /// </summary>
+[Collection(EnvironmentStateCollection.Name)]
 public class UiaRetryTests
 {
     // COR_E_TIMEOUT: HRESULT del timeout de UI Automation reportado en las corridas flaky.

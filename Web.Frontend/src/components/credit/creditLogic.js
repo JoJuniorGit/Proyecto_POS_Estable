@@ -1,5 +1,5 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
-import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 
@@ -183,25 +183,24 @@ export function computeCreditCheckoutState({
     ? creditOverLimitMessage({ financedUSD, availableCreditUSD: Number(profile.availableCreditUSD || 0) })
     : null;
 
+  // Paridad WPF: el sobregiro no bloquea el botón; el backend dispara 403 CreditOverLimit
+  // y la terminal web abre la solicitud de autorización remota/local de Supervisor o Admin.
   const canFinalize = Boolean(hasRegisteredCustomer)
     && !isLoadingProfile
     && !(typeof profileError === 'string' && profileError.trim().length > 0)
     && profile != null
-    && profileBlockMessage == null
-    && !isOverLimit;
+    && profileBlockMessage == null;
 
   return { financedUSD, financedBsS, profileBlockMessage, isOverLimit, overLimitMessage, canFinalize };
 }
 
 /**
- * Mensaje del bloqueo por sobregiro. El residual de esta fase: la terminal web NO abre flujo de
- * solicitud de autorización (el hub web no transporta el contexto CreditOverLimit); la
- * autorización se resuelve presencialmente desde una caja WPF y luego se reintenta acá.
+ * Aviso de sobregiro de cupo: informa los montos antes de confirmar y avisa que al registrar
+ * se solicitará la autorización remota o local de un Administrador o Supervisor.
  */
 export function creditOverLimitMessage({ financedUSD = 0, availableCreditUSD = 0 } = {}) {
   return `El monto financiado (${formatUSD(Number(financedUSD) || 0)}) excede el crédito disponible (${formatUSD(Number(availableCreditUSD) || 0)}). `
-    + 'Se requiere la autorización de un Administrador o Supervisor desde una caja WPF (módulo Cuentas por Cobrar); '
-    + 'esta terminal web no envía solicitudes de autorización en esta fase.';
+    + 'Se solicitará autorización de un Administrador o Supervisor.';
 }
 
 /**
@@ -455,5 +454,55 @@ export function parseCreditAmount(rawValue) {
   const parsed = parseAmount(rawValue);
   if (!Number.isFinite(parsed)) return 0;
   return Math.round(parsed * 10000) / 10000;
+}
+
+/**
+ * Resolves customer-credit pocket codes and display symbols from `/customer-credit/customers/{id}/balances`
+ * with defensive fallback to the active monetary profile when fields are absent.
+ * @param {object | null | undefined} customerBalances
+ * @param {object | null | undefined} monetaryProfile
+ */
+export function resolveCreditPocketProfile(customerBalances, monetaryProfile) {
+  const localFromProfile = resolveLocalCurrencyProfile(monetaryProfile || {});
+  const isDual = customerBalances?.isDual !== undefined
+    ? Boolean(customerBalances.isDual)
+    : Boolean(localFromProfile.isDual);
+
+  const primaryCurrencyCode = normalizeCurrencyCode(
+    customerBalances?.primaryCurrencyCode ?? monetaryProfile?.primaryCurrencyCode
+  ) || 'USD';
+  const primaryFallbackSymbol = primaryCurrencyCode === 'USD'
+    ? '$'
+    : (displayCurrencyCode(primaryCurrencyCode) || primaryCurrencyCode);
+  const primaryCurrencySymbol = (typeof customerBalances?.primaryCurrencySymbol === 'string' && customerBalances.primaryCurrencySymbol.trim())
+    || (typeof monetaryProfile?.primaryCurrencySymbol === 'string' && monetaryProfile.primaryCurrencySymbol.trim())
+    || primaryFallbackSymbol;
+
+  const fallbackLocalCode = localFromProfile.code || (isDual ? 'VES' : primaryCurrencyCode);
+  const localCurrencyCode = normalizeCurrencyCode(customerBalances?.localCurrencyCode)
+    || fallbackLocalCode;
+
+  const localCurrencyLabel = displayCurrencyCode(localCurrencyCode)
+    || localFromProfile.label
+    || 'Bs.S';
+  const fallbackLocalSymbol = (localCurrencyCode === localFromProfile.code && localFromProfile.symbol)
+    ? localFromProfile.symbol
+    : (localCurrencyCode === 'VES' ? 'Bs.S' : localCurrencyLabel);
+  const localCurrencySymbol = (typeof customerBalances?.localCurrencySymbol === 'string' && customerBalances.localCurrencySymbol.trim())
+    || fallbackLocalSymbol;
+
+  const showsUsdPocket = primaryCurrencyCode === 'USD';
+  const showsLocalPocket = isDual || primaryCurrencyCode !== 'USD';
+
+  return {
+    isDual,
+    primaryCurrencyCode,
+    primaryCurrencySymbol,
+    localCurrencyCode,
+    localCurrencySymbol,
+    localCurrencyLabel,
+    showsUsdPocket,
+    showsLocalPocket,
+  };
 }
 

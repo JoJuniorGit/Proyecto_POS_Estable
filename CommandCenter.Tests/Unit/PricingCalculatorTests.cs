@@ -90,4 +90,14 @@ public class PricingCalculatorTests
 
         Assert.Equal(8m, result);
     }
+
+    [Fact]
+    public void CalculateSuggestedPrice_RoundsUp_NotDown()
+    {
+        // Lote 20: el precio sugerido nunca se redondea hacia abajo, igual que el fallback del
+        // servidor (InventoryService): 1.00 * 1.104 = 1.104 -> 1.11 (no 1.10).
+        var result = PricingCalculator.CalculateSuggestedPrice(1.00m, 10.4m);
+
+        Assert.Equal(1.11m, result);
+    }
 }

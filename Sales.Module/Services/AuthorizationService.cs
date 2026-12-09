@@ -1,3 +1,4 @@
+using Core.Common;
 using Core.Entities;
 using Core.Interfaces;
 using Core.Security;
@@ -89,11 +90,35 @@ public class AuthorizationService : IAuthorizationService
     private static bool AllowsElevatedRequester(UserRole role, AuthorizationActionType actionType)
         => role == UserRole.Manager && actionType is AuthorizationActionType.PettyCashExpense or AuthorizationActionType.CustomerAdvanceRefund;
 
+    private async Task<IReadOnlyList<UserRole>> GetManualPriceAllowedRolesAsync(CancellationToken cancellationToken)
+    {
+        if (_settingsService is null)
+        {
+            return Core.Services.ManualPricePolicy.DefaultAllowedRoles;
+        }
+
+        var raw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.ManualPriceOverrideAllowedRoles);
+        return Core.Services.ManualPricePolicy.ParseStoredOrDefault(raw);
+    }
+
     public async Task<CreateAuthorizationResult> CreateAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (IsElevatedRole(request.RequesterRole) && !AllowsElevatedRequester(request.RequesterRole, request.ActionType))
+        if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+        {
+            if (request.RequesterRole == UserRole.Driver)
+            {
+                return new CreateAuthorizationResult(CreateAuthorizationOutcome.DriverBlocked, Message: AuthorizationMessages.DriverBlocked);
+            }
+
+            var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+            if (allowedRoles.Contains(request.RequesterRole))
+            {
+                return new CreateAuthorizationResult(CreateAuthorizationOutcome.ElevationNotRequired, Message: AuthorizationMessages.ElevationNotRequired);
+            }
+        }
+        else if (IsElevatedRole(request.RequesterRole) && !AllowsElevatedRequester(request.RequesterRole, request.ActionType))
         {
             return new CreateAuthorizationResult(CreateAuthorizationOutcome.ElevationNotRequired, Message: AuthorizationMessages.ElevationNotRequired);
         }
@@ -342,6 +367,19 @@ public class AuthorizationService : IAuthorizationService
                 }
             }
 
+            if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+            {
+                var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+                if (!allowedRoles.Contains(resolverState.Value.Role))
+                {
+                    result = new ResolveAuthorizationResult(
+                        ResolveAuthorizationOutcome.AlreadyResolved,
+                        ToDto(request, now),
+                        "Su rol no tiene permiso habilitado para aprobar cambios de precio manual.");
+                    return;
+                }
+            }
+
             if (request.ActionType == AuthorizationActionType.CustomerAdvanceRefund
                 && resolverState.Value.Role != UserRole.Admin)
             {
@@ -499,19 +537,28 @@ public class AuthorizationService : IAuthorizationService
             // PERF-01: Verificacion intensiva de password (PBKDF2) antes de abrir transaccion SQL
             if (string.IsNullOrWhiteSpace(password) || !PasswordHasher.VerifyPassword(password, user.PasswordHash))
             {
-                // Lote 10 (S5): incremento y bloqueo en UN unico UPDATE atomico. Con el patron
-                // anterior (leer + mutar + SaveChanges) dos intentos paralelos perdian incrementos
-                // y podian evitar el lockout.
+                // Lote 10 (S5): counter increment and lockout in a single atomic UPDATE. The
+                // previous read-mutate-SaveChanges pattern lost increments under parallel
+                // attempts and could bypass the lockout. An expired window restarts the counter
+                // at 1 without re-locking (both SET expressions read the pre-update row).
                 await _db.Users
                     .Where(candidate => candidate.Id == user.Id
                         && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                        .SetProperty(
+                            candidate => candidate.AccessFailedCount,
+                            candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                                ? 1
+                                : candidate.AccessFailedCount + 1)
                         .SetProperty(
                             candidate => candidate.LockoutEndUtc,
-                            candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
-                                ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
-                                : candidate.LockoutEndUtc),
+                            candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                                ? (LoginLockoutPolicy.MaxFailedAttempts <= 1
+                                    ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                                    : (DateTime?)null)
+                                : (candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                                    ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                                    : candidate.LockoutEndUtc)),
                         cancellationToken);
 
                 // Se descarta cualquier mutacion en memoria (ClearExpiredLockout) para que un
@@ -547,6 +594,19 @@ public class AuthorizationService : IAuthorizationService
                 if (pettyCashDenial is not null)
                 {
                     result = new LocalResolveResult(LocalResolveOutcome.InvalidCredentials, ToDto(request, now), Message: pettyCashDenial);
+                    return;
+                }
+            }
+
+            if (request.ActionType == AuthorizationActionType.ManualPriceOverride)
+            {
+                var allowedRoles = await GetManualPriceAllowedRolesAsync(cancellationToken);
+                if (!allowedRoles.Contains(user.Role))
+                {
+                    result = new LocalResolveResult(
+                        LocalResolveOutcome.InvalidCredentials,
+                        ToDto(request, now),
+                        Message: "Su rol no tiene permiso habilitado para aprobar cambios de precio manual.");
                     return;
                 }
             }
@@ -950,7 +1010,7 @@ public class AuthorizationService : IAuthorizationService
 
     private async Task<bool> CanRequestForSaleAsync(CreateAuthorizationRequestDto request, CancellationToken cancellationToken)
     {
-        if (!request.SaleId.HasValue)
+        if (!request.SaleId.HasValue || IsElevatedRole(request.RequesterRole))
         {
             return true;
         }

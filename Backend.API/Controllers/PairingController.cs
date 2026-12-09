@@ -13,18 +13,21 @@ public class PairingController : ControllerBase
     private readonly INetworkDiscoveryService _networkDiscoveryService;
     private readonly Microsoft.Extensions.Configuration.IConfiguration _configuration;
     private readonly HttpsRuntimeInfo _httpsRuntimeInfo;
+    private readonly TlsCertificateInfo? _tlsCertificateInfo;
     private readonly ISecurityStampValidator? _stampValidator;
 
     public PairingController(
         INetworkDiscoveryService networkDiscoveryService,
         Microsoft.Extensions.Configuration.IConfiguration configuration,
         HttpsRuntimeInfo httpsRuntimeInfo,
-        ISecurityStampValidator? stampValidator = null)
+        ISecurityStampValidator? stampValidator = null,
+        TlsCertificateInfo? tlsCertificateInfo = null)
     {
         _networkDiscoveryService = networkDiscoveryService;
         _configuration = configuration;
         _httpsRuntimeInfo = httpsRuntimeInfo;
         _stampValidator = stampValidator;
+        _tlsCertificateInfo = tlsCertificateInfo;
     }
 
     /// <summary>
@@ -107,7 +110,13 @@ public class PairingController : ControllerBase
             if (int.TryParse(_configuration["Ports:Https"], out int configHttps)) httpsPort = configHttps;
         }
 
-        var info = _networkDiscoveryService.GetPairingInfo(httpPort: httpPort, httpsPort: httpsPort, isHttpsEnabled: isHttps);
+        // 15C/S6: cuando el servicio soporta la huella TLS, se incluye en info y en el QR.
+        // Los mocks/implementaciones que solo conocen la interfaz base siguen funcionando igual.
+        var certThumbprint = _tlsCertificateInfo?.Sha256Thumbprint;
+        var info = _networkDiscoveryService is ICertificateAwareNetworkDiscoveryService certificateAware
+            ? certificateAware.GetPairingInfo(httpPort, httpsPort, isHttps, certThumbprint)
+            : _networkDiscoveryService.GetPairingInfo(httpPort, httpsPort, isHttps);
+
         return Ok(info);
     }
 
@@ -126,7 +135,7 @@ public class PairingController : ControllerBase
 
         // Defense in depth: el reclamo solo se admite desde hosts locales o IPs privadas de la LAN.
         var remoteIp = HttpContext.Connection.RemoteIpAddress;
-        if (remoteIp == null || !IsPrivateOrLocalAddress(remoteIp))
+        if (remoteIp == null || !Core.Helpers.PrivateNetworkAddress.IsPrivateOrLoopback(remoteIp))
         {
             return this.ApiForbidden("El emparejamiento solo se admite desde la red local del establecimiento.");
         }
@@ -151,21 +160,5 @@ public class PairingController : ControllerBase
         }
 
         return Ok(new { status = "ok", paired = true });
-    }
-
-    private static bool IsPrivateOrLocalAddress(IPAddress address)
-    {
-        if (IPAddress.IsLoopback(address)) return true;
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
-
-        var bytes = address.GetAddressBytes();
-        if (bytes.Length != 4) return false;
-
-        if (bytes[0] == 10) return true;                 // 10.0.0.0/8
-        if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true; // 172.16.0.0/12
-        if (bytes[0] == 192 && bytes[1] == 168) return true;                  // 192.168.0.0/16
-        if (bytes[0] == 169 && bytes[1] == 254) return true;                  // 169.254.0.0/16
-        return false;
     }
 }

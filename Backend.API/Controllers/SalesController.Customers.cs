@@ -119,6 +119,14 @@ public partial class SalesController
     [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult<CustomerDto>> UpdateCustomerAsync(int id, [FromBody] UpdateCustomerDto request, CancellationToken cancellationToken = default)
     {
+        // LOTE 22B (S1): el estado activo es una decisión de Admin/Manager. Un Cashier solo
+        // edita el contacto, así que cualquier IsActive del payload se descarta antes del servicio.
+        var actorRole = ResolveActorRole();
+        if (actorRole is not (Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager))
+        {
+            request.IsActive = null;
+        }
+
         try
         {
             var customer = await _salesService.UpdateCustomerAsync(id, request, cancellationToken);

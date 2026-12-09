@@ -8,7 +8,7 @@ using Core.Helpers;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -61,7 +61,7 @@ public class DualSecondaryCurrencyHoldAdvanceTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerService,
             new Mock<ISystemSettingsService>().Object,
             monetaryProfileService: monetaryProfileService,
@@ -399,7 +399,7 @@ public class DualSecondaryCurrencyHoldAdvanceTests
         var service = new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object,
             monetaryProfileService: CreateProfileMock(MonetaryMode.Dual, "USD", "COP").Object,

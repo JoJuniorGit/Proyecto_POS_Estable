@@ -85,6 +85,18 @@ public partial class SalesService
 
             var input = await ComputePaymentInputsAsync(saleId, monetaryProfile, freshSale.TotalUSD, freshSale.TotalBsS, freshSale.AppliedRate, runningPaidUsd, runningPaidBsS, request, "AddPaymentToHoldSale");
 
+            // 22A-S2: todo tender (efectivo o electrónico) se serializa con el cierre antes de
+            // asignar CreatedAt; la lógica cash de gaveta permanece separada.
+            CashDrawerSessionResponseDto? activeSession = null;
+            if (_cashDrawerService != null && (input.AmountUsd > 0m || input.AmountBsS > 0m))
+            {
+                activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
+                if (activeSession != null)
+                {
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
             {
                 if (_customerCreditService == null)
@@ -166,11 +178,8 @@ public partial class SalesService
                 _context.SalePayments.Add(paymentEntity);
 
                 // Si es efectivo y monto positivo, registrar en sesión activa de caja
-                if (input.Method != null && input.Method.IsCash && (input.AmountUsd > 0m || input.AmountBsS > 0m) && _cashDrawerService != null)
+                if (input.Method != null && input.Method.IsCash && (input.AmountUsd > 0m || input.AmountBsS > 0m) && activeSession != null)
                 {
-                    var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(input.Rate, cancellationToken);
-                    // 8.202-H1 (S2): venta (clase 2) -> sesión; el lock cubre el alta del movimiento.
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
                     var cashTx = new CashTransaction
                     {
                         SessionId = activeSession.Id,
@@ -191,9 +200,13 @@ public partial class SalesService
                 }
             }
 
-            RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/payments", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale)), actingUserId);
-
-            await _context.SaveChangesAsync(cancellationToken);
+            var resultDto = await PersistHoldPaymentWithIdempotencyAsync(
+                sale!,
+                idempotencyKey,
+                idempotencyPayloadHash,
+                $"/api/sales/{saleId}/payments",
+                actingUserId,
+                cancellationToken);
 
             if (dbTransaction != null)
             {
@@ -201,7 +214,7 @@ public partial class SalesService
             }
 
             await NotifyHoldOrdersChangedAsync();
-            return MapToDto(sale);
+            return resultDto;
         }
         catch (Exception ex)
         {
@@ -349,13 +362,17 @@ public partial class SalesService
                         cancellationToken)
                     : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
+                // 22A-S2: un lock por lote cubre todos los tenders (efectivo, electrónico o
+                // Saldo a Favor) antes de asignar CreatedAt a cualquier SalePayment.
                 CashDrawerSessionResponseDto? activeSession = null;
-                var firstCashInput = computedInputs.FirstOrDefault(ci => string.IsNullOrWhiteSpace(ci.Request.CustomerCreditCurrency) && ci.Input.Method != null && ci.Input.Method.IsCash && (ci.Input.AmountUsd > 0m || ci.Input.AmountBsS > 0m));
-                if (firstCashInput.Input != null && _cashDrawerService != null)
+                var firstTenderInput = computedInputs.FirstOrDefault(ci => ci.Input.AmountUsd > 0m || ci.Input.AmountBsS > 0m);
+                if (firstTenderInput.Input != null && _cashDrawerService != null)
                 {
-                    activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(firstCashInput.Input.Rate, cancellationToken);
-                    // 8.202-H1 (S2): un lock por lote cubre todos los abonos en efectivo.
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                    activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(firstTenderInput.Input.Rate, cancellationToken);
+                    if (activeSession != null)
+                    {
+                        await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                    }
                 }
 
                 foreach (var (request, input) in computedInputs)
@@ -453,9 +470,13 @@ public partial class SalesService
                     }
                 }
 
-                RegisterIdempotencyRecord(idempotencyKey, idempotencyPayloadHash, $"/api/sales/{saleId}/payments/batch", System.Text.Json.JsonSerializer.Serialize(MapToDto(sale!)), actingUserId);
-
-                await _context.SaveChangesAsync(cancellationToken);
+                var resultDto = await PersistHoldPaymentWithIdempotencyAsync(
+                    sale!,
+                    idempotencyKey,
+                    idempotencyPayloadHash,
+                    $"/api/sales/{saleId}/payments/batch",
+                    actingUserId,
+                    cancellationToken);
 
                 if (dbTransaction != null)
                 {
@@ -463,7 +484,7 @@ public partial class SalesService
                 }
 
                 await NotifyHoldOrdersChangedAsync();
-                return MapToDto(sale!);
+                return resultDto;
             }
             catch (Exception ex)
             {
@@ -479,6 +500,32 @@ public partial class SalesService
                 dbTransaction?.Dispose();
             }
         }, cancellationToken);
+    }
+
+    private async Task<SaleDto> PersistHoldPaymentWithIdempotencyAsync(
+        Sale sale,
+        string? idempotencyKey,
+        byte[]? idempotencyPayloadHash,
+        string requestPath,
+        int? actingUserId,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        // Save payments first so the DB/InMemory assigns real SalePayment.Id values before serializing the replay.
+        await _context.SaveChangesAsync(cancellationToken);
+
+        var resultDto = MapToDto(sale);
+        if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
+        {
+            RegisterIdempotencyRecord(
+                idempotencyKey,
+                idempotencyPayloadHash,
+                requestPath,
+                JsonSerializer.Serialize(resultDto),
+                actingUserId);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        return resultDto;
     }
 
     // Cálculo y validación compartidos de un abono individual (tasa anclada BCV, montos,
@@ -567,8 +614,8 @@ public partial class SalesService
         // Validación de integridad: el efectivo VES solo acepta montos enteros (sin centavos).
         // 8.211-T3c3c1 (S4/S5): Single y Dual con secundaria no-VES aceptan la unidad menor
         // (montos fraccionarios); el legado Dual USD/VES conserva la regla histórica.
-        if (method != null
-            && method.IsCash
+        // Solo aplica al método de efectivo en moneda local (efectivo USD puede convertir a Bs.S fraccionarios).
+        if (IsLocalCashMethod(method, monetaryProfile)
             && !AllowsFractionalLocalCash(monetaryProfile)
             && resolvedAmountBsS % 1 != 0)
         {
@@ -582,6 +629,14 @@ public partial class SalesService
 
     private static (decimal AmountUsd, decimal AmountBsS) ResolveConsistentPaymentAmounts(decimal amountUsd, decimal amountBsS, decimal rate)
         => PaymentValidationHelper.ResolveConsistentPaymentAmounts(amountUsd, amountBsS, rate);
+
+    private static bool IsLocalCashMethod(PaymentMethod? method, MonetaryProfileSnapshot monetaryProfile)
+        => method != null
+            && method.IsCash
+            && string.Equals(
+                ResolvePaymentMethodCurrency(method),
+                ResolveLocalDrawerCurrency(monetaryProfile),
+                StringComparison.Ordinal);
 
     // 8.211-T3b1 (S6/S8): moneda congelada del abono. La autoridad es la moneda PERSISTIDA del
     // método; el nombre solo se usa como fallback legacy; un método ausente cae a la moneda local.

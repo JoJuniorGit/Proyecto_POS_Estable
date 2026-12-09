@@ -16,9 +16,12 @@ public static class LoginLockoutPolicy
     public static bool IsLockedOut(User user, DateTime utcNow)
         => user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > utcNow;
 
+    public static bool HasExpiredLockout(User user, DateTime utcNow)
+        => user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value <= utcNow;
+
     public static void ClearExpiredLockout(User user, DateTime utcNow)
     {
-        if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value <= utcNow)
+        if (HasExpiredLockout(user, utcNow))
         {
             user.AccessFailedCount = 0;
             user.LockoutEndUtc = null;
@@ -27,6 +30,16 @@ public static class LoginLockoutPolicy
 
     public static bool RegisterFailedAttempt(User user, DateTime utcNow)
     {
+        // An expired window starts a fresh count instead of re-locking on the stale counter.
+        if (HasExpiredLockout(user, utcNow))
+        {
+            user.AccessFailedCount = 1;
+            // A single-attempt policy keeps the immediate lockout; the current policy (5)
+            // clears the expired window instead.
+            user.LockoutEndUtc = MaxFailedAttempts <= 1 ? utcNow.AddMinutes(LockoutMinutes) : null;
+            return MaxFailedAttempts <= 1;
+        }
+
         user.AccessFailedCount++;
         if (user.AccessFailedCount >= MaxFailedAttempts && !IsLockedOut(user, utcNow))
         {

@@ -9,6 +9,7 @@ namespace Inventory.Module.Services;
 
 public partial class InventoryService
 {
+    private const int VariantUnlinkAdvisoryLockClass = 12;
 
 
     public async Task<List<Core.DTOs.ProductDto>> GetVariantOptionsAsync(int parentProductId, System.Threading.CancellationToken cancellationToken = default)
@@ -45,7 +46,6 @@ public partial class InventoryService
                 LowStockThreshold = p.LowStockThreshold,
                 IsActive = p.IsActive,
                 IsDeleted = p.IsDeleted,
-                ReservedQuantity = isStockShared ? (parent != null ? parent.ReservedQuantity : 0m) : p.ReservedQuantity,
                 ParentProductId = p.ParentProductId,
                 ParentIsStockShared = isStockShared,
                 IsGroupHeader = p.IsGroupHeader,
@@ -178,7 +178,6 @@ public partial class InventoryService
                 IsCashAdvance = p.IsCashAdvance,
                 IsActive = p.IsActive,
                 IsDeleted = p.IsDeleted,
-                ReservedQuantity = p.ReservedQuantity,
                 ParentProductId = p.ParentProductId,
                 ParentIsStockShared = false,
                 IsGroupHeader = p.IsGroupHeader,
@@ -256,10 +255,10 @@ public partial class InventoryService
                     {
                         throw new ArgumentException("Un producto no puede ser variante de sí mismo.");
                     }
-                    if (parent.IsStockShared && (prod.StockQuantity != 0m || prod.ReservedQuantity > 0m))
+                    if (parent.IsStockShared && prod.StockQuantity != 0m)
                     {
                         throw new InvalidOperationException(
-                            $"No se puede vincular el producto '{prod.Name}' (SKU {prod.SKU}) al grupo con stock compartido '{parent.Name}' porque tiene stock propio ({prod.StockQuantity:G29}) o reservas activas ({prod.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                            $"No se puede vincular el producto '{prod.Name}' (SKU {prod.SKU}) al grupo con stock compartido '{parent.Name}' porque tiene stock propio ({prod.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                     }
                 }
 
@@ -319,46 +318,67 @@ public partial class InventoryService
     {
         EnsureCatalogMutationPermission();
 
-        var parent = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == parentId, token);
-        if (parent == null || parent.IsDeleted)
+        bool isRetry = false;
+        var (parent, variant) = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            throw new KeyNotFoundException($"Producto padre con ID {parentId} no encontrado.");
-        }
-
-        var variant = await _context.Products.FirstOrDefaultAsync(p => p.Id == variantId, token);
-        if (variant == null || variant.IsDeleted)
-        {
-            throw new KeyNotFoundException($"Variante con ID {variantId} no encontrada.");
-        }
-
-        if (variant.ParentProductId != parentId)
-        {
-            throw new ArgumentException($"El producto '{variant.Name}' (ID {variantId}) no pertenece al producto padre ID {parentId}.");
-        }
-
-        if (variant.ReservedQuantity > 0)
-        {
-            var warnMsg = $"Intento de desvincular variante '{variant.Name}' (ID {variant.Id}, SKU {variant.SKU}) con reserva activa de {variant.ReservedQuantity}. Padre ID: {parentId}. Usuario: {_currentUserService?.UserId ?? "Unknown"}";
-            Core.Logging.AppLogger.LogWarn(warnMsg, "InventoryService.UnlinkVariant");
-            throw new InvalidOperationException($"No se puede desvincular la variante '{variant.Name}' porque tiene una reserva de stock activa de {variant.ReservedQuantity}. Complete o cancele la reserva antes de desvincular.");
-        }
-
-        variant.ParentProductId = null;
-        variant.ConversionFactor = 1.0000m;
-        if (parent.IsStockShared)
-        {
-            variant.StockQuantity = 0m;
-            if (variant.LowStockThreshold <= 0m)
+            if (isRetry)
             {
-                variant.LowStockThreshold = 5.000m;
+                _context.ChangeTracker.Clear();
             }
-        }
-        else if (variant.LowStockThreshold <= 0m)
-        {
-            variant.LowStockThreshold = 5.000m;
-        }
+            isRetry = true;
 
-        await _context.SaveChangesAsync(token);
+            await using var transaction = _context.Database.IsRelational()
+                ? await _context.Database.BeginTransactionAsync(token)
+                : null;
+
+            if (_context.Database.IsNpgsql())
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock({0}, {1})",
+                    new object[] { VariantUnlinkAdvisoryLockClass, variantId },
+                    token);
+            }
+
+            var loadedParent = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == parentId, token);
+            if (loadedParent == null || loadedParent.IsDeleted)
+            {
+                throw new KeyNotFoundException($"Producto padre con ID {parentId} no encontrado.");
+            }
+
+            var loadedVariant = await _context.Products.FirstOrDefaultAsync(p => p.Id == variantId, token);
+            if (loadedVariant == null || loadedVariant.IsDeleted)
+            {
+                throw new KeyNotFoundException($"Variante con ID {variantId} no encontrada.");
+            }
+
+            if (loadedVariant.ParentProductId != parentId)
+            {
+                throw new ArgumentException($"El producto '{loadedVariant.Name}' (ID {variantId}) no pertenece al producto padre ID {parentId}.");
+            }
+
+            loadedVariant.ParentProductId = null;
+            loadedVariant.ConversionFactor = 1.0000m;
+            if (loadedParent.IsStockShared)
+            {
+                loadedVariant.StockQuantity = 0m;
+                if (loadedVariant.LowStockThreshold <= 0m)
+                {
+                    loadedVariant.LowStockThreshold = 5.000m;
+                }
+            }
+            else if (loadedVariant.LowStockThreshold <= 0m)
+            {
+                loadedVariant.LowStockThreshold = 5.000m;
+            }
+
+            await _context.SaveChangesAsync(token);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(token);
+            }
+
+            return (loadedParent, loadedVariant);
+        });
 
         InvalidateProductSkuCache(variant.SKU);
         InvalidateProductSkuCache(parent.SKU);
@@ -390,7 +410,6 @@ public partial class InventoryService
             IsCashAdvance = variant.IsCashAdvance,
             IsActive = variant.IsActive,
             IsDeleted = variant.IsDeleted,
-            ReservedQuantity = variant.ReservedQuantity,
             ParentProductId = variant.ParentProductId,
             ParentIsStockShared = false,
             IsGroupHeader = variant.IsGroupHeader,

@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -43,6 +43,15 @@ public class PostgresCashSessionConcurrencyTests
             {
                 var drawer = new CashDrawerService(setup);
                 sessionId = (await drawer.OpenSessionAsync(1000m, 50m)).Id;
+                // 22A-S3: el cierre manual con actividad exige Reporte Z; la carrera bajo prueba es
+                // la del lock, no el gate del cierre.
+                setup.DailyClosures.Add(new DailyClosure
+                {
+                    SessionId = sessionId,
+                    ClosureDate = DateTime.UtcNow,
+                    ExchangeRate = 50m
+                });
+                await setup.SaveChangesAsync();
             }
 
             var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -134,6 +143,13 @@ public class PostgresCashSessionConcurrencyTests
                 // El checkout puede abrir una sesión nueva si el cierre gana antes de resolverla;
                 // la iteración siguiente reutiliza la que quedó abierta en lugar de duplicarla.
                 sessionId = (await drawer.GetOrCreateActiveSessionAsync(50m)).Id;
+                // 22A-S3: el cierre manual con actividad exige Reporte Z.
+                setup.DailyClosures.Add(new DailyClosure
+                {
+                    SessionId = sessionId,
+                    ClosureDate = DateTime.UtcNow,
+                    ExchangeRate = 50m
+                });
 
                 // Venta pendiente con una línea de $20 y pago cash exacto de 1.000 Bs.S.
                 var sale = new SaleBuilder()
@@ -277,7 +293,7 @@ public class PostgresCashSessionConcurrencyTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             drawer,
             settings.Object);
     }

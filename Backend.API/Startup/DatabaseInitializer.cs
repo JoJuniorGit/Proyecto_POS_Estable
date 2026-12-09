@@ -8,6 +8,7 @@ using Inventory.Module.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Sales.Module.Entities;
 
@@ -25,14 +26,21 @@ public static class DatabaseInitializer
     /// Versión del bloque de convergencia legacy. Se persiste en la tabla __ConvergenceApplied:
     /// al cambiarla, el bloque defensivo vuelve a ejecutarse una vez en el próximo arranque.
     /// </summary>
-    public const string ConvergenceVersion = "v1-2026-09-19";
+    public const string ConvergenceVersion = "v2-2026-12-07";
+
+    /// <summary>
+    /// The host's environment is the single source of truth for the seed-password policy. Kept as
+    /// a pure seam so the startup policy can be tested without booting the API.
+    /// </summary>
+    internal static bool RequiresProductionSeedPassword(IHostEnvironment environment)
+        => environment.IsProduction();
 
     /// <summary>
     /// Ejecuta la inicialización completa de la BD con política fail-fast: ante cualquier fallo
     /// crítico registra el error, fija Environment.ExitCode (1 operativo / 2 de configuración)
     /// y devuelve false para que el arranque se aborte sin servir peticiones.
     /// </summary>
-    public static async Task<bool> InitializeAsync(WebApplication app, string? connectionString)
+    public static async Task<bool> InitializeAsync(WebApplication app, string? connectionString, IHostEnvironment environment)
     {
         using var scope = app.Services.CreateScope();
         var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
@@ -149,8 +157,8 @@ public static class DatabaseInitializer
             try
             {
                 var markerTableExists = (await salesDb.Database.SqlQueryRaw<int>(
-                    @"SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '__ConvergenceApplied'"
-                ).ToListAsync()).Any();
+                    @"SELECT CASE WHEN to_regclass('public.""__ConvergenceApplied""') IS NOT NULL THEN 1 ELSE 0 END AS ""Value"""
+                ).ToListAsync()).FirstOrDefault() == 1;
 
                 if (markerTableExists)
                 {
@@ -172,7 +180,7 @@ public static class DatabaseInitializer
             else
             try
             {
-                AppLogger.LogStart("Verifying and adjusting database schema and column precision (numeric 18,3)...");
+                AppLogger.LogStart("Verifying and adjusting database schema and column precision (stock 18,4 / thresholds 18,3)...");
 
                 await salesDb.Database.ExecuteSqlRawAsync(@"
 DO $$
@@ -226,15 +234,15 @@ BEGIN
     END IF;
 END $$;");
 
-                // 2. Inventory module: Parent table (Products) first
+                // 2. Inventory module: parent table (Products) first. The three remaining stock-quantity
+                //    columns converge to numeric(18,4), matching the EF model and
+                //    HardenInventoryStockIntegrityLote8; LowStockThreshold and MinWholesaleQuantity
+                //    keep the model's numeric(18,3).
                 await invDb.Database.ExecuteSqlRawAsync(@"
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'StockQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""Products"" ALTER COLUMN ""StockQuantity"" TYPE numeric(18,3);
-    END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'ReservedQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""Products"" ALTER COLUMN ""ReservedQuantity"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'StockQuantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""Products"" ALTER COLUMN ""StockQuantity"" TYPE numeric(18,4);
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'LowStockThreshold' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
         ALTER TABLE ""Products"" ALTER COLUMN ""LowStockThreshold"" TYPE numeric(18,3);
@@ -243,15 +251,12 @@ BEGIN
         ALTER TABLE ""Products"" ALTER COLUMN ""MinWholesaleQuantity"" TYPE numeric(18,3);
     END IF;
 
-    -- Child tables: StockMovements, StockReservations
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'QuantityChange' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockMovements"" ALTER COLUMN ""QuantityChange"" TYPE numeric(18,3);
+    -- Child tables: StockMovements
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'QuantityChange' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""StockMovements"" ALTER COLUMN ""QuantityChange"" TYPE numeric(18,4);
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'NewStockLevel' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockMovements"" ALTER COLUMN ""NewStockLevel"" TYPE numeric(18,3);
-    END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockReservations' AND column_name = 'Quantity' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 3)) THEN
-        ALTER TABLE ""StockReservations"" ALTER COLUMN ""Quantity"" TYPE numeric(18,3);
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'StockMovements' AND column_name = 'NewStockLevel' AND (data_type <> 'numeric' OR numeric_precision <> 18 OR numeric_scale <> 4)) THEN
+        ALTER TABLE ""StockMovements"" ALTER COLUMN ""NewStockLevel"" TYPE numeric(18,4);
     END IF;
 END $$;");
 
@@ -332,7 +337,7 @@ END $$;");
                         .ToListAsync();
                     foreach (var u in plainUsers)
                     {
-                        u.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(u.PasswordHash);
+                        u.PasswordHash = Core.Security.PasswordHasher.HashPassword(u.PasswordHash);
                         u.MustChangePassword = true;
                     }
                     if (plainUsers.Count > 0)
@@ -380,7 +385,8 @@ END $$;");
         // 8.7-B9: en Producción el arranque es fail-fast si falta la contraseña del Admin seed
         // (nunca hay un default conocido). En Development/otras se continúa sin sembrar el Admin
         // semilla (appsettings.Development.json puede aportarla explícitamente).
-        var isProductionSeed = string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production", "Production", StringComparison.OrdinalIgnoreCase);
+        // The host decides the environment; the raw ASPNETCORE_ENVIRONMENT variable is never read here.
+        var isProductionSeed = RequiresProductionSeedPassword(environment);
         if (string.IsNullOrWhiteSpace(seedPassword))
         {
             if (isProductionSeed)
@@ -430,7 +436,7 @@ END $$;");
             {
                 if (string.IsNullOrWhiteSpace(targetAdmin.PasswordHash))
                 {
-                    targetAdmin.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword);
+                    targetAdmin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
                     targetAdmin.MustChangePassword = true;
                     AppLogger.LogStart($"[Seed] Set password hash for Admin user: {targetAdmin.Username} (MustChangePassword=true)");
                     salesDb.SaveChanges();
@@ -444,7 +450,7 @@ END $$;");
                     Username = seedUsername,
                     Name = seedName,
                     FullName = seedName,
-                    PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword),
+                    PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword),
                     Role = Core.Entities.UserRole.Admin,
                     IsActive = true,
                     MustChangePassword = true, // 8.9-B1: rotación obligatoria en el primer login,
@@ -465,7 +471,7 @@ END $$;");
             {
                 if (string.IsNullOrWhiteSpace(admin.PasswordHash))
                 {
-                    admin.PasswordHash = Backend.API.Services.PasswordHasher.HashPassword(seedPassword);
+                    admin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
                     admin.MustChangePassword = true;
                     modifiedAdmins = true;
                     AppLogger.LogStart($"[Seed] Set seed password hash for Admin user: {admin.Username} ({admin.Cedula}) with MustChangePassword=true");
@@ -530,10 +536,9 @@ END $$;");
                 bool normalized = false;
                 foreach (var cashAdvanceProduct in cashAdvanceProducts)
                 {
-                    if (cashAdvanceProduct.StockQuantity != 0m || cashAdvanceProduct.ReservedQuantity != 0m || cashAdvanceProduct.LowStockThreshold != 0m)
+                    if (cashAdvanceProduct.StockQuantity != 0m || cashAdvanceProduct.LowStockThreshold != 0m)
                     {
                         cashAdvanceProduct.StockQuantity = 0m;
-                        cashAdvanceProduct.ReservedQuantity = 0m;
                         cashAdvanceProduct.LowStockThreshold = 0m;
                         normalized = true;
                     }
@@ -546,8 +551,8 @@ END $$;");
                 }
             }
 
-            EnsureDefaultPaymentMethods(salesDb);
-            EnsureP0CommissionAndOperatingExpenseDefaults(salesDb);
+            var activePaymentMethods = EnsureDefaultPaymentMethods(salesDb);
+            EnsureP0CommissionAndOperatingExpenseDefaults(salesDb, activePaymentMethods);
         }
         catch (System.Exception ex)
         {
@@ -568,7 +573,7 @@ END $$;");
     /// default keeps a single physical method per currency, which the drawer auto-open path
     /// requires when a sale completes without an explicit MethodBalances payload.
     /// </summary>
-    private static void EnsureDefaultPaymentMethods(Sales.Module.Data.SalesDbContext salesDb)
+    private static List<PaymentMethod> EnsureDefaultPaymentMethods(Sales.Module.Data.SalesDbContext salesDb)
     {
         var defaults = Sales.Module.PaymentMethodDefaults.CreateDefault();
         var existing = salesDb.PaymentMethods
@@ -645,16 +650,20 @@ END $$;");
             salesDb.SaveChanges();
             AppLogger.LogStart("[Seed] Ensured default payment methods (Efectivo, Tarjeta PDV, Transferencia/Pago Movil, Divisas USD).");
         }
+
+        return existing.Where(method => !method.IsDeleted).ToList();
     }
 
     /// <summary>
     /// P0 (S2/S4): converge la configuracion real del punto de venta. Asegura los metodos digitales
     /// TDD/TDC/BIOpago con sus reglas activas (0.75%, 2.50%, 2.70%), y los dos gastos operativos
     /// mensuales ($1.60 mantenimiento de cuenta TDC y $41.12 gastos del POS). Es idempotente: no
-    /// renombra, borra ni desactiva metodos historicos, no sobrescribe una regla activa existente y
-    /// usa la descripcion exacta como clave natural de los gastos.
+    /// renombra, borra ni desactiva metodos historicos, no crea una regla para un metodo que ya
+    /// tiene alguna (activa o inactiva) y usa la descripcion exacta como clave natural de los gastos.
     /// </summary>
-    internal static void EnsureP0CommissionAndOperatingExpenseDefaults(Sales.Module.Data.SalesDbContext salesDb)
+    internal static void EnsureP0CommissionAndOperatingExpenseDefaults(
+        Sales.Module.Data.SalesDbContext salesDb,
+        List<PaymentMethod>? preloadedActiveMethods = null)
     {
         ArgumentNullException.ThrowIfNull(salesDb);
 
@@ -663,7 +672,7 @@ END $$;");
         // configuration retroactively to prior months.
         var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
         var effectiveFromDate = new DateOnly(venezuelaToday.Year, venezuelaToday.Month, 1);
-        var existingMethods = salesDb.PaymentMethods
+        var existingMethods = preloadedActiveMethods ?? salesDb.PaymentMethods
             .Where(method => !method.IsDeleted)
             .ToList();
         var nextDisplayOrder = existingMethods.Count == 0
@@ -706,9 +715,22 @@ END $$;");
             AppLogger.LogStart("[Seed] Ensured P0 payment methods (TDD, TDC, BIOpago).");
         }
 
-        // 2) Reglas activas por transaccion. Una regla activa existente es configuracion del
-        // administrador y no se toca; jamas se asigna comision a efectivo ni al metodo generico
-        // legacy "Tarjeta (Punto de Venta)".
+        // 2) Reglas por transaccion. Cualquier regla existente para el metodo es configuracion del
+        // administrador, activa o inactiva y sin importar su vigencia: la semilla no crea una
+        // segunda regla ni resucita una comision que fue desactivada. Jamas se asigna comision a
+        // efectivo ni al metodo generico legacy "Tarjeta (Punto de Venta)".
+        var candidateMethodIds = P0CommissionMethods
+            .Select(item => methodsByName[item.Name])
+            .Where(method => !method.IsCash && !method.IsDeleted)
+            .Select(method => method.Id)
+            .ToList();
+        var methodsWithRules = salesDb.PaymentMethodFeeRules
+            .AsNoTracking()
+            .Where(rule => candidateMethodIds.Contains(rule.PaymentMethodId))
+            .Select(rule => rule.PaymentMethodId)
+            .Distinct()
+            .ToList();
+
         var rulesChanged = false;
         foreach (var (name, percentage) in P0CommissionMethods)
         {
@@ -718,18 +740,9 @@ END $$;");
                 continue;
             }
 
-            var hasActiveRule = salesDb.PaymentMethodFeeRules.Any(rule =>
-                rule.PaymentMethodId == method.Id && rule.IsActive);
-            if (hasActiveRule)
-            {
-                continue;
-            }
-
-            // El indice unico (PaymentMethodId, EffectiveFromUtc) impide duplicar la fecha de
-            // inicio. Si ya existe una fila inactiva con esa fecha, se preserva y no se duplica.
-            var sameDayRuleExists = salesDb.PaymentMethodFeeRules.Any(rule =>
-                rule.PaymentMethodId == method.Id && rule.EffectiveFromUtc == effectiveFromUtc);
-            if (sameDayRuleExists)
+            // El indice unico (PaymentMethodId, EffectiveFromUtc) sigue protegiendo una carrera
+            // entre instancias; el guard por metodo evita incluso intentar la insercion.
+            if (methodsWithRules.Contains(method.Id))
             {
                 continue;
             }
@@ -759,18 +772,28 @@ END $$;");
 
         // 3) Gastos operativos mensuales. La descripcion exacta es la clave de idempotencia: si ya
         // existe un gasto activo equivalente, se omite.
+        const string tdcMaintenanceDesc = "Mantenimiento de cuenta TDC";
+        const string posMonthlyDesc = "Gastos mensuales del POS";
+        var existingExpenseDescriptions = salesDb.OperatingExpenses
+            .AsNoTracking()
+            .Where(expense => expense.Description == tdcMaintenanceDesc || expense.Description == posMonthlyDesc)
+            .Select(expense => expense.Description)
+            .ToHashSet(StringComparer.Ordinal);
+
         var expensesChanged = EnsureOperatingExpense(
             salesDb,
-            "Mantenimiento de cuenta TDC",
+            tdcMaintenanceDesc,
             monthlyAmountUsd: 1.60m,
             paymentMethodId: methodsByName["Tarjeta de Crédito (TDC)"].Id,
-            effectiveFromDate);
+            effectiveFromDate,
+            existingExpenseDescriptions);
         expensesChanged |= EnsureOperatingExpense(
             salesDb,
-            "Gastos mensuales del POS",
+            posMonthlyDesc,
             monthlyAmountUsd: 41.12m,
             paymentMethodId: null,
-            effectiveFromDate);
+            effectiveFromDate,
+            existingExpenseDescriptions);
 
         if (expensesChanged)
         {
@@ -791,13 +814,12 @@ END $$;");
         string description,
         decimal monthlyAmountUsd,
         int? paymentMethodId,
-        DateOnly effectiveFromDate)
+        DateOnly effectiveFromDate,
+        HashSet<string> existingExpenseDescriptions)
     {
         // Any row with the canonical description is the idempotency key, including an inactive
         // one: a restart must not resurrect a charge the admin deliberately disabled.
-        var alreadyExists = salesDb.OperatingExpenses.Any(expense =>
-            expense.Description == description);
-        if (alreadyExists)
+        if (existingExpenseDescriptions.Contains(description))
         {
             return false;
         }

@@ -204,7 +204,7 @@
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
 
-                    <DataGridTemplateColumn Header="ACCIONES" Width="210" HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}">
+                    <DataGridTemplateColumn Header="" Width="210" HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

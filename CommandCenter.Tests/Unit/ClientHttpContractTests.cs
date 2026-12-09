@@ -71,6 +71,24 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task Sales_AddItemAsync_SerializesCustomUnitPriceUsdAndCustomUnitPriceLocal()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.AddItemAsync(42, 5, 2m, 36.5m, customUnitPriceUSD: 1.50m, customUnitPriceBsS: 54.75m));
+
+        var request = Assert.Single(requests);
+        Assert.False(string.IsNullOrWhiteSpace(request.Body));
+        var deserialized = System.Text.Json.JsonSerializer.Deserialize<Sales.Module.DTOs.AddItemRequest>(
+            request.Body!,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(deserialized);
+        Assert.Equal(1.50m, deserialized!.CustomUnitPriceUsd);
+        Assert.Equal(54.75m, deserialized.CustomUnitPriceLocal);
+    }
+
+    [Fact]
     public async Task Sales_AddItemAsync_SendsNonEmptyIdempotencyKey()
     {
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.AddItemAsync(42, 5, 2m, 36.5m));
@@ -540,14 +558,6 @@ public class ClientHttpContractTests
         var requests = await CaptureAsync<UserService>(c => new UserService(c), s => s.ReactivateUserAsync(5));
 
         AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/users/5/reactivate", typeof(UsersController), nameof(UsersController.ReactivateUserAsync));
-    }
-
-    [Fact]
-    public async Task User_PermanentDeleteUserAsync_DeletesPermanentRoute()
-    {
-        var requests = await CaptureAsync<UserService>(c => new UserService(c), s => s.PermanentDeleteUserAsync(5));
-
-        AssertRequest(Assert.Single(requests), HttpMethod.Delete, "/api/users/5/permanent", typeof(UsersController), nameof(UsersController.HardDeleteUserAsync));
     }
 
     // ── CashDrawerService ──────────────────────────────────────────────────

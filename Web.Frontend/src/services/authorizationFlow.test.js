@@ -312,7 +312,7 @@ describe('authorizationFlow status polling fallback (residual 3, 8.188)', () => 
   });
 
   it('16. the poller is injectable and interval-bounded for the 60s wait window', () => {
-    assert.strictEqual(AUTHORIZATION_STATUS_POLL_INTERVAL_MS, 2000);
+    assert.strictEqual(AUTHORIZATION_STATUS_POLL_INTERVAL_MS, 1000);
 
     const timers = createFakeTimers();
     const poller = createAuthorizationStatusPoller({

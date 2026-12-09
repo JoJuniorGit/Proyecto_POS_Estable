@@ -146,6 +146,45 @@ public class CurrencyFormatSettingsTests
     }
 
     [Fact]
+    public async Task GetClientCurrencyFormat_AnyAuthenticatedRole_ReturnsVenezuelanDefault()
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        var controller = new CurrencyFormatClientController(new SystemSettingsService(db));
+
+        var result = await controller.GetCurrencyFormatAsync();
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var formatProp = okResult.Value?.GetType().GetProperty("Format")?.GetValue(okResult.Value) as string;
+        Assert.Equal("Venezuelan", formatProp);
+    }
+
+    [Fact]
+    public async Task GetClientCurrencyFormat_WhenConfigured_ReturnsStoredFormat()
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        db.SystemSettings.Add(new SystemSetting { Key = "CurrencyFormat", Value = "International" });
+        await db.SaveChangesAsync();
+        var controller = new CurrencyFormatClientController(new SystemSettingsService(db));
+
+        var result = await controller.GetCurrencyFormatAsync();
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var formatProp = okResult.Value?.GetType().GetProperty("Format")?.GetValue(okResult.Value) as string;
+        Assert.Equal("International", formatProp);
+    }
+
+    [Fact]
+    public void CurrencyFormatClientEndpoint_RequiresAuthenticationWithoutRoleRestriction()
+    {
+        var authorize = typeof(CurrencyFormatClientController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.True(string.IsNullOrEmpty(authorize.Roles));
+    }
+
+    [Fact]
     public void NumericCalculatorBehavior_ParseAmount_CoversAllFormattingRules()
     {
         // Sin separadores -> entero independiente del formato

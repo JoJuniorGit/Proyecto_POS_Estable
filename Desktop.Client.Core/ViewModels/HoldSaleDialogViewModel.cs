@@ -21,6 +21,7 @@ public partial class HoldSaleDialogViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CustomerDocument))]
     [NotifyPropertyChangedFor(nameof(HasSelectedCustomer))]
     [NotifyPropertyChangedFor(nameof(HasValidCustomer))]
+    [NotifyPropertyChangedFor(nameof(CanConfirm))]
     [NotifyPropertyChangedFor(nameof(CustomerActionLabel))]
     [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
     private CustomerDto? _selectedCustomer;

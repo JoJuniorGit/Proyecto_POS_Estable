@@ -13,30 +13,62 @@ using System.Threading.Tasks;
 
 namespace Inventory.Module.Services;
 
-public partial class InventoryService : IProductManagementService, IReservationService
+public partial class InventoryService : IProductManagementService
 {
     public async Task<ProductDto> CreateProductFromDtoAsync(CreateProductDto request, System.Threading.CancellationToken cancellationToken = default)
     {
         EnsureCatalogMutationPermission();
+        ArgumentNullException.ThrowIfNull(request);
 
         // 8.184-T2 (S5): whitelist zero-trust de las reglas de redondeo por artículo ANTES de crear
         // (los enums viajan como enteros; un valor fuera del catálogo no debe llegar a la columna).
         ValidateRoundingRuleValue(request.RoundingRuleUsd, nameof(request.RoundingRuleUsd));
         ValidateRoundingRuleValue(request.RoundingRuleCashBs, nameof(request.RoundingRuleCashBs));
 
-        // 8.179-T1 (S3): validar las categorías ANTES de crear para no dejar un producto a medias.
-        var categoryIds = await ValidateCategoryIdsAsync(request.CategoryIds, cancellationToken);
-
-        decimal initialPriceBsS = Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
-        var product = request.ToEntity(initialPriceBsS);
-        var created = await CreateProductAsync(product, cancellationToken);
-
-        if (categoryIds.Count > 0)
+        async Task<ProductDto> CreateWithCategoriesAsync(System.Threading.CancellationToken ct)
         {
-            await ReplaceProductCategoriesAsync(created.Id, categoryIds, cancellationToken);
+            // 8.179-T1 (S3): validar las categorías ANTES de crear para no dejar un producto a medias.
+            var categoryIds = await ValidateCategoryIdsAsync(request.CategoryIds, ct);
+
+            decimal initialPriceBsS = Core.Helpers.PricingCalculator.RoundPriceUp(request.PriceBsS);
+            var product = request.ToEntity(initialPriceBsS);
+            var created = await CreateProductAsync(product, ct);
+
+            if (categoryIds.Count > 0)
+            {
+                await ReplaceProductCategoriesAsync(created.Id, categoryIds, ct);
+            }
+
+            return created.ToDto(canViewCost: true, await LoadCategoryRefsAsync(created.Id, ct));
         }
 
-        return created.ToDto(canViewCost: true, await LoadCategoryRefsAsync(created.Id, cancellationToken));
+        if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction != null)
+        {
+            return await CreateWithCategoriesAsync(cancellationToken);
+        }
+
+        bool isRetryAttempt = false;
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            if (isRetryAttempt)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            isRetryAttempt = true;
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var createdDto = await CreateWithCategoriesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return createdDto;
+            }
+            catch
+            {
+                await transaction.RollbackAsync(System.Threading.CancellationToken.None);
+                throw;
+            }
+        }, cancellationToken);
     }
 
     public async Task UpdateProductFromDtoAsync(int id, UpdateProductDto request, System.Threading.CancellationToken cancellationToken = default)
@@ -215,7 +247,6 @@ public partial class InventoryService : IProductManagementService, IReservationS
         product.IsFractional = false;
         product.UnitOfMeasure = UnitOfMeasureType.Und;
         product.StockQuantity = 0m;
-        product.ReservedQuantity = 0m;
         product.LowStockThreshold = 0m;
         product.IsStockShared = false;
         product.HasIndependentPricing = false;
@@ -230,7 +261,6 @@ public partial class InventoryService : IProductManagementService, IReservationS
             product.SKU = $"GRP-{DateTime.UtcNow.Ticks}";
         }
         product.ParentProductId = null;
-        product.ReservedQuantity = 0m;
         if (!product.IsStockShared)
         {
             product.StockQuantity = 0m;
@@ -261,7 +291,6 @@ public partial class InventoryService : IProductManagementService, IReservationS
         if (parent.IsStockShared)
         {
             product.StockQuantity = 0m;
-            product.ReservedQuantity = 0m;
             product.LowStockThreshold = 0m;
             if (product.ConversionFactor < 0.0001m || product.ConversionFactor > 1_000_000m)
             {
@@ -407,22 +436,5 @@ public partial class InventoryService : IProductManagementService, IReservationS
         InvalidateProductSkuCache(product.SKU);
         if (product.IsGroupHeader || product.ParentProductId != null) InvalidateAllProductCaches();
         return result;
-    }
-
-    public async Task<int> GetActiveReservationsCountAsync(string referenceId, System.Threading.CancellationToken cancellationToken = default)
-    {
-        return await _context.StockReservations
-            .AsNoTracking()
-            .CountAsync(r => !r.IsConfirmed && r.ExpiryDate > DateTime.UtcNow && r.ReferenceId == referenceId, cancellationToken);
-    }
-
-    public async Task<bool?> ValidateReservationOwnershipAsync(int reservationId, string userRef, System.Threading.CancellationToken cancellationToken = default)
-    {
-        var reservation = await _context.StockReservations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == reservationId, cancellationToken);
-
-        if (reservation == null) return null;
-        return reservation.ReferenceId != null && reservation.ReferenceId == userRef;
     }
 }

@@ -10,7 +10,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -319,7 +319,7 @@ public partial class ProductVariantsTests
             StockQuantity = 0m
         });
 
-        var salesService = new SalesService(salesDb, invService, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var salesService = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
         var sale = new Sale { Status = SaleStatus.Pending, AppliedRate = 40.00m };
         salesDb.Sales.Add(sale);
         await salesDb.SaveChangesAsync();
@@ -356,7 +356,7 @@ public partial class ProductVariantsTests
             StockQuantity = 10m
         });
 
-        var salesService = new SalesService(salesDb, invService, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
+        var salesService = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
         var sale = new Sale { Status = SaleStatus.Pending, AppliedRate = 40.00m };
         salesDb.Sales.Add(sale);
         await salesDb.SaveChangesAsync();
@@ -487,6 +487,170 @@ public partial class ProductVariantsTests
         var variant = await db.Products.FirstOrDefaultAsync(p => p.SKU == "759888001");
         Assert.NotNull(variant);
         Assert.Equal(groupProduct.Id, variant!.ParentProductId);
+    }
+
+    [Fact]
+    public async Task BulkImportProductsAsync_WhenVariantAppearsBeforeParent_CreatesBothAndLinksVariant()
+    {
+        var (db, connection) = CommandCenter.Tests.Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        await using var connScope = connection;
+        await using var dbScope = db;
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var importDtos = new List<ProductImportDto>
+        {
+            new ProductImportDto
+            {
+                SKU = "759888101",
+                Name = "Yogurt Fresa 1L",
+                ProductType = "Variante",
+                GroupNameOrKey = "YOG-REORDER",
+                StockQuantity = 15m,
+                LowStockThreshold = 3m,
+                IsValid = true
+            },
+            new ProductImportDto
+            {
+                SKU = "759888102",
+                Name = "Yogurt Durazno 1L",
+                ProductType = "Variant",
+                GroupNameOrKey = "YOG-REORDER",
+                StockQuantity = 20m,
+                LowStockThreshold = 4m,
+                IsValid = true
+            },
+            new ProductImportDto
+            {
+                SKU = "GRP-Z-YOGURT",
+                Name = "Yogurt Líquido 1L",
+                ProductType = "Grupo",
+                GroupNameOrKey = "YOG-REORDER",
+                PriceRetailUSD = 2.00m,
+                CostPriceUSD = 1.00m,
+                ProfitMarginRetail = 100m,
+                UnitOfMeasure = "Und",
+                IsValid = true
+            }
+        };
+
+        var result = await service.BulkImportProductsAsync(importDtos, overwriteMerge: false);
+
+        Assert.Equal(3, result.added);
+        Assert.Equal(0, result.updated);
+
+        var groupProduct = await db.Products.AsNoTracking().SingleAsync(p => p.SKU == "GRP-Z-YOGURT");
+        Assert.True(groupProduct.IsGroupHeader);
+
+        var variants = await db.Products.AsNoTracking()
+            .Where(p => p.ParentProductId == groupProduct.Id)
+            .OrderBy(p => p.SKU)
+            .ToListAsync();
+        Assert.Equal(2, variants.Count);
+        Assert.All(variants, v =>
+        {
+            Assert.Equal(2.00m, v.PriceRetailUSD);
+            Assert.Equal(1.00m, v.CostPriceUSD);
+            Assert.Equal(100m, v.ProfitMarginRetail);
+        });
+    }
+
+    [Fact]
+    public async Task BulkImportProductsAsync_WhenVariantAppearsBeforeSharedStockParent_LinksAndForcesZeroVariantStock()
+    {
+        var (db, connection) = CommandCenter.Tests.Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        await using var connScope = connection;
+        await using var dbScope = db;
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var importDtos = new List<ProductImportDto>
+        {
+            new ProductImportDto
+            {
+                SKU = "AAA-VAR-SH",
+                Name = "Bulto Refresco x6",
+                ProductType = "Variante",
+                GroupNameOrKey = "SH-POOL-KEY",
+                ConversionFactor = 6m,
+                StockQuantity = 25m,
+                IsValid = true
+            },
+            new ProductImportDto
+            {
+                SKU = "ZZZ-GRP-SH",
+                Name = "Refresco Pool",
+                ProductType = "Grupo",
+                GroupNameOrKey = "SH-POOL-KEY",
+                IsStockShared = true,
+                CostPriceUSD = 1.00m,
+                ProfitMarginRetail = 50m,
+                PriceRetailUSD = 1.50m,
+                StockQuantity = 100m,
+                UnitOfMeasure = "Und",
+                IsValid = true
+            }
+        };
+
+        var (added, _) = await service.BulkImportProductsAsync(importDtos, overwriteMerge: false);
+
+        Assert.Equal(2, added);
+
+        var parent = await db.Products.AsNoTracking().SingleAsync(p => p.SKU == "ZZZ-GRP-SH");
+        var variant = await db.Products.AsNoTracking().SingleAsync(p => p.SKU == "AAA-VAR-SH");
+        Assert.Equal(parent.Id, variant.ParentProductId);
+        Assert.Equal(100m, parent.StockQuantity);
+        Assert.Equal(0m, variant.StockQuantity);
+        Assert.Equal(6m, variant.ConversionFactor);
+    }
+
+    [Fact]
+    public async Task BulkImportProductsAsync_WhenReorderedVariantFailsValidation_ReportsOriginalRowNumber()
+    {
+        var (db, connection) = CommandCenter.Tests.Builders.TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        await using var connScope = connection;
+        await using var dbScope = db;
+        var userMock = CreateAdminUserServiceMock();
+        var service = new InventoryService(db, userMock.Object);
+
+        var importDtos = new List<ProductImportDto>
+        {
+            new ProductImportDto
+            {
+                SKU = "", // Invalid row at position 1, skipped by IsImportable
+                Name = "Fila Inválida Ignorada",
+                IsValid = false
+            },
+            new ProductImportDto
+            {
+                SKU = "AAA-VAR-BAD",
+                Name = "Variante Stock Decimal",
+                ProductType = "Variante",
+                GroupNameOrKey = "ORD-ERR-KEY",
+                StockQuantity = 1.5m,
+                IsValid = true
+            },
+            new ProductImportDto
+            {
+                SKU = "ZZZ-GRP-OK",
+                Name = "Grupo Entero",
+                ProductType = "Grupo",
+                GroupNameOrKey = "ORD-ERR-KEY",
+                CostPriceUSD = 2.00m,
+                ProfitMarginRetail = 50m,
+                PriceRetailUSD = 3.00m,
+                UnitOfMeasure = "Und",
+                IsFractional = false,
+                IsValid = true
+            }
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.BulkImportProductsAsync(importDtos, overwriteMerge: false));
+
+        Assert.Contains("Fila 2:", ex.Message);
+        Assert.Empty(await db.Products.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.StockMovements.AsNoTracking().ToListAsync());
     }
 
 }

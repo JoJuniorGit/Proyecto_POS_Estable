@@ -13,6 +13,7 @@ import {
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
+import { bsToUsd } from '../../utils/money';
 import './RegisterModals.css';
 
 const COMMISSION_UNAVAILABLE_MESSAGE = 'No se pudo obtener la comisión configurada del servidor. No se puede procesar el adelanto.';
@@ -32,7 +33,7 @@ export function computeAdvanceSummary({ amountBsS, percentage, exchangeRate }) {
 
   const commissionBsS = Math.round((numRequested * (percentage / 100) + Number.EPSILON) * 100) / 100;
   const totalChargedBsS = Math.round((numRequested + commissionBsS + Number.EPSILON) * 100) / 100;
-  const totalChargedUsd = exchangeRate > 0 ? totalChargedBsS / exchangeRate : 0;
+  const totalChargedUsd = bsToUsd(totalChargedBsS, exchangeRate);
 
   return { hasResolvedCommission: true, commissionBsS, totalChargedBsS, totalChargedUsd };
 }

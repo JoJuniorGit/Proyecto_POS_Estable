@@ -102,7 +102,8 @@ public partial class InventoryService : IInventoryService
         if (!string.IsNullOrWhiteSpace(sku))
         {
             var normalized = SkuNormalizer.Normalize(sku);
-            _cache?.Remove($"product_sku_{normalized}");
+            // Lote 21 (S10): product_sku_* is no longer written anywhere; only the live quick cache
+            // key is invalidated here.
             _cache?.Remove($"product_quick_{normalized}");
         }
     }
@@ -121,6 +122,8 @@ public partial class InventoryService : IInventoryService
             _cache?.Remove(cacheKey);
         }
         _cache?.Remove(ExchangeRateCacheKey);
+        _cache?.Remove(Core.Constants.CacheKeys.AllCategories);
+        _cache?.Remove(Core.Constants.CacheKeys.CategoryNodes);
         _productCacheKeys.Clear();
     }
 
@@ -397,7 +400,6 @@ public partial class InventoryService : IInventoryService
                 PriceWholesaleUSD = p.PriceWholesaleUSD,
                 PriceBsS = p.PriceBsS,
                 StockQuantity = p.StockQuantity,
-                ReservedQuantity = p.ReservedQuantity,
                 IsCashAdvance = p.IsCashAdvance,
                 IsActive = p.IsActive,
                 ProfitPercentage = p.ProfitPercentage,

@@ -2,7 +2,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -35,7 +34,7 @@ public class Sprint1PerformanceOptimizationTests
     {
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

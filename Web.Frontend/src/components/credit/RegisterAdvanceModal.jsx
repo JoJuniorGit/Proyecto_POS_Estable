@@ -6,6 +6,7 @@ import { getCustomerBalances, registerCustomerAdvance } from '../../services/cus
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { formatNumberEs } from '../../utils/formatters';
+import { hasGenericCustomerMarker } from '../../utils/customer';
 import { AlertCircle, CheckCircle2, Loader2, Search, Wallet } from 'lucide-react';
 import './credit-advances.css';
 
@@ -34,11 +35,9 @@ function resolveMethodIso(method) {
     : 'VES';
 }
 
-function isEligibleCustomer(customer) {
-  if (!customer || customer.isDefault) return false;
-  if (String(customer.cedulaOrRif || '').trim().toUpperCase() === 'V-00000000') return false;
-  if (String(customer.name || '').toLowerCase().includes('cliente general')) return false;
-  return customer.isActive !== false;
+export function isEligibleCustomer(customer) {
+  if (!customer || customer.isActive === false) return false;
+  return !hasGenericCustomerMarker(customer);
 }
 
 export default function RegisterAdvanceModal({

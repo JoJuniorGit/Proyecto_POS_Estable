@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # Script de Compilación y Publicación Autónoma (.NET Self-Contained)
 # Uso: .\build-release.ps1 [-Fast]
 #   -Fast: desactiva ReadyToRun y analyzers en publish, y compila el
@@ -6,7 +6,10 @@
 # =====================================================================
 
 param(
-    [switch]$Fast
+    [switch]$Fast,
+    [string]$UpdaterSigningKeyPath = $env:UPDATER_SIGNING_PRIVATE_KEY,
+    [string]$ReleaseVersion = "",
+    [switch]$RequireSignedUpdate
 )
 
 $ErrorActionPreference = "Stop"
@@ -98,6 +101,31 @@ function Remove-ReleaseFolder {
     # Mensaje de éxito SOLO tras verificar el borrado real (síncrono).
     Write-Host "Limpiados $fileCount archivo(s) de '$Path'." -ForegroundColor DarkGray
     return $fileCount
+}
+
+function Invoke-AuthenticodeSign {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string]$Description = "artefacto"
+    )
+
+    if (-not ($env:SIGNTOOL_PATH -and (Test-Path $env:SIGNTOOL_PATH) -and $env:CODE_SIGNING_PFX -and (Test-Path $env:CODE_SIGNING_PFX))) {
+        return $false
+    }
+
+    Write-Host "Firmando ${Description}: $(Split-Path -Leaf $FilePath)..." -ForegroundColor Cyan
+    $certPassSecure = ConvertTo-SecureString -String $env:CODE_SIGNING_PASSWORD -AsPlainText -Force
+    $cert = Import-PfxCertificate -FilePath $env:CODE_SIGNING_PFX -Password $certPassSecure -CertStoreLocation Cert:\CurrentUser\My
+    try {
+        & $env:SIGNTOOL_PATH sign /fd SHA256 /tr http://timestamp.digicert.com /td sha256 /sha1 $cert.Thumbprint $FilePath
+        if ($LASTEXITCODE -ne 0) {
+            throw "signtool fallo al firmar '$FilePath' (exit $LASTEXITCODE)."
+        }
+        Write-Host "${Description} firmado correctamente." -ForegroundColor Green
+        return $true
+    } finally {
+        Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $cert.Thumbprint | Remove-Item -ErrorAction SilentlyContinue
+    }
 }
 
 try {
@@ -194,6 +222,53 @@ try {
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "secrets.json" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
+    if (-not (Invoke-AuthenticodeSign -FilePath $updaterExe -Description "UpdaterService")) {
+        Write-Host "Firma Authenticode de UpdaterService.exe omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
+    }
+
+    # Empaquetado de herramientas cliente PostgreSQL 18 (pg_dump, pg_restore y DLLs mínimas).
+    # Sobreescribible vía variable de entorno PG18_BIN_PATH; falla explícitamente si faltan binarios.
+    $pg18BinSource = if (-not [string]::IsNullOrWhiteSpace($env:PG18_BIN_PATH)) {
+        $env:PG18_BIN_PATH.Trim()
+    } else {
+        "C:\Program Files\PostgreSQL\18\bin"
+    }
+    $pgRequiredFiles = @(
+        "pg_dump.exe",
+        "pg_restore.exe",
+        "libpq.dll",
+        "libcrypto-3-x64.dll",
+        "libssl-3-x64.dll",
+        "libintl-9.dll",
+        "libiconv-2.dll",
+        "libwinpthread-1.dll",
+        "zlib1.dll"
+    )
+    $pgOptionalFiles = @("liblz4.dll", "libzstd.dll", "libcurl.dll")
+
+    $missingPgFiles = $pgRequiredFiles | Where-Object { -not (Test-Path (Join-Path $pg18BinSource $_)) }
+    if ($missingPgFiles) {
+        throw "Faltan binarios cliente PostgreSQL 18 en '$pg18BinSource' (defina PG18_BIN_PATH): $($missingPgFiles -join ', ')"
+    }
+
+    $pgTargetDirs = @(
+        (Join-Path $rootDir "publish\tools\postgres"),
+        (Join-Path $rootDir "publish\BackendAPI\tools\postgres")
+    )
+    foreach ($targetDir in $pgTargetDirs) {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+        foreach ($file in $pgRequiredFiles) {
+            Copy-Item -Path (Join-Path $pg18BinSource $file) -Destination (Join-Path $targetDir $file) -Force
+        }
+        foreach ($file in $pgOptionalFiles) {
+            $optPath = Join-Path $pg18BinSource $file
+            if (Test-Path $optPath) {
+                Copy-Item -Path $optPath -Destination (Join-Path $targetDir $file) -Force
+            }
+        }
+    }
+    Write-Host "Herramientas cliente PostgreSQL 18 empaquetadas desde '$pg18BinSource'." -ForegroundColor Green
+
     # # 8.27-A04: verificación de que los artefactos publicados NO contienen literales de
     # credenciales conocidos (p. ej. PosHttpsDev2026! o la clave JWT dev histórica). Si un
     # publish stale o un cambio deja escapar estos valores, el build se ABORTA antes de
@@ -244,6 +319,65 @@ try {
         throw "build-release abortado: appsettings.Development.json no debe viajar en el artefacto de cliente."
     }
     Write-Host "Verificacion de config dev OK: publish/ sin appsettings.Development.json." -ForegroundColor Green
+
+    # Empaquetado de backend-update.zip + sidecar .sha256 y firma ECDsa P-256 si hay clave privada configurada.
+    $backendPublishDir = Join-Path $rootDir "publish\BackendAPI"
+    $updateZipPath = Join-Path $rootDir "publish\backend-update.zip"
+    if (Test-Path $updateZipPath) {
+        Remove-Item -LiteralPath $updateZipPath -Force
+    }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $backendRootPrefix = $backendPublishDir.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+    $excludedRootFiles = @('appsettings.Production.json', 'appsettings.Development.json', 'secrets.json')
+    $zipArchive = [System.IO.Compression.ZipFile]::Open($updateZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in (Get-ChildItem -LiteralPath $backendPublishDir -Recurse -File)) {
+            $relPath = $file.FullName.Substring($backendRootPrefix.Length).Replace('\', '/')
+            if ($relPath -in $excludedRootFiles -or $relPath.StartsWith('certs/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                continue
+            }
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zipArchive,
+                $file.FullName,
+                $relPath,
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally {
+        $zipArchive.Dispose()
+    }
+
+    $updateZipSha256 = (Get-FileHash -LiteralPath $updateZipPath -Algorithm SHA256).Hash
+    [System.IO.File]::WriteAllText("$updateZipPath.sha256", $updateZipSha256 + [System.Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "Paquete de actualizacion generado: $updateZipPath (SHA-256: $updateZipSha256)" -ForegroundColor Green
+
+    $effectiveVersion = $ReleaseVersion.Trim()
+    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
+        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
+        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value } else { "1.0.0" }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($UpdaterSigningKeyPath)) {
+        $resolvedSigningKey = [System.IO.Path]::GetFullPath($UpdaterSigningKeyPath)
+        if (-not (Test-Path -LiteralPath $resolvedSigningKey -PathType Leaf)) {
+            throw "build-release abortado: la clave privada de firma '$resolvedSigningKey' no existe."
+        }
+        $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+        if (-not $pwshCmd) {
+            throw "build-release abortado: Sign-UpdatePackage.ps1 requiere PowerShell 7 (pwsh.exe) en PATH."
+        }
+        & $pwshCmd.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootDir "scripts\Sign-UpdatePackage.ps1") `
+            -PackagePath $updateZipPath `
+            -PrivateKeyPath $resolvedSigningKey `
+            -Version $effectiveVersion
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$updateZipPath.sig.json" -PathType Leaf)) {
+            throw "build-release abortado: fallo la firma ECDsa P-256 de '$updateZipPath'."
+        }
+    } elseif ($RequireSignedUpdate) {
+        throw "build-release abortado: -RequireSignedUpdate exige -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY."
+    } else {
+        Write-Host "ADVERTENCIA: backend-update.zip generado SIN manifiesto firmado (.sig.json). Defina -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY para firmar." -ForegroundColor Yellow
+    }
 
     # 8.80-F3/F4 (IMP-1): smoke de migracion "desde cero" opcional en el release. Si
     # TEST_POSTGRES_CONNECTION esta definida, se ejecutan los smokes MigratedSchema
@@ -331,20 +465,8 @@ try {
             throw "iscc.exe fallo al compilar el instalador (codigo $LASTEXITCODE)."
         }
         $builtInstaller = Get-ChildItem $installerOutput -Filter *.exe | Select-Object -First 1
-        if ($builtInstaller -and $env:SIGNTOOL_PATH -and (Test-Path $env:SIGNTOOL_PATH) -and $env:CODE_SIGNING_PFX -and (Test-Path $env:CODE_SIGNING_PFX)) {
-            Write-Host "Firmando instalador: $($builtInstaller.Name)..." -ForegroundColor Cyan
-            $certPassSecure = ConvertTo-SecureString -String $env:CODE_SIGNING_PASSWORD -AsPlainText -Force
-            $cert = Import-PfxCertificate -FilePath $env:CODE_SIGNING_PFX -Password $certPassSecure -CertStoreLocation Cert:\CurrentUser\My
-            & $env:SIGNTOOL_PATH sign /fd SHA256 /tr http://timestamp.digicert.com /td sha256 /sha1 $cert.Thumbprint $builtInstaller.FullName
-            $exitCode = $LASTEXITCODE
-            Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $cert.Thumbprint | Remove-Item -ErrorAction SilentlyContinue
-            if ($exitCode -ne 0) {
-                Write-Host "ADVERTENCIA: signtool fallo; el instalador queda sin firmar." -ForegroundColor Yellow
-            } else {
-                Write-Host "Instalador firmado correctamente." -ForegroundColor Green
-            }
-        } else {
-            Write-Host "Firma omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
+        if ($builtInstaller -and -not (Invoke-AuthenticodeSign -FilePath $builtInstaller.FullName -Description "Instalador")) {
+            Write-Host "Firma Authenticode del instalador omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
         }
     } else {
         Write-Host "ISCC no configurado (env ISCC_PATH); se omite la compilacion del instalador." -ForegroundColor Yellow

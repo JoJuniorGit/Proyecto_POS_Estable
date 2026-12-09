@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
+using Core.DTOs;
+using Core.Entities;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -11,6 +13,7 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(CurrencyDisplayStateCollection.Name)]
 public class HistoryWindowBoundsTests
 {
     [Fact]
@@ -33,10 +36,14 @@ public class HistoryWindowBoundsTests
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = new CashDrawerViewModel(cashDrawer.Object, rate.Object);
+        // Start logged-out during construction so the fire-and-forget InitialLoad does not race
+        // with the explicit LoadSessionAsync() await under parallel load.
+        var session = new UserSession();
+        var vm = new CashDrawerViewModel(cashDrawer.Object, rate.Object, userSession: session);
         // Aislamiento del bus global compartido entre pruebas.
         WeakReferenceMessenger.Default.UnregisterAll(vm);
         using var vmDisposer = vm;
+        session.SetUser(new UserDto { Id = 1, Name = "Admin", Role = UserRole.Admin, IsActive = true });
         await vm.LoadSessionAsync();
 
         Assert.Equal(300, vm.TotalPhysicalTransactions);

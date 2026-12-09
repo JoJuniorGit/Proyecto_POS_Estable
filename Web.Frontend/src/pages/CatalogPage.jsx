@@ -13,7 +13,6 @@ import {
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { resolveBsSPrice, resolveEffectiveBsS, shouldRefetchOnRateChange } from '../utils/formatters';
 import { useMediaQuery } from '../utils/useMediaQuery';
-import useDebounce from '../hooks/useDebounce';
 import Pagination from '../components/ui/Pagination';
 import RoleGuard from '../navigation/RoleGuard';
 import './CatalogPage.css';
@@ -66,6 +65,15 @@ export function resolveCategorySelection(value) {
   return { categoryId: value || '', page: 1 };
 }
 
+/** Al cambiar el término de búsqueda, aplica el filtro y reinicia la paginación a 1. */
+export function resolveCatalogSearchUpdate(searchValue, currentAppliedSearch) {
+  const nextFilter = searchValue ?? '';
+  if (nextFilter === (currentAppliedSearch ?? '')) {
+    return null;
+  }
+  return { debouncedSearch: nextFilter, page: 1 };
+}
+
 /**
  * 8.186-T2 (S1/S3): precios que muestran las grillas del catálogo (escritorio y móvil). El Bs.S
  * Detal/Mayor es el EFECTIVO proyectado por el servidor con el motor único de redondeo
@@ -111,7 +119,10 @@ function CatalogPageContent() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 300);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearchRef = useRef(debouncedSearch);
+  debouncedSearchRef.current = debouncedSearch;
+  const searchTimerRef = useRef(null);
 
   const currencyOptions = useMemo(
     () => buildCatalogCurrencyOptions(monetary.profile),
@@ -185,6 +196,26 @@ function CatalogPageContent() {
       });
     return () => controller.abort();
   }, []);
+
+  // Al cambiar el término de búsqueda, aplica el filtro y reinicia la página a 1 en el mismo lote
+  // para emitir un único fetch sin resetear en el montaje inicial ni ante otros filtros.
+  useEffect(() => {
+    const next = resolveCatalogSearchUpdate(search, debouncedSearchRef.current);
+    if (!next) return undefined;
+
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      setDebouncedSearch(next.debouncedSearch);
+      setCurrentPage(next.page);
+    }, 300);
+
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+        searchTimerRef.current = null;
+      }
+    };
+  }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,6 +293,11 @@ function CatalogPageContent() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    setDebouncedSearch(search);
     setCurrentPage(1);
   };
 

@@ -11,9 +11,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Desktop.Client.Core\Desktop.Client.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="FlaUI.Core" />
     <PackageReference Include="FlaUI.UIA3" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

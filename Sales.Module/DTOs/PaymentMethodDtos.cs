@@ -6,7 +6,7 @@ namespace Sales.Module.DTOs;
 public class CreatePaymentMethodDto
 {
     [Required(ErrorMessage = "El nombre del método de pago es obligatorio.")]
-    [MaxLength(50)]
+    [MaxLength(80)]
     public string Name { get; set; } = string.Empty;
 
     public bool RequiresReference { get; set; }
@@ -54,7 +54,7 @@ public class UpdatePaymentMethodDto
     public int Id { get; set; }
 
     [Required(ErrorMessage = "El nombre del método de pago es obligatorio.")]
-    [MaxLength(50)]
+    [MaxLength(80)]
     public string Name { get; set; } = string.Empty;
 
     public bool RequiresReference { get; set; }

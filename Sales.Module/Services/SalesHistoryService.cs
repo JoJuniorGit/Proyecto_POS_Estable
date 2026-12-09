@@ -1,5 +1,6 @@
 using Core.DTOs;
 using Core.Helpers;
+using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
@@ -20,9 +21,13 @@ internal sealed class SalesHistoryService
 {
     private readonly SalesDbContext _context;
 
-    public SalesHistoryService(SalesDbContext context)
+    // Optional store time zone; direct test compositions without it keep the Venezuela fallback.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
+
+    public SalesHistoryService(SalesDbContext context, ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _timeZoneProvider = timeZoneProvider;
     }
 
     public async Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(
@@ -223,10 +228,26 @@ internal sealed class SalesHistoryService
 
         // La columna Date es "timestamp with time zone" (UTC): Npgsql rechaza parámetros
         // DateTime con Kind != Utc. Se utiliza TimeZoneHelper.GetUtcRange para convertir las
-        // fechas calendario locales de Venezuela (UTC-4) a límites exactos UTC de inicio y fin
-        // inclusivo del día, garantizando que las ventas nocturnas se incluyan correctamente.
+        // fechas calendario locales (zona configurada del comercio; fallback Venezuela UTC-4) a
+        // límites exactos UTC de inicio y fin inclusivo del día, garantizando que las ventas
+        // nocturnas se incluyan correctamente.
         bool shouldDefaultEndDate = startDate.HasValue && !endDate.HasValue;
-        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(startDate, endDate, defaultEndDateToToday: shouldDefaultEndDate);
+        TimeZoneInfo timeZone = _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+
+        DateTime? effectiveEndDate = endDate;
+        if (shouldDefaultEndDate)
+        {
+            var nowUtc = DateTime.UtcNow;
+            effectiveEndDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, timeZone).Date;
+        }
+
+        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(
+            startDate,
+            effectiveEndDate,
+            timeZone,
+            defaultEndDateToToday: false);
 
         if (startUtc.HasValue) query = query.Where(s => s.Date >= startUtc.Value);
         if (endExclusiveUtc.HasValue) query = query.Where(s => s.Date < endExclusiveUtc.Value);
@@ -253,6 +274,8 @@ internal sealed class SalesHistoryService
 
         var items = await query
             .OrderByDescending(s => s.Date)
+            // Lote 20: desempate estable para que Skip/Take no repita ni omita ventas del mismo día.
+            .ThenByDescending(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(s => new SaleHistoryDto
@@ -274,6 +297,12 @@ internal sealed class SalesHistoryService
             .ToListAsync(cancellationToken);
 
         var saleIds = items.Select(s => s.Id).ToList();
+        foreach (var dto in items)
+        {
+            // DateLocal uses the store zone resolved for this request, not a hardcoded UTC-4.
+            dto.DateLocal = ToStoreLocal(dto.Date, timeZone);
+        }
+
         if (saleIds.Count > 0)
         {
             var returnAggs = await _context.SalesReturns
@@ -342,7 +371,7 @@ internal sealed class SalesHistoryService
 
         if (sale == null) throw new KeyNotFoundException($"Sale {saleId} not found.");
 
-        var dto = MapToHistoryDetail(sale);
+        var dto = await MapToHistoryDetailAsync(sale, cancellationToken);
 
         var returns = await _context.SalesReturns
             .AsNoTracking()
@@ -366,6 +395,21 @@ internal sealed class SalesHistoryService
             dto.IsFullyReturned = purchased > 0m && returnedQty >= purchased;
         }
 
+        return dto;
+    }
+
+    /// <summary>
+    /// Async variant used by callers that already materialized a Sale (detail and
+    /// ConfirmPickup): applies the configured store zone to DateLocal.
+    /// </summary>
+    internal async Task<SaleHistoryDto> MapToHistoryDetailAsync(Sale sale, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+        var dto = MapToHistoryDetail(sale);
+        TimeZoneInfo timeZone = _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        dto.DateLocal = ToStoreLocal(dto.Date, timeZone);
         return dto;
     }
 
@@ -420,4 +464,7 @@ internal sealed class SalesHistoryService
             .Replace("_", "\\_");
         return $"%{escaped}%";
     }
+
+    private static DateTime ToStoreLocal(DateTime value, TimeZoneInfo timeZone) =>
+        value.Kind == DateTimeKind.Utc ? TimeZoneInfo.ConvertTimeFromUtc(value, timeZone) : value;
 }

@@ -109,7 +109,8 @@ public class CheckoutCalculationServiceTests
     [Fact]
     public async Task CalculatePreviewAsync_WithMixedPaymentsIncludingFractionalBsS_ComputesFiscalRoundingAdjustment()
     {
-        // Arrange: pagos 50 + 50 USD con Bs.S 2500.00 + 2500.50 → residual físico 0.50 (redondeo fiscal)
+        // Arrange: pagos 50 + 50 USD con Bs.S 2500.00 + 2500.50 → residual físico 0.50
+        // (redondeo fiscal). El pago nuevo conserva su pierna local física (22A-S1).
         var mock = CreateSalesServiceMock(saleId: 42, totalUsd: 100m);
         SetupRatePassthrough(mock, 42);
         var service = new CheckoutCalculationService(mock.Object);

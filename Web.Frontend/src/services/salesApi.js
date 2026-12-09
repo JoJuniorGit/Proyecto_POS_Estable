@@ -32,7 +32,15 @@ export async function getSale(saleId) {
  * @param {string} [idempotencyKey]
  * @param {string} [authorizationToken]
  */
-export async function addItemToSale(saleId, productId, quantity, exchangeRate, idempotencyKey = null, authorizationToken = null) {
+export async function addItemToSale(
+  saleId,
+  productId,
+  quantity,
+  exchangeRate,
+  idempotencyKey = null,
+  authorizationToken = null,
+  customPrices = null,
+) {
   const key = idempotencyKey || generateIdempotencyKey('sale-item');
   const headers = {
     'Idempotency-Key': key,
@@ -40,11 +48,18 @@ export async function addItemToSale(saleId, productId, quantity, exchangeRate, i
   if (authorizationToken) {
     headers['X-Authorization-Token'] = authorizationToken;
   }
-  return await api.post(`/api/sales/${saleId}/items`, {
+  const payload = {
     productId,
     quantity,
     exchangeRate,
-  }, { headers });
+  };
+  if (customPrices?.customUnitPriceUsd != null) {
+    payload.customUnitPriceUsd = customPrices.customUnitPriceUsd;
+  }
+  if (customPrices?.customUnitPriceLocal != null) {
+    payload.customUnitPriceLocal = customPrices.customUnitPriceLocal;
+  }
+  return await api.post(`/api/sales/${saleId}/items`, payload, { headers });
 }
 
 /**
@@ -102,18 +117,6 @@ export async function holdSale(saleId, requestData, exchangeRate = 0, initialPay
         initialPayment,
       };
   return await api.post(`/api/sales/${saleId}/hold`, payload, {
-    headers: {
-      'Idempotency-Key': key,
-    },
-  });
-}
-
-/**
- * Registra un abono parcial en una venta en espera.
- */
-export async function addPaymentToHoldSale(saleId, paymentReq, idempotencyKey = null) {
-  const key = idempotencyKey || generateIdempotencyKey('hold-pay');
-  return await api.post(`/api/sales/${saleId}/payments`, paymentReq, {
     headers: {
       'Idempotency-Key': key,
     },

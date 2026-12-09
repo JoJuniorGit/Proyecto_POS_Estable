@@ -120,19 +120,45 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
 
         WeakReferenceMessenger.Default.Register<PendingPickupsRefreshMessage>(this, async (r, _) =>
         {
-            var vm = (PendingPickupsViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (PendingPickupsViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar retiros pendientes: {ex.Message}",
+                    nameof(PendingPickupsViewModel));
             }
         });
 
         WeakReferenceMessenger.Default.Register<SalesReturnCompletedMessage>(this, async (r, _) =>
         {
-            var vm = (PendingPickupsViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (PendingPickupsViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar retiros pendientes tras una devolución: {ex.Message}",
+                    nameof(PendingPickupsViewModel));
             }
         });
 

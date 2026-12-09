@@ -73,9 +73,9 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         return sale;
     }
 
-    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null)
+    public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUSD = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null, int? replaceSaleItemId = null)
     {
-        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUSD = customUnitPriceUSD, CustomUnitPriceBsS = customUnitPriceBsS };
+        var _request = new { ProductId = productId, Quantity = quantity, ExchangeRate = exchangeRate, CustomUnitPriceUsd = customUnitPriceUSD, CustomUnitPriceLocal = customUnitPriceBsS, ReplaceSaleItemId = replaceSaleItemId };
         string signature = IdempotentAttemptSignature.Build(new
         {
             SaleId = saleId,
@@ -83,7 +83,8 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             Quantity = quantity,
             ExchangeRate = exchangeRate,
             CustomUnitPriceUsd = customUnitPriceUSD,
-            CustomUnitPriceBsS = customUnitPriceBsS
+            CustomUnitPriceBsS = customUnitPriceBsS,
+            ReplaceSaleItemId = replaceSaleItemId
         });
         string effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey)
             ? idempotencyKey
@@ -145,8 +146,9 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         decimal? customUnitPriceBsS,
         string? authorizationToken,
         string idempotencyKey,
-        System.Threading.CancellationToken cancellationToken = default)
-        => AddItemAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceBsS, authorizationToken, idempotencyKey);
+        System.Threading.CancellationToken cancellationToken = default,
+        int? replaceSaleItemId = null)
+        => AddItemAsync(saleId, productId, quantity, exchangeRate, customUnitPriceUsd, customUnitPriceBsS, authorizationToken, idempotencyKey, replaceSaleItemId);
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate)
     {
@@ -206,17 +208,13 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         var effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey) ? idempotencyKey : Guid.NewGuid().ToString("N");
         httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         var _response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!_response.IsSuccessStatusCode)
+        if (_response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
         {
-            var errorContent = await _response.Content.ReadAsStringAsync();
+            var errorContent = await _response.Content.ReadAsStringAsync(cancellationToken);
             var message = ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})");
-            if (_response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
-            {
-                throw new SaleCheckoutUnprocessableException(message);
-            }
-
-            throw new System.Exception(message);
+            throw new SaleCheckoutUnprocessableException(message);
         }
+        await _response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)_response.StatusCode})", cancellationToken);
         var contentStr = await _response.Content.ReadAsStringAsync();
         var invoiceNumber = int.Parse(contentStr);
         WeakReferenceMessenger.Default.Send(new SaleCompletedNotificationMessage(invoiceNumber));
@@ -229,7 +227,17 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         // la respuesta es la fuente canónica del redondeo fiscal y del estado de pago total.
         var _request = new { ExchangeRate = exchangeRate, Payments = payments };
         var _response = await _httpClient.PostAsJsonAsync($"api/sales/{saleId}/checkout-preview", _request);
-        _response.EnsureSuccessStatusCode();
+        if (!_response.IsSuccessStatusCode)
+        {
+            if (_response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            {
+                var errorContent = await _response.Content.ReadAsStringAsync();
+                var message = ApiErrorParser.FromBody(errorContent, $"Error de validación del servidor ({(int)_response.StatusCode}).");
+                throw new CheckoutPreviewValidationException(message);
+            }
+
+            _response.EnsureSuccessStatusCode();
+        }
         return await _response.Content.ReadFromJsonAsync<CheckoutPreviewClientDto>()
             ?? throw new System.Exception("Failed to load checkout preview.");
     }
@@ -269,11 +277,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         };
         httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         var response = await _httpClient.SendAsync(httpRequest);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to hold sale.");
         _holdSaleAttempt.Reset();
         SetCurrentSale(sale);
@@ -295,11 +299,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         };
         httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
         var response = await _httpClient.SendAsync(httpRequest);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to add payment.");
         SetCurrentSale(sale);
         return sale;
@@ -324,17 +324,13 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
 
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
         {
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
             string message = ApiErrorParser.FromBody(body, "Error del servidor");
-            if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
-            {
-                throw new SaleCheckoutUnprocessableException(message);
-            }
-
-            throw new System.Exception(message);
+            throw new SaleCheckoutUnprocessableException(message);
         }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor", cancellationToken);
 
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>(cancellationToken: cancellationToken)
             ?? throw new System.Exception("Failed to add payments.");
@@ -347,33 +343,21 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
     {
         var _request = new { Action = action };
         var _response = await _httpClient.PostAsJsonAsync($"api/sales/{saleId}/claim", _request, cancellationToken);
-        if (!_response.IsSuccessStatusCode)
-        {
-            var errorContent = await _response.Content.ReadAsStringAsync(cancellationToken);
-            throw new System.Exception(ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})"));
-        }
+        await _response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)_response.StatusCode})", cancellationToken);
         return await _response.Content.ReadFromJsonAsync<SaleDto>(cancellationToken: cancellationToken) ?? throw new System.Exception("Failed to claim sale.");
     }
 
     public async Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default)
     {
         var _response = await _httpClient.PostAsync($"api/sales/{saleId}/release?force={force.ToString().ToLowerInvariant()}", null, cancellationToken);
-        if (!_response.IsSuccessStatusCode)
-        {
-            var errorContent = await _response.Content.ReadAsStringAsync(cancellationToken);
-            throw new System.Exception(ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})"));
-        }
+        await _response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)_response.StatusCode})", cancellationToken);
         return await _response.Content.ReadFromJsonAsync<SaleDto>(cancellationToken: cancellationToken) ?? throw new System.Exception("Failed to release sale.");
     }
 
     public async Task CancelSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient.PostAsync($"api/sales/{saleId}/cancel", null, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new System.Exception(ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)response.StatusCode})"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)response.StatusCode})", cancellationToken);
     }
     public async Task<(IEnumerable<SaleDto> Items, int TotalCount)> GetPendingSalesPagedAsync(
         int limit = 200,
@@ -448,33 +432,21 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
     public async Task<CustomerDto> CreateCustomerAsync(CreateCustomerDto request)
     {
         var response = await _httpClient.PostAsJsonAsync("api/sales/customers", request);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
         return await response.Content.ReadFromJsonAsync<CustomerDto>() ?? throw new System.Exception("Failed to create customer.");
     }
 
     public async Task<CustomerDto> UpdateCustomerAsync(int id, UpdateCustomerDto request)
     {
         var response = await _httpClient.PutAsJsonAsync($"api/sales/customers/{id}", request);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
         return await response.Content.ReadFromJsonAsync<CustomerDto>() ?? throw new System.Exception("Failed to update customer.");
     }
 
     public async Task DeleteCustomerAsync(int id)
     {
         var response = await _httpClient.DeleteAsync($"api/sales/customers/{id}");
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
     }
 
     public async Task<CustomerDto> GetDefaultCustomerAsync()
@@ -486,11 +458,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
     public async Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId)
     {
         var response = await _httpClient.PutAsJsonAsync($"api/sales/{saleId}/customer", new { CustomerId = customerId });
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
         var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to update sale customer.");
         SetCurrentSale(sale);
         return sale;
@@ -532,11 +500,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
     public async Task ConfirmPickupAsync(int saleId)
     {
         var response = await _httpClient.PostAsync($"api/sales/{saleId}/confirm-pickup", null);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
     }
 
     public async Task<DeliveryReceiptClientDto> DeliverPartialAsync(
@@ -553,13 +517,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         request.Headers.Add("Idempotency-Key", idempotencyKey);
 
         using var response = await _httpClient.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new System.Exception(ApiErrorParser.FromBody(
-                errorContent,
-                $"Error del servidor ({(int)response.StatusCode})"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)response.StatusCode})", cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<DeliveryReceiptClientDto>(cancellationToken: cancellationToken)
             ?? throw new System.Exception("No se pudo leer el comprobante de despacho.");
@@ -573,13 +531,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync(
             $"api/sales/{saleId}/deliveries/{deliveryId}/receipt",
             cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new System.Exception(ApiErrorParser.FromBody(
-                errorContent,
-                $"Error del servidor ({(int)response.StatusCode})"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync($"Error del servidor ({(int)response.StatusCode})", cancellationToken);
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
     }
@@ -588,11 +540,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
     {
         var body = new { ExchangeRate = exchangeRate, Items = items };
         var response = await _httpClient.PutAsJsonAsync($"api/sales/{saleId}/items", body);
-        if (!response.IsSuccessStatusCode)
-        {
-            var err = await response.Content.ReadAsStringAsync();
-            throw new System.Exception(ApiErrorParser.FromBody(err, "Error del servidor"));
-        }
+        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
     }
 
     // ── Paso 11/12 (F3): crédito CxC ──

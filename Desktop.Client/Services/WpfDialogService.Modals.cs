@@ -116,10 +116,13 @@ public partial class WpfDialogService
     /// normal. La moneda omitida se deriva dentro del ViewModel con la tasa recibida.
     /// </summary>
     public ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate)
+        => ShowManualPriceDialog(exchangeRate, product: null);
+
+    public ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate, Core.DTOs.ProductQuickInfoDto? product, decimal? initialQuantity = null)
     {
         if (Application.Current == null) return null;
 
-        var viewModel = new ManualPriceDialogViewModel(exchangeRate);
+        var viewModel = new ManualPriceDialogViewModel(exchangeRate, product, initialQuantity: initialQuantity);
         ManualPriceDialogResult? result = null;
         using var _ = TrackModal();
         Action openDialog = () =>

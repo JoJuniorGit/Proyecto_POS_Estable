@@ -102,7 +102,6 @@ public class ControllerConstructionTests
         typeof(DailyClosureController),
         typeof(ShiftsController),
         typeof(ReceiptsController),
-        typeof(ReservationsController),
         typeof(HealthController),
     };
 

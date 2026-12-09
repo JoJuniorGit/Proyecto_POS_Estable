@@ -12,13 +12,14 @@ using Backend.API.Controllers;
 using Backend.API.Middleware;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
 using Core.Logging;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,7 @@ using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -118,7 +120,7 @@ public class SecurityTests
 
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -145,43 +147,27 @@ public class SecurityTests
     }
 
     [Fact]
-    public async Task Cashier_Cannot_Execute_Manual_CashIn_Or_CashOut()
+    public void Cashier_Cannot_Execute_Manual_CashIn_Or_CashOut()
     {
-        using var salesDb = GetSalesDbContext("Security_CashDrawer_403_" + Guid.NewGuid());
-        var mockCashDrawer = new Mock<Sales.Module.Interfaces.ICashDrawerService>();
-        var mockSettings = new Mock<ISystemSettingsService>();
-        var mockCurrentUserService = new Mock<ICurrentUserService>();
+        var method = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.AddTransactionAsync));
 
-        mockCurrentUserService.Setup(u => u.UserRole).Returns(UserRole.Cashier);
-        mockCurrentUserService.Setup(u => u.UserId).Returns("5");
+        Assert.NotNull(method);
+        Assert.Null(Attribute.GetCustomAttribute(method!, typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute)));
 
-        using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
+        var authorize = (Microsoft.AspNetCore.Authorization.AuthorizeAttribute?)Attribute.GetCustomAttribute(
+            method!,
+            typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute));
+        Assert.NotNull(authorize);
+        Assert.Equal("Admin,Manager", authorize!.Roles);
 
-        var mockSalesService = new Mock<ISalesService>();
-        var coordinator = new CashAdvanceCoordinator(salesDb, mockSalesService.Object, mockCashDrawer.Object, mockSettings.Object);
-        var controller = ControllerFactory.CreateCashDrawerController(
-            mockCashDrawer.Object,
-            mockSettings.Object,
-            salesDb,
-            mockCurrentUserService.Object,
-            inventoryDb,
-            coordinator);
-
-        var request = new AddTransactionRequest
-        {
-            SessionId = 1,
-            Type = CashTransactionType.Income,
-            Source = CashTransactionSource.CashIn,
-            AmountLocal = 500m,
-            ExchangeRate = 50m,
-            Description = "Ingreso manual no autorizado"
-        };
-
-        var actionResult = await controller.AddTransactionAsync(request, CancellationToken.None);
-        var objResult = actionResult.Result as ObjectResult;
-
-        Assert.NotNull(objResult);
-        Assert.Equal(StatusCodes.Status403Forbidden, objResult.StatusCode);
+        var allowedRoles = authorize.Roles?.Split(',', StringSplitOptions.TrimEntries) ?? Array.Empty<string>();
+        Assert.Contains("Admin", allowedRoles);
+        Assert.Contains("Manager", allowedRoles);
+        Assert.DoesNotContain("Cashier", allowedRoles);
+        Assert.DoesNotContain("Driver", allowedRoles);
+        Assert.NotNull(Attribute.GetCustomAttribute(
+            method!,
+            typeof(Backend.API.Attributes.RequireSecurityStampValidationAttribute)));
     }
 
     [Fact]
@@ -195,7 +181,7 @@ public class SecurityTests
             Username = "cajero1",
             Cedula = "V-12345678",
             FullName = "Cajero Uno",
-            PasswordHash = PasswordHasher.HashPassword("CorrectPassword123"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPassword123"),
             IsActive = true,
             Role = UserRole.Cashier
         };

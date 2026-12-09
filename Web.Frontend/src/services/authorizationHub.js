@@ -59,6 +59,15 @@ const CUSTOMER_ADVANCE_REFUND_FIELDS = Object.freeze([
   'terminal',
 ]);
 
+const CREDIT_OVER_LIMIT_FIELDS = Object.freeze([
+  'saleId',
+  'customerId',
+  'customerName',
+  'financedUSD',
+  'availableCreditUSD',
+  'terminal',
+]);
+
 const SALES_RETURN_FIELDS = Object.freeze([
   'saleId',
   'returnResolutionType',
@@ -72,6 +81,14 @@ const SALES_RETURN_FIELDS = Object.freeze([
 ]);
 
 export function buildAuthorizationRequestPayload(context = {}) {
+  if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.CreditOverLimit) {
+    const payload = { actionType: AUTHORIZATION_ACTION_TYPES.CreditOverLimit };
+    for (const field of CREDIT_OVER_LIMIT_FIELDS) {
+      payload[field] = context[field] ?? null;
+    }
+    return payload;
+  }
+
   if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.PettyCashExpense) {
     const payload = { actionType: AUTHORIZATION_ACTION_TYPES.PettyCashExpense };
     for (const field of PETTY_CASH_REQUEST_CONTRACT_FIELDS) {

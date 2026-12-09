@@ -2,9 +2,15 @@
    POS PAGE — estilos propios de la página (pos-)
    ══════════════════════════════════════════════════════════ */
 
-/* Barra de cliente activo */
+/* Barra de cliente activo — alineación vertical exacta en un solo eje */
 .pos-customer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
   font-size: 0.875rem;
+  line-height: 1.2;
   min-height: 32px;
 }
 
@@ -13,6 +19,8 @@
   color: #475569;
   display: inline-flex;
   align-items: center;
+  margin: 0;
+  line-height: 1.2;
 }
 
 .pos-customer-name {
@@ -21,6 +29,8 @@
   letter-spacing: 0.02em;
   display: inline-flex;
   align-items: center;
+  margin: 0;
+  line-height: 1.2;
 }
 
 [data-theme="dark"] .pos-customer-label {
@@ -32,14 +42,20 @@
 }
 
 .pos-cust-cedula-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  vertical-align: middle;
+  transform: none;
   background-color: #F1F5F9;
   color: #475569;
   font-size: 0.75rem;
   font-weight: 600;
   border: 1px solid #E2E8F0;
-  padding: 3px 10px;
-  border-radius: 12px;
-  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  height: 24px;
   line-height: 1;
 }
 
@@ -50,13 +66,21 @@
 }
 
 .pos-customer-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  height: 26px;
+  line-height: 1;
   font-size: 0.75rem;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 0 10px;
   background-color: #FFFFFF;
   color: #334155;
   border: 1px solid #CBD5E1;
   border-radius: 6px;
+  cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -64,6 +88,11 @@
   background-color: #F5F3FF;
   color: #6D28D9;
   border-color: #6D28D9;
+}
+
+.pos-customer-edit-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
 }
 
 [data-theme="dark"] .pos-customer-edit-btn {
@@ -78,37 +107,210 @@
   border-color: #7C3AED;
 }
 
-/* Barra de búsqueda */
+/* Sincronización de columnas izquierda y derecha en POS */
+.pos-left-column,
+.pos-right-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* Columna izquierda: Escaneo a la izquierda + Barra de búsqueda (altura 44px) */
 .pos-search-row {
   display: flex;
-  gap: 0.6rem;
   align-items: stretch;
+  gap: 8px;
   width: 100%;
+  height: 44px;
+  flex-shrink: 0;
 }
 
 .pos-search-input-wrap {
   flex: 1;
   min-width: 0;
+  height: 44px;
+}
+
+.pos-search-row .search-bar-container,
+.pos-search-row .search-input-wrapper,
+.pos-search-row .search-input {
+  height: 44px;
 }
 
 .pos-scanner-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  color: var(--primary-color, #673AB7);
-  background-color: var(--bg-surface, #1e293b);
-  border: 1px solid var(--border, #334155);
+  color: #6D28D9;
+  background-color: var(--bg-surface, #FFFFFF);
+  border: 1px solid var(--border, #CBD5E1);
   border-radius: var(--radius-md, 8px);
-  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.1));
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.06));
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
+
+.pos-scanner-btn:hover {
+  background-color: #F5F3FF;
+  border-color: #6D28D9;
+}
+
+.pos-scanner-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .pos-scanner-btn {
+  color: #C4B5FD;
+  background-color: #1E293B;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .pos-scanner-btn:hover {
+  background-color: #334155;
+  border-color: #8B5CF6;
+}
+
 /* 8.179-T3 (S4): filtro de categoría de las sugerencias POS — tope de ancho para no comprimir el buscador. */
 .pos-category-select {
+  height: 44px;
   max-width: 170px;
   min-width: 0;
   flex-shrink: 0;
+}
+
+/* Columna derecha: ícono Precio manual (F6) + Eliminar exactamente al 100% de Resumen de Venta */
+.pos-right-toolbar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.pos-right-toolbar .pos-manual-price-btn,
+.pos-right-toolbar .pos-delete-item-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-md, 8px);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+/* Precio manual: cuadrado 44x44 de sólo ícono, alineado con el buscador y el escáner. */
+.pos-right-toolbar .pos-manual-price-btn {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border: 1px solid #C4B5FD;
+  background-color: #FFFFFF;
+  color: #6D28D9;
+}
+
+.pos-right-toolbar .pos-manual-price-btn:hover:not(:disabled) {
+  background-color: #F5F3FF;
+  border-color: #6D28D9;
+  color: #5B21B6;
+}
+
+.pos-right-toolbar .pos-manual-price-btn:active:not(:disabled) {
+  background-color: #EDE9FE;
+  border-color: #6D28D9;
+}
+
+.pos-right-toolbar .pos-manual-price-btn:disabled {
+  background-color: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #94A3B8;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-manual-price-btn {
+  border-color: rgba(167, 139, 250, 0.45);
+  background-color: #1E293B;
+  color: #C4B5FD;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-manual-price-btn:hover:not(:disabled) {
+  background-color: rgba(124, 58, 237, 0.18);
+  border-color: #A78BFA;
+  color: #DDD6FE;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-manual-price-btn:active:not(:disabled) {
+  background-color: rgba(124, 58, 237, 0.28);
+  border-color: #A78BFA;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-manual-price-btn:disabled {
+  background-color: #0F172A;
+  border-color: #334155;
+  color: #64748B;
+}
+
+.pos-right-toolbar .pos-delete-item-btn {
+  border: 1px solid #CBD5E1;
+  background-color: #FFFFFF;
+  color: #B91C1C;
+}
+
+.pos-right-toolbar .pos-delete-item-btn:hover:not(:disabled) {
+  background-color: #FEF2F2;
+  border-color: #EF4444;
+  color: #991B1B;
+}
+
+.pos-right-toolbar .pos-delete-item-btn:disabled {
+  opacity: 0.45;
+  color: #94A3B8;
+  border-color: #E2E8F0;
+  background-color: #F8FAFC;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-delete-item-btn {
+  border-color: #334155;
+  background-color: #1E293B;
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-delete-item-btn:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.16);
+  border-color: #EF4444;
+  color: #FECACA;
+}
+
+[data-theme="dark"] .pos-right-toolbar .pos-delete-item-btn:disabled {
+  opacity: 0.45;
+  color: #64748B;
+  border-color: #334155;
+  background-color: #0F172A;
+}
+
+.pos-right-toolbar .pos-manual-price-btn:focus-visible,
+.pos-right-toolbar .pos-delete-item-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+/* Título limpio de Resumen de Venta en una sola línea */
+.summary-title {
+  white-space: nowrap;
 }

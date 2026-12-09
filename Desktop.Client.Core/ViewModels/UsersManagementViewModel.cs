@@ -95,6 +95,14 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isPasswordVisible;
 
+    /// <summary>
+    /// S8: el rol propio no se edita desde la sesión actual (evita una auto-degradación accidental
+    /// que deje al usuario sin sus permisos). Solo aplica cuando edita su propia cuenta.
+    /// </summary>
+    public bool IsEditingSelf => IsEditing
+        && SelectedUser is { } selected
+        && _userSession.CurrentUser?.Id == selected.Id;
+
     [RelayCommand]
     private void TogglePasswordVisibility()
     {
@@ -120,6 +128,7 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(UserPasswordHelpText));
         OnPropertyChanged(nameof(UserModalTitle));
         OnPropertyChanged(nameof(UserModalSubtitle));
+        OnPropertyChanged(nameof(IsEditingSelf));
     }
 
     partial void OnUserSearchQueryChanged(string value)
@@ -249,6 +258,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
         {
             ResetForm();
         }
+
+        // IsEditing puede no cambiar (editar otro usuario tras uno mismo): se notifica explícito.
+        OnPropertyChanged(nameof(IsEditingSelf));
     }
 
     [RelayCommand]
@@ -394,48 +406,6 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
                 StatusMessage = $"Usuario '{target.Name}' reactivado correctamente.";
             }
 
-            IsUserModalOpen = false;
-            ResetForm();
-            await LoadUsersAsync();
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Error: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
-    private async Task HardDeleteUserAsync(UserDto? user)
-    {
-        var target = user ?? SelectedUser;
-        if (target == null) return;
-
-        if (target.Cedula == "V-00000000" || target.Name == "Admin")
-        {
-            StatusMessage = "El Administrador principal del sistema no se puede eliminar.";
-            if (_dialogService != null) _dialogService.ShowWarning("Operación No Permitida", StatusMessage);
-            return;
-        }
-
-        if (_userSession.CurrentUser != null && target.Id == _userSession.CurrentUser.Id)
-        {
-            StatusMessage = "No puedes eliminar tu propia cuenta actualmente en sesión.";
-            if (_dialogService != null) _dialogService.ShowWarning("Operación No Permitida", StatusMessage);
-            return;
-        }
-
-        bool confirmed = _dialogService != null
-            ? _dialogService.ShowConfirm(
-                "Confirmar Eliminación Definitiva",
-                $"¿Está seguro de que desea eliminar PERMANENTEMENTE al usuario '{target.Name}' (Usuario: {target.Cedula})?\n\nEsta acción eliminará el usuario de la base de datos de forma definitiva.")
-            : false;
-
-        if (!confirmed) return;
-
-        try
-        {
-            await _userService.PermanentDeleteUserAsync(target.Id);
-            StatusMessage = $"Usuario '{target.Name}' eliminado permanentemente.";
             IsUserModalOpen = false;
             ResetForm();
             await LoadUsersAsync();

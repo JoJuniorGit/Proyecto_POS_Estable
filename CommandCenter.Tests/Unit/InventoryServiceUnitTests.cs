@@ -366,7 +366,6 @@ public class InventoryServiceUnitTests
         Assert.Equal(UnitOfMeasureType.Und, created.UnitOfMeasure);
         Assert.Equal(0m, created.StockQuantity);
         Assert.Equal(0m, created.LowStockThreshold);
-        Assert.Equal(0m, created.ReservedQuantity);
 
         // 2. Reject if IsGroupHeader is true
         var groupAdvance = new CreateProductDto
@@ -399,7 +398,7 @@ public class InventoryServiceUnitTests
     }
 
     [Fact]
-    public async Task InventoryService_AdjustAndReserveStock_WithCashAdvanceProduct_RejectsOrBypassesStockChanges()
+    public async Task InventoryService_AdjustStock_WithCashAdvanceProduct_RejectsStockChanges()
     {
         var (service, context, _) = CreateService(canMutateCatalog: true);
 
@@ -413,19 +412,9 @@ public class InventoryServiceUnitTests
         context.Products.Add(advanceProduct);
         await context.SaveChangesAsync();
 
-        // 1. AdjustStock throws InvalidOperationException
+        // AdjustStock throws InvalidOperationException
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UpdateStockAsync(advanceProduct.Id, 10m, "Ajuste manual indebido"));
-
-        // 2. ReserveStockAsync returns 0 (bypassed) without exception
-        var reservationId = await service.ReserveStockAsync(advanceProduct.Id, 1m, TimeSpan.FromMinutes(10));
-        Assert.Equal(0, reservationId);
-
-        // Verify stock remains 0
-        var reloaded = await context.Products.FindAsync(advanceProduct.Id);
-        Assert.NotNull(reloaded);
-        Assert.Equal(0m, reloaded.StockQuantity);
-        Assert.Equal(0m, reloaded.ReservedQuantity);
     }
 
     [Fact]

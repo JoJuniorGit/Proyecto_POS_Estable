@@ -15,14 +15,33 @@ import {
   receivableBsSProyeccion,
   requiresCreditPaymentReference,
   resolveCreditPaymentInputCurrency,
+  resolveCreditPocketProfile,
   validateCreditPaymentInput,
 } from './creditLogic';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { displayCurrencyCode } from '../../utils/monetaryProfile';
+import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { formatNumberEs } from '../../utils/formatters';
 import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import './credit-advances.css';
+
+/**
+ * 14B/S1: ruta de captura del monto del abono (texto -> USD del contrato). Comparte el parser
+ * único `parseCreditAmount` para que "1.500" y "12.345,67" se interpreten como miles.
+ * @param {string} amountText
+ * @param {string} inputCurrencyCode
+ * @param {number} todayRate
+ * @param {number|null} dueUSD
+ * @returns {number}
+ */
+export function resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD = null) {
+  return creditPaymentAmountToUsd(
+    parseCreditAmount(amountText),
+    inputCurrencyCode,
+    todayRate,
+    dueUSD
+  );
+}
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el abono CxC. La deuda se
@@ -146,27 +165,31 @@ export default function CreditPaymentModal({
     [selectedMethod, monetaryProfile, todayRate]
   );
   const isUsdInput = inputCurrencyCode === 'USD';
-  const singleAmountUSD = creditPaymentAmountToUsd(
-    parseCreditAmount(amountText),
-    inputCurrencyCode,
-    todayRate,
-    dueUSD
-  );
+  const singleAmountUSD = resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD);
   const hasMixedLines = mixedLines.length > 0;
   const mixedTotalUSD = Math.round(mixedLines.reduce((acc, l) => acc + l.amountUSD, 0) * 10000) / 10000;
   const mixedRemainingDueUSD = Math.max(0, Math.round((dueUSD - mixedTotalUSD) * 10000) / 10000);
   const amountUSD = hasMixedLines ? mixedTotalUSD : singleAmountUSD;
 
-  const isDualCredit = customerBalances ? Boolean(customerBalances.isDual) : isDual;
+  const creditPocket = resolveCreditPocketProfile(customerBalances, monetaryProfile);
+  const localPocketCode = creditPocket.localCurrencyCode;
+  const localPocketSymbol = creditPocket.localCurrencySymbol;
+  const localPocketLabel = creditPocket.localCurrencyLabel;
+  const primaryPocketCode = creditPocket.primaryCurrencyCode;
+  const primaryPocketSymbol = creditPocket.primaryCurrencySymbol;
   const appliedPocketUsd = mixedLines
-    .filter((l) => l.customerCreditCurrency === 'USD')
+    .filter((l) => normalizeCurrencyCode(l.customerCreditCurrency) === 'USD')
     .reduce((acc, l) => acc + l.pocketDebit, 0);
   const appliedPocketLocal = mixedLines
-    .filter((l) => l.customerCreditCurrency === 'VES')
+    .filter((l) => normalizeCurrencyCode(l.customerCreditCurrency) === localPocketCode)
     .reduce((acc, l) => acc + l.pocketDebit, 0);
   const availablePocketUsd = Math.max(0, Number(customerBalances?.balanceUsd || 0) - appliedPocketUsd);
   const availablePocketLocal = Math.max(0, Number(customerBalances?.balanceLocal || 0) - appliedPocketLocal);
-  const showCustomerCreditPanel = (customerBalances?.balanceUsd > 0 || (isDualCredit && customerBalances?.balanceLocal > 0) || hasMixedLines);
+  const showCustomerCreditPanel = (
+    (creditPocket.showsUsdPocket && Number(customerBalances?.balanceUsd || 0) > 0)
+    || (creditPocket.showsLocalPocket && Number(customerBalances?.balanceLocal || 0) > 0)
+    || hasMixedLines
+  );
 
   const inputLabel = isUsdInput ? primaryLabel : localLabel;
   const inputSymbol = isUsdInput ? (primarySymbol || primaryLabel) : (localSymbol || localLabel);
@@ -228,7 +251,7 @@ export default function CreditPaymentModal({
   const handleAddCreditMixLine = (currency) => {
     setSubmitError(null);
     if (currency === 'USD') {
-      if (availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0) return;
+      if (!creditPocket.showsUsdPocket || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0) return;
       const typed = parseCreditAmount(creditUsdText);
       const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketUsd, Math.round(mixedRemainingDueUSD * 100) / 100);
       if (debit <= 0 || debit > availablePocketUsd + 0.0001) return;
@@ -241,18 +264,18 @@ export default function CreditPaymentModal({
         uid: `c-usd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         paymentMethodId: null,
         customerCreditCurrency: 'USD',
-        methodName: 'Saldo a Favor ($)',
+        methodName: `Saldo a Favor (${primaryPocketSymbol})`,
         pocketDebit: debit,
         amountUSD: appliedUsd,
         amountLocal: 0,
-        displayAmount: `${primarySymbol || '$'} ${debit.toFixed(2)}`,
+        displayAmount: `${primaryPocketSymbol} ${debit.toFixed(2)}`,
         referenceNumber: null,
       }]);
       setCreditUsdText('');
       return;
     }
 
-    if (!isDualCredit || availablePocketLocal <= 0 || todayRate <= 0 || mixedRemainingDueUSD <= 0) return;
+    if (!creditPocket.showsLocalPocket || availablePocketLocal <= 0 || todayRate <= 0 || mixedRemainingDueUSD <= 0) return;
     const typed = parseCreditAmount(creditLocalText);
     const remLocal = receivableBsSProyeccion(mixedRemainingDueUSD, todayRate);
     const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketLocal, remLocal);
@@ -265,14 +288,14 @@ export default function CreditPaymentModal({
       return;
     }
     setMixedLines((prev) => [...prev, {
-      uid: `c-ves-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      uid: `c-${localPocketCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       paymentMethodId: null,
-      customerCreditCurrency: 'VES',
-      methodName: 'Saldo a Favor (Bs.S)',
+      customerCreditCurrency: localPocketCode,
+      methodName: `Saldo a Favor (${localPocketSymbol})`,
       pocketDebit: debit,
       amountUSD: appliedUsd,
       amountLocal: debit,
-      displayAmount: `${localSymbol || 'Bs.S'} ${debit.toFixed(2)}`,
+      displayAmount: `${localPocketSymbol} ${debit.toFixed(2)}`,
       referenceNumber: null,
     }]);
     setCreditLocalText('');
@@ -300,7 +323,7 @@ export default function CreditPaymentModal({
       amountLocal: lineLocal,
       displayAmount: isUsdInput
         ? `${primarySymbol || '$'} ${parseCreditAmount(amountText).toFixed(2)}`
-        : `${localSymbol || 'Bs.S'} ${lineLocal.toFixed(2)}`,
+        : `${localSymbol || localLabel} ${lineLocal.toFixed(2)}`,
       referenceNumber: reference.trim() || null,
     }]);
     setAmountText(formatNumberEs(0));
@@ -512,36 +535,38 @@ export default function CreditPaymentModal({
                   </span>
                 </div>
                 <div className="adv-pocket-grid">
-                  <div className="adv-pocket-box">
-                    <div className="adv-pocket-meta">
-                      <span className="adv-pocket-label">Bolsillo USD</span>
-                      <span className="adv-pocket-val">{formatPrimary(availablePocketUsd)}</span>
-                    </div>
-                    <div className="adv-pocket-actions">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        className="adv-mini-input"
-                        placeholder="Máx"
-                        value={creditUsdText}
-                        onChange={(e) => setCreditUsdText(e.target.value)}
-                        disabled={isProcessing}
-                      />
-                      <button
-                        type="button"
-                        className="ent-btn ent-btn-primary ent-btn-sm"
-                        disabled={isProcessing || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0}
-                        onClick={() => handleAddCreditMixLine('USD')}
-                      >
-                        <Plus size={13} /> $
-                      </button>
-                    </div>
-                  </div>
-                  {isDualCredit && (
+                  {creditPocket.showsUsdPocket && (
                     <div className="adv-pocket-box">
                       <div className="adv-pocket-meta">
-                        <span className="adv-pocket-label">Bolsillo Bs.S</span>
-                        <span className="adv-pocket-val">{formatSecondary(availablePocketLocal)}</span>
+                        <span className="adv-pocket-label">Bolsillo {primaryPocketCode}</span>
+                        <span className="adv-pocket-val">{primaryPocketSymbol} {formatNumberEs(availablePocketUsd)}</span>
+                      </div>
+                      <div className="adv-pocket-actions">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="adv-mini-input"
+                          placeholder="Máx"
+                          value={creditUsdText}
+                          onChange={(e) => setCreditUsdText(e.target.value)}
+                          disabled={isProcessing}
+                        />
+                        <button
+                          type="button"
+                          className="ent-btn ent-btn-primary ent-btn-sm"
+                          disabled={isProcessing || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0}
+                          onClick={() => handleAddCreditMixLine('USD')}
+                        >
+                          <Plus size={13} /> {primaryPocketSymbol}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {creditPocket.showsLocalPocket && (
+                    <div className="adv-pocket-box">
+                      <div className="adv-pocket-meta">
+                        <span className="adv-pocket-label">Bolsillo {localPocketLabel}</span>
+                        <span className="adv-pocket-val">{localPocketSymbol} {formatNumberEs(availablePocketLocal)}</span>
                       </div>
                       <div className="adv-pocket-actions">
                         <input
@@ -557,9 +582,9 @@ export default function CreditPaymentModal({
                           type="button"
                           className="ent-btn ent-btn-primary ent-btn-sm"
                           disabled={isProcessing || availablePocketLocal <= 0 || mixedRemainingDueUSD <= 0}
-                          onClick={() => handleAddCreditMixLine('VES')}
+                          onClick={() => handleAddCreditMixLine(localPocketCode)}
                         >
-                          <Plus size={13} /> Bs.S
+                          <Plus size={13} /> {localPocketSymbol}
                         </button>
                       </div>
                     </div>

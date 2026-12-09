@@ -12,7 +12,6 @@ using Backend.API.Hubs;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;

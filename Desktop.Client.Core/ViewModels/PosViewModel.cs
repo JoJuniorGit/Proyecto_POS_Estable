@@ -158,7 +158,20 @@ public partial class PosViewModel : ObservableObject, IDisposable
 
         WeakReferenceMessenger.Default.Register<PaymentMethodsChangedMessage>(this, async (r, m) =>
         {
-            await ((PosViewModel)r).ReloadPaymentMethodsAsync();
+            try
+            {
+                await ((PosViewModel)r).ReloadPaymentMethodsAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // El POS se descartó con un refresco en vuelo; no hay estado que actualizar.
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.ClientStateLogger.LogError(
+                    $"Fallo al recargar métodos de pago tras el cambio global: {ex.Message}",
+                    nameof(PosViewModel));
+            }
         });
 
         // 8.185-T4 (S2b): políticas globales guardadas en Ajustes → aplicar en memoria y re-derivar
@@ -524,6 +537,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
 
                 HasSuggestions = Suggestions.Any();
                 if (SelectedSuggestion != null) SelectedSuggestion = null;
+                AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
         }
         catch (OperationCanceledException) { }
@@ -536,6 +550,7 @@ public partial class PosViewModel : ObservableObject, IDisposable
                 Suggestions.Add(new ProductQuickInfoDto { Id = -2, Name = "Error de conexión. Reintente la búsqueda.", SKU = "-" });
                 HasSuggestions = Suggestions.Any();
                 if (SelectedSuggestion != null) SelectedSuggestion = null;
+                AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
         }
         finally

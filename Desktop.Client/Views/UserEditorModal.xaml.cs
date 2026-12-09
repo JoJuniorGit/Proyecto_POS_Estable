@@ -63,7 +63,14 @@ public partial class UserEditorModal : UserControl
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (!IsVisible) return;
+        if (!IsVisible)
+        {
+            if (RoleComboBox is not null)
+            {
+                RoleComboBox.IsDropDownOpen = false;
+            }
+            return;
+        }
 
         Dispatcher.BeginInvoke(
             DispatcherPriority.Input,

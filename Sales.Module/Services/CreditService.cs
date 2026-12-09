@@ -55,18 +55,36 @@ public partial class CreditService : ICreditService
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
 
+    // Lote 14C: store time zone for "today"/overdue/day boundaries. Optional so the historical
+    // direct test compositions keep compiling; null falls back to the Venezuela helper.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
+
     public CreditService(
         SalesDbContext context,
         ITodayExchangeRateProvider? rateProvider = null,
         ILogger<CreditService>? logger = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _rateProvider = rateProvider;
         _logger = logger;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
+        _timeZoneProvider = timeZoneProvider;
+    }
+
+    private async Task<TimeZoneInfo> ResolveTimeZoneAsync(CancellationToken cancellationToken)
+        => _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+
+    /// <summary>Fecha calendario local (zona del comercio) de un instante UTC.</summary>
+    private static DateOnly ToLocalDate(DateTime utc, TimeZoneInfo timeZone)
+    {
+        var utcFixed = utc.Kind == DateTimeKind.Utc ? utc : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcFixed, timeZone));
     }
 
     /// <inheritdoc />
@@ -79,7 +97,8 @@ public partial class CreditService : ICreditService
 
         var openBalances = await LoadOpenBalancesAsync(customerId, cancellationToken);
         decimal debtUsd = SumBalances(openBalances);
-        decimal overdueUsd = SumBalances(SelectOverdue(openBalances, customer.CreditGraceDays));
+        var timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        decimal overdueUsd = SumBalances(SelectOverdue(openBalances, customer.CreditGraceDays, timeZone));
 
         return new CreditProfileDto
         {
@@ -96,7 +115,7 @@ public partial class CreditService : ICreditService
             PaymentTermDays = customer.PaymentTermDays,
             CreditGraceDays = customer.CreditGraceDays,
             OverdueUSD = overdueUsd,
-            OverdueCount = SelectOverdue(openBalances, customer.CreditGraceDays).Count
+            OverdueCount = SelectOverdue(openBalances, customer.CreditGraceDays, timeZone).Count
         };
     }
 
@@ -151,7 +170,8 @@ public partial class CreditService : ICreditService
         result.CurrentDebtUSD = debtUsd;
         result.AvailableCreditUSD = availableUsd;
 
-        if (SelectOverdue(openBalances, customer.CreditGraceDays).Count > 0)
+        var timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        if (SelectOverdue(openBalances, customer.CreditGraceDays, timeZone).Count > 0)
         {
             result.Blockers.Add("El cliente posee cuentas vencidas fuera del período de gracia (mora).");
         }
@@ -170,7 +190,8 @@ public partial class CreditService : ICreditService
     {
         var profile = await GetCreditProfileAsync(customerId, cancellationToken);
         decimal todayRate = await ResolveTodayRateAsync(cancellationToken);
-        var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
+        var timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        var today = ToLocalDate(DateTime.UtcNow, timeZone);
 
         // Cartera completa (abierta y cerrada) en orden de vencimiento: el Bs.S del saldo es una
         // proyección a la tasa del día, nunca una revaluación del principal emitido.
@@ -198,7 +219,7 @@ public partial class CreditService : ICreditService
             Status = receivable.Status.ToString(),
             IsOverdue = receivable.BalanceUSD > BalanceToleranceUsd
                 && OpenStatuses.Contains(receivable.Status)
-                && IsOverdueBeyondGrace(receivable.DueDateUtc, profile.CreditGraceDays, venezuelaToday)
+                && IsOverdueBeyondGrace(receivable.DueDateUtc, profile.CreditGraceDays, today, timeZone)
         }).ToList();
 
         var paymentEntities = await _context.ReceivablePayments
@@ -288,7 +309,8 @@ public partial class CreditService : ICreditService
         string? search = string.IsNullOrWhiteSpace(filter.Search) ? null : filter.Search.Trim();
         int? page = filter.Page.HasValue ? Math.Max(1, filter.Page.Value) : null;
         int? pageSize = filter.PageSize.HasValue ? Math.Clamp(filter.PageSize.Value, 1, 500) : null;
-        var venezuelaToday = TimeZoneHelper.GetVenezuelaDate();
+        var timeZone = await ResolveTimeZoneAsync(cancellationToken);
+        var today = ToLocalDate(DateTime.UtcNow, timeZone);
         decimal todayRate = await ResolveTodayRateAsync(cancellationToken);
 
         // 8.202-H4 (S7): PostgreSQL resuelve filtros, mora, totales y página en SQL. Los
@@ -296,9 +318,9 @@ public partial class CreditService : ICreditService
         // de traducciones que no soportan (DateOnly/AddDays con columna).
         return _context.Database.IsNpgsql()
             ? await GetCreditReceivablesFromPostgresAsync(
-                filter, statusFilter, search, page, pageSize, venezuelaToday, todayRate, cancellationToken)
+                filter, statusFilter, search, page, pageSize, today, timeZone, todayRate, cancellationToken)
             : await GetCreditReceivablesFromMemoryAsync(
-                filter, statusFilter, search, page, pageSize, venezuelaToday, todayRate, cancellationToken);
+                filter, statusFilter, search, page, pageSize, today, timeZone, todayRate, cancellationToken);
     }
 
     /// <summary>
@@ -318,7 +340,8 @@ public partial class CreditService : ICreditService
         string? search,
         int? page,
         int? pageSize,
-        DateOnly venezuelaToday,
+        DateOnly today,
+        TimeZoneInfo timeZone,
         decimal todayRate,
         CancellationToken cancellationToken)
     {
@@ -359,11 +382,11 @@ public partial class CreditService : ICreditService
                     && receivable.Sale.InvoiceNumber == invoiceNumber));
         }
 
-        // Mora dinámica: dueDate (convertido a fecha Venezuela UTC-4) + gracia < hoy Venezuela
-        // equivale en UTC a dueDate + gracia < 00:00 VET (04:00 UTC) de hoy en Venezuela.
+        // Mora dinámica: dueDate (convertido a fecha local del comercio) + gracia < hoy local
+        // equivale en UTC a dueDate + gracia < medianoche local de hoy convertida a UTC.
         DateTime overdueCutoffUtc = TimeZoneInfo.ConvertTimeToUtc(
-            DateTime.SpecifyKind(venezuelaToday.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
-            TimeZoneHelper.GetVenezuelaTimeZone());
+            DateTime.SpecifyKind(today.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            timeZone);
         if (filter.OverdueOnly)
         {
             query = query.Where(receivable =>
@@ -452,7 +475,7 @@ public partial class CreditService : ICreditService
         {
             bool isOverdue = row.BalanceUSD > BalanceToleranceUsd
                 && OpenStatuses.Contains(row.Status)
-                && IsOverdueBeyondGrace(row.DueDateUtc, row.GraceDays, venezuelaToday);
+                && IsOverdueBeyondGrace(row.DueDateUtc, row.GraceDays, today, timeZone);
 
             result.Items.Add(new CreditReceivableListItemDto
             {
@@ -483,7 +506,8 @@ public partial class CreditService : ICreditService
         string? search,
         int? page,
         int? pageSize,
-        DateOnly venezuelaToday,
+        DateOnly today,
+        TimeZoneInfo timeZone,
         decimal todayRate,
         CancellationToken cancellationToken)
     {
@@ -531,7 +555,8 @@ public partial class CreditService : ICreditService
                 && IsOverdueBeyondGrace(
                     receivable.DueDateUtc,
                     receivable.Customer?.CreditGraceDays ?? 0,
-                    venezuelaToday);
+                    today,
+                    timeZone);
 
             if (filter.OverdueOnly && !isOverdue)
             {
@@ -580,7 +605,7 @@ public partial class CreditService : ICreditService
 
         foreach (var receivable in pageRows)
         {
-            result.Items.Add(MapReceivable(receivable, todayRate, venezuelaToday));
+            result.Items.Add(MapReceivable(receivable, todayRate, today, timeZone));
         }
 
         return result;
@@ -589,14 +614,16 @@ public partial class CreditService : ICreditService
     private static CreditReceivableListItemDto MapReceivable(
         Receivable receivable,
         decimal todayRate,
-        DateOnly venezuelaToday)
+        DateOnly today,
+        TimeZoneInfo timeZone)
     {
         bool isOverdue = receivable.BalanceUSD > BalanceToleranceUsd
             && OpenStatuses.Contains(receivable.Status)
             && IsOverdueBeyondGrace(
                 receivable.DueDateUtc,
                 receivable.Customer?.CreditGraceDays ?? 0,
-                venezuelaToday);
+                today,
+                timeZone);
 
         return new CreditReceivableListItemDto
         {
@@ -714,22 +741,26 @@ public partial class CreditService : ICreditService
             .ToListAsync(cancellationToken);
     }
 
-    private static List<OpenBalance> SelectOverdue(List<OpenBalance> openBalances, int graceDays)
+    private static List<OpenBalance> SelectOverdue(List<OpenBalance> openBalances, int graceDays, TimeZoneInfo timeZone)
     {
-        var today = TimeZoneHelper.GetVenezuelaDate();
-        return openBalances.Where(balance => IsOverdueBeyondGrace(balance.DueDateUtc, graceDays, today)).ToList();
+        var today = ToLocalDate(DateTime.UtcNow, timeZone);
+        return openBalances.Where(balance => IsOverdueBeyondGrace(balance.DueDateUtc, graceDays, today, timeZone)).ToList();
     }
 
     /// <summary>
     /// Mora dinámica (S1/S2/S7): vencida cuando la fecha de vencimiento de la obligación más los
-    /// días de gracia del cliente queda estrictamente antes del día corriente en Venezuela. Es la
-    /// regla compartida por el perfil, la elegibilidad, la transición de estados del abono y el
-    /// estado de cuenta.
+    /// días de gracia del cliente queda estrictamente antes del día corriente local del comercio
+    /// (fallback Venezuela). Es la regla compartida por el perfil, la elegibilidad, la transición
+    /// de estados del abono y el estado de cuenta.
     /// </summary>
-    public static bool IsOverdueBeyondGrace(DateTime dueDateUtc, int graceDays, DateOnly venezuelaToday)
+    public static bool IsOverdueBeyondGrace(
+        DateTime dueDateUtc,
+        int graceDays,
+        DateOnly today,
+        TimeZoneInfo? timeZone = null)
     {
-        var dueDate = TimeZoneHelper.GetVenezuelaDate(dueDateUtc);
-        return dueDate.AddDays(graceDays) < venezuelaToday;
+        var dueDate = ToLocalDate(dueDateUtc, timeZone ?? TimeZoneHelper.GetVenezuelaTimeZone());
+        return dueDate.AddDays(graceDays) < today;
     }
 
     private static decimal SumBalances(List<OpenBalance> openBalances) =>

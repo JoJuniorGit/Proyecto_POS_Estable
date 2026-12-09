@@ -328,6 +328,8 @@ public class ExchangeRateJobTests
         var jobLogger = new Mock<ILogger<BcvExchangeRateJob>>();
 
         var job = new BcvExchangeRateJob(serviceProvider.GetRequiredService<IServiceScopeFactory>(), jobLogger.Object, new ConfigurationBuilder().Build());
+        // Lote 20: el job y el controller comparten la misma caché de inventario; el controller
+        // lee la tasa fresca y este flujo detecta cualquier caché de "today" obsoleta tras guardar.
         var controller = ControllerFactory.CreateExchangeRateController(
             dbContext,
             userMock.Object);

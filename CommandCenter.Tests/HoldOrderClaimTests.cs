@@ -1,7 +1,7 @@
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -31,7 +31,7 @@ public class HoldOrderClaimTests
     private static SalesService CreateService(
         SalesDbContext context,
         Mock<IInventoryService> inventory,
-        Mock<IMediator> mediator,
+        Mock<IDomainEventDispatcher> mediator,
         Mock<ICashDrawerService> cashDrawer,
         Mock<ISystemSettingsService> settings,
         Mock<IHoldOrderNotifier> notifier)
@@ -60,7 +60,7 @@ public class HoldOrderClaimTests
     {
         using var context = GetInMemoryDbContext();
         var inventory = new Mock<IInventoryService>();
-        var mediator = new Mock<IMediator>();
+        var mediator = new Mock<IDomainEventDispatcher>();
         var cashDrawer = new Mock<ICashDrawerService>();
         var settings = new Mock<ISystemSettingsService>();
         var notifier = new Mock<IHoldOrderNotifier>();
@@ -84,7 +84,7 @@ public class HoldOrderClaimTests
     public async Task ClaimSaleAsync_WhenActionNone_ThrowsArgumentException()
     {
         using var context = GetInMemoryDbContext();
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.ClaimSaleAsync(1, SaleClaimAction.None, 5));
 
@@ -95,7 +95,7 @@ public class HoldOrderClaimTests
     public async Task ClaimSaleAsync_WhenNoActingUser_ThrowsArgumentException()
     {
         using var context = GetInMemoryDbContext();
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.ClaimSaleAsync(1, SaleClaimAction.Editing, null));
 
@@ -109,7 +109,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Checkout, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAsync<SaleLockedException>(() => service.ClaimSaleAsync(1, SaleClaimAction.Editing, 5));
 
@@ -127,7 +127,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 5, action: SaleClaimAction.Editing, claimedByUserName: "Ana Cajera"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var result = await service.ClaimSaleAsync(1, SaleClaimAction.Checkout, 5);
 
@@ -142,7 +142,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(new Sale { Id = 1, Status = SaleStatus.Pending, TotalUSD = 10m });
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ClaimSaleAsync(1, SaleClaimAction.Editing, 5));
 
@@ -157,7 +157,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 7, action: SaleClaimAction.Checkout, claimedByUserName: "Cajero Siete"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), notifier);
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), notifier);
 
         var result = await service.ReleaseSaleAsync(1, 7);
 
@@ -175,7 +175,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var result = await service.ReleaseSaleAsync(1, 7, force: true);
 
@@ -190,7 +190,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAsync<SaleLockedException>(() => service.ReleaseSaleAsync(1, 7));
 
@@ -214,7 +214,7 @@ public class HoldOrderClaimTests
         });
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var result = await service.ReleaseSaleAsync(1, 7);
 
@@ -229,7 +229,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
         var request = new Sales.Module.DTOs.UpdateSaleItemsRequestDto();
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.UpdateSaleItemsAsync(1, request, false, 7));
@@ -242,7 +242,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
         var request = new AddPaymentRequestDto { PaymentMethodId = 1, AmountBsS = 100m, ExchangeRate = 50m };
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.AddPaymentToHoldSaleAsync(1, request, null, null, 7));
@@ -255,7 +255,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Checkout, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
         var payments = new[] { new PaymentInfo(1, 100m, 5000m, null) };
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.CompleteSaleAsync(1, 50m, payments, 0m, 7, false, null, null, default, 7));
@@ -268,7 +268,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.CancelSaleAsync(1, 7));
     }
@@ -287,7 +287,7 @@ public class HoldOrderClaimTests
         context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true });
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), cashDrawer, new Mock<ISystemSettingsService>(), notifier);
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), cashDrawer, new Mock<ISystemSettingsService>(), notifier);
         var payments = new[] { new PaymentInfo(1, 100m, 5000m, null) };
 
         var invoiceNumber = await service.CompleteSaleAsync(1, 50m, payments, 0m, 7, false, null, null, default, 7);
@@ -309,7 +309,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Checkout, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
         var request = new HoldSaleRequestDto { CustomerId = 5, ExchangeRate = 50m };
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.HoldSaleAsync(1, request, null, null, 7));
@@ -322,7 +322,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Editing, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.UpdatePriceListAsync(1, "Wholesale", 7));
     }
@@ -334,7 +334,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1, claimedByUserId: 9, action: SaleClaimAction.Checkout, claimedByUserName: "Carlos Cajero"));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         await Assert.ThrowsAsync<SaleLockedException>(() => service.ConfirmPickupAsync(1, 7));
     }
@@ -346,7 +346,7 @@ public class HoldOrderClaimTests
         context.Sales.Add(CreateOnHoldSale(1));
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => service.ConfirmPickupAsync(1, 7));
 
@@ -387,7 +387,7 @@ public class HoldOrderClaimTests
         });
         await context.SaveChangesAsync();
 
-        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IMediator>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
+        var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
 
         var result = await service.ConfirmPickupAsync(1, 9);
 

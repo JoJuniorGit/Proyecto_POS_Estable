@@ -94,6 +94,24 @@ export default function PendingOrdersPage() {
   );
 }
 
+/**
+ * 14B/S3: normalización del abono parcial en paridad con CheckoutModal. Conserva la moneda del
+ * saldo a favor (`customerCreditCurrency`) y el monto primario (`amountUSD`) que aporta el modal.
+ * @param {Array<object>} paymentList
+ * @param {number} exchangeRate
+ * @returns {Array<object>}
+ */
+export function buildPendingAbonoPayments(paymentList, exchangeRate) {
+  return (paymentList || []).map((p) => ({
+    paymentMethodId: p.paymentMethodId,
+    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
+    amountUSD: p.amountUSD ?? p.amount ?? 0,
+    amountBsS: p.amountBsS || p.amountLocal,
+    exchangeRate,
+    referenceNumber: p.referenceNumber || null,
+  }));
+}
+
 function PendingOrdersPageContent() {
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -601,12 +619,7 @@ function PendingOrdersPageContent() {
                   });
                 }
               } else {
-                const normalizedPayments = paymentList.map((p) => ({
-                  paymentMethodId: p.paymentMethodId,
-                  amountBsS: p.amountBsS || p.amountLocal,
-                  exchangeRate: exchangeRate,
-                  referenceNumber: p.referenceNumber || null,
-                }));
+                const normalizedPayments = buildPendingAbonoPayments(paymentList, exchangeRate);
                 const abonoSignature = JSON.stringify({
                   saleId: targetSaleId,
                   exchangeRate,

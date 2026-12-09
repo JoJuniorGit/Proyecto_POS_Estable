@@ -7,4 +7,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CommandCenter.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Solo la clave publica de release viaja en el binario; la privada nunca entra al repo. -->
+    <EmbeddedResource Include="Keys\updater-public.pem" LogicalName="UpdaterService.Keys.updater-public.pem" />
+  </ItemGroup>
+
 </Project>

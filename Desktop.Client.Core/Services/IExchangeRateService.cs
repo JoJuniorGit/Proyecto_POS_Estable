@@ -2,6 +2,12 @@ namespace Desktop.Client.Services;
 
 public interface IExchangeRateService : IAsyncDisposable
 {
+    /// <summary>
+    /// 8.157 (SEC-07): el servidor revocó la sesión; la UI debe cerrar sesión. Implementación por
+    /// defecto vacía para que las composiciones sin SignalR (dobles de prueba) no deban declararlo.
+    /// </summary>
+    event EventHandler? ForceDisconnected { add { } remove { } }
+
     decimal CurrentRate { get; set; }
     DateTime? LastUpdated { get; }
     bool IsRateOutdated { get; }

@@ -8,7 +8,7 @@ using Core.Constants;
 using Core.DTOs;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -82,7 +82,7 @@ public class HoldOrderRoundingPersistenceTests
         settings.Setup(s => s.GetSettingAsync(SettingKeys.Pricing.DefaultCashBsRoundingRule)).ReturnsAsync(globalCashRule);
         settings.Setup(s => s.GetSettingAsync(SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor)).ReturnsAsync(enforceFloorSetting);
 
-        return new SalesService(context, inventory.Object, Mock.Of<IMediator>(), new CashDrawerService(context), settings.Object, monetaryProfileService: monetaryProfileService, currencyRateService: currencyRateService);
+        return new SalesService(context, inventory.Object, Mock.Of<IDomainEventDispatcher>(), new CashDrawerService(context), settings.Object, monetaryProfileService: monetaryProfileService, currencyRateService: currencyRateService);
     }
 
     private static async Task<Sale> ReloadSaleAsync(string dbName)

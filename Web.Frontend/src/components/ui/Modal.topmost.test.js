@@ -12,7 +12,15 @@ describe('Modal / ConfirmModal — Escape topmost', () => {
   it('ambos listeners consultan si su registro es el topmost', () => {
     for (const source of [read('./Modal.jsx'), read('./ConfirmModal.jsx')]) {
       assert.match(source, /registrationRef\.current\?\.isTopmost\(\)/);
-      assert.match(source, /if \(registrationRef\.current\?\.isTopmost\(\)\) \{\s*onClose\?\.\(\);/);
+      assert.match(source, /if \(registrationRef\.current\?\.isTopmost\(\)\) \{\s*onClose(?:Ref\.current)?\?\.\(\);/);
     }
+  });
+
+  it('el efecto de foco de Modal no se re-suscribe cuando cambia la identidad de onClose', () => {
+    const source = read('./Modal.jsx');
+
+    assert.match(source, /const onCloseRef = useRef\(onClose\);/);
+    assert.match(source, /onCloseRef\.current = onClose;/);
+    assert.match(source, /previouslyFocused[\s\S]*?\}, \[isOpen\]\);/);
   });
 });

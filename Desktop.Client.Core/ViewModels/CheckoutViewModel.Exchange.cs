@@ -125,7 +125,7 @@ public partial class CheckoutViewModel
             {
                 PaymentMethodId = p.Dto.PaymentMethodId,
                 Amount = p.Dto.Amount,
-                AmountLocal = p.AmountBsS,
+                AmountLocal = p.Dto.AmountBsS,
                 Reference = p.Dto.ReferenceNumber,
                 CustomerCreditCurrency = p.Dto.CustomerCreditCurrency
             })

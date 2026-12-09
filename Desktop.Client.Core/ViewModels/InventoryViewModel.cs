@@ -275,7 +275,20 @@ public partial class InventoryViewModel : ObservableObject, IDisposable
 
         WeakReferenceMessenger.Default.Register<CatalogUpdatedMessage>(this, async (r, m) =>
         {
-            await MergeProductsAsync();
+            try
+            {
+                await MergeProductsAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que fusionar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al fusionar el catálogo tras la actualización global: {ex.Message}",
+                    nameof(InventoryViewModel));
+            }
         });
 
         // 8.185-T4 (S2b): políticas globales recién guardadas en Ajustes → aplicar en memoria

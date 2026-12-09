@@ -21,6 +21,9 @@ public interface IAuthorizationHubService : IDisposable
     /// <summary>8.151 (W3, R6/design D4a): el hub recupero el socket; la cola admin debe reconciliarse.</summary>
     event EventHandler? Reconnected;
 
+    /// <summary>8.157 (SEC-07): el servidor revocó la sesión; la UI debe cerrar sesión.</summary>
+    event EventHandler? ForceDisconnected;
+
     Task<AuthorizationRequestInfo> RequestAuthorizationAsync(IAuthorizationRequestContext context);
     Task<AuthorizationResolveInfo> ResolveAuthorizationAsync(int requestId, bool approved, string? reason = null);
     Task<AuthorizationStatusInfo?> GetStatusAsync(int requestId);

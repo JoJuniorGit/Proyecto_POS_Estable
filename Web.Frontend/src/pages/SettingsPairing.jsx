@@ -29,6 +29,32 @@ export function renderPairingQr(container, payload, onError) {
   }
 }
 
+// 15C/S6: huella SHA-256 legible en pares para comparación visual en instalaciones manuales.
+export function formatCertThumbprint(thumbprint) {
+  if (!thumbprint) return '';
+  const normalized = String(thumbprint).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  return normalized.match(/.{2}/g)?.join(':') || normalized;
+}
+
+// 15C/S6-S7: al reconstruir el payload del QR se conservan pair y thumbprint del backend.
+export function buildPairingPayload(fullUrl, qrPayload) {
+  if (!fullUrl) return '';
+  const fallback = `${fullUrl}/?paired=true`;
+  if (!qrPayload) return fallback;
+
+  try {
+    const url = new URL(qrPayload);
+    const pairToken = url.searchParams.get('pair');
+    const thumbprint = url.searchParams.get('thumbprint');
+    let payload = fallback;
+    if (pairToken) payload += `&pair=${pairToken}`;
+    if (thumbprint) payload += `&thumbprint=${thumbprint}`;
+    return payload;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
   const [selectedInterface, setSelectedInterface] = useState(null);
   const useHttps = pairingInfo?.isHttpsEnabled === true;
@@ -64,16 +90,9 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
   const currentPort = pairingInfo?.httpsPort || 5001;
   const fullUrl = useHttps ? `https://${currentIp}:${currentPort}` : '';
 
-  let activePayload = useHttps ? `${fullUrl}/?paired=true` : '';
-  if (useHttps && pairingInfo?.qrPayload) {
-    try {
-      const url = new URL(pairingInfo.qrPayload);
-      const pairToken = url.searchParams.get('pair');
-      if (pairToken) {
-        activePayload = `${fullUrl}/?paired=true&pair=${pairToken}`;
-      }
-    } catch {}
-  }
+  const activePayload = useHttps
+    ? buildPairingPayload(fullUrl, pairingInfo?.qrPayload)
+    : '';
 
   useEffect(() => {
     if (!qrRef.current || !activePayload) return;
@@ -216,6 +235,15 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
                 {useHttps ? fullUrl : 'HTTPS no disponible; emparejamiento remoto deshabilitado.'}
               </span>
             </div>
+
+            {pairingInfo?.certThumbprint && (
+              <div className="set-info-card">
+                <span className="set-info-label">Huella TLS SHA-256 del Servidor:</span>
+                <span className="set-info-value set-code set-code--accent">
+                  {formatCertThumbprint(pairingInfo.certThumbprint)}
+                </span>
+              </div>
+            )}
 
             <div className="set-callout set-callout--info set-wifi-alert">
               <Wifi size={18} className="set-wifi-icon" aria-hidden="true" />

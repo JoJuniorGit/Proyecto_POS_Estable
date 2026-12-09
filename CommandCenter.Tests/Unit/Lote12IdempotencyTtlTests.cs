@@ -7,7 +7,7 @@ using Backend.API.Jobs;
 using CommandCenter.Tests.Builders;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -44,7 +44,7 @@ public class Lote12IdempotencyTtlTests
         var service = new SalesService(
             context,
             new Mock<IInventoryService>().Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object,
             idempotencyTtl: new IdempotencyTtl(TimeSpan.FromHours(3)));

@@ -45,8 +45,8 @@ public class PosScanNotFoundFeedbackTests
     public async Task AddProductByCodeAsync_WhenCodeNotFound_ShowsProductNotFoundWarning()
     {
         var (vm, mockProducts, mockDialog, _) = CreateViewModel();
-        mockProducts.Setup(p => p.GetSuggestionsAsync("12345670", true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ProductQuickInfoDto>());
+        mockProducts.Setup(p => p.GetQuickInfoAsync("12345670"))
+            .ReturnsAsync((ProductQuickInfoDto?)null);
 
         await vm.AddProductByCodeAsync("12345670");
 
@@ -68,8 +68,8 @@ public class PosScanNotFoundFeedbackTests
             PriceBsS = 500m,
             IsActive = true
         };
-        mockProducts.Setup(p => p.GetSuggestionsAsync("12345670", true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ProductQuickInfoDto> { product });
+        mockProducts.Setup(p => p.GetQuickInfoAsync("12345670"))
+            .ReturnsAsync(product);
         mockSales.Setup(s => s.AddItemAsync(1, 42, 1m, 50m, null, null))
             .ReturnsAsync(new SaleDto
             {
@@ -82,5 +82,28 @@ public class PosScanNotFoundFeedbackTests
         mockSales.Verify(s => s.AddItemAsync(1, 42, 1m, 50m, null, null), Times.Once);
         Assert.Single(vm.RecentScannedProducts);
         mockDialog.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddProductByCodeAsync_WhenCodeBelongsToInactiveProduct_ShowsNotFoundWarning()
+    {
+        var (vm, mockProducts, mockDialog, mockSales) = CreateViewModel();
+        mockProducts.Setup(p => p.GetQuickInfoAsync("12345670"))
+            .ReturnsAsync(new ProductQuickInfoDto
+            {
+                Id = 42,
+                SKU = "12345670",
+                Name = "Harina Inactiva",
+                IsActive = false
+            });
+
+        await vm.AddProductByCodeAsync("12345670");
+
+        mockDialog.Verify(
+            d => d.ShowWarning("Producto no encontrado", It.Is<string>(m => m.Contains("12345670"))),
+            Times.Once);
+        mockSales.Verify(
+            s => s.AddItemAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<decimal?>()),
+            Times.Never);
     }
 }

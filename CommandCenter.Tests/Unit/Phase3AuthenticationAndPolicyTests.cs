@@ -7,6 +7,7 @@ using Backend.API.Controllers;
 using Backend.API.Middleware;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Core.Services;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -128,7 +130,7 @@ public class Phase3AuthenticationAndPolicyTests
             Id = 10,
             Username = "cajero1",
             Cedula = "V-20000001",
-            PasswordHash = PasswordHasher.HashPassword("OldStrongPass123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("OldStrongPass123!"),
             IsActive = true
         };
         context.Users.Add(user);
@@ -159,7 +161,7 @@ public class Phase3AuthenticationAndPolicyTests
             Id = 11,
             Username = "cajero2",
             Cedula = "V-20000002",
-            PasswordHash = PasswordHasher.HashPassword("OldStrongPass123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("OldStrongPass123!"),
             IsActive = true,
             MustChangePassword = true,
             SecurityStamp = initialStamp
@@ -234,7 +236,7 @@ public class Phase3AuthenticationAndPolicyTests
             Id = 25,
             Username = "cajero_reset",
             Cedula = "V-40000001",
-            PasswordHash = PasswordHasher.HashPassword("OldPass#1234"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("OldPass#1234"),
             IsActive = true,
             MustChangePassword = false,
             SecurityStamp = initialStamp
@@ -275,7 +277,7 @@ public class Phase3AuthenticationAndPolicyTests
             Cedula = "V-50000001",
             Name = "Cajero Temporal",
             FullName = "Cajero Temporal",
-            PasswordHash = PasswordHasher.HashPassword("TempPass#1234"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("TempPass#1234"),
             IsActive = true,
             Role = UserRole.Cashier,
             MustChangePassword = true

@@ -5,23 +5,24 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
-        Title="Configuración de Servidor POS" 
-        Height="610" Width="680"
+        Title="Configuración de Servidor POS"
+        Width="580" MinWidth="540"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        UseLayoutRounding="True">
 
     <Window.Resources>
         <Style x:Key="SelectableCardRadioButtonStyle" TargetType="RadioButton">
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="1.5"/>
-            <Setter Property="Padding" Value="14,10"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,12"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -30,7 +31,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
+                                CornerRadius="10"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
@@ -41,18 +42,225 @@
                                     <Condition Property="IsMouseOver" Value="True"/>
                                     <Condition Property="IsChecked" Value="False"/>
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#CBD5E1"/>
                                 <Setter TargetName="CardBorder" Property="Background" Value="#F8FAFC"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#94A3B8"/>
                             </MultiTrigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#673AB7"/>
-                                <Setter TargetName="CardBorder" Property="BorderThickness" Value="2"/>
-                                <Setter TargetName="CardBorder" Property="Background" Value="#F6F2FD"/>
-                                <Setter TargetName="CardBorder" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Color="#5E35B1" Opacity="0.16"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="CardBorder" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="CardBorder" Property="BorderThickness" Value="1.5"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#6D28D9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogCloseButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogSecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogAccentSoftButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Background" Value="#F5F3FF"/>
+            <Setter Property="BorderBrush" Value="#C4B5FD"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#6D28D9"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#EDE9FE"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#DDD6FE"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogPrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#5B21B6"/>
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="#4C1D95"/>
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#C4B5FD"/>
+                                <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Frame" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DiscoveredServerItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row"
+                                Background="#FFFFFF"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#C4B5FD"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="Row" Property="BorderThickness" Value="1.5"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#6D28D9"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,11 +269,11 @@
         </Style>
     </Window.Resources>
 
-    <Border CornerRadius="14" 
-            Background="{DynamicResource MaterialDesignPaper}" 
-            BorderBrush="#5E35B1" 
-            BorderThickness="1.5"
-            Effect="{DynamicResource MaterialDesignShadowDepth4}">
+    <Border Background="#FFFFFF"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="12"
+            SnapsToDevicePixels="True">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -73,27 +281,79 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Background="#5E35B1" CornerRadius="12,12,0,0" Padding="18,14">
+            <!-- Header -->
+            <Border Grid.Row="0"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="11,11,0,0"
+                    Padding="24,16">
                 <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="ServerNetwork" Width="26" Height="26" Foreground="White" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <TextBlock Text="CONFIGURACIÓN DE SERVIDOR POS" FontSize="16" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="36" Height="36"
+                            CornerRadius="10"
+                            Background="#F5F3FF"
+                            BorderBrush="#DDD6FE"
+                            BorderThickness="1"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0">
+                        <materialDesign:PackIcon Kind="ServerNetwork"
+                                                 Width="20" Height="20"
+                                                 Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Configuración de Servidor POS"
+                                   FontSize="16.5"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"/>
+                        <TextBlock Text="Elija cómo se conecta esta caja al sistema del negocio."
+                                   FontSize="12"
+                                   Foreground="#64748B"
+                                   Margin="0,3,0,0"
+                                   TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Button HorizontalAlignment="Right" Style="{StaticResource MaterialDesignFlatButton}" 
+
+                    <Button Grid.Column="2"
+                            Style="{StaticResource DialogCloseButtonStyle}"
                             IsCancel="True"
-                            Foreground="White" Width="36" Height="36" Padding="0" Click="Cancel_Click">
-                        <materialDesign:PackIcon Kind="Close" Width="20" Height="20"/>
+                            Click="Cancel_Click"
+                            ToolTip="Cerrar"
+                            AutomationProperties.Name="Cerrar"
+                            VerticalAlignment="Top"
+                            Margin="12,0,0,0">
+                        <materialDesign:PackIcon Kind="Close" Width="16" Height="16" Foreground="#334155"/>
                     </Button>
                 </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,16">
+            <!-- Body -->
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="24,18">
                 <StackPanel>
-                    <TextBlock Text="¿Cómo opera esta máquina en su negocio?" FontSize="13" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,10"/>
+
+                    <!-- Mode -->
+                    <TextBlock Text="Modo de operación"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="#334155"
+                               Margin="0,0,0,10"/>
 
                     <RadioButton Style="{StaticResource SelectableCardRadioButtonStyle}"
                                  GroupName="ServerMode"
-                                 IsChecked="{Binding IsLocalServerMode, Mode=TwoWay}">
+                                 IsChecked="{Binding IsLocalServerMode, Mode=TwoWay}"
+                                 AutomationProperties.Name="Caja Principal / Esta Máquina"
+                                 Margin="0,0,0,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -101,20 +361,27 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Width="20" Height="20" CornerRadius="10" 
-                                    BorderThickness="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Border Grid.Column="0"
+                                    Width="20" Height="20"
+                                    CornerRadius="10"
+                                    BorderThickness="2"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                         <Setter Property="Background" Value="#FFFFFF"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsLocalServerMode}" Value="True">
-                                                <Setter Property="BorderBrush" Value="#673AB7"/>
+                                                <Setter Property="BorderBrush" Value="#6D28D9"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <Ellipse Width="10" Height="10" Fill="#673AB7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Ellipse Width="10" Height="10"
+                                         Fill="#6D28D9"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
                                     <Ellipse.Style>
                                         <Style TargetType="Ellipse">
                                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -128,14 +395,48 @@
                                 </Ellipse>
                             </Border>
 
-                            <Border Grid.Column="1" Width="38" Height="38" CornerRadius="8" Background="#F3E8FF" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <materialDesign:PackIcon Kind="Server" Width="22" Height="22" Foreground="#673AB7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1"
+                                    Width="38" Height="38"
+                                    CornerRadius="10"
+                                    Background="#F5F3FF"
+                                    BorderBrush="#DDD6FE"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
+                                <materialDesign:PackIcon Kind="Server"
+                                                         Width="20" Height="20"
+                                                         Foreground="#6D28D9"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"/>
                             </Border>
 
                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <TextBlock Text="Caja Principal / Esta Máquina" FontSize="13" FontWeight="Bold" Foreground="#1E293B"/>
-                                <TextBlock Text="Ejecuta el servidor y la base de datos localmente (https://localhost:5001/). Recomendado para el equipo principal." 
-                                           FontSize="11" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                <WrapPanel>
+                                    <TextBlock Text="Caja Principal / Esta Máquina"
+                                               FontSize="13"
+                                               FontWeight="Bold"
+                                               Foreground="#0F172A"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0"/>
+                                    <Border Background="#EDE9FE"
+                                            BorderBrush="#DDD6FE"
+                                            BorderThickness="1"
+                                            CornerRadius="11"
+                                            Height="22"
+                                            Padding="8,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="Principal"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"
+                                                   Foreground="#6D28D9"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                </WrapPanel>
+                                <TextBlock Text="Ejecuta el sistema y la base de datos en esta misma PC. Ideal para la caja principal."
+                                           FontSize="12"
+                                           Foreground="#64748B"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap"/>
                             </StackPanel>
                         </Grid>
                     </RadioButton>
@@ -143,7 +444,7 @@
                     <RadioButton Style="{StaticResource SelectableCardRadioButtonStyle}"
                                  GroupName="ServerMode"
                                  IsChecked="{Binding IsRemoteServerMode, Mode=TwoWay}"
-                                 Margin="0,0,0,14">
+                                 AutomationProperties.Name="Terminal Secundaria / Satélite">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -151,20 +452,27 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Width="20" Height="20" CornerRadius="10" 
-                                    BorderThickness="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Border Grid.Column="0"
+                                    Width="20" Height="20"
+                                    CornerRadius="10"
+                                    BorderThickness="2"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="BorderBrush" Value="#CBD5E1"/>
                                         <Setter Property="Background" Value="#FFFFFF"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsRemoteServerMode}" Value="True">
-                                                <Setter Property="BorderBrush" Value="#673AB7"/>
+                                                <Setter Property="BorderBrush" Value="#6D28D9"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <Ellipse Width="10" Height="10" Fill="#673AB7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Ellipse Width="10" Height="10"
+                                         Fill="#6D28D9"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
                                     <Ellipse.Style>
                                         <Style TargetType="Ellipse">
                                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -178,151 +486,276 @@
                                 </Ellipse>
                             </Border>
 
-                            <Border Grid.Column="1" Width="38" Height="38" CornerRadius="8" Background="#EDE9FE" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <materialDesign:PackIcon Kind="LanConnect" Width="22" Height="22" Foreground="#673AB7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1"
+                                    Width="38" Height="38"
+                                    CornerRadius="10"
+                                    Background="#F5F3FF"
+                                    BorderBrush="#DDD6FE"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,12,0">
+                                <materialDesign:PackIcon Kind="LanConnect"
+                                                         Width="20" Height="20"
+                                                         Foreground="#6D28D9"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"/>
                             </Border>
 
                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <TextBlock Text="Terminal Secundaria / Satélite" FontSize="13" FontWeight="Bold" Foreground="#1E293B"/>
-                                <TextBlock Text="Conecta a otra PC Caja Principal en la red local. Recomendado para segundas cajas o terminales auxiliares." 
-                                           FontSize="11" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                <TextBlock Text="Terminal Secundaria / Satélite"
+                                           FontSize="13"
+                                           FontWeight="Bold"
+                                           Foreground="#0F172A"/>
+                                <TextBlock Text="Se conecta a la Caja Principal a través de la red local. Ideal para segundas cajas o puntos auxiliares."
+                                           FontSize="12"
+                                           Foreground="#64748B"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap"/>
                             </StackPanel>
                         </Grid>
                     </RadioButton>
 
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
+                    <!-- Server address -->
+                    <StackPanel Margin="0,16,0,0">
+                        <TextBlock Text="Dirección del servidor"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1.5" CornerRadius="8" Height="42" Padding="12,0" Margin="0,0,8,0">
-                            <TextBox Text="{Binding ServerAddress, UpdateSourceTrigger=PropertyChanged}"
-                                     BorderThickness="0"
-                                     Background="Transparent"
-                                     FontSize="13"
-                                     VerticalContentAlignment="Center"
-                                     materialDesign:HintAssist.Hint="Dirección IP o Nombre del Servidor (ej. 192.168.1.50 o CAJA-PRINCIPAL)"
-                                     materialDesign:TextFieldAssist.UnderlineBrush="Transparent"/>
-                        </Border>
+                            <Border Grid.Column="0"
+                                    Height="40"
+                                    CornerRadius="8"
+                                    Padding="12,0"
+                                    Margin="0,0,8,0"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#FFFFFF"/>
+                                        <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                        <Setter Property="BorderThickness" Value="1.2"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                                <Setter Property="BorderThickness" Value="2"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBox Text="{Binding ServerAddress, UpdateSourceTrigger=PropertyChanged}"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         FontSize="13.5"
+                                         Foreground="#0F172A"
+                                         CaretBrush="#0F172A"
+                                         Padding="0"
+                                         VerticalContentAlignment="Center"
+                                         FocusVisualStyle="{x:Null}"
+                                         materialDesign:TextFieldAssist.UnderlineBrush="Transparent"
+                                         AutomationProperties.Name="Dirección del servidor"/>
+                            </Border>
 
-                        <Button Grid.Column="1" Command="{Binding TestConnectionCommand}" 
-                                Style="{StaticResource MaterialDesignOutlinedButton}" 
-                                materialDesign:ButtonAssist.CornerRadius="8"
-                                BorderBrush="#CBD5E1"
-                                Foreground="#334155"
-                                Height="42" Margin="0,0,8,0" Padding="14,0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <materialDesign:PackIcon Kind="LanCheck" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Probar" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </StackPanel>
-                        </Button>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Command="{Binding TestConnectionCommand}"
+                                    Height="40"
+                                    Padding="14,0"
+                                    AutomationProperties.Name="Probar conexión">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="LanCheck"
+                                                             Width="16" Height="16"
+                                                             Foreground="#334155"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,6,0"/>
+                                    <TextBlock Text="Probar"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#334155"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
 
-                        <Button Grid.Column="2" Command="{Binding ScanNetworkCommand}" 
-                                Style="{StaticResource MaterialDesignRaisedButton}" 
-                                materialDesign:ButtonAssist.CornerRadius="8"
-                                Background="#5E35B1"
-                                BorderBrush="#5E35B1"
-                                Height="42" Padding="14,0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <materialDesign:PackIcon Kind="Radar" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Buscar en Red" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </StackPanel>
-                        </Button>
-                    </Grid>
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource DialogAccentSoftButtonStyle}"
+                                    Command="{Binding ScanNetworkCommand}"
+                                    Height="40"
+                                    Padding="14,0"
+                                    Margin="8,0,0,0"
+                                    Visibility="{Binding IsLocalServerMode, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                    AutomationProperties.Name="Buscar servidores en la red">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <materialDesign:PackIcon Kind="Radar"
+                                                             Width="16" Height="16"
+                                                             Foreground="#6D28D9"
+                                                             VerticalAlignment="Center"
+                                                             Margin="0,0,6,0"/>
+                                    <TextBlock Text="Buscar en Red"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#6D28D9"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
 
-                    <Border Margin="0,0,0,10" 
-                            CornerRadius="8" 
-                            Padding="12,7"
+                    <!-- Inline test feedback -->
+                    <Border Margin="0,10,0,0"
+                            CornerRadius="8"
+                            Padding="12,8"
                             Visibility="{Binding TestResultMessage, Converter={StaticResource StringToVisibilityConverter}}">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Background" Value="#F1F5F9"/>
-                                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter Property="Background" Value="#F8FAFC"/>
+                                <Setter Property="BorderBrush" Value="#E2E8F0"/>
                                 <Setter Property="BorderThickness" Value="1"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding TestSuccess}" Value="True">
                                         <Setter Property="Background" Value="#DCFCE7"/>
-                                        <Setter Property="BorderBrush" Value="#86EFAC"/>
+                                        <Setter Property="BorderBrush" Value="#BBF7D0"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding TestSuccess}" Value="False">
-                                        <Setter Property="Background" Value="#FEE2E2"/>
-                                        <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                                        <Setter Property="Background" Value="#FEF2F2"/>
+                                        <Setter Property="BorderBrush" Value="#FECACA"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Border.Style>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <materialDesign:PackIcon Grid.Column="0"
+                                                         Kind="CheckCircle"
+                                                         Width="16" Height="16"
+                                                         Foreground="#15803D"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,8,0">
+                                    <materialDesign:PackIcon.Style>
+                                        <Style TargetType="materialDesign:PackIcon">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TestSuccess}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </materialDesign:PackIcon.Style>
+                                </materialDesign:PackIcon>
+
+                                <materialDesign:PackIcon Grid.Column="0"
+                                                         Kind="AlertCircle"
+                                                         Width="16" Height="16"
+                                                         Foreground="#B91C1C"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,8,0">
+                                    <materialDesign:PackIcon.Style>
+                                        <Style TargetType="materialDesign:PackIcon">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TestSuccess}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </materialDesign:PackIcon.Style>
+                                </materialDesign:PackIcon>
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding TestResultMessage}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#475569"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TestSuccess}" Value="True">
+                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding TestSuccess}" Value="False">
+                                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <ProgressBar Height="3"
+                                         Margin="0,6,0,0"
+                                         IsIndeterminate="True"
+                                         Foreground="#6D28D9"
+                                         Background="#E2E8F0"
+                                         Visibility="{Binding IsTesting, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Local mode notice -->
+                    <Border Margin="0,12,0,0"
+                            Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,8"
+                            Visibility="{Binding IsLocalServerMode, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-
-                            <materialDesign:PackIcon Kind="CheckCircle" Width="16" Height="16" Foreground="#166534" 
-                                                     VerticalAlignment="Center" Margin="0,0,8,0">
-                                <materialDesign:PackIcon.Style>
-                                    <Style TargetType="materialDesign:PackIcon">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding TestSuccess}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </materialDesign:PackIcon.Style>
-                            </materialDesign:PackIcon>
-
-                            <materialDesign:PackIcon Kind="AlertCircle" Width="16" Height="16" Foreground="#991B1B" 
-                                                     VerticalAlignment="Center" Margin="0,0,8,0">
-                                <materialDesign:PackIcon.Style>
-                                    <Style TargetType="materialDesign:PackIcon">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding TestSuccess}" Value="False">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </materialDesign:PackIcon.Style>
-                            </materialDesign:PackIcon>
-
-                            <TextBlock Grid.Column="1" Text="{Binding TestResultMessage}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#475569"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding TestSuccess}" Value="True">
-                                                <Setter Property="Foreground" Value="#166534"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding TestSuccess}" Value="False">
-                                                <Setter Property="Foreground" Value="#991B1B"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                            <materialDesign:PackIcon Grid.Column="0"
+                                                     Kind="ServerNetwork"
+                                                     Width="16" Height="16"
+                                                     Foreground="#6D28D9"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="Esta máquina operará como servidor local."
+                                       FontSize="12"
+                                       Foreground="#64748B"
+                                       VerticalAlignment="Center"
+                                       TextWrapping="Wrap"/>
                         </Grid>
                     </Border>
 
-                    <StackPanel Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <ProgressBar Value="{Binding ScanProgress}" Maximum="100" Height="6" Margin="0,0,0,6"/>
-                        <TextBlock Text="Buscando cajas principales en la subred local..." FontSize="11" Foreground="#5E35B1" Margin="0,0,0,8"/>
-                    </StackPanel>
+                    <!-- Remote discovery -->
+                    <StackPanel Margin="0,14,0,0"
+                                Visibility="{Binding IsRemoteServerMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="Servidores detectados en la red"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,0,6"/>
 
-                    <TextBlock Text="Servidores detectados en la red:" FontSize="13" FontWeight="SemiBold" Foreground="#334155" Margin="0,4,0,6"/>
-                    <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" MinHeight="115" MaxHeight="150" Margin="0,0,0,4">
-                        <Grid>
-                            <ListBox ItemsSource="{Binding DiscoveredServers}" 
-                                     SelectedItem="{Binding SelectedServer}"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     Padding="4"
-                                     Visibility="{Binding HasDiscoveredServers, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border CornerRadius="6" Padding="8,6" Margin="2,1" Background="Transparent">
+                        <Border Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                MinHeight="116"
+                                MaxHeight="190">
+                            <Grid>
+                                <ListBox ItemsSource="{Binding DiscoveredServers}"
+                                         SelectedItem="{Binding SelectedServer}"
+                                         ItemContainerStyle="{StaticResource DiscoveredServerItemStyle}"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Padding="8"
+                                         Visibility="{Binding HasDiscoveredServers, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto"/>
@@ -330,77 +763,221 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
 
-                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="8" Background="#F3E8FF" VerticalAlignment="Center" Margin="0,0,10,0">
-                                                    <materialDesign:PackIcon Kind="ServerNetwork" Width="20" Height="20" Foreground="#673AB7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <Border Grid.Column="0"
+                                                        Width="32" Height="32"
+                                                        CornerRadius="8"
+                                                        Background="#F5F3FF"
+                                                        BorderBrush="#DDD6FE"
+                                                        BorderThickness="1"
+                                                        VerticalAlignment="Center"
+                                                        Margin="0,0,10,0">
+                                                    <materialDesign:PackIcon Kind="ServerNetwork"
+                                                                             Width="17" Height="17"
+                                                                             Foreground="#6D28D9"
+                                                                             HorizontalAlignment="Center"
+                                                                             VerticalAlignment="Center"/>
                                                 </Border>
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12" Foreground="#1E293B"/>
-                                                    <TextBlock Text="{Binding BaseUrl}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="{Binding DisplayTitle}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#0F172A"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding BaseUrl}"
+                                                               FontSize="11.5"
+                                                               Foreground="#64748B"
+                                                               Margin="0,2,0,0"
+                                                               TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
 
-                                                <Border Grid.Column="2" 
-                                                        Background="#DCFCE7" 
-                                                        BorderBrush="#86EFAC" 
-                                                        BorderThickness="1" 
-                                                        CornerRadius="12" 
-                                                        Padding="10,3" 
-                                                        VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <materialDesign:PackIcon Kind="CheckCircle" Width="12" Height="12" Foreground="#166534" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                        <TextBlock Text="{Binding ResponseTimeMs, StringFormat='{}{0} ms'}" FontSize="11" Foreground="#166534" FontWeight="Bold" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Border>
+                                                <StackPanel Grid.Column="2"
+                                                            Orientation="Horizontal"
+                                                            VerticalAlignment="Center"
+                                                            Margin="12,0,0,0">
+                                                    <TextBlock Text="{Binding ResponseTimeMs, StringFormat='{}{0} ms'}"
+                                                               FontSize="11"
+                                                               Foreground="#64748B"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,10,0"/>
+                                                    <TextBlock Text="Seleccionar"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#6D28D9"
+                                                               VerticalAlignment="Center"/>
+                                                    <materialDesign:PackIcon Kind="ChevronRight"
+                                                                             Width="14" Height="14"
+                                                                             Foreground="#6D28D9"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="4,0,0,0"/>
+                                                </StackPanel>
                                             </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
 
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16"
-                                        Visibility="{Binding HasDiscoveredServers, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
-                                <materialDesign:PackIcon Kind="Radar" Width="32" Height="32" Foreground="#CBD5E1" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                                <TextBlock Text="No se han detectado servidores en la red" FontSize="12" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Haga clic en 'Buscar en Red' para escanear cajas principales activas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                            </StackPanel>
+                                <StackPanel VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Margin="20">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasDiscoveredServers}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <Border Width="36" Height="36"
+                                            CornerRadius="18"
+                                            Background="#FFFFFF"
+                                            BorderBrush="#E2E8F0"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center">
+                                        <materialDesign:PackIcon Kind="Radar"
+                                                                 Width="18" Height="18"
+                                                                 Foreground="#64748B"
+                                                                 HorizontalAlignment="Center"
+                                                                 VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="No se han detectado servidores en la red"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="#334155"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,8,0,0"/>
+                                    <TextBlock Text="Pulse «Buscar en Red» para escanear cajas principales activas."
+                                               FontSize="12"
+                                               Foreground="#64748B"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               MaxWidth="360"
+                                               Margin="0,3,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Margin="20"
+                                            Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <materialDesign:PackIcon Kind="Radar"
+                                                             Width="22" Height="22"
+                                                             Foreground="#6D28D9"
+                                                             HorizontalAlignment="Center"
+                                                             Margin="0,0,0,8"/>
+                                    <ProgressBar Value="{Binding ScanProgress}"
+                                                 Maximum="100"
+                                                 Height="4"
+                                                 Width="220"
+                                                 Foreground="#6D28D9"
+                                                 Background="#E2E8F0"/>
+                                    <TextBlock Text="Buscando cajas principales en la subred local..."
+                                               FontSize="12"
+                                               Foreground="#6D28D9"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Scan result status: hidden while the panel already shows the scan progress. -->
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsRemoteServerMode}" Value="True"/>
+                                            <Condition Binding="{Binding IsScanning}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{Binding StatusMessage}"
+                                   Foreground="#64748B"
+                                   FontSize="12"
+                                   Margin="0,8,0,0"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
+                    </StackPanel>
+
+                    <Border Margin="0,8,0,0"
+                            Background="#FEF2F2"
+                            BorderBrush="#FECACA"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,8"
+                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Grid.Column="0"
+                                                     Kind="AlertCircle"
+                                                     Width="16" Height="16"
+                                                     Foreground="#B91C1C"
+                                                     VerticalAlignment="Top"
+                                                     Margin="0,1,8,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding ErrorMessage}"
+                                       Foreground="#B91C1C"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"/>
                         </Grid>
                     </Border>
-
-                    <TextBlock Text="{Binding StatusMessage}" 
-                               Foreground="#64748B" 
-                               FontSize="11" 
-                               Margin="2,2,0,0" 
-                               TextWrapping="Wrap"
-                               Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
-
-                    <TextBlock Text="{Binding ErrorMessage}" 
-                               Foreground="#DC2626" 
-                               FontSize="11" 
-                               FontWeight="SemiBold" 
-                               Margin="2,4,0,0" 
-                               TextWrapping="Wrap"
-                               Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}"/>
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" Background="{DynamicResource MaterialDesignCard}" CornerRadius="0,0,12,12" Padding="18,12">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource MaterialDesignOutlinedButton}" 
-                            IsCancel="True"
-                            materialDesign:ButtonAssist.CornerRadius="8"
-                            BorderBrush="#94A3B8"
-                            Foreground="#334155"
-                            FontWeight="SemiBold"
-                            Content="Cancelar" Width="110" Height="40" Margin="0,0,10,0" Click="Cancel_Click"/>
-                    <Button Style="{StaticResource MaterialDesignRaisedButton}" 
-                            materialDesign:ButtonAssist.CornerRadius="8"
-                            Background="#5E35B1"
-                            BorderBrush="#5E35B1"
-                            Foreground="White"
-                            FontWeight="SemiBold"
-                            Command="{Binding SaveAndConnectCommand}" 
-                            Content="Guardar y Conectar" Width="180" Height="40"/>
-                </StackPanel>
+            <!-- Footer -->
+            <Border Grid.Row="2"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,11,11"
+                    Padding="24,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="La conexión se verificará al guardar."
+                               FontSize="12"
+                               Foreground="#64748B"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,0,16,0"/>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Content="Cancelar"
+                                Height="40"
+                                Padding="18,0"
+                                Margin="0,0,10,0"
+                                IsCancel="True"
+                                Click="Cancel_Click"
+                                AutomationProperties.Name="Cancelar"/>
+                        <Button Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Content="Guardar y Conectar"
+                                Height="40"
+                                Padding="20,0"
+                                Command="{Binding SaveAndConnectCommand}"
+                                AutomationProperties.Name="Guardar y Conectar"/>
+                    </StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </Border>

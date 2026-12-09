@@ -8,6 +8,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -80,5 +81,66 @@ public class Phase6ArchitecturalHygieneTests
         var getResult = await controller.GetExchangeRateAsync();
         var okResult = Assert.IsType<OkObjectResult>(getResult);
         Assert.NotNull(okResult.Value);
+    }
+
+    [Fact]
+    public void TimeZoneHelper_TryGetValidTimeZone_RejectsInvalidAndAcceptsValidWithoutFallback()
+    {
+        Assert.False(TimeZoneHelper.TryGetValidTimeZone(null, out var tzNull));
+        Assert.Null(tzNull);
+
+        Assert.False(TimeZoneHelper.TryGetValidTimeZone("   ", out var tzBlank));
+        Assert.Null(tzBlank);
+
+        Assert.False(TimeZoneHelper.TryGetValidTimeZone("Europe/Nowhere", out var tzUnknown));
+        Assert.Null(tzUnknown);
+
+        Assert.True(TimeZoneHelper.TryGetValidTimeZone($" {TimeZoneInfo.Utc.Id} ", out var tzUtc));
+        Assert.NotNull(tzUtc);
+        Assert.Equal(TimeSpan.Zero, tzUtc!.BaseUtcOffset);
+
+        // Legacy DB fallback in GetTimeZone remains intact.
+        Assert.Equal(TimeSpan.FromHours(-4), TimeZoneHelper.GetTimeZone("Europe/Nowhere").BaseUtcOffset);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, "   ")]
+    [InlineData(true, "Europe/Nowhere")]
+    public async Task SettingsController_SetTimeZone_RejectsInvalidPayload_With400ProblemDetails(bool sendBody, string? timeZoneId)
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        var currentUserServiceMock = new Mock<ICurrentUserService>();
+        currentUserServiceMock.Setup(c => c.CanMutateSettings).Returns(true);
+        var controller = ControllerFactory.CreateSettingsController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
+
+        SetTimeZoneRequest? request = sendBody ? new SetTimeZoneRequest { Id = timeZoneId } : null;
+        var result = await controller.SetTimeZoneAsync(request);
+
+        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
+        var problemDetails = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.Equal(400, problemDetails.Status);
+        Assert.False(await db.SystemSettings.AnyAsync(s => s.Key == "SelectedTimeZoneId"));
+    }
+
+    [Fact]
+    public async Task SettingsController_SetTimeZone_ValidId_Returns200AndPersistsTrimmedId()
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        var currentUserServiceMock = new Mock<ICurrentUserService>();
+        currentUserServiceMock.Setup(c => c.CanMutateSettings).Returns(true);
+        var controller = ControllerFactory.CreateSettingsController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
+
+        var result = await controller.SetTimeZoneAsync(new SetTimeZoneRequest { Id = $"  {TimeZoneInfo.Utc.Id}  " });
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var payload = Assert.IsType<TimeZoneSettingResponseDto>(okResult.Value);
+        Assert.Equal(TimeZoneInfo.Utc.Id, payload.Id);
+
+        var setting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "SelectedTimeZoneId");
+        Assert.NotNull(setting);
+        Assert.Equal(TimeZoneInfo.Utc.Id, setting!.Value);
     }
 }

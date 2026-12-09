@@ -8,7 +8,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -68,7 +68,7 @@ public class SaleItemRoundingRuleTests
         inventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { product });
 
-        var service = new SalesService(context, inventory.Object, Mock.Of<IMediator>(), Mock.Of<ICashDrawerService>(), settingsService);
+        var service = new SalesService(context, inventory.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), settingsService);
         var sale = await service.StartSaleAsync(1);
         return (service, context, sale);
     }

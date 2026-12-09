@@ -85,8 +85,6 @@ public class Product : BaseEntity
     // Identifies the product used for requesting physical cash from the register
     public bool IsCashAdvance { get; set; } = false;
 
-    public decimal ReservedQuantity { get; set; }
-
     // Parent/Group and Variant Properties
     public int? ParentProductId { get; set; }
     public Product? ParentProduct { get; set; }

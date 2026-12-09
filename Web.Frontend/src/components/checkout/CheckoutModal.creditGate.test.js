@@ -63,15 +63,15 @@ describe('CheckoutModal — modo Crédito (total, mixto y sobregiro)', () => {
     assert.strictEqual(view.canFinalize, true);
   });
 
-  it('4. sobregiro: blocks finalization with the WPF authorization message', () => {
+  it('4. sobregiro: flags warning and allows submit so Web triggers supervisor authorization', () => {
     const view = resolveCheckoutCreditView({
       ...base,
       preview: { remainingBalanceUSD: 700.01, remainingBalanceBsS: 25550 },
     });
 
     assert.strictEqual(view.isOverLimit, true);
-    assert.match(view.overLimitMessage, /caja WPF/);
-    assert.strictEqual(view.canFinalize, false);
+    assert.match(view.overLimitMessage, /Administrador o Supervisor/);
+    assert.strictEqual(view.canFinalize, true);
   });
 
   it('5. blocks credit without a registered customer and while the profile is unavailable', () => {

@@ -154,20 +154,12 @@ public class ServerConnectionViewModelTests
     }
 
     [Fact]
-    public async Task TestConnectionAsync_WhenProbeSuccessful_SetsSuccessAndStatus()
+    public async Task TestConnectionAsync_WhenConnectionManagerSucceeds_SetsSuccessAndStatus()
     {
-        var probeResult = new DiscoveredServer
-        {
-            IpAddress = "192.168.1.100",
-            MachineName = "CAJA-SERVER",
-            BaseUrl = "https://192.168.1.100:5001/",
-            ResponseTimeMs = 6,
-            IsHealthy = true
-        };
-
-        _mockScannerService.Setup(s => s.ProbeSingleHostAsync(
-                "https://192.168.1.100:5001/", 5001, 1500, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(probeResult);
+        _mockConnectionManager.SetupGet(c => c.CurrentMachineName).Returns("CAJA-SERVER");
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                "https://192.168.1.100:5001/", false, null))
+            .ReturnsAsync(true);
 
         using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
         vm.ServerAddress = "http://192.168.1.100:5000/";
@@ -177,23 +169,16 @@ public class ServerConnectionViewModelTests
         Assert.True(vm.TestSuccess);
         Assert.Contains("Conexión exitosa", vm.TestResultMessage);
         Assert.Contains("Conexión exitosa", vm.StatusMessage);
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, null), Times.Once);
     }
 
     [Fact]
-    public async Task TestConnectionAsync_WhenHttpsAddressWithoutExplicitPort_ProbesHttpsPort5001()
+    public async Task TestConnectionAsync_WhenHttpsAddressWithoutExplicitPort_UsesHttpsPort5001()
     {
-        var probeResult = new DiscoveredServer
-        {
-            IpAddress = "192.168.1.100",
-            MachineName = "CAJA-SERVER",
-            BaseUrl = "https://192.168.1.100:5001/",
-            ResponseTimeMs = 7,
-            IsHealthy = true
-        };
-
-        _mockScannerService.Setup(s => s.ProbeSingleHostAsync(
-                "https://192.168.1.100:5001/", 5001, 1500, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(probeResult);
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                "https://192.168.1.100:5001/", false, null))
+            .ReturnsAsync(true);
 
         using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
         vm.ServerAddress = "https://192.168.1.100/";
@@ -201,8 +186,63 @@ public class ServerConnectionViewModelTests
         await vm.TestConnectionCommand.ExecuteAsync(null);
 
         Assert.True(vm.TestSuccess);
-        _mockScannerService.Verify(s => s.ProbeSingleHostAsync(
-            "https://192.168.1.100:5001/", 5001, 1500, It.IsAny<CancellationToken>()), Times.Once);
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task TestThenSave_WithPairingUrl_PassesExpectedThumbprintToBothConnectionManagerCalls()
+    {
+        const string thumbprint = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(true);
+
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = $"https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint={thumbprint}";
+
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+        await vm.SaveAndConnectCommand.ExecuteAsync(null);
+
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, thumbprint), Times.Once);
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", true, thumbprint), Times.Once);
+    }
+
+    [Fact]
+    public async Task Save_WithPairingUrl_PassesExpectedThumbprint()
+    {
+        const string thumbprint = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(true);
+
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = $"https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint={thumbprint}";
+
+        await vm.SaveAndConnectCommand.ExecuteAsync(null);
+
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", true, thumbprint), Times.Once);
+    }
+
+    [Fact]
+    public async Task TestAndSave_WithMalformedEscape_ReportsFailureWithoutCallingConnectionManager()
+    {
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = "https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint=%ZZ";
+
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+
+        Assert.False(vm.TestSuccess);
+        Assert.Contains("emparejamiento", vm.ErrorMessage);
+
+        await vm.SaveAndConnectCommand.ExecuteAsync(null);
+
+        Assert.Contains("emparejamiento", vm.ErrorMessage);
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -242,6 +282,64 @@ public class ServerConnectionViewModelTests
         await vm.ScanNetworkCommand.ExecuteAsync(null);
 
         Assert.True(vm.HasDiscoveredServers);
+    }
+
+    [Fact]
+    public async Task OnServerAddressChanged_WhenHostChanges_ClearsPendingThumbprint()
+    {
+        const string thumbprint = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(true);
+
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = $"https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint={thumbprint}";
+
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+        vm.ServerAddress = "https://192.168.1.200:5001/";
+        await vm.SaveAndConnectCommand.ExecuteAsync(null);
+
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.200:5001/", true, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task SaveAndConnectAsync_WhenSuccessful_ClearsPendingThumbprint()
+    {
+        const string thumbprint = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(true);
+
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = $"https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint={thumbprint}";
+
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+        await vm.SaveAndConnectCommand.ExecuteAsync(null);
+
+        // Tras guardar con éxito, un nuevo test sin parámetro thumbprint no debe reutilizar el pendiente.
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, thumbprint), Times.Once);
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task TestAndSave_WithInvalidNonHexThumbprint_ForwardsNonNullSentinelInsteadOfFallingBackToNull()
+    {
+        _mockConnectionManager.Setup(c => c.TestAndSetServerAddressAsync(
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(false);
+
+        using var vm = new ServerConnectionViewModel(_mockConnectionManager.Object, _mockScannerService.Object);
+        vm.ServerAddress = "https://192.168.1.100:5001/?paired=true&pair=TOKEN&thumbprint=INVALID_NOT_64_HEX";
+
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+
+        _mockConnectionManager.Verify(c => c.TestAndSetServerAddressAsync(
+            "https://192.168.1.100:5001/", false, "INVALID_NOT_64_HEX"), Times.Once);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-import { Trash2, CreditCard, Loader2, Clock } from 'lucide-react';
+import { CreditCard, Loader2, Clock } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
@@ -12,11 +12,9 @@ export default function SummaryPanel({ onCheckout, onHold }) {
   const {
     currentSale,
     items,
-    selectedItemId,
     subtotalBsS,
     totalBsS,
     effectiveTotalUSD,
-    removeItem,
     changePriceList,
     loading,
     setError,
@@ -38,16 +36,6 @@ export default function SummaryPanel({ onCheckout, onHold }) {
     <div className="summary-panel card">
       <div className="summary-header">
         <h3 className="summary-title">Resumen de Venta</h3>
-        {selectedItemId && (
-          <button
-            type="button"
-            className="btn btn-outline btn-sm btn-danger-text"
-            onClick={() => removeItem(selectedItemId)}
-            title="Eliminar producto seleccionado"
-          >
-            <Trash2 size={14} /> Eliminar Seleccionado
-          </button>
-        )}
       </div>
 
       <div className="summary-details">

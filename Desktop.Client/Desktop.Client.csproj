@@ -2,7 +2,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
-    <ProjectReference Include="..\Sales.Module\Sales.Module.csproj" />
     <ProjectReference Include="..\Desktop.Client.Core\Desktop.Client.Core.csproj" />
   </ItemGroup>
 
@@ -13,7 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ClosedXML" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="MaterialDesignThemes" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />

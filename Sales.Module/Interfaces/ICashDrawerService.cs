@@ -32,6 +32,13 @@ public class CashAdvanceResultDto
 public interface ICashDrawerService
 {
     Task<CashDrawerSessionResponseDto?> GetActiveSessionAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lote 21 (S6): open-session header (id, status, opening rate) read with a single SQL
+    /// projection: no Includes and no balance queries.
+    /// </summary>
+    Task<CashDrawerSessionHeaderDto?> GetActiveSessionHeaderAsync(CancellationToken cancellationToken = default);
+
     Task<CashDrawerSessionResponseDto?> GetActiveSessionWithTransactionsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -44,6 +51,16 @@ public interface ICashDrawerService
     Task<CashDrawerSessionResponseDto> OpenSessionAsync(decimal openingBalanceLocal, decimal currentExchangeRate, CancellationToken cancellationToken = default, decimal openingBalanceUsd = 0m, IReadOnlyList<Sales.Module.DTOs.OpenSessionMethodBalanceRequest>? requestedMethodBalances = null);
     Task<CashDrawerSessionResponseDto> CloseSessionAsync(decimal actualClosingBalanceLocal, decimal currentExchangeRate, decimal? actualClosingBalanceUsd = null, CancellationToken cancellationToken = default);
     Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lote 20: rollover con los montos nativos declarados por método (moneda propia del método).
+    /// Evita reconstruir el USD declarado dividiendo el arqueo local por el snapshot de tasa.
+    /// <c>null</c> conserva el comportamiento legacy de reconstrucción por división.
+    /// </summary>
+    Task RolloverSessionAfterClosureAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        CancellationToken cancellationToken = default);
 
     Task<CashTransactionResponseDto> AddTransactionAsync(
         int sessionId,

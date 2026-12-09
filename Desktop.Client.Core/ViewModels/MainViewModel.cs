@@ -66,11 +66,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly IHealthPollingService? _healthPollingService;
     private readonly IExchangeRateService? _exchangeRateService;
+    private readonly IAuthorizationHubService? _authorizationHubService;
+    private readonly IDispatcherInvoker _dispatcherInvoker;
     private readonly IDialogService? _dialogService;
     private readonly IServiceProvider? _serviceProvider;
     private bool _authorizationNotificationSubscribed;
     private int _disposed;
     private int _notificationDialogOpen;
+    private int _forceDisconnectHandled;
 
     public MainViewModel(
         UserSession? userSession,
@@ -123,10 +126,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ?? serviceProvider?.GetService(typeof(IDialogService)) as IDialogService;
         _exchangeRateService = exchangeRateService
             ?? serviceProvider?.GetService(typeof(IExchangeRateService)) as IExchangeRateService;
+        _authorizationHubService = serviceProvider?.GetService(typeof(IAuthorizationHubService)) as IAuthorizationHubService;
+        _dispatcherInvoker = serviceProvider?.GetService(typeof(IDispatcherInvoker)) as IDispatcherInvoker
+            ?? new InlineDispatcherInvoker();
 
         if (_healthPollingService != null) _healthPollingService.OnHealthRecovered += OnHealthRecovered;
         if (_loginViewModel != null) _loginViewModel.LoginSuccess += OnLoginSuccess;
         if (UserSession != null) UserSession.SessionChanged += OnSessionChanged;
+        // 8.157 (SEC-07): cualquiera de los dos hubs puede recibir el push de revocación.
+        if (_exchangeRateService != null) _exchangeRateService.ForceDisconnected += OnForceDisconnected;
+        if (_authorizationHubService != null) _authorizationHubService.ForceDisconnected += OnForceDisconnected;
 
         if (UserSession != null && !UserSession.IsLoggedIn)
         {
@@ -186,6 +195,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnHealthRecovered(object? sender, System.EventArgs e)
     {
+        // 22C-S2: the health probe recovering is the moment to revive the rate socket after its
+        // automatic reconnect was exhausted (bounded backoff; no-op if it is already connected).
+        if (_exchangeRateService is ExchangeRateService rateService)
+        {
+            rateService.RequestReconnect();
+        }
+
         _dialogService?.ShowInterruptedTransactionDialog(
             "Cerrar Venta",
             "La conexión con el servidor se interrumpió durante la operación. La red ha sido restablecida. Por favor, verifique el estado de caja y presione el botón de cobro nuevamente.");
@@ -208,6 +224,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (UserSession != null)
         {
             UserSession.SessionChanged -= OnSessionChanged;
+        }
+        if (_exchangeRateService != null)
+        {
+            _exchangeRateService.ForceDisconnected -= OnForceDisconnected;
+        }
+        if (_authorizationHubService != null)
+        {
+            _authorizationHubService.ForceDisconnected -= OnForceDisconnected;
         }
         if (_authorizationNotificationViewModel != null)
         {
@@ -257,6 +281,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private async Task OnLoginSuccessAsync()
     {
         StartupTimeline.Mark("Wpf.Login.Success");
+        // Un login nuevo rehabilita el cierre forzado para una futura revocación en esta instancia.
+        Interlocked.Exchange(ref _forceDisconnectHandled, 0);
 
         var fallbackView = WpfNavigationPolicy.GetFallbackView(UserSession?.CurrentUser?.Role);
         if (fallbackView == WpfNavigationPolicy.Pickups)
@@ -293,6 +319,63 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // 8.150 (T10, spec WPF hub lifecycle): el canal de notificaciones admin solo vive en
         // sesiones Admin/Manager; cualquier otro cambio de sesion lo desactiva y descarta la cola.
         SyncAuthorizationNotificationSession();
+    }
+
+    /// <summary>
+    /// 8.157 (SEC-07): el servidor revocó la sesión (push ForceDisconnect). El evento llega desde el
+    /// hilo de SignalR; se despacha a la UI para liberar claims, cerrar sesión y volver al login.
+    /// </summary>
+    private void OnForceDisconnected(object? sender, EventArgs e)
+    {
+        try
+        {
+            _dispatcherInvoker.BeginInvoke(HandleForceDisconnected);
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogWarning(
+                $"[SESSION] No se pudo despachar el cierre por sesión revocada: {ex.Message}",
+                nameof(MainViewModel));
+        }
+    }
+
+    private void HandleForceDisconnected()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        // Ambos hubs elevan el evento por la misma revocación: se procesa una sola vez.
+        if (Interlocked.Exchange(ref _forceDisconnectHandled, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.ForceDisconnectPendingPickups");
+            _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.ForceDisconnectCreditReceivables");
+            _posViewModel?.ResetSession();
+
+            UserSession?.Logout();
+
+            if (UserSession == null || !UserSession.IsLoggedIn)
+            {
+                Title = "INICIO DE SESIÓN";
+                CurrentViewModel = _loginViewModel ?? new object();
+            }
+
+            _dialogService?.ShowWarning(
+                "Sesión finalizada",
+                "La sesión fue revocada por el servidor. Inicie sesión nuevamente.");
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogWarning(
+                $"[SESSION] Fallo al limpiar la sesión revocada: {ex.Message}",
+                nameof(MainViewModel));
+        }
     }
 
     /// <summary>

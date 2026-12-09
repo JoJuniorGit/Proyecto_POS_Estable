@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -102,7 +102,7 @@ public class PostgresCashIdempotencyConcurrencyTests
             var salesService = new SalesService(
                 context,
                 inventory.Object,
-                new Mock<IMediator>().Object,
+                new Mock<IDomainEventDispatcher>().Object,
                 drawer,
                 settings.Object);
             var coordinator = new CashAdvanceCoordinator(context, salesService, drawer, settings.Object);

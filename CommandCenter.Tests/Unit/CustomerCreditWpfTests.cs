@@ -1,3 +1,4 @@
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -14,6 +15,7 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(WpfUiSerialCollection.Name)]
 public class CustomerCreditWpfTests
 {
     [Fact]
@@ -342,6 +344,7 @@ public class CustomerCreditWpfTests
     }
 
     [Fact]
+    [Trait("Lane", "WpfUi")]
     public async Task CreditReceivablesView_InitializeComponent_ResolvesAllStaticResourcesWithoutCrash()
     {
         Exception? failure = null;
@@ -369,27 +372,34 @@ public class CustomerCreditWpfTests
                     new Mock<IPaymentService>().Object,
                     new Mock<ICustomerCreditClientService>().Object,
                     new Mock<IDialogService>().Object);
-                _ = new Desktop.Client.Views.RegisterCustomerAdvanceDialog(advVm);
-                advVm.AmountText = "1000";
-                Assert.True(advVm.HasPositiveAmount);
-                Assert.Contains("1", advVm.KpiAdvanceAmountDisplay);
-                Assert.Contains("1", advVm.BalanceAfterDisplay);
-                Assert.Equal("—", advVm.KpiBalanceBeforeDisplay);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.CustomerSearchText = "Maria";
-                Assert.True(advVm.HasSearchText);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.SelectCustomerCommand.Execute(new CustomerDto { Id = 42, Name = "Maria Perez", CedulaOrRif = "V-12345678", IsActive = true });
-                Assert.True(advVm.HasSelectedCustomer);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.ClearSelectedCustomerCommand.Execute(null);
-                Assert.False(advVm.HasSelectedCustomer);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.ClearSearchCommand.Execute(null);
-                Assert.False(advVm.HasSearchText);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.Dispose();
-                advVm.Dispose();
+                var advDialog = new Desktop.Client.Views.RegisterCustomerAdvanceDialog(advVm);
+                try
+                {
+                    advVm.AmountText = "1000";
+                    Assert.True(advVm.HasPositiveAmount);
+                    Assert.Contains("1", advVm.KpiAdvanceAmountDisplay);
+                    Assert.Contains("1", advVm.BalanceAfterDisplay);
+                    Assert.Equal("—", advVm.KpiBalanceBeforeDisplay);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.CustomerSearchText = "Maria";
+                    Assert.True(advVm.HasSearchText);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.SelectCustomerCommand.Execute(new CustomerDto { Id = 42, Name = "Maria Perez", CedulaOrRif = "V-12345678", IsActive = true });
+                    Assert.True(advVm.HasSelectedCustomer);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.ClearSelectedCustomerCommand.Execute(null);
+                    Assert.False(advVm.HasSelectedCustomer);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.ClearSearchCommand.Execute(null);
+                    Assert.False(advVm.HasSearchText);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                }
+                finally
+                {
+                    advDialog.Close();
+                    advVm.Dispose();
+                    advVm.Dispose();
+                }
             }
             catch (Exception ex)
             {
@@ -397,6 +407,7 @@ public class CustomerCreditWpfTests
             }
             finally
             {
+                WpfStaHelper.ShutdownDetachedDispatcher();
                 done.SetResult();
             }
         });

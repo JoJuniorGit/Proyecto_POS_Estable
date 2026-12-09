@@ -42,6 +42,18 @@ const SAME_CODE_COOLDOWN_MS = 2000;
 const ATTEMPT_PACING_MS = 50;
 
 /**
+ * 14B/S2: extracción única del texto de un resultado ZXing. `getText` es una función (no una
+ * propiedad string): llamarla con optional chaining y recortar el resultado evita el
+ * `TypeError` de aplicar `.trim()` al método. Un resultado vacío devuelve ''.
+ * @param {{ getText?: () => string } | null | undefined} zxingResult
+ * @returns {string}
+ */
+export function extractDecodedText(zxingResult) {
+  const text = zxingResult?.getText?.()?.trim();
+  return text || '';
+}
+
+/**
  * 8.186-T2 (S1/S3): precio del preview de escaneo. Prioriza el Bs.S EFECTIVO proyectado por el
  * servidor (quick-check `effectivePriceBsS`, motor único + tasa vigente); el canónico USD × tasa
  * (8.143) queda solo como fallback documentado si el campo falta o viene <= 0.
@@ -157,14 +169,6 @@ export default function BarcodeScannerModal({
         console.warn('[Scanner] Error deteniendo ZXing:', e);
       }
       zxingReaderRef.current = null;
-    }
-
-    if (revocationListenerRef.current) {
-      try {
-        const { track, handler } = revocationListenerRef.current;
-        track?.removeEventListener?.('ended', handler);
-      } catch {}
-      revocationListenerRef.current = null;
     }
 
     if (activeStreamRef.current) {
@@ -530,8 +534,11 @@ export default function BarcodeScannerModal({
 
                 try {
                   const zxingResult = reader.decode(filterCanvasRef.current);
-                  if (zxingResult?.getText && zxingResult.getText().trim()) {
-                    handleDecodedCode(zxingResult.getText().trim());
+                  const text = extractDecodedText(zxingResult);
+                  if (text) {
+                    handleDecodedCode(text);
+                  } else {
+                    codeVisibleRef.current = false;
                   }
                 } catch {
                   codeVisibleRef.current = false;
@@ -554,11 +561,12 @@ export default function BarcodeScannerModal({
             activeStreamRef.current,
             videoRef.current,
             (zxingResult) => {
-              if (!zxingResult?.getText || !zxingResult.getText.trim()) {
+              const text = extractDecodedText(zxingResult);
+              if (!text) {
                 codeVisibleRef.current = false;
                 return;
               }
-              handleDecodedCode(zxingResult.getText().trim());
+              handleDecodedCode(text);
             }
           )
           .catch((err) => {

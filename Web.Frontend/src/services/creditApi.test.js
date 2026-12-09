@@ -10,6 +10,7 @@ import {
   buildCreditReceivablesQuery,
   getCreditReceivables,
   completeCreditSale,
+  completeCreditSaleWithAuthorization,
   registerCreditPayment,
   cancelCreditSale,
   registerCreditReturn,
@@ -362,5 +363,99 @@ describe('creditApi — 403 de sobregiro (authorizationAction=CreditOverLimit)',
         return true;
       }
     );
+  });
+
+  it('19. opens startWait on 403 CreditOverLimit and retries with token + SAME idempotencyKey', async () => {
+    const calls = [];
+    const overLimitError = {
+      status: 403,
+      message: 'Sobregiro requiere autorización.',
+      authorizationAction: 'CreditOverLimit',
+      body: {
+        authorizationRequired: true,
+        authorizationAction: 'CreditOverLimit',
+        authorizationContext: {
+          saleId: 9,
+          customerId: 7,
+          customerName: 'Ana Pérez',
+          financedUSD: 200.5,
+          availableCreditUSD: 50,
+        },
+      },
+    };
+
+    const completeFn = async (saleId, opts) => {
+      calls.push({ saleId, ...opts });
+      if (!opts.authorizationToken) throw overLimitError;
+      return 1042;
+    };
+
+    let capturedContext = null;
+    const startWait = async ({ context, retry }) => {
+      capturedContext = context;
+      await retry('tok-supervisor-123');
+      return { ok: true, outcome: 'granted' };
+    };
+
+    const outcome = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      payments: [{ paymentMethodId: 1, amount: 10 }],
+      cashierId: 3,
+      idempotencyKey: 'idem-credit-fixed-1',
+      startWait,
+      completeFn,
+    });
+
+    assert.deepStrictEqual(outcome, { ok: true, invoiceNumber: 1042 });
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].idempotencyKey, 'idem-credit-fixed-1');
+    assert.strictEqual(calls[1].idempotencyKey, 'idem-credit-fixed-1');
+    assert.strictEqual(calls[1].authorizationToken, 'tok-supervisor-123');
+    assert.strictEqual(capturedContext.actionType, 3);
+    assert.strictEqual(capturedContext.saleId, 9);
+    assert.strictEqual(capturedContext.customerId, 7);
+    assert.strictEqual(capturedContext.customerName, 'Ana Pérez');
+    assert.strictEqual(capturedContext.financedUSD, 200.5);
+    assert.strictEqual(capturedContext.availableCreditUSD, 50);
+  });
+
+  it('20. returns clear Spanish error when CreditOverLimit authorization is rejected, expired or cancelled', async () => {
+    const overLimitError = {
+      status: 403,
+      authorizationAction: 'CreditOverLimit',
+      body: {
+        authorizationAction: 'CreditOverLimit',
+        authorizationContext: { saleId: 9, customerId: 7, financedUSD: 200, availableCreditUSD: 50 },
+      },
+    };
+    const completeFn = async () => { throw overLimitError; };
+
+    const rejected = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, outcome: 'rejected', reason: 'Sin cupo hoy' }),
+    });
+    assert.strictEqual(rejected.ok, false);
+    assert.match(rejected.message, /rechazada.*Sin cupo hoy/i);
+
+    const expired = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, outcome: 'expired' }),
+    });
+    assert.strictEqual(expired.ok, false);
+    assert.match(expired.message, /expiró/i);
+
+    const cancelled = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, cancelled: true }),
+    });
+    assert.strictEqual(cancelled.ok, false);
+    assert.match(cancelled.message, /cancelada/i);
   });
 });

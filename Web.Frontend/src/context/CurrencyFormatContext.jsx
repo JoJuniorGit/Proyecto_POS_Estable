@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useAuth } from './AuthContext';
 import { api } from '../services/api';
 import { 
   getCurrencyFormat, 
@@ -22,13 +23,14 @@ import {
 const CurrencyFormatContext = createContext();
 
 export function CurrencyFormatProvider({ children }) {
+  const { isAuthenticated } = useAuth();
   const [currencyFormat, setFormatState] = useState(() => getCurrencyFormat());
   const [isLoaded, setIsLoaded] = useState(false);
 
   // Carga inicial desde la API del backend
   const fetchFormat = useCallback(async () => {
     try {
-      const res = await api.get('/api/settings/currency-format');
+      const res = await api.get('/api/client/currency-format');
       if (res?.format) {
         const val = (res.format === 'International') ? 'International' : 'Venezuelan';
         setFormatState(val);
@@ -42,7 +44,13 @@ export function CurrencyFormatProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    fetchFormat();
+    // The endpoint requires authentication; on the login screen it answers 401 and pollutes the
+    // console. Local subscriptions stay active so cross-tab sync keeps working before login too.
+    if (isAuthenticated) {
+      fetchFormat();
+    } else {
+      setIsLoaded(true);
+    }
 
     // Escuchar actualizaciones en tiempo real (SignalR o eventos locales)
     const handleUpdate = (event) => {
@@ -72,7 +80,7 @@ export function CurrencyFormatProvider({ children }) {
       unsubscribeSync();
       unsubscribeRevalidation();
     };
-  }, [fetchFormat]);
+  }, [fetchFormat, isAuthenticated]);
 
   // Función para actualizar y persistir la preferencia en base de datos
   const updateCurrencyFormat = useCallback(async (newFormat) => {

@@ -228,7 +228,7 @@ export default function CreditReceivablesAdvancesSection({
                 <th className="text-center">Lotes Activos</th>
                 <th>Próx. Vencimiento</th>
                 <th>Estado</th>
-                <th className="text-right">Acciones</th>
+                <th className="text-right" />
               </tr>
             </thead>
             <tbody>

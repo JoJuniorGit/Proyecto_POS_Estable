@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Backend.API.Attributes;
 using Backend.API.Hubs;
 using Backend.API.Services;
+using Core.Common;
 using Core.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;

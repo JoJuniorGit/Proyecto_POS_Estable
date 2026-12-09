@@ -10,7 +10,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -75,8 +75,6 @@ public sealed class CustomerCreditUnitTests
                     PriceRetailUSD = 25m,
                     PriceBsS = 25m * Rate
                 }).ToList());
-            Inventory.Setup(i => i.ReserveStockAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<TimeSpan>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(1);
 
             Settings.Setup(s => s.GetSettingAsync(SettingKeys.CustomerCredit.AdvanceExpirationDays))
                 .ReturnsAsync(() => expirationDays.ToString());
@@ -118,7 +116,7 @@ public sealed class CustomerCreditUnitTests
             SalesService = new SalesService(
                 Context,
                 Inventory.Object,
-                Mock.Of<IMediator>(),
+                Mock.Of<IDomainEventDispatcher>(),
                 Drawer,
                 Settings.Object,
                 monetaryProfileService: MonetaryProfile.Object,
@@ -285,6 +283,35 @@ public sealed class CustomerCreditUnitTests
             }, cashier.Id));
 
         Assert.Contains("CLIENTE GENERAL", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RegisterAdvance_ComercialGeneralCA_IsTreatedAsRegisteredCustomer()
+    {
+        using var harness = new CreditHarness();
+        var (cashier, _, _, _) = await harness.SeedBaseAsync();
+
+        var comercialGeneral = new Customer
+        {
+            Id = 30,
+            Name = "Comercial General C.A.",
+            CedulaOrRif = "J-12345678",
+            IsDefault = false,
+            IsActive = true
+        };
+        harness.Context.Customers.Add(comercialGeneral);
+        await harness.Context.SaveChangesAsync();
+
+        var result = await harness.CreditService.RegisterAdvanceAsync(new RegisterCustomerAdvanceRequest
+        {
+            CustomerId = comercialGeneral.Id,
+            PaymentMethodId = BsCashMethodId,
+            Amount = 100m
+        }, cashier.Id);
+
+        Assert.Equal(comercialGeneral.Id, result.Lot.CustomerId);
+        Assert.Equal("VES", result.Lot.Currency);
+        Assert.Equal(100m, result.Lot.OriginalAmount);
     }
 
     [Fact]

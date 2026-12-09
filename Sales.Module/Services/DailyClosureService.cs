@@ -1,5 +1,6 @@
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -40,6 +41,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     // compiling. Null preserves the legacy BCV/Bs.S closure behavior.
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
+    // Lote 14C: store time zone for closure windows and receipts; optional to preserve the
+    // historical direct test compositions, with the Venezuela helper as fallback.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
 
     // 8.143: settings opcional para que los comprobantes de cierre honren CurrencyFormat; DI lo resuelve solo.
     public DailyClosureService(
@@ -48,7 +52,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         ICashDrawerService cashDrawerService,
         ISystemSettingsService? systemSettingsService = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context;
         _rateProvider = rateProvider;
@@ -56,6 +61,32 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         _systemSettingsService = systemSettingsService;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
+        _timeZoneProvider = timeZoneProvider;
+    }
+
+    /// <summary>
+    /// Zona horaria del comercio con fallback a Venezuela ante provider ausente o fallido:
+    /// un comprobante no debe abortar por un setting de zona corrupto.
+    /// </summary>
+    private async Task<TimeZoneInfo> ResolveClosureTimeZoneAsync(CancellationToken cancellationToken)
+    {
+        if (_timeZoneProvider is null)
+        {
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
+
+        try
+        {
+            return await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
     }
 
     /// <summary>
@@ -394,7 +425,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             dateUtc,
             activeSession?.OpenedAt,
-            lastClosure?.ClosureDate);
+            lastClosure?.ClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         // Quick win 8.188: la sesion abierta es la que el cierre cierra; su Id queda persistido
         // como ancla exacta del renglon OPEX al releer el cierre.
@@ -476,7 +508,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             closure.ClosureDate,
             activeSessionOpenedAtUtc: null,
-            previousClosureDate);
+            previousClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         bool endInclusive = closure.ClosureDate < endUtc;
         var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
@@ -693,6 +726,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 resolvedRate.CalculationRate,
                 localCurrency);
 
+            // Lote 20: el rollover recibe el arqueo declarado en la moneda nativa de cada método.
+            // Evita reconstruir el USD dividiendo por el snapshot de tasa y el faltante fantasma.
+            var declaredNativeAmounts = reportDetails
+                .GroupBy(detail => detail.PaymentMethodId)
+                .ToDictionary(group => group.Key, group => group.First().DeclaredAmount);
+
             var resolvedUser = await ResolveUserDetailsAsync(command.UserId, cancellationToken);
 
             var dailyClosure = new DailyClosure
@@ -717,7 +756,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 pettyCashWindowStartUtc,
                 pettyCashWindowEndUtc,
                 cancellationToken);
-            await _cashDrawerService.RolloverSessionAfterClosureAsync(resolvedRate.SnapshotRate, cancellationToken);
+            // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
+            // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
+            await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                resolvedRate.SnapshotRate,
+                declaredNativeAmounts,
+                cancellationToken);
 
             var result = new CloseShiftResult(
                 savedClosure.Id,
@@ -845,7 +889,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             closure.ClosureDate,
             activeSessionOpenedAtUtc: null,
-            previousClosureDate);
+            previousClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         bool endInclusive = closure.ClosureDate < endUtc;
         var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;

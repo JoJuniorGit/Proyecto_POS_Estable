@@ -632,6 +632,22 @@ public sealed class StockKardexServiceTests
     }
 
     [Fact]
+    public async Task ExportAsync_Pdf_PreservesWinAnsiAccents()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-CAFE", "Café"));
+        db.StockMovements.Add(NewMovement(1, 1, Utc(2026, 10, 1), -1m, 9m, "Ajuste Manual: Merma"));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var bytes = await service.ExportAsync(new StockKardexFilterDto(), "pdf");
+        string text = Encoding.ASCII.GetString(bytes);
+
+        Assert.Contains(@"Caf\351", text);
+        Assert.DoesNotContain("Cafe", text);
+    }
+
+    [Fact]
     public async Task ExportAsync_Pdf_WithManyRows_PaginatesAndNumbersPages()
     {
         using var db = TestDatabaseFactory.CreateInventoryDbContext();

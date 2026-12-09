@@ -847,7 +847,7 @@ function StockCountPageContent() {
                       <th>Estado</th>
                       <th className="is-right">Ítems</th>
                       <th>Creada</th>
-                      <th className="is-right">Acciones</th>
+                      <th className="is-right" />
                     </tr>
                   </thead>
                   <tbody>
@@ -1021,7 +1021,7 @@ function StockCountPageContent() {
                           <th>Producto</th>
                           <th className="is-right">Contado</th>
                           <th>Actualizado</th>
-                          <th className="is-right">Acciones</th>
+                          <th className="is-right" />
                         </tr>
                       </thead>
                       <tbody>

@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Net.Security;
+using System.Text;
 using System.Text.Json;
 using Core.Logging;
 
@@ -57,7 +60,7 @@ public sealed class DpapiCertificatePinStore : ICertificatePinStore
         }
         catch (Exception ex)
         {
-            ClientStateLogger.LogWarning($"[SECURITY] Error al cargar pins TLS persistidos; TOFU de primer contacto activo solo para hosts no fijados: {ex.Message}", nameof(DpapiCertificatePinStore));
+            ClientStateLogger.LogWarning($"[SECURITY] Error al cargar pins TLS persistidos; se exige re-confirmación explícita: {ex.Message}", nameof(DpapiCertificatePinStore));
         }
 
         return pins;
@@ -84,25 +87,131 @@ public sealed class DpapiCertificatePinStore : ICertificatePinStore
     }
 }
 
+/// <summary>
+/// Datos que se muestran al operador en el primer contacto manual con un servidor que presenta
+/// un certificado no validado por la cadena del sistema (Case B). Nunca se persiste sin aprobación.
+/// </summary>
+public sealed record CertificatePromptInfo(
+    string Host,
+    int Port,
+    string ThumbprintFormatted,
+    string Issuer,
+    DateTime NotAfterUtc)
+{
+    public string Endpoint => Port > 0 ? $"{Host}:{Port}" : Host;
+
+    public string NotAfterDisplay => NotAfterUtc == DateTime.MinValue
+        ? "Desconocida"
+        : NotAfterUtc.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+}
+
 public sealed class CertificatePinValidator
 {
     private readonly ConcurrentDictionary<string, string> _knownThumbprints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _expectedThumbprints = new(StringComparer.OrdinalIgnoreCase);
     private readonly ICertificatePinStore _store;
     private readonly object _sync = new();
+    private volatile Func<CertificatePromptInfo, bool>? _confirmationPrompt;
+    private string? _lastFailure;
 
-    public CertificatePinValidator(ICertificatePinStore store)
+    public CertificatePinValidator(ICertificatePinStore store, Func<CertificatePromptInfo, bool>? confirmationPrompt = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
+        _confirmationPrompt = confirmationPrompt;
 
         foreach (var pair in store.Load())
         {
-            _knownThumbprints.TryAdd(pair.Key, pair.Value);
+            _knownThumbprints.TryAdd(pair.Key, NormalizeThumbprint(pair.Value) ?? pair.Value);
         }
     }
 
-    public bool IsTrusted(string host, X509Certificate? cert, SslPolicyErrors errors)
+    /// <summary>Último rechazo TLS con detalle esperado vs recibido (para el estado de conexión).</summary>
+    public string? LastFailure => Volatile.Read(ref _lastFailure);
+
+    public void SetConfirmationPrompt(Func<CertificatePromptInfo, bool>? confirmationPrompt)
+        => _confirmationPrompt = confirmationPrompt;
+
+    /// <summary>Case A: huella conocida de antemano (QR/emparejamiento).</summary>
+    public void SetExpectedThumbprint(string host, string? thumbprint)
     {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return;
+        }
+
+        // Un valor inválido se conserva como sentinel vacío para rechazar en vez de degradar a Case B.
+        _expectedThumbprints[host] = NormalizeThumbprint(thumbprint) ?? string.Empty;
+    }
+
+    public void ClearExpectedThumbprint(string host)
+    {
+        if (!string.IsNullOrWhiteSpace(host))
+        {
+            _expectedThumbprints.TryRemove(host, out _);
+        }
+    }
+
+    public void ClearLastFailure() => Volatile.Write(ref _lastFailure, null);
+
+    public bool IsTrusted(string host, X509Certificate? cert, SslPolicyErrors errors, int port = 0)
+    {
+        if (string.IsNullOrWhiteSpace(host) || cert is null)
+        {
+            SetFailure("[SECURITY] El servidor no presentó un certificado TLS válido; conexión rechazada.");
+            return false;
+        }
+
+        var received = Convert.ToHexString(cert.GetCertHash(HashAlgorithmName.SHA256));
+
+        // Case A / S7 + N1: la huella esperada del QR/emparejamiento manda sobre cualquier pin
+        // persistido; un pin viejo coincidente no puede aceptar un certificado distinto.
+        if (_expectedThumbprints.TryGetValue(host, out var expected))
+        {
+            if (!ThumbprintsMatch(expected, received))
+            {
+                SetFailure(
+                    $"[SECURITY] El certificado TLS de {host} no coincide con la huella del emparejamiento. " +
+                    $"Esperado: {FormatThumbprint(expected)}. Recibido: {FormatThumbprint(received)}. " +
+                    "Re-paree la terminal o solicite un reset administrativo.");
+                return false;
+            }
+
+            // Un pin existente debe coincidir también: un QR nuevo no puede re-pinear en silencio.
+            if (_knownThumbprints.TryGetValue(host, out var pinnedForExpected))
+            {
+                if (!ThumbprintsMatch(pinnedForExpected, received))
+                {
+                    SetFailure(
+                        $"[SECURITY] El certificado TLS de {host} no coincide con el pin guardado. " +
+                        $"Esperado: {FormatThumbprint(pinnedForExpected)}. Recibido: {FormatThumbprint(received)}. " +
+                        "Re-paree la terminal o solicite un reset administrativo.");
+                    return false;
+                }
+
+                return true;
+            }
+
+            PersistPin(host, received);
+            return true;
+        }
+
+        // Case C / S9: un pin persistido manda siempre; SslPolicyErrors.None no lo salta.
+        if (_knownThumbprints.TryGetValue(host, out var pinned))
+        {
+            if (ThumbprintsMatch(pinned, received))
+            {
+                return true;
+            }
+
+            SetFailure(
+                $"[SECURITY] El certificado TLS de {host} no coincide con el pin guardado. " +
+                $"Esperado: {FormatThumbprint(pinned)}. Recibido: {FormatThumbprint(received)}. " +
+                "Re-paree la terminal o solicite un reset administrativo.");
+            return false;
+        }
+
+        // Cadena validada por el sistema operativo: no es TOFU, no se persiste pin.
         if (errors == SslPolicyErrors.None)
         {
             return true;
@@ -110,52 +219,143 @@ public sealed class CertificatePinValidator
 
         if (!SubnetScannerService.IsPrivateOrLocalAddress(host))
         {
+            SetFailure(
+                $"[SECURITY] El certificado TLS de {host} no es de confianza. " +
+                $"Emisor: {cert.Issuer}. Recibido: {FormatThumbprint(received)}.");
             return false;
         }
 
-        var thumbprint = cert?.GetCertHashString() ?? string.Empty;
-        if (string.IsNullOrEmpty(thumbprint))
+        // Case B / S8: primer contacto manual en LAN. Exige confirmación explícita; sin prompt se rechaza.
+        var prompt = _confirmationPrompt;
+        if (prompt is null)
         {
+            SetFailure(
+                $"[SECURITY] Primer contacto con {host} sin pin TLS y sin confirmación interactiva; " +
+                $"conexión rechazada. Huella recibida: {FormatThumbprint(received)}.");
             return false;
         }
 
-        if (_knownThumbprints.TryGetValue(host, out var pinned))
+        var notAfter = cert is X509Certificate2 certificate2
+            ? certificate2.NotAfter.ToUniversalTime()
+            : DateTime.MinValue;
+        var promptInfo = new CertificatePromptInfo(
+            host,
+            port,
+            FormatThumbprint(received),
+            cert.Issuer,
+            notAfter);
+
+        bool approved;
+        try
         {
-            return string.Equals(pinned, thumbprint, StringComparison.OrdinalIgnoreCase);
+            approved = prompt(promptInfo);
+        }
+        catch (Exception ex)
+        {
+            ClientStateLogger.LogWarning($"[SECURITY] La confirmación TLS del operador falló: {ex.Message}", nameof(CertificatePinValidator));
+            approved = false;
         }
 
+        if (!approved)
+        {
+            SetFailure(
+                $"[SECURITY] El operador no confirmó la huella TLS de {host}; conexión rechazada. " +
+                $"Recibido: {FormatThumbprint(received)}.");
+            return false;
+        }
+
+        PersistPin(host, received);
+        return true;
+    }
+
+    private void PersistPin(string host, string thumbprint)
+    {
         lock (_sync)
         {
-            if (_knownThumbprints.TryGetValue(host, out pinned))
-            {
-                return string.Equals(pinned, thumbprint, StringComparison.OrdinalIgnoreCase);
-            }
-
             _knownThumbprints[host] = thumbprint;
             _store.Save(new Dictionary<string, string>(_knownThumbprints, StringComparer.OrdinalIgnoreCase));
-            return true;
         }
     }
+
+    private void SetFailure(string message) => Volatile.Write(ref _lastFailure, message);
+
+    private static bool ThumbprintsMatch(string expected, string received)
+    {
+        try
+        {
+            var expectedBytes = Convert.FromHexString(expected);
+            var receivedBytes = Convert.FromHexString(received);
+            return expectedBytes.Length == receivedBytes.Length
+                && CryptographicOperations.FixedTimeEquals(expectedBytes, receivedBytes);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static string? NormalizeThumbprint(string? thumbprint)
+    {
+        if (string.IsNullOrWhiteSpace(thumbprint))
+        {
+            return null;
+        }
+
+        var buffer = new StringBuilder(thumbprint.Length);
+        foreach (var character in thumbprint)
+        {
+            if (character is ':' or '-' or ' ')
+            {
+                continue;
+            }
+
+            buffer.Append(char.ToUpperInvariant(character));
+        }
+
+        var normalized = buffer.ToString();
+        return normalized.Length == 64 && normalized.All(Uri.IsHexDigit) ? normalized : null;
+    }
+
+    private static string FormatThumbprint(string thumbprint)
+        => string.Join(':', Enumerable.Range(0, thumbprint.Length / 2)
+            .Select(index => thumbprint.Substring(index * 2, 2)));
 }
 
 /// <summary>
-/// 8.16-R18 / 8.9-M4: pinning TOFU (Trust-On-First-Use) compartido de certificados para
-/// hosts privados/locales. El primer thumbprint visto por host queda registrado de forma
-/// durable (DPAPI CurrentUser) y cualquier certificado distinto posterior es rechazado,
-/// mitigando MITM en la LAN. Se comparte entre el escáner de subred y el servicio de tasa
-/// de cambio para un mismo repositorio de pins.
+/// Pinning TLS compartido para hosts privados/locales. La huella esperada de un emparejamiento
+/// manda sobre el pin persistido y se persiste en el primer contacto (Case A); sin huella esperada,
+/// un pin conocido manda siempre (Case C); el primer contacto manual en LAN exige confirmación
+/// explícita del operador (Case B) y nunca cae en TOFU.
 /// </summary>
 public static class CertificatePinning
 {
     private static readonly CertificatePinValidator Validator = new(new DpapiCertificatePinStore());
+
+    public static void ConfigureConfirmationPrompt(Func<CertificatePromptInfo, bool>? confirmationPrompt)
+        => Validator.SetConfirmationPrompt(confirmationPrompt);
+
+    public static void ExpectThumbprint(string host, string thumbprint)
+        => Validator.SetExpectedThumbprint(host, thumbprint);
+
+    public static void ClearExpectedThumbprint(string host)
+        => Validator.ClearExpectedThumbprint(host);
+
+    public static void ClearLastFailure() => Validator.ClearLastFailure();
+
+    public static string? LastFailure => Validator.LastFailure;
 
     public static HttpClientHandler CreateHttpClientHandler()
     {
         var handler = new HttpClientHandler();
         handler.ServerCertificateCustomValidationCallback = (request, certificate, _, errors) =>
         {
-            var host = request?.RequestUri?.Host;
-            return !string.IsNullOrWhiteSpace(host) && Validator.IsTrusted(host, certificate, errors);
+            var uri = request?.RequestUri;
+            if (uri is null)
+            {
+                return errors == SslPolicyErrors.None;
+            }
+
+            return Validator.IsTrusted(uri.Host, certificate, errors, uri.Port);
         };
         return handler;
     }
@@ -163,5 +363,10 @@ public static class CertificatePinning
     public static bool IsTrusted(string host, X509Certificate? cert, SslPolicyErrors errors)
     {
         return Validator.IsTrusted(host, cert, errors);
+    }
+
+    public static bool IsTrusted(string host, X509Certificate? cert, SslPolicyErrors errors, int port)
+    {
+        return Validator.IsTrusted(host, cert, errors, port);
     }
 }

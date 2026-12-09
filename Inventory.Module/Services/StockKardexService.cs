@@ -22,7 +22,7 @@ public partial class StockKardexService : IStockKardexService
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 200;
     public const int MaxExportDateRangeDays = 366;
-    public const int MaxExportRows = 50_000;
+    public const int MaxExportRows = Core.Constants.ExportLimits.MaxRows;
     public const int MaxPostClassificationRows = 25_000;
 
     internal const string CompanyLegalNameKey = "CompanyLegalName";

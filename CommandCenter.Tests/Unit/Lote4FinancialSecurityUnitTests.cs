@@ -17,7 +17,7 @@ using Core.Interfaces;
 using Core.Services;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -148,7 +148,7 @@ public sealed class Lote4FinancialSecurityUnitTests
             SalesService = new SalesService(
                 SalesDb,
                 InventoryService,
-                Mock.Of<IMediator>(),
+                Mock.Of<IDomainEventDispatcher>(),
                 Drawer,
                 Settings.Object,
                 customerCreditService: CreditService,

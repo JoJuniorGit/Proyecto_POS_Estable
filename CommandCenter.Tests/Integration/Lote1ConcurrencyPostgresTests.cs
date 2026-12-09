@@ -11,7 +11,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -80,7 +80,7 @@ public class Lote1ConcurrencyPostgresTests
         return new SalesService(
             context,
             inv,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             settings.Object,
             monetaryProfileService: profile.Object);

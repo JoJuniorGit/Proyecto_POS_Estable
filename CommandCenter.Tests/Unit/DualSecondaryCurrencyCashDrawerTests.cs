@@ -48,6 +48,14 @@ public class DualSecondaryCurrencyCashDrawerTests
             opened.Id, CashTransactionType.Income, CashTransactionSource.CashIn, 100m, 0.025m, 4000m, "Ingreso local");
         var recordedChange = await service.RecordSaleChangeAsync(
             opened.Id, changeUsd: 0.005m, changeBsS: 20m, exchangeRate: 4000m, "Vuelto", saleId: 1, cashPaymentMethodId: null);
+        // 22A-S3: el cierre manual con actividad exige su Reporte Z.
+        context.DailyClosures.Add(new DailyClosure
+        {
+            SessionId = opened.Id,
+            ClosureDate = DateTime.UtcNow,
+            ExchangeRate = 4000m
+        });
+        await context.SaveChangesAsync();
         var closed = await service.CloseSessionAsync(1000m, 4000m);
 
         var persisted = await context.CashTransactions.AsNoTracking()

@@ -927,7 +927,7 @@
                         </DataGridTemplateColumn>
 
                         <!-- 8. Acciones: repetición rápida + Kebab Menu ⋮ -->
-                        <DataGridTemplateColumn Header="ACCIONES" HeaderStyle="{StaticResource CenterAlignedHeader}" Width="95" MinWidth="95">
+                        <DataGridTemplateColumn Header="" HeaderStyle="{StaticResource CenterAlignedHeader}" Width="95" MinWidth="95">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">

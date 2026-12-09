@@ -1,3 +1,5 @@
+import { bsToUsd } from './money.js';
+
 /**
  * Formats product quantity (integer or fractional up to 3 decimals without trailing zeroes)
  * 1.000 -> "1"
@@ -146,12 +148,15 @@ export function formatUSD(amount, decimals = 2, format = getCurrencyFormat(), pr
  * Regla:
  * - Vacío, nulo, inválido -> 0
  * - Sin separadores -> entero ("72915" -> 72915.00)
+ * - El patrón `^\d{1,3}(\.\d{3})+(,\d+)?$` es SIEMPRE miles:
+ *   "1.500" -> 1500, "1.234" -> 1234, "12.345,67" -> 12345.67
  * - Un solo separador (punto o coma) -> se asume decimal ("172,94" -> 172.94, "172.94" -> 172.94)
- * - Dos o más separadores -> el ÚLTIMO separador es decimal, los precedentes son de miles:
+ * - Dos o más separadores -> solo se aceptan formatos con grupos de miles válidos:
  *   "172.786,94" -> 172786.94
  *   "172,786.94" -> 172786.94
  *   "1.234.567,89" -> 1234567.89
- * - Caracteres inválidos o separadores dobles continuos (ej. ",,", "..") -> 0
+ *   "1,234,567.89" -> 1234567.89
+ * - Caracteres inválidos, separadores dobles continuos o secuencias mal agrupadas (ej. ",,", "..", "1,2,3", "1.2.3") -> 0
  *
  * @param {number|string} rawValue
  * @returns {number}
@@ -194,6 +199,15 @@ export function parseAmount(rawValue) {
 
   const matches = str.match(/[,.]/g) || [];
 
+  // Regla inequívoca (S1): punto en grupos de 3 y coma decimal opcional es SIEMPRE miles.
+  // Se evalúa antes del caso de un solo separador para que "1.500" no caiga en 1.5.
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(str)) {
+    const [intPartRaw, decPartRaw] = str.split(',');
+    const normalized = `${intPartRaw.replace(/\./g, '')}${decPartRaw ? `.${decPartRaw}` : ''}`;
+    const num = parseFloat(normalized);
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
+
   // Caso 2: Exactamente un separador -> se asume decimal
   if (matches.length === 1) {
     const normalized = str.replace(/[,.]/, '.');
@@ -201,17 +215,16 @@ export function parseAmount(rawValue) {
     return isNaN(num) ? 0 : (isNegative ? -num : num);
   }
 
-  // Caso 3: Dos o más separadores -> el ÚLTIMO es decimal, los demás son miles
-  const lastDot = str.lastIndexOf('.');
-  const lastComma = str.lastIndexOf(',');
-  const lastSepIndex = Math.max(lastDot, lastComma);
+  // Caso 3: Dos o más separadores -> solo formato internacional con miles válidos
+  // (el formato VE ya fue capturado en el paso anterior).
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(str)) {
+    const [intPartRaw, decPartRaw] = str.split('.');
+    const normalized = `${intPartRaw.replace(/,/g, '')}${decPartRaw ? `.${decPartRaw}` : ''}`;
+    const num = parseFloat(normalized);
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
 
-  const intPart = str.substring(0, lastSepIndex).replace(/[.,]/g, '');
-  const decPart = str.substring(lastSepIndex + 1);
-
-  const normalized = `${intPart}.${decPart}`;
-  const num = parseFloat(normalized);
-  return isNaN(num) ? 0 : (isNegative ? -num : num);
+  return 0;
 }
 
 /**
@@ -389,14 +402,16 @@ export function formatProductDisplayPrice(product, isWholesale = false, currency
  * Sincronización USD efectivo (ANEXO XV): el $ mostrado en historial/cuentas abiertas es el
  * inverso del Bs.S EFECTIVO (monto realmente transado), no la suma canónica de precios base.
  * Prefiere el valor derivado del servidor y cae al cálculo local / canónico si viniera incompleto.
+ * La inversa local delega en `bsToUsd` (4 decimales contables, misma precisión que el backend);
+ * las vistas la formatean a 2 decimales.
  * @param {object} entity venta/retiro con totalBsS, appliedRate, totalUSD y/o effectiveTotalUSD
- * @returns {number} monto USD efectivo (2 decimales)
+ * @returns {number} monto USD efectivo (4 decimales)
  */
 export function effectiveTotalUsd(entity) {
   if (!entity) return 0;
   if (entity.effectiveTotalUSD > 0) return entity.effectiveTotalUSD;
   if (entity.totalBsS > 0 && entity.appliedRate > 0) {
-    return Math.round((entity.totalBsS / entity.appliedRate) * 100) / 100;
+    return bsToUsd(entity.totalBsS, entity.appliedRate);
   }
   return entity.totalUSD || 0;
 }

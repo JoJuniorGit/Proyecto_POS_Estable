@@ -14,7 +14,7 @@ using Core.Interfaces;
 using Core.Services;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -156,7 +156,7 @@ public sealed class Lote4FinancialSecurityPostgresTests
 
         var drawer = new CashDrawerService(salesDb, profile);
         var credit = new CustomerCreditService(salesDb, drawer, invService, settings, profile);
-        var sales = new SalesService(salesDb, invService, Mock.Of<IMediator>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
+        var sales = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
         var returns = new SalesReturnService(salesDb, invService, drawer, credit, settings, profile, todayRateProvider: rateProvider.Object);
         return (sales, returns, credit, drawer);
     }

@@ -309,7 +309,6 @@ public class WebApplicationFactorySmokeTests
         var product = await inventoryDb.Products.AsNoTracking().FirstOrDefaultAsync(p => p.IsCashAdvance);
         Assert.NotNull(product);
         Assert.Equal(0m, product!.StockQuantity);
-        Assert.Equal(0m, product.ReservedQuantity);
         Assert.Equal(0, await inventoryDb.StockMovements.CountAsync(sm => sm.ProductId == product.Id));
     }
 
@@ -357,5 +356,45 @@ public class WebApplicationFactorySmokeTests
         var path = linkGenerator.GetPathByAction("GetByIdAsync", "Products", new { id = 1 });
 
         Assert.Equal("/api/Products/1", path, ignoreCase: true);
+    }
+
+    [Fact]
+    public async Task DatabaseInitializer_AfterPipelineBoot_KeepsStockColumnsAtNumericScale4()
+    {
+        // Lote 14A (S1) / Lote 21 (S12): the legacy convergence DDL must not degrade the stock
+        // quantity columns to numeric(18,3); the model and HardenInventoryStockIntegrityLote8
+        // require 18,4.
+        if (!PostgresConfiguredForPipeline()) return;
+
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(); // Runs Program.cs: migrations + convergence.
+
+        var connStr = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION");
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder(connStr)
+        {
+            Database = SmokeDatabaseName
+        };
+
+        await using var connection = new Npgsql.NpgsqlConnection(csb.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            @"SELECT table_name || '.' || column_name AS column_key, numeric_scale
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND ((table_name = 'Products' AND column_name = 'StockQuantity')
+                  OR (table_name = 'StockMovements' AND column_name IN ('QuantityChange', 'NewStockLevel')))",
+            connection);
+
+        var scales = new System.Collections.Generic.Dictionary<string, int>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                scales[reader.GetString(0)] = reader.GetInt32(1);
+            }
+        }
+
+        Assert.Equal(3, scales.Count);
+        Assert.All(scales, entry => Assert.Equal(4, entry.Value));
     }
 }

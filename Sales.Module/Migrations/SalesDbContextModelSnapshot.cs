@@ -1284,8 +1284,8 @@ namespace Sales.Module.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<bool>("RequiresReference")
                         .HasColumnType("boolean");
@@ -1830,6 +1830,9 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("SaleType", "Status", "Date")
                         .HasDatabaseName("IX_Sales_SaleType_Status_Date");
+
+                    b.HasIndex("Status", "CashierId", "Date")
+                        .HasDatabaseName("IX_Sales_Status_CashierId_Date");
 
                     b.ToTable("Sales");
                 });

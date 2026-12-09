@@ -37,6 +37,12 @@ public interface ISettingsService
 
     Task<int> SetReturnWindowDaysAsync(int days) => Task.FromResult(days);
 
+    Task<ManualPriceOverridePolicyDto> GetManualPriceOverridePolicyAsync()
+        => Task.FromResult(new ManualPriceOverridePolicyDto());
+
+    Task<ManualPriceOverridePolicyDto> SetManualPriceOverridePolicyAsync(System.Collections.Generic.IReadOnlyList<string> allowedRoles)
+        => Task.FromResult(new ManualPriceOverridePolicyDto { AllowedRoles = new System.Collections.Generic.List<string>(allowedRoles) });
+
     /// <summary>
     /// 8.184-T4 (S2): persiste las políticas globales de precios y redondeo. Los TRES campos viajan
     /// juntos (el endpoint reemplaza el bloque completo); un fallo propaga la excepción para que la

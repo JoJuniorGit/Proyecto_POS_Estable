@@ -1,14 +1,293 @@
-/* Admin-only payment-method fee rules card. The palette, forms and table chrome come from the
-   shared set-* settings layer and the ent-* enterprise layer, so the card follows both themes. */
+/* Admin-only payment-method fee rules card. The 2x3 form and the eight-column table use the
+   shared set-* and ent-* tokens only, so light mode mirrors WPF and dark mode follows the
+   existing settings theme without one-off colors. */
+
 .pmf-table-card {
   border-radius: var(--ent-radius-card);
 }
 
-.pmf-row-actions {
+/* ── 2x3 form ─────────────────────────────────────────────────── */
+
+.pmf-form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pmf-form-row {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+
+.pmf-form-row--top {
+  grid-template-columns: 1.5fr 1fr 0.9fr;
+}
+
+.pmf-form-row--bottom {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pmf-field {
+  min-width: 0;
+}
+
+.pmf-field-note {
+  margin: 6px 0 0;
+  color: var(--set-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.pmf-field-error {
+  margin: 6px 0 0;
+  color: var(--set-danger-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.pmf-field .ent-input.is-invalid,
+.pmf-field .ent-select.is-invalid {
+  border-color: var(--set-danger);
+}
+
+.pmf-field .ent-input.is-invalid:focus,
+.pmf-field .ent-select.is-invalid:focus {
+  box-shadow: 0 0 0 2px var(--set-danger-soft);
+}
+
+.pmf-method-input.is-readonly {
+  background: var(--ent-surface-soft);
+  color: var(--set-muted);
+  cursor: default;
+}
+
+/* Composite value field: input plus a fixed suffix block (percent or currency). */
+.pmf-value-group {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pmf-value-field {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--set-border-strong);
+  border-radius: var(--ent-radius-control);
+  background: var(--set-surface);
+}
+
+.pmf-value-field:focus-within {
+  border-color: var(--set-accent);
+  box-shadow: 0 0 0 2px var(--set-focus-ring);
+}
+
+.pmf-value-field.is-invalid {
+  border-color: var(--set-danger);
+}
+
+.pmf-value-field.is-invalid:focus-within {
+  box-shadow: 0 0 0 2px var(--set-danger-soft);
+}
+
+.pmf-value-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--set-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.pmf-value-suffix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  min-width: 44px;
+  border-left: 1px solid var(--set-border);
+  background: var(--set-soft);
+  color: var(--set-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* ── Footer: active toggle plus cancel/save ───────────────────── */
+
+.pmf-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--set-border);
+}
+
+.pmf-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--set-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pmf-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+
+.pmf-toggle-track {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--ent-border);
+  transition: background-color 0.15s ease;
+}
+
+.pmf-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--set-surface);
+  box-shadow: var(--set-shadow);
+  transition: transform 0.15s ease;
+}
+
+.pmf-toggle input:checked + .pmf-toggle-track {
+  background: var(--set-accent);
+}
+
+.pmf-toggle input:checked + .pmf-toggle-track::after {
+  transform: translateX(18px);
+}
+
+.pmf-toggle input:focus-visible + .pmf-toggle-track {
+  box-shadow: 0 0 0 2px var(--set-focus-ring);
+}
+
+.pmf-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.pmf-form-actions .ent-btn {
+  height: 38px;
+}
+
+/* ── Eight-column table ───────────────────────────────────────── */
+
+.pmf-table thead th {
+  height: 36px;
+  padding: 0 12px;
+  background: var(--set-soft);
+  color: var(--set-rail-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pmf-table tbody td {
+  font-size: 12.5px;
+}
+
+.pmf-method-cell {
+  color: var(--set-text);
+  font-weight: 600;
+}
+
+.pmf-value-cell {
+  color: var(--set-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pmf-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pmf-date-empty {
+  color: var(--set-subtle);
+}
+
+.pmf-actions {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+}
+
+.pmf-table .pmf-action-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.pmf-table .pmf-action-btn:hover:not(:disabled) {
+  border-color: var(--set-border-strong);
+  background: var(--set-rail-hover);
+  color: var(--set-text);
+}
+
+.pmf-table .pmf-action-btn.pmf-action-danger:hover:not(:disabled) {
+  border-color: var(--set-danger-border);
+  background: var(--set-danger-pill-soft);
+  color: var(--set-danger);
+}
+
+/* ── Responsive ───────────────────────────────────────────────── */
+
+@media (max-width: 767px) {
+  .pmf-form-row--top,
+  .pmf-form-row--bottom {
+    grid-template-columns: 1fr;
+  }
+
+  .pmf-value-group {
+    flex-direction: column;
+  }
+
+  .pmf-form-footer {
+    align-items: stretch;
+  }
+
+  .pmf-form-actions {
+    width: 100%;
+  }
+
+  .pmf-form-actions .ent-btn {
+    flex: 1 1 0;
+  }
 }
 
 @media (max-width: 640px) {

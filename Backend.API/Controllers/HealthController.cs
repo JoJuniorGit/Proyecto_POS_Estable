@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Backend.API.DTOs;
+using Backend.API.Services;
+using Backend.API.Services.Backup;
+using Core.Constants;
 using Core.Interfaces;
 
 namespace Backend.API.Controllers;
@@ -19,19 +22,25 @@ public class HealthController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
     private readonly Backend.API.Metrics.RequestMetricsRegistry _requestMetrics;
+    private readonly ISystemSettingsService? _settingsService;
+    private readonly TlsCertificateInfo? _tlsCertificateInfo;
 
     public HealthController(
         ISalesHealthProbe salesHealthProbe,
         IInventoryHealthProbe inventoryHealthProbe,
         IConfiguration configuration,
         IWebHostEnvironment environment,
-        Backend.API.Metrics.RequestMetricsRegistry requestMetrics)
+        Backend.API.Metrics.RequestMetricsRegistry requestMetrics,
+        ISystemSettingsService? settingsService = null,
+        TlsCertificateInfo? tlsCertificateInfo = null)
     {
         _salesHealthProbe = salesHealthProbe;
         _inventoryHealthProbe = inventoryHealthProbe;
         _configuration = configuration;
         _environment = environment;
         _requestMetrics = requestMetrics;
+        _settingsService = settingsService;
+        _tlsCertificateInfo = tlsCertificateInfo;
     }
 
     [AllowAnonymous]
@@ -123,9 +132,12 @@ public class HealthController : ControllerBase
         decimal? bcvToday = await _inventoryHealthProbe.GetTodayRateAsync(cancellationToken);
         decimal? bcvLatest = await _inventoryHealthProbe.GetLatestRateAsync(cancellationToken);
 
-        DateTime? certExpiryUtc = ResolveCertificateExpiry();
-        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) = ResolveLastBackup();
+        DateTime? certExpiryUtc = _tlsCertificateInfo?.NotAfterUtc;
+        var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh, backupDirectory) =
+            await ResolveLastBackupAsync(cancellationToken);
+        var storageAssessment = BackupStorageAdvisor.Assess(backupDirectory, _configuration);
         var (convStatus, convVersion, convError) = Backend.API.Startup.StartupDiagnostics.GetConvergence();
+        var (diskFreeMb, diskTotalMb) = GetDiskSpaceMb();
 
         return Ok(new HealthDetailsDto
         {
@@ -135,12 +147,14 @@ public class HealthController : ControllerBase
             BcvTodayRate = bcvToday,
             BcvLatestRate = bcvLatest,
             BcvFreshToday = bcvToday.HasValue,
-            DiskFreeMb = GetDiskFreeMb(),
-            DiskTotalMb = GetDiskTotalMb(),
+            DiskFreeMb = diskFreeMb ?? 0,
+            DiskTotalMb = diskTotalMb ?? 0,
             CertExpiryUtc = certExpiryUtc,
             LastBackupUtc = lastBackupUtc,
             LastBackupAgeMinutes = lastBackupAgeMinutes,
             LastBackupFresh = lastBackupFresh,
+            BackupOnSameVolume = storageAssessment.BackupOnSameVolume,
+            BackupStorageWarning = storageAssessment.Warning,
             ConvergenceStatus = convStatus,
             ConvergenceVersion = convVersion,
             ConvergenceError = convError,
@@ -148,68 +162,57 @@ public class HealthController : ControllerBase
         });
     }
 
-    private DateTime? ResolveCertificateExpiry()
-    {
-        try
-        {
-            var path = _configuration["Kestrel:Certificates:Default:Path"];
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return null;
-            }
-
-            var certPath = Path.IsPathRooted(path) ? path : Path.Combine(_environment.ContentRootPath, path);
-            if (!System.IO.File.Exists(certPath))
-            {
-                return null;
-            }
-
-            var password = _configuration["Kestrel:Certificates:Default:Password"];
-            using var cert = string.IsNullOrEmpty(password)
-                ? System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(certPath, null)
-                : System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(certPath, password);
-            return cert.NotAfter.ToUniversalTime();
-        }
-        catch (Exception ex)
-        {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo inspeccionar el certificado TLS: {ex.Message}");
-            return null;
-        }
-    }
-
-    private double GetDiskFreeMb()
+    /// <summary>
+    /// 15B/S7: una sola lectura del disco para el DTO (contrato publico double intacto via null -> 0).
+    /// </summary>
+    private (long? FreeMb, long? TotalMb) GetDiskSpaceMb()
     {
         try
         {
             var drive = new DriveInfo(_environment.ContentRootPath);
-            return Math.Round(drive.AvailableFreeSpace / 1024d / 1024d, 0);
+            return (
+                (long)Math.Round(drive.AvailableFreeSpace / 1024d / 1024d, 0),
+                (long)Math.Round(drive.TotalSize / 1024d / 1024d, 0));
         }
         catch (Exception ex)
         {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener espacio libre en disco: {ex.Message}");
-            return 0;
+            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener el espacio en disco: {ex.Message}");
+            return (null, null);
         }
     }
 
-    private double GetDiskTotalMb()
+    /// <summary>
+    /// Alinea la carpeta inspeccionada con la que usa el respaldo real: primero el ajuste
+    /// persistido (<see cref="SettingKeys.Backup.Directory"/>) y, si no existe, el default de
+    /// <see cref="BackupOptions"/> de la sección "Backup". Nunca cae a una ruta fija legacy.
+    /// </summary>
+    private async Task<(DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh, string Directory)> ResolveLastBackupAsync(
+        CancellationToken cancellationToken)
     {
-        try
-        {
-            var drive = new DriveInfo(_environment.ContentRootPath);
-            return Math.Round(drive.TotalSize / 1024d / 1024d, 0);
-        }
-        catch (Exception ex)
-        {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo obtener tamaño total de disco: {ex.Message}");
-            return 0;
-        }
-    }
+        var defaultOptions = new BackupOptions();
+        string fallbackDirectory = defaultOptions.Directory;
+        _configuration.GetSection(BackupOptions.SectionName).Bind(defaultOptions);
 
-    private (DateTime? LastBackupUtc, double? AgeMinutes, bool IsFresh) ResolveLastBackup()
-    {
+        string? storedDirectory = null;
+        if (_settingsService != null)
+        {
+            try
+            {
+                storedDirectory = await _settingsService.GetSettingAsync(SettingKeys.Backup.Directory);
+            }
+            catch (Exception ex)
+            {
+                Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo leer la carpeta de respaldos configurada: {ex.Message}");
+            }
+        }
+
+        string directory = !string.IsNullOrWhiteSpace(storedDirectory)
+            ? storedDirectory.Trim()
+            : (!string.IsNullOrWhiteSpace(defaultOptions.Directory) ? defaultOptions.Directory : fallbackDirectory);
+
         var result = Backend.API.Metrics.BackupFreshnessEvaluator.Evaluate(
-            _configuration["Backup:Directory"],
+            directory,
             _configuration.GetValue<double?>("Backup:MaxAgeHours"));
-        return (result.LastBackupUtc, result.AgeMinutes, result.IsFresh);
+        return (result.LastBackupUtc, result.AgeMinutes, result.IsFresh, directory);
     }
 }

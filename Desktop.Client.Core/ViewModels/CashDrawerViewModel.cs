@@ -333,12 +333,17 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
 
         if (ActiveSession != null && ActiveSession.Transactions != null)
         {
-            TotalIncomeBsS = ActiveSession.Transactions
-                .Where(t => t.Type == CashTransactionType.Income && t.Source != CashTransactionSource.Opening && t.IsPhysicalCash)
-                .Sum(t => t.AmountLocal);
-            TotalExpenseBsS = ActiveSession.Transactions
-                .Where(t => t.Type == CashTransactionType.Expense && t.Source != CashTransactionSource.Closing && t.IsPhysicalCash)
-                .Sum(t => t.AmountLocal);
+            // Lote 21 (S6): totals come from the server over the full session (the payload only
+            // carries recent rows). Null total = legacy payload/test double, so fall back to the
+            // rows actually present.
+            TotalIncomeBsS = ActiveSession.TotalPhysicalIncomeLocal
+                ?? ActiveSession.Transactions
+                    .Where(t => t.Type == CashTransactionType.Income && t.Source != CashTransactionSource.Opening && t.IsPhysicalCash)
+                    .Sum(t => t.AmountLocal);
+            TotalExpenseBsS = ActiveSession.TotalPhysicalExpenseLocal
+                ?? ActiveSession.Transactions
+                    .Where(t => t.Type == CashTransactionType.Expense && t.Source != CashTransactionSource.Closing && t.IsPhysicalCash)
+                    .Sum(t => t.AmountLocal);
         }
         else
         {

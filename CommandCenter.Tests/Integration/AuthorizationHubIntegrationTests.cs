@@ -305,6 +305,108 @@ public class AuthorizationHubIntegrationTests
         Assert.NotEqual(HubConnectionState.Connected, anonymous.State);
     }
 
+    [Fact]
+    public async Task AuthorizationHub_ConcurrentRequestsAndResolutions_ExecuteInParallelWithoutGlobalSerialization()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var coordinator = new Mock<IAuthorizationCoordinator>();
+        coordinator
+            .Setup(c => c.GetPendingAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<AuthorizationRequestDto>());
+        coordinator
+            .Setup(c => c.CreateAsync(
+                It.IsAny<RequestAuthorizationContract>(),
+                70,
+                "Cajero 70",
+                UserRole.Cashier,
+                It.IsAny<CancellationToken>()))
+            .Returns(async (RequestAuthorizationContract _, int _, string _, UserRole _, CancellationToken ct) =>
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.WaitAsync(ct);
+                return new CreateAuthorizationResult(
+                    CreateAuthorizationOutcome.Created,
+                    NotifierRequest(AuthorizationStatus.Pending));
+            });
+        coordinator
+            .Setup(c => c.ResolveAsync(
+                7,
+                2,
+                "Admin Dos",
+                true,
+                "Aprobado concurrente",
+                It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                // Solo se alcanza si ResolveAuthorization entra mientras CreateAsync sigue bloqueado.
+                secondEntered.TrySetResult();
+                return Task.FromResult(new ResolveAuthorizationResult(
+                    ResolveAuthorizationOutcome.Resolved,
+                    NotifierRequest(AuthorizationStatus.Approved, AuthorizationResolutionMode.Remote, FixedUtc.AddSeconds(1))));
+            });
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSignalR(options => options.EnableDetailedErrors = true);
+        builder.Services.AddAuthentication("TestAuth")
+            .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>("TestAuth", _ => { });
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(coordinator.Object);
+
+        await using var application = builder.Build();
+        application.UseAuthentication();
+        application.UseAuthorization();
+        application.MapHub<AuthorizationHub>("/hubs/authorization").RequireAuthorization();
+        await application.StartAsync();
+
+        var server = application.GetTestServer();
+        HubConnection Connect(int userId, UserRole role, string name) => new HubConnectionBuilder()
+            .WithUrl(new Uri(server.BaseAddress, "hubs/authorization"), options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.Headers = new Dictionary<string, string>
+                {
+                    ["X-Test-User-Id"] = userId.ToString(CultureInfo.InvariantCulture),
+                    ["X-Test-User-Role"] = role.ToString(),
+                    ["X-Test-User-Name"] = name
+                };
+            })
+            .Build();
+
+        await using var cashier = Connect(70, UserRole.Cashier, "Cajero 70");
+        await using var admin = Connect(2, UserRole.Admin, "Admin Dos");
+        await cashier.StartAsync();
+        await admin.StartAsync();
+
+        var firstInvoke = cashier.InvokeAsync<JsonElement>("RequestAuthorization", new RequestAuthorizationContract
+        {
+            SaleId = 445,
+            ProductId = 10,
+            ProductName = "Cafe molido",
+            Quantity = 2m,
+            CustomUnitPriceUsd = 9.99m,
+            CustomUnitPriceLocal = 999m,
+            Terminal = "Caja-01"
+        });
+
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var secondInvoke = admin.InvokeAsync<JsonElement>("ResolveAuthorization", 7, true, "Aprobado concurrente");
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        releaseFirst.TrySetResult();
+
+        var firstResult = await firstInvoke.WaitAsync(TimeSpan.FromSeconds(5));
+        var secondResult = await secondInvoke.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(firstResult.GetProperty("success").GetBoolean());
+        Assert.True(secondResult.GetProperty("success").GetBoolean());
+    }
+
     // ---------------------------------------------------------------- enrutamiento del notifier
 
     private static AuthorizationRequestDto NotifierRequest(
@@ -522,13 +624,14 @@ public class AuthorizationHubIntegrationTests
     {
         private readonly SqliteConnection _connection;
         private readonly WebApplication _application;
+        private readonly SemaphoreSlim _dbGate;
 
         public SalesDbContext Db { get; }
 
         public AuthorizationTokenService TokenService { get; }
 
         /// <summary>8.157: validador real (SQLite) cuando el filtro global está habilitado.</summary>
-        public SecurityStampValidator? StampValidator { get; }
+        public ISecurityStampValidator? StampValidator { get; }
 
         public TestServer Server => _application.GetTestServer();
 
@@ -537,13 +640,15 @@ public class AuthorizationHubIntegrationTests
             WebApplication application,
             SalesDbContext db,
             AuthorizationTokenService tokenService,
-            SecurityStampValidator? stampValidator)
+            ISecurityStampValidator? stampValidator,
+            SemaphoreSlim dbGate)
         {
             _connection = connection;
             _application = application;
             Db = db;
             TokenService = tokenService;
             StampValidator = stampValidator;
+            _dbGate = dbGate;
         }
 
         public static async Task<HubTestApplication> CreateAsync(bool enableStampValidation = false)
@@ -579,11 +684,16 @@ public class AuthorizationHubIntegrationTests
             builder.Services.AddSingleton(db);
             builder.Services.AddSingleton<IAuthorizationTokenService>(tokenService);
 
-            SecurityStampValidator? stampValidator = null;
+            // Este harness comparte una sola instancia singleton de SalesDbContext (SQLite :memory:),
+            // por lo que serializamos aquí el acceso de SignalR sin bloquear el hub en producción.
+            var dbGate = new SemaphoreSlim(1, 1);
+            ISecurityStampValidator? stampValidator = null;
             if (enableStampValidation)
             {
-                stampValidator = new SecurityStampValidator(db, new MemoryCache(new MemoryCacheOptions()));
-                builder.Services.AddSingleton<ISecurityStampValidator>(stampValidator);
+                stampValidator = new SynchronizedSecurityStampValidator(
+                    new SecurityStampValidator(db, new MemoryCache(new MemoryCacheOptions())),
+                    dbGate);
+                builder.Services.AddSingleton(stampValidator);
             }
             builder.Services.AddScoped<IAuthorizationService>(provider =>
                 new AuthorizationService(provider.GetRequiredService<SalesDbContext>(), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)));
@@ -605,20 +715,22 @@ public class AuthorizationHubIntegrationTests
                     IsFractional = true
                 });
             builder.Services.AddScoped<IAuthorizationCoordinator>(provider =>
-                new AuthorizationCoordinator(
-                    provider.GetRequiredService<IAuthorizationService>(),
-                    provider.GetRequiredService<IAuthorizationTokenService>(),
-                    provider.GetRequiredService<IAuthorizationNotifier>(),
-                    provider.GetRequiredService<SalesDbContext>(),
-                    TimeSpan.FromSeconds(60),
-                    inventoryService: authorizationInventory.Object));
+                new SynchronizedAuthorizationCoordinator(
+                    new AuthorizationCoordinator(
+                        provider.GetRequiredService<IAuthorizationService>(),
+                        provider.GetRequiredService<IAuthorizationTokenService>(),
+                        provider.GetRequiredService<IAuthorizationNotifier>(),
+                        provider.GetRequiredService<SalesDbContext>(),
+                        TimeSpan.FromSeconds(60),
+                        inventoryService: authorizationInventory.Object),
+                    dbGate));
 
             var application = builder.Build();
             application.UseAuthentication();
             application.UseAuthorization();
             application.MapHub<AuthorizationHub>("/hubs/authorization").RequireAuthorization();
             await application.StartAsync();
-            return new HubTestApplication(connection, application, db, tokenService, stampValidator);
+            return new HubTestApplication(connection, application, db, tokenService, stampValidator, dbGate);
         }
 
         public HubConnection CreateConnection(int userId, UserRole role, string name, string? securityStamp = null)
@@ -647,9 +759,184 @@ public class AuthorizationHubIntegrationTests
         public async ValueTask DisposeAsync()
         {
             await _application.DisposeAsync();
+            _dbGate.Dispose();
             await Db.DisposeAsync();
             await _connection.DisposeAsync();
         }
+    }
+
+    private sealed class SynchronizedSecurityStampValidator : ISecurityStampValidator
+    {
+        private readonly ISecurityStampValidator _inner;
+        private readonly SemaphoreSlim _gate;
+
+        public SynchronizedSecurityStampValidator(ISecurityStampValidator inner, SemaphoreSlim gate)
+        {
+            _inner = inner;
+            _gate = gate;
+        }
+
+        public async Task<bool> ValidateStampAsync(
+            int userId,
+            string tokenStamp,
+            bool forceImmediateCheck = false,
+            CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                return await _inner.ValidateStampAsync(userId, tokenStamp, forceImmediateCheck, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public void InvalidateUserStamp(int userId) => _inner.InvalidateUserStamp(userId);
+
+        public async Task RevokeUserStampAsync(int userId)
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                await _inner.RevokeUserStampAsync(userId);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public async Task InvalidateUserSessionsAsync(int userId)
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                await _inner.InvalidateUserSessionsAsync(userId);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    private sealed class SynchronizedAuthorizationCoordinator : IAuthorizationCoordinator
+    {
+        private readonly IAuthorizationCoordinator _inner;
+        private readonly SemaphoreSlim _gate;
+
+        public SynchronizedAuthorizationCoordinator(IAuthorizationCoordinator inner, SemaphoreSlim gate)
+        {
+            _inner = inner;
+            _gate = gate;
+        }
+
+        public TimeSpan TokenTtl => _inner.TokenTtl;
+
+        private async Task<T> RunExclusiveAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                return await action();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public Task<CreateAuthorizationResult> CreateAsync(
+            RequestAuthorizationContract request,
+            int requesterUserId,
+            string requesterName,
+            UserRole requesterRole,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.CreateAsync(request, requesterUserId, requesterName, requesterRole, cancellationToken), cancellationToken);
+
+        public Task<ResolveAuthorizationResult> ResolveAsync(
+            int requestId,
+            int resolverUserId,
+            string resolverName,
+            bool approved,
+            string? reason = null,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ResolveAsync(requestId, resolverUserId, resolverName, approved, reason, cancellationToken), cancellationToken);
+
+        public Task<LocalAuthorizationResult> ResolveLocalAsync(
+            int requestId,
+            string username,
+            string password,
+            string? reason = null,
+            CancellationToken cancellationToken = default,
+            int? callerUserId = null,
+            bool callerIsElevated = false) =>
+            RunExclusiveAsync(() => _inner.ResolveLocalAsync(requestId, username, password, reason, cancellationToken, callerUserId, callerIsElevated), cancellationToken);
+
+        public Task<AuthorizationConsumeResult> ConsumeAsync(
+            string rawToken,
+            int saleId,
+            int? actingUserId,
+            ManualPriceOverrideContext operation,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ConsumeAsync(rawToken, saleId, actingUserId, operation, cancellationToken), cancellationToken);
+
+        public Task<AuthorizationConsumeResult> ConsumeCreditOverLimitAsync(
+            string rawToken,
+            int saleId,
+            int? actingUserId,
+            CreditOverLimitContext operation,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ConsumeCreditOverLimitAsync(rawToken, saleId, actingUserId, operation, cancellationToken), cancellationToken);
+
+        public Task<AuthorizationConsumeResult> ConsumePettyCashExpenseAsync(
+            string rawToken,
+            int? actingUserId,
+            PettyCashExpenseAuthorizationContext operation,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ConsumePettyCashExpenseAsync(rawToken, actingUserId, operation, cancellationToken), cancellationToken);
+
+        public Task<AuthorizationConsumeResult> ConsumeCustomerAdvanceRefundAsync(
+            string rawToken,
+            int? actingUserId,
+            CustomerAdvanceRefundAuthorizationContext operation,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ConsumeCustomerAdvanceRefundAsync(rawToken, actingUserId, operation, cancellationToken), cancellationToken);
+
+        public Task<AuthorizationConsumeResult> ConsumeSalesReturnAsync(
+            string rawToken,
+            int? actingUserId,
+            SalesReturnAuthorizationContext operation,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ConsumeSalesReturnAsync(rawToken, actingUserId, operation, cancellationToken), cancellationToken);
+
+        public Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.ExpireStaleAsync(cancellationToken), cancellationToken);
+
+        public Task<AuthorizationRequestDto?> GetAsync(
+            int requestId,
+            int viewerUserId,
+            bool viewerIsElevated,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.GetAsync(requestId, viewerUserId, viewerIsElevated, cancellationToken), cancellationToken);
+
+        public Task<IReadOnlyList<AuthorizationRequestDto>> GetPendingAsync(CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.GetPendingAsync(cancellationToken), cancellationToken);
+
+        public Task<AuthorizationStatusResult?> GetStatusAsync(
+            int requestId,
+            int viewerUserId,
+            bool viewerIsElevated,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.GetStatusAsync(requestId, viewerUserId, viewerIsElevated, cancellationToken), cancellationToken);
+
+        public Task<CancelAuthorizationResult> CancelAsync(
+            int requestId,
+            int requesterUserId,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(() => _inner.CancelAsync(requestId, requesterUserId, cancellationToken), cancellationToken);
     }
 
     private sealed class HeaderAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>

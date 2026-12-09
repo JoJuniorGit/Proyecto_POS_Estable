@@ -140,6 +140,7 @@ describe('CheckoutModal 13A.4/13A.5 wiring — fingerprint, reconciliation and s
 
   it('6. checkout and returns bridge startWait and reconcile uncertain outcomes via GET sale', () => {
     assert.match(source, /startWait: authCtx\?\.startWait/);
+    assert.match(source, /completeCreditSaleWithAuthorization\(/);
     assert.match(source, /getSale\(activeSale\.id\)/);
     assert.match(source, /getSale\(saleId\)/);
     assert.match(source, /isUncertainRequestError\(err\)/);

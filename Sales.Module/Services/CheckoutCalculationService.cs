@@ -5,6 +5,7 @@ using Core.Interfaces;
 using Sales.Module.DTOs;
 using Sales.Module.Interfaces;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -65,24 +66,37 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal totalPaidUsd = 0m;
         decimal totalPaidBsS = 0m;
 
+        // 22A-S1: los pagos persistidos son la fuente de verdad de lo PREVIO. Se valoran siempre
+        // con proyección a la tasa de cierre, aunque el request los omita o lleguen sin tasa.
+        var persistedPayments = sale.Payments ?? new List<SalePaymentDto>();
+        foreach (var existing in persistedPayments)
+        {
+            var (existingUsd, existingBsS) = ResolveProjectedPaymentValuation(
+                existing.Amount,
+                existing.AmountBsS,
+                existing.ExchangeRate,
+                rate);
+            totalPaidUsd += existingUsd;
+            totalPaidBsS += existingBsS;
+        }
+
         if (request.Payments != null)
         {
+            // Los clientes de producción prependen los pagos previos al request; se descartan
+            // contra las filas persistidas para no contarlos dos veces. El resto son NUEVOS y
+            // conservan su pierna local real.
+            var matchedPersisted = new bool[persistedPayments.Count];
             foreach (var p in request.Payments)
             {
-                decimal pUsd = p.Amount;
-                decimal pBsS = p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal;
-
-                if (pUsd <= 0 && pBsS > 0 && rate > 0)
+                if (MatchesPersistedPayment(persistedPayments, matchedPersisted, p))
                 {
-                    pUsd = PricingCalculator.ToUSD(pBsS, rate, decimals: 4);
-                }
-                else if (pBsS <= 0 && pUsd > 0 && rate > 0)
-                {
-                    pBsS = PricingCalculator.ToBsS(pUsd, rate);
+                    continue;
                 }
 
-                totalPaidUsd += PricingCalculator.RoundToDigital(pUsd);
-                totalPaidBsS += PricingCalculator.RoundToDigital(pBsS);
+                decimal paymentLocal = p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal;
+                var (pUsd, pBsS) = ResolvePreviewPaymentValuation(p.Amount, paymentLocal, p.ExchangeRate, rate);
+                totalPaidUsd += pUsd;
+                totalPaidBsS += pBsS;
             }
         }
 
@@ -228,5 +242,135 @@ public class CheckoutCalculationService : ICheckoutCalculationService
 
         var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor);
         return SalesService.ResolveNeverRoundDownFrom(value);
+    }
+
+    private const decimal PersistedPaymentMatchToleranceUsd = 0.01m;
+    private const decimal PersistedPaymentMatchToleranceLocal = 0.01m;
+
+    /// <summary>
+    /// 22A-S1: empareja un pago del request con una fila persistida para no contabilizarlo dos
+    /// veces en el preview. Compara método y monto USD, y además la pierna local o la moneda de
+    /// Saldo a Favor según el tipo de pago.
+    /// </summary>
+    private static bool MatchesPersistedPayment(
+        IReadOnlyList<SalePaymentDto> persistedPayments,
+        bool[] matchedPersisted,
+        SalePaymentDto requestPayment)
+    {
+        for (int index = 0; index < persistedPayments.Count; index++)
+        {
+            if (matchedPersisted[index])
+            {
+                continue;
+            }
+
+            var persisted = persistedPayments[index];
+            if (persisted.PaymentMethodId != requestPayment.PaymentMethodId)
+            {
+                continue;
+            }
+
+            if (Math.Abs(persisted.Amount - requestPayment.Amount) > PersistedPaymentMatchToleranceUsd)
+            {
+                continue;
+            }
+
+            bool persistedWallet = !string.IsNullOrWhiteSpace(persisted.CustomerCreditCurrency);
+            bool requestWallet = !string.IsNullOrWhiteSpace(requestPayment.CustomerCreditCurrency);
+            if (persistedWallet || requestWallet)
+            {
+                if (!persistedWallet
+                    || !requestWallet
+                    || !string.Equals(
+                        persisted.CustomerCreditCurrency,
+                        requestPayment.CustomerCreditCurrency,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                decimal persistedLocal = persisted.AmountBsS > 0m ? persisted.AmountBsS : persisted.AmountLocal;
+                decimal requestLocal = requestPayment.AmountBsS > 0m ? requestPayment.AmountBsS : requestPayment.AmountLocal;
+                if (Math.Abs(persistedLocal - requestLocal) > PersistedPaymentMatchToleranceLocal)
+                {
+                    continue;
+                }
+            }
+
+            matchedPersisted[index] = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 22A-S1: valoración de un pago PREVIO/PERSISTIDO. Su ancla USD se proyecta a la tasa de
+    /// cierre; si la pierna USD es cero se deriva del monto local a la tasa congelada del pago
+    /// cuando se conoce y, en su defecto, a la tasa de cierre. La pierna local histórica nunca se
+    /// suma encima de la proyectada. Los pagos NUEVOS no usan este helper: conservan sus montos
+    /// resueltos actuales.
+    /// </summary>
+    internal static (decimal AmountUsd, decimal AmountBsS) ResolveProjectedPaymentValuation(
+        decimal amountUsd,
+        decimal amountLocal,
+        decimal paymentExchangeRate,
+        decimal closingRate)
+    {
+        if (closingRate <= 0m)
+        {
+            throw new ArgumentException("Tasa de cambio inválida.");
+        }
+
+        decimal usdAnchor = amountUsd > 0m
+            ? amountUsd
+            : (amountLocal > 0m
+                ? (paymentExchangeRate > 0m
+                    ? amountLocal / paymentExchangeRate
+                    : amountLocal / closingRate)
+                : 0m);
+
+        return (
+            PricingCalculator.RoundToDigital(usdAnchor),
+            PricingCalculator.ToBsS(usdAnchor, closingRate));
+    }
+
+    /// <summary>
+    /// 22A-S1: clasificación del preview. Un pago es PREVIO/PROYECTADO cuando trae una tasa
+    /// congelada distinta de la de cierre, o cuando su pierna local no es consistente con el ancla
+    /// USD a la tasa de cierre (tolerancia de checkout: 0.05 USD escalado). En caso contrario es
+    /// un pago NUEVO/ACTUAL y se conserva su monto local físico, sin reemplazarlo por USD × tasa.
+    /// </summary>
+    internal static (decimal AmountUsd, decimal AmountBsS) ResolvePreviewPaymentValuation(
+        decimal amountUsd,
+        decimal amountLocal,
+        decimal paymentExchangeRate,
+        decimal closingRate)
+    {
+        if (closingRate <= 0m)
+        {
+            throw new ArgumentException("Tasa de cambio inválida.");
+        }
+
+        decimal localAmount = amountLocal > 0m ? amountLocal : 0m;
+        decimal usdAnchor = amountUsd > 0m
+            ? amountUsd
+            : (localAmount > 0m ? localAmount / closingRate : 0m);
+
+        bool frozenRateDiffers = paymentExchangeRate > 0m && paymentExchangeRate != closingRate;
+        bool localMatchesClosingAnchor = localAmount > 0m
+            && Math.Abs(localAmount - PricingCalculator.ToBsS(usdAnchor, closingRate)) <= 0.05m * closingRate;
+
+        if (!frozenRateDiffers && localMatchesClosingAnchor)
+        {
+            decimal currentUsd = amountUsd > 0m
+                ? PricingCalculator.RoundToDigital(amountUsd)
+                : PricingCalculator.ToUSD(localAmount, closingRate);
+            return (currentUsd, PricingCalculator.RoundToDigital(localAmount));
+        }
+
+        return ResolveProjectedPaymentValuation(amountUsd, localAmount, paymentExchangeRate, closingRate);
     }
 }

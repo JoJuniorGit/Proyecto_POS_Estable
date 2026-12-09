@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
@@ -20,13 +21,14 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     private readonly IdempotentAttemptKey _attemptKey = new();
     private string? _attemptSignature;
     private CreateSalesReturnRequest? _lastExchangeRequest;
-    private decimal _batchPaidBefore;
-    private decimal _batchUsd;
 
     // 8.156 (CLEAN-05): preview canónico del servidor (fuente de verdad del gate de cobro).
+    private const string CanonicalPreviewConnectionError =
+        "No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).";
     private CheckoutPreviewClientDto? _preview;
     private string? _previewSignature;
     private bool _previewFailed;
+    private string? _previewErrorMessage;
     private int _previewVersion;
 
     /// <summary>Seam determinista de tests: última ejecución del fetch del preview canónico.</summary>
@@ -74,10 +76,16 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     public decimal CurrentExchangeRate { get; }
 
     public decimal TotalAmountLocal => IsOverrideMode
-        ? System.Math.Max(0m, (OverrideSale!.TotalBsS > 0m
-            ? OverrideSale.TotalBsS - OverrideSale.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : (p.Amount * (p.ExchangeRate > 0m ? p.ExchangeRate : CurrentExchangeRate)))
-            : PricingHelper.ToBsS(TotalUSD, CurrentExchangeRate)))
+        ? ComputeOverrideTotalLocal()
         : ResolveEffectiveTotalBsS();
+
+    private decimal ComputeOverrideTotalLocal()
+    {
+        decimal rate = ResolvePreviewRate();
+        return System.Math.Max(0m, (OverrideSale!.TotalBsS > 0m
+            ? OverrideSale.TotalBsS - OverrideSale.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : (p.Amount * (p.ExchangeRate > 0m ? p.ExchangeRate : rate)))
+            : PricingHelper.ToBsS(TotalUSD, rate)));
+    }
 
     /// <summary>
     /// 8.185-T5 (S4): total Bs.S a cobrar derivado del precio de venta EFECTIVO del carrito.
@@ -99,13 +107,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             return _sale.TotalBsS;
         }
 
+        decimal rate = ResolvePreviewRate();
         var items = _sale.Items;
         if (items == null || items.Count == 0)
         {
-            return PricingHelper.ToBsS(TotalUSD, CurrentExchangeRate);
+            return PricingHelper.ToBsS(TotalUSD, rate);
         }
 
-        decimal rate = ResolvePreviewRate();
         decimal total = 0m;
         foreach (var item in items)
         {
@@ -118,7 +126,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         return PricingHelper.RoundToDigital(total);
     }
 
-    public decimal SubtotalLocal => _sale.SubtotalBsS > 0m ? _sale.SubtotalBsS : PricingHelper.ToBsS(_sale.Subtotal, CurrentExchangeRate);
+    public decimal SubtotalLocal => _sale.SubtotalBsS > 0m ? _sale.SubtotalBsS : PricingHelper.ToBsS(_sale.Subtotal, ResolvePreviewRate());
 
     public decimal PaidAmountUsd => Payments.Sum(p => p.AmountUsd);
     public bool HasPaidAmount => PaidAmountLocal > 0m;
@@ -187,6 +195,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             {
                 OnPropertyChanged(nameof(SelectedPaymentCurrencySymbol));
                 OnPropertyChanged(nameof(PaymentEntryTitle));
+                OnPropertyChanged(nameof(AmountUsdPreview));
                 SetAmountToRemainingBalance();
             }
         }
@@ -220,9 +229,16 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     {
         get
         {
-            if (CurrentExchangeRate <= 0) return 0;
+            decimal raw = ParseAmount(AmountBsSText);
+            if (IsUsdMethod(SelectedMethod))
+            {
+                return PricingHelper.RoundToDigital(raw);
+            }
+
+            decimal rate = ResolvePreviewRate();
+            if (rate <= 0) return 0;
             // 8.185-T5 (S4): misma derivación de par que el pago real (una pata de la otra).
-            return PricingHelper.ToUSD(ParseAmount(AmountBsSText), CurrentExchangeRate);
+            return PricingHelper.ToUSD(raw, rate);
         }
     }
 
@@ -255,8 +271,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     [RelayCommand]
     private void CancelCheckout()
     {
-        _attemptKey.Reset();
-        _attemptSignature = null;
+        // 22C-S1: the in-flight mutation may already have committed; the key stays until the
+        // server outcome is known so a retry replays instead of duplicating.
         _cts?.Cancel();
     }
 
@@ -357,7 +373,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     }
 
     public string ExchangeRateContextDisplay =>
-        $"1 {DisplayCode(CurrencyDisplay.PrimaryCurrencyCode)} = {CurrencyDisplay.Number(CurrentExchangeRate, 2)} {DisplayCode(CurrencyDisplay.LocalCurrencyCode)}";
+        $"1 {DisplayCode(CurrencyDisplay.PrimaryCurrencyCode)} = {CurrencyDisplay.Number(ResolvePreviewRate(), 2)} {DisplayCode(CurrencyDisplay.LocalCurrencyCode)}";
 
     private static string DisplayCode(string? code) =>
         string.Equals(code, "VES", System.StringComparison.OrdinalIgnoreCase) ? "Bs.S" : code ?? string.Empty;
@@ -703,7 +719,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             payments.AddRange(OverrideSale!.Payments.Select(p => new SalePaymentDto(p.PaymentMethodId, p.Amount, p.AmountBsS, null, p.CustomerCreditCurrency)));
         }
 
-        payments.AddRange(Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)));
+        payments.AddRange(Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.Dto.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)));
         return payments;
     }
 
@@ -723,6 +739,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _preview = null;
             _previewSignature = null;
             _previewFailed = false;
+            _previewErrorMessage = null;
             PendingPreview = Task.CompletedTask;
             NotifyPreviewDependentProperties();
             return;
@@ -749,13 +766,39 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 _preview = null;
                 _previewSignature = null;
                 _previewFailed = true;
+                _previewErrorMessage = null;
             }
             else
             {
                 _preview = preview;
                 _previewSignature = signature;
                 _previewFailed = false;
+                _previewErrorMessage = null;
             }
+        }
+        catch (CheckoutPreviewValidationException ex)
+        {
+            if (version != _previewVersion) return;
+            _preview = null;
+            _previewSignature = null;
+            _previewFailed = true;
+            _previewErrorMessage = string.IsNullOrWhiteSpace(ex.Message) ? "Error de validación del servidor." : ex.Message;
+        }
+        catch (SaleCheckoutUnprocessableException ex)
+        {
+            if (version != _previewVersion) return;
+            _preview = null;
+            _previewSignature = null;
+            _previewFailed = true;
+            _previewErrorMessage = string.IsNullOrWhiteSpace(ex.Message) ? "Error de validación del servidor." : ex.Message;
+        }
+        catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+        {
+            if (version != _previewVersion) return;
+            _preview = null;
+            _previewSignature = null;
+            _previewFailed = true;
+            _previewErrorMessage = string.IsNullOrWhiteSpace(ex.Message) ? $"Error de validación del servidor ({(int)ex.StatusCode})." : ex.Message;
         }
         catch
         {
@@ -764,6 +807,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _preview = null;
             _previewSignature = null;
             _previewFailed = true;
+            _previewErrorMessage = null;
         }
 
         // Regla de negocio: si el pago cubrió el total del pedido, el modo Crédito se corrige a
@@ -838,10 +882,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     // Ya no hay umbral local 0.05: la liquidación completa la define el servidor.
     public bool IsFullLiquidation => IsPreviewFresh && _preview!.IsFullyPaid;
-    public bool IsDefaultCustomer => !_sale.CustomerId.HasValue 
-        || string.IsNullOrWhiteSpace(_sale.CustomerName) 
-        || _sale.CustomerName.ToLower().Contains("consumidor final") 
-        || _sale.CustomerName.ToLower().Contains("general");
+    public bool IsDefaultCustomer => DefaultCustomerMarkers.IsDefaultCustomer(
+        !_sale.CustomerId.HasValue
+            || string.IsNullOrWhiteSpace(_sale.CustomerName)
+            || _sale.Customer?.IsDefault == true,
+        _sale.CustomerCedula ?? _sale.Customer?.CedulaOrRif,
+        _sale.CustomerName);
     public bool IsCustodyAllowed => (IsExchangeMode ? ComputeExchangeIsFullLiquidation() : IsFullLiquidation) && !IsDefaultCustomer;
 
     public bool CanFinalize => IsExchangeMode
@@ -880,16 +926,18 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
                 // Misma validación canónica del cobro que el modo contado.
                 if (_previewFailed)
-                    return "No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).";
+                    return _previewErrorMessage ?? CanonicalPreviewConnectionError;
 
                 return null;
             }
 
+            if (!string.IsNullOrWhiteSpace(_previewErrorMessage))
+                return _previewErrorMessage;
             if (!HasValidPayments)
                 return "Agregue al menos un método de pago antes de continuar.";
             // Misma prioridad y texto exacto del web cuando falla la validación canónica.
             if (_previewFailed)
-                return "No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).";
+                return CanonicalPreviewConnectionError;
             if (!IsOverrideMode && !IsFullLiquidation)
                 return "El monto acumulado aún no cubre el 100% del total de la venta.";
             if (IsPendingPickup && !IsCustodyAllowed)
@@ -937,7 +985,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 return;
             }
 
-            var rawPayments = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)).ToList();
+            var rawPayments = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.Dto.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency)).ToList();
 
             if (IsCreditMode)
             {
@@ -955,7 +1003,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                     string fullKey = GetAttemptKey(targetSale, rawPayments);
                     targetSale.RoundingAdjustment = RoundingAdjustment;
                     int realId = await _salesService.CompleteSaleAsync(
-                        targetSale.Id, CurrentExchangeRate, rawPayments,
+                        targetSale.Id, ResolvePreviewRate(), rawPayments,
                         RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
                         fullKey, _cts.Token);
 
@@ -966,18 +1014,16 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                     // Un solo POST atómico: el lote completo comparte la clave del intento y un
                     // timeout no deja abonos parciales duplicados ni huérfanos.
                     string batchKey = GetAttemptKey(targetSale, rawPayments);
-                    _batchPaidBefore = targetSale.TotalPaidUSD;
-                    _batchUsd = rawPayments.Sum(p => p.Amount);
-                    await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
+                    var confirmed = await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
+                    CompleteBatchPaymentSuccess(confirmed);
                 }
             }
             else
             {
                 string cashKey = GetAttemptKey(targetSale, rawPayments);
                 _sale.RoundingAdjustment = RoundingAdjustment;
-                var paymentsList = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber, p.Dto.CustomerCreditCurrency));
                 int realId = await _salesService.CompleteSaleAsync(
-                    _sale.Id, CurrentExchangeRate, paymentsList,
+                    _sale.Id, ResolvePreviewRate(), rawPayments,
                     RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
                     cashKey, _cts.Token);
 
@@ -988,8 +1034,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             if (_cts?.IsCancellationRequested == true)
             {
-                _attemptKey.Reset();
-                _attemptSignature = null;
+                // 22C-S1: the canceled request may have committed on the server; keep the key
+                // so an operator retry replays the stored result instead of duplicating it.
                 ShowWarning("Cobro Cancelado", "El proceso de cobro fue cancelado.");
             }
             else
@@ -1003,8 +1049,10 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
         catch (SaleCheckoutUnprocessableException ex)
         {
+            // 422 is a confirmed server rejection (nothing committed): rotate the key.
             if (!await TryReconcileCheckoutAsync(targetSale))
             {
+                _attemptKey.Reset();
                 ShowError("Error al Procesar Cobro", ex.Message);
             }
         }
@@ -1012,6 +1060,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             if (!await TryReconcileCheckoutAsync(targetSale))
             {
+                _attemptKey.Reset();
                 ShowError("Error al Procesar Cobro", ex.Message);
             }
         }
@@ -1032,7 +1081,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         string signature = IdempotentAttemptSignature.Build(new
         {
             SaleId = targetSale.Id,
-            Rate = CurrentExchangeRate,
+            Rate = ResolvePreviewRate(),
             Rounding = RoundingAdjustment,
             IsPendingPickup,
             IsCreditMode,
@@ -1052,24 +1101,33 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         return _attemptKey.GetOrCreate(signature);
     }
 
-    private async Task AddPaymentsBatchAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> rawPayments, string idempotencyKey)
+    private async Task<SaleDto> AddPaymentsBatchAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> rawPayments, string idempotencyKey)
     {
+        decimal rate = ResolvePreviewRate();
         var payments = rawPayments.Select(p => new AddPaymentRequestDto
         {
             PaymentMethodId = p.PaymentMethodId,
             CustomerCreditCurrency = p.CustomerCreditCurrency,
             AmountBsS = p.AmountBsS,
             AmountUSD = p.Amount,
-            ExchangeRate = CurrentExchangeRate,
+            ExchangeRate = rate,
             ReferenceNumber = p.ReferenceNumber
         }).ToList();
 
-        await _salesService.AddPaymentsBatchToHoldSaleAsync(
+        return await _salesService.AddPaymentsBatchToHoldSaleAsync(
             targetSale.Id,
             payments,
             idempotencyKey,
             _cts?.Token ?? default);
+    }
 
+    /// <summary>
+    /// 22C-S1: only a returned server DTO (fresh commit or idempotent replay) confirms the batch.
+    /// The key is rotated here and never on an uncertain timeout/network outcome.
+    /// </summary>
+    private void CompleteBatchPaymentSuccess(SaleDto confirmed)
+    {
+        System.ArgumentNullException.ThrowIfNull(confirmed);
         _attemptKey.Reset();
         _attemptSignature = null;
         WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
@@ -1123,21 +1181,15 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 return false;
             }
 
-            var sale = await _salesService.GetSaleAsync(targetSale.Id);
-
+            // 22C-S1: an override partial batch is only proven by replaying it with its own key.
+            // TotalPaidUSD can be raised by a concurrent terminal, so sale state must never be
+            // inferred as this batch's success.
             if (IsOverrideMode && !IsFullLiquidation)
             {
-                if (_batchUsd > 0m && sale.TotalPaidUSD + 0.01m >= _batchPaidBefore + _batchUsd)
-                {
-                    _attemptKey.Reset();
-                    _attemptSignature = null;
-                    WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-                    _dialogService?.CloseCurrentModal(-1);
-                    return true;
-                }
-
                 return false;
             }
+
+            var sale = await _salesService.GetSaleAsync(targetSale.Id);
 
             if (string.Equals(sale.Status, "Completed", System.StringComparison.OrdinalIgnoreCase)
                 && sale.InvoiceNumber is int invoiceNumber)
@@ -1168,7 +1220,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             int invoiceNumber = await _salesService.CompleteCreditSaleAsync(
                 targetSale.Id,
-                CurrentExchangeRate,
+                ResolvePreviewRate(),
                 payments,
                 _userSession?.CurrentUser?.Id,
                 authorizationToken: null,
@@ -1205,7 +1257,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 // aprobación ni crea una segunda venta a crédito.
                 authorizedInvoice = await _salesService.CompleteCreditSaleAsync(
                     targetSale.Id,
-                    CurrentExchangeRate,
+                    ResolvePreviewRate(),
                     payments,
                     _userSession?.CurrentUser?.Id,
                     authorizationToken: token,

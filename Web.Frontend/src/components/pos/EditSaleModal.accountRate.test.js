@@ -14,6 +14,7 @@ import EditSaleModal, {
   resolveUnitPriceBsS,
 } from './EditSaleModal.jsx';
 import { ExchangeRateProvider } from '../../context/ExchangeRateContext';
+import { AuthProvider } from '../../context/AuthContext';
 
 globalThis.window = {};
 
@@ -134,15 +135,17 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
   it('8. Render: muestra Total anterior y Saldo restante en moneda local, sin "Ya abonado"', () => {
     const html = stripSsrComments(
       renderToString(
-        <ExchangeRateProvider>
-          <EditSaleModal
-            isOpen
-            onClose={() => {}}
-            sale={sale}
-            exchangeRate={LIVE_RATE}
-            onSuccess={() => {}}
-          />
-        </ExchangeRateProvider>
+        <AuthProvider>
+          <ExchangeRateProvider>
+            <EditSaleModal
+              isOpen
+              onClose={() => {}}
+              sale={sale}
+              exchangeRate={LIVE_RATE}
+              onSuccess={() => {}}
+            />
+          </ExchangeRateProvider>
+        </AuthProvider>
       )
     );
 

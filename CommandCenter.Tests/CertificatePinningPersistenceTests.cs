@@ -41,10 +41,10 @@ public class CertificatePinningPersistenceTests
     }
 
     [Fact]
-    public void IsTrusted_FirstContactPrivateHost_PinsCertificate()
+    public void IsTrusted_FirstContactPrivateHost_PinsCertificateAfterExplicitApproval()
     {
         var store = new InMemoryPinStore();
-        var validator = new CertificatePinValidator(store);
+        var validator = new CertificatePinValidator(store, _ => true);
         using var certificate = CreateCertificate("server-a");
 
         Assert.True(validator.IsTrusted("192.168.1.50", certificate, SslPolicyErrors.RemoteCertificateChainErrors));
@@ -54,10 +54,23 @@ public class CertificatePinningPersistenceTests
     }
 
     [Fact]
-    public void IsTrusted_DifferentCertificateAfterPin_IsRejected()
+    public void IsTrusted_FirstContactPrivateHostWithoutPrompt_RejectsAndPersistsNothing()
     {
         var store = new InMemoryPinStore();
         var validator = new CertificatePinValidator(store);
+        using var certificate = CreateCertificate("server-a");
+
+        // 15C/S8: sin confirmacion explicita no hay TOFU silencioso; tampoco se persiste pin.
+        Assert.False(validator.IsTrusted("192.168.1.50", certificate, SslPolicyErrors.RemoteCertificateChainErrors));
+        Assert.Equal(0, store.SaveCount);
+        Assert.Empty(store.Load());
+    }
+
+    [Fact]
+    public void IsTrusted_DifferentCertificateAfterPin_IsRejected()
+    {
+        var store = new InMemoryPinStore();
+        var validator = new CertificatePinValidator(store, _ => true);
         using var trusted = CreateCertificate("server-a");
         using var impostor = CreateCertificate("server-b");
 
@@ -105,7 +118,7 @@ public class CertificatePinningPersistenceTests
             using var trusted = CreateCertificate("server-a");
             using var impostor = CreateCertificate("server-b");
 
-            var firstValidator = new CertificatePinValidator(new DpapiCertificatePinStore(storePath));
+            var firstValidator = new CertificatePinValidator(new DpapiCertificatePinStore(storePath), _ => true);
             Assert.True(firstValidator.IsTrusted("192.168.1.50", trusted, SslPolicyErrors.RemoteCertificateChainErrors));
             Assert.True(File.Exists(storePath));
 

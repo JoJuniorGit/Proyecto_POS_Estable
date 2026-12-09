@@ -27,11 +27,11 @@ public class SettingsController : ControllerBase
     private readonly IExchangeRateWriteService? _writeService;
     private readonly ITimeZoneProvider _timeZoneProvider;
     private readonly Microsoft.AspNetCore.SignalR.IHubContext<Backend.API.Hubs.ExchangeRateHub>? _hubContext;
-    private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache? _cache;
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly IMonetaryTransitionGuard? _monetaryTransitionGuard;
     private readonly IMonetaryPaymentMethodSeeder? _monetaryPaymentMethodSeeder;
+    private readonly IManualPricePolicy _manualPricePolicy;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SettingsController(
@@ -41,11 +41,11 @@ public class SettingsController : ControllerBase
         IExchangeRateWriteService? writeService = null,
         ITimeZoneProvider? timeZoneProvider = null,
         Microsoft.AspNetCore.SignalR.IHubContext<Backend.API.Hubs.ExchangeRateHub>? hubContext = null,
-        Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null,
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
         IMonetaryTransitionGuard? monetaryTransitionGuard = null,
-        IMonetaryPaymentMethodSeeder? monetaryPaymentMethodSeeder = null)
+        IMonetaryPaymentMethodSeeder? monetaryPaymentMethodSeeder = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _settingsService = settingsService;
         _currentUserService = currentUserService;
@@ -53,11 +53,11 @@ public class SettingsController : ControllerBase
         _writeService = writeService;
         _timeZoneProvider = timeZoneProvider ?? new Core.Services.TimeZoneProvider(settingsService);
         _hubContext = hubContext;
-        _cache = cache;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
         _monetaryTransitionGuard = monetaryTransitionGuard;
         _monetaryPaymentMethodSeeder = monetaryPaymentMethodSeeder;
+        _manualPricePolicy = manualPricePolicy ?? new Core.Services.ManualPricePolicy(settingsService);
     }
 
     [HttpGet("exchange-rate")]
@@ -102,9 +102,6 @@ public class SettingsController : ControllerBase
             await _writeService.UpsertTodayRateAsync(roundedRate, cancellationToken);
         }
 
-        var todayDate = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-        _cache?.Remove($"er_today_{todayDate:yyyy-MM-dd}");
-
         return Ok(new SettingValueResponseDto { Value = roundedRate, LastUpdated = DateTime.UtcNow });
     }
 
@@ -117,16 +114,27 @@ public class SettingsController : ControllerBase
 
     [HttpPost("timezone")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult> SetTimeZoneAsync([FromBody] SetTimeZoneRequest request, CancellationToken cancellationToken = default)
+    public async Task<ActionResult> SetTimeZoneAsync([FromBody] SetTimeZoneRequest? request, CancellationToken cancellationToken = default)
     {
         if (!_currentUserService.CanMutateSettings)
         {
             return this.ApiForbidden("Su rol no tiene permisos para actualizar la zona horaria.");
         }
 
-        await _settingsService.SetSettingAsync("SelectedTimeZoneId", request.Id);
+        var timeZoneId = request?.Id?.Trim();
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return this.ApiBadRequest("El identificador de zona horaria es obligatorio.");
+        }
+
+        if (!Core.Helpers.TimeZoneHelper.TryGetValidTimeZone(timeZoneId, out _))
+        {
+            return this.ApiBadRequest("La zona horaria especificada no es válida.");
+        }
+
+        await _settingsService.SetSettingAsync("SelectedTimeZoneId", timeZoneId);
         _timeZoneProvider.Invalidate();
-        return Ok(new TimeZoneSettingResponseDto { Id = request.Id });
+        return Ok(new TimeZoneSettingResponseDto { Id = timeZoneId });
     }
 
     [HttpGet("cash-advance-commission")]
@@ -265,6 +273,53 @@ public class SettingsController : ControllerBase
 
         await _settingsService.SetSettingAsync(Core.Constants.SettingKeys.AllowNegativeStock, request.Allowed.ToString());
         return Ok(new AllowNegativeStockResponseDto { Allowed = request.Allowed });
+    }
+
+    [HttpGet("manual-price-override-roles")]
+    public async Task<ActionResult<ManualPriceOverridePolicyDto>> GetManualPriceOverrideRolesAsync(CancellationToken cancellationToken = default)
+    {
+        var allowedRoles = await _manualPricePolicy.GetAllowedRolesAsync(cancellationToken);
+        var currentRole = User?.IsInRole("Admin") == true ? UserRole.Admin
+            : User?.IsInRole("Manager") == true ? UserRole.Manager
+            : User?.IsInRole("Cashier") == true ? UserRole.Cashier
+            : _currentUserService.UserRole;
+
+        return Ok(new ManualPriceOverridePolicyDto
+        {
+            AllowedRoles = allowedRoles.Select(r => r.ToString()).ToList(),
+            CanDirectOverrideManualPrice = currentRole.HasValue && allowedRoles.Contains(currentRole.Value)
+        });
+    }
+
+    [HttpPut("manual-price-override-roles")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<ManualPriceOverridePolicyDto>> SetManualPriceOverrideRolesAsync(
+        [FromBody] UpdateManualPriceOverridePolicyRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar esta configuración.");
+        }
+
+        if (request is null)
+        {
+            return this.ApiBadRequest("Debe especificar la lista de roles permitidos para precio manual.");
+        }
+
+        try
+        {
+            var normalized = await _manualPricePolicy.SetAllowedRolesAsync(request.AllowedRoles, cancellationToken);
+            return Ok(new ManualPriceOverridePolicyDto
+            {
+                AllowedRoles = normalized.Select(r => r.ToString()).ToList(),
+                CanDirectOverrideManualPrice = true
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
     }
 
     // 8.184-T1 (S1): políticas globales de precios y redondeo. GET resuelve defaults si la clave
@@ -644,7 +699,7 @@ public class SetExchangeRateRequest
 
 public class SetTimeZoneRequest
 {
-    public string Id { get; set; } = string.Empty;
+    public string? Id { get; set; }
 }
 
 public class SetCurrencyFormatRequest

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -151,10 +152,151 @@ public class OcrPageDecoderTests
         Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
     }
 
+    [Fact]
+    public void ImagePageDecoder_Decode_HeaderDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+
+        // PNG truncado: solo firma + IHDR. Una decodificación real fallaría por datos incompletos;
+        // que el mensaje sea el de dimensiones prueba que el rechazo ocurrió en la cabecera.
+        var headerOnlyPng = BuildPngHeader(
+            ImagePageDecoder.MaxImageDimension + 1,
+            height: 10);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyPng));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_BmpOs2CoreHeaderDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyBmp = BuildBmpOs2CoreHeader(ImagePageDecoder.MaxImageDimension + 1000, height: 100);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyBmp));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_TiffLittleEndianDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyTiff = BuildTiffHeader(
+            isLittleEndian: true,
+            width: ImagePageDecoder.MaxImageDimension + 1000,
+            height: 100);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyTiff));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_TiffBigEndianDeclaresOversizedDimensions_RejectsBeforeDecode()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        var headerOnlyTiff = BuildTiffHeader(
+            isLittleEndian: false,
+            width: 100,
+            height: ImagePageDecoder.MaxImageDimension + 1000);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.Decode(headerOnlyTiff));
+
+        Assert.Contains(ImagePageDecoder.MaxImageDimension.ToString(), exception.Message);
+    }
+
+    [Theory]
+    [InlineData(PdfPageDecoder.MaxRenderedDimension + 1, 100)] // lado > 8000 px
+    [InlineData(6000, 5000)] // 30 MP > 25 MP aunque cada lado esté bajo el tope
+    public void DecodePages_PdfPageExceedingRenderedLimits_ThrowsBeforeRasterizing(int mediaWidth, int mediaHeight)
+    {
+        var decoder = CreateDocumentDecoder(pdfDpi: 72);
+        var pdf = CreatePdf(1, mediaWidth, mediaHeight);
+
+        var exception = Assert.Throws<ArgumentException>(() => decoder.DecodePages(pdf, ".pdf"));
+
+        Assert.Contains("máximo permitido", exception.Message);
+    }
+
     private byte[] CreateImagePng(int width, int height)
     {
         using var image = new Mat(height, width, MatType.CV_8UC3, Scalar.White);
         return _preprocessor.EncodePng(image);
+    }
+
+    private static byte[] BuildPngHeader(int width, int height)
+    {
+        // Firma PNG (8) + longitud IHDR (4) + tipo "IHDR" (4) + ancho/alto big-endian (8).
+        var bytes = new byte[24];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(bytes, 0);
+        bytes[11] = 0x0D;
+        bytes[12] = (byte)'I';
+        bytes[13] = (byte)'H';
+        bytes[14] = (byte)'D';
+        bytes[15] = (byte)'R';
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16, 4), (uint)width);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(20, 4), (uint)height);
+        return bytes;
+    }
+
+    private static byte[] BuildBmpOs2CoreHeader(ushort width, ushort height)
+    {
+        // BITMAPFILEHEADER (14) + BITMAPCOREHEADER (12): bcSize=12, bcWidth (uint16), bcHeight (uint16).
+        var bytes = new byte[26];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(14, 4), 12);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(18, 2), width);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(20, 2), height);
+        return bytes;
+    }
+
+    private static byte[] BuildTiffHeader(bool isLittleEndian, uint width, uint height)
+    {
+        // TIFF header (8) + IFD0 count (2) + 2 entries (24) = 34 bytes (truncated pixel payload).
+        var bytes = new byte[34];
+        if (isLittleEndian)
+        {
+            bytes[0] = (byte)'I';
+            bytes[1] = (byte)'I';
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2, 2), 42);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), 8);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8, 2), 2);
+            WriteTiffShortEntry(bytes.AsSpan(10, 12), isLittleEndian: true, tag: 256, value: (ushort)width);
+            WriteTiffShortEntry(bytes.AsSpan(22, 12), isLittleEndian: true, tag: 257, value: (ushort)height);
+        }
+        else
+        {
+            bytes[0] = (byte)'M';
+            bytes[1] = (byte)'M';
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2, 2), 42);
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(4, 4), 8);
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(8, 2), 2);
+            WriteTiffShortEntry(bytes.AsSpan(10, 12), isLittleEndian: false, tag: 256, value: (ushort)width);
+            WriteTiffShortEntry(bytes.AsSpan(22, 12), isLittleEndian: false, tag: 257, value: (ushort)height);
+        }
+
+        return bytes;
+    }
+
+    private static void WriteTiffShortEntry(Span<byte> entry, bool isLittleEndian, ushort tag, ushort value)
+    {
+        if (isLittleEndian)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(0, 2), tag);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2, 2), 3); // SHORT
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4, 4), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(8, 2), value);
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(0, 2), tag);
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(2, 2), 3); // SHORT
+            BinaryPrimitives.WriteUInt32BigEndian(entry.Slice(4, 4), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(entry.Slice(8, 2), value);
+        }
     }
 
     private static void AssertPngPageWithPixels(Core.Interfaces.OcrImage page)
@@ -174,7 +316,7 @@ public class OcrPageDecoderTests
     /// Genera un PDF mínimo válido (sin librerías externas) con xref correcta para que PDFium
     /// lo renderice. Cada página lleva un texto Helvetica para producir contenido real.
     /// </summary>
-    private static byte[] CreatePdf(int pageCount)
+    private static byte[] CreatePdf(int pageCount, int mediaWidth = 595, int mediaHeight = 842)
     {
         var objects = new List<(int Number, string Body)>
         {
@@ -190,7 +332,7 @@ public class OcrPageDecoderTests
             var content = $"BT /F1 18 Tf 72 720 Td (Invoice page {page + 1}) Tj ET";
             objects.Add((contentNumber, $"<< /Length {content.Length} >>\nstream\n{content}\nendstream"));
             objects.Add((pageNumber,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] " +
+                $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {mediaWidth} {mediaHeight}] " +
                 $"/Contents {contentNumber} 0 R /Resources << /Font << /F1 3 0 R >> >> >>"));
         }
 

@@ -390,7 +390,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                       <th>Moneda</th>
                       <th>Requiere Referencia</th>
                       <th>Estado Activo</th>
-                      <th className="is-center">Acciones</th>
+                      <th className="is-center" />
                     </tr>
                   </thead>
                   <tbody>

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text;
 using Core.DTOs;
 using Core.Helpers;
@@ -30,40 +29,7 @@ public static class SalesReturnReceiptPdfGenerator
             $"6 0 obj\n<< /Length {contentBytes.Length} >>\nstream\n{content}\nendstream\nendobj"
         };
 
-        using var ms = new MemoryStream();
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>();
-        foreach (var obj in objects)
-        {
-            offsets.Add(ms.Position);
-            byte[] objBytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(objBytes, 0, objBytes.Length);
-        }
-
-        long startXRef = ms.Position;
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (var off in offsets)
-            {
-                writer.WriteLine($"{off:D10} 00000 n ");
-            }
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return ms.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static string BuildContent(SalesReturnTicketDto ticket, MoneyDisplayFormat format)
@@ -166,7 +132,7 @@ public static class SalesReturnReceiptPdfGenerator
 
     private static void WriteLeft(StringBuilder sb, string text, int x, int y, string font, string color)
     {
-        string escaped = EscapePdf(text);
+        string escaped = PdfTextEscape.Escape(text);
         sb.AppendLine($"BT {color} {font} 1 0 0 1 {x} {y} Tm ({escaped}) Tj ET");
     }
 
@@ -175,24 +141,5 @@ public static class SalesReturnReceiptPdfGenerator
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;
         var s = value.Trim();
         return s.Length <= maxLen ? s : s[..(maxLen - 3)] + "...";
-    }
-
-    private static string EscapePdf(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        var clean = text
-            .Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u")
-            .Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U")
-            .Replace("ñ", "n").Replace("Ñ", "N")
-            .Replace("\\", "\\\\")
-            .Replace("(", "\\(")
-            .Replace(")", "\\)");
-
-        var ascii = new StringBuilder(clean.Length);
-        foreach (char c in clean)
-        {
-            ascii.Append(c <= 126 && c >= 32 ? c : ' ');
-        }
-        return ascii.ToString();
     }
 }

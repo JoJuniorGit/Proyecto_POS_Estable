@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using CommandCenter.Tests.Fixtures;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
@@ -14,6 +15,8 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class OrderDetailSlideOverControlTests
 {
     [Fact]
@@ -48,6 +51,10 @@ public class OrderDetailSlideOverControlTests
             catch (Exception exception)
             {
                 failure = exception;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 
@@ -111,6 +118,10 @@ public class OrderDetailSlideOverControlTests
             {
                 failure = exception;
             }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
+            }
         });
 
         thread.SetApartmentState(ApartmentState.STA);
@@ -165,7 +176,7 @@ public class OrderDetailSlideOverControlTests
                     }
                 };
 
-                var vm = new PendingPickupsViewModel(salesMock.Object, dialogMock.Object);
+                using var vm = new PendingPickupsViewModel(salesMock.Object, dialogMock.Object);
                 vm.FilteredPickups.Add(pickup);
                 vm.Pickups.Add(pickup);
                 vm.OpenDetailCommand.Execute(pickup);
@@ -193,6 +204,10 @@ public class OrderDetailSlideOverControlTests
             catch (Exception exception)
             {
                 failure = exception;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

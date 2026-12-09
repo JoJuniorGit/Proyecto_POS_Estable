@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -35,7 +35,7 @@ public class CustodyPartialDeliveryTests
         return new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
     }

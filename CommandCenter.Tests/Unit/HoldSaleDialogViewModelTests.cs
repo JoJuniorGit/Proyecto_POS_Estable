@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Desktop.Client.ViewModels;
@@ -94,6 +95,31 @@ public class HoldSaleDialogViewModelTests
         Assert.Same(selected, vm.SelectedCustomer);
         Assert.True(vm.CanConfirm);
         Assert.Null(vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ChangeCustomer_FromConsumidorFinal_UnlocksAndConfirmsTheCustomerPickedInsideTheModal()
+    {
+        var selected = RealCustomer(9);
+        var vm = Create(DefaultCustomer(), _ => Task.FromResult<CustomerDto?>(selected));
+        var changedProperties = new List<string?>();
+        vm.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+        Assert.False(vm.CanConfirm);
+        Assert.False(vm.ConfirmCommand.CanExecute(null));
+
+        await vm.ChangeCustomerCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasValidCustomer);
+        Assert.True(vm.CanConfirm);
+        Assert.True(vm.ConfirmCommand.CanExecute(null));
+        // WPF enlaza IsEnabled a CanConfirm: sin esta notificación el botón queda deshabilitado.
+        Assert.Contains(nameof(HoldSaleDialogViewModel.CanConfirm), changedProperties);
+
+        vm.ConfirmCommand.Execute(null);
+
+        Assert.Same(selected, vm.Result);
+        Assert.Equal(selected.Id, vm.Result!.Id);
     }
 
     [Fact]

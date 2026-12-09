@@ -30,6 +30,7 @@
   --set-danger: #DC2626;
   --set-danger-text: #B91C1C;
   --set-danger-soft: #FEE2E2;
+  --set-danger-pill-soft: #FEF2F2;
   --set-danger-border: #FECACA;
   --set-danger-solid: #B91C1C;
   --set-danger-hover: #991B1B;
@@ -41,6 +42,9 @@
   --set-warning-border-strong: #F59E0B;
   --set-info: #0284C7;
   --set-info-soft: #E0F2FE;
+  --set-info-pill-soft: #EFF6FF;
+  --set-info-pill-border: #BFDBFE;
+  --set-info-pill-text: #1D4ED8;
   --set-focus-ring: rgba(109, 40, 217, 0.22);
   --set-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   --set-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.03);
@@ -71,6 +75,7 @@
   --set-danger: #F87171;
   --set-danger-text: #F87171;
   --set-danger-soft: rgba(248, 113, 113, 0.1);
+  --set-danger-pill-soft: rgba(248, 113, 113, 0.08);
   --set-danger-border: rgba(248, 113, 113, 0.3);
   --set-danger-solid: #B91C1C;
   --set-danger-hover: #991B1B;
@@ -82,6 +87,9 @@
   --set-warning-border-strong: #FBBF24;
   --set-info: #38BDF8;
   --set-info-soft: rgba(56, 189, 248, 0.12);
+  --set-info-pill-soft: rgba(56, 189, 248, 0.12);
+  --set-info-pill-border: rgba(56, 189, 248, 0.35);
+  --set-info-pill-text: #7DD3FC;
   --set-focus-ring: rgba(167, 139, 250, 0.32);
   --set-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --set-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25);
@@ -474,10 +482,48 @@
   color: var(--set-accent);
 }
 
+/* Shared stadium pill: 26px height with 13px radius, mirroring WPF SettingsPillStyle. */
 .set-page .ent-pill {
-  padding: 4px 10px;
-  font-size: 10.5px;
-  line-height: 1.3;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--ent-surface-soft);
+  border-color: var(--ent-border);
+  color: var(--set-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.set-page .ent-pill.is-success {
+  background: var(--set-success-soft);
+  border-color: var(--set-success-border);
+  color: var(--set-success);
+}
+
+.set-page .ent-pill.is-danger {
+  background: var(--set-danger-pill-soft);
+  border-color: var(--set-danger-border);
+  color: var(--set-danger-text);
+}
+
+.set-page .ent-pill.is-warning {
+  background: var(--set-warning-soft);
+  border-color: var(--set-warning-border);
+  color: var(--set-warning);
+}
+
+/* USD currency pill mirrors the WPF blue stadium (#EFF6FF/#BFDBFE/#1D4ED8). */
+.set-page .ent-pill.is-info {
+  background: var(--set-info-pill-soft);
+  border-color: var(--set-info-pill-border);
+  color: var(--set-info-pill-text);
+}
+
+.set-page .ent-pill.is-accent {
+  background: var(--set-accent-soft-2);
+  border-color: var(--ent-accent-soft-strong);
+  color: var(--set-accent);
 }
 
 .set-pill-button {

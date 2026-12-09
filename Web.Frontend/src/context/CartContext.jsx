@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useExchangeRate } from './ExchangeRateContext';
 import { useAuth } from './AuthContext';
+import { useExchangeReturn } from './ExchangeReturnContext';
 import {
   startSale,
   getSale,
@@ -12,6 +13,7 @@ import {
   updatePriceList,
 } from '../services/salesApi';
 import { getLineAmounts } from '../utils/formatters';
+import { bsToUsd } from '../utils/money';
 import { hasOrphanedSnapshot, readRecoverySnapshot, saveRecoverySnapshot, clearRecoverySnapshot } from '../utils/saleRecovery';
 import { detectOtherTab, startTabPresenceResponder } from '../utils/tabPresence';
 
@@ -27,13 +29,76 @@ export function selectEffectiveRate(exchangeRate, appliedRate) {
   return exchangeRate > 0 ? exchangeRate : (appliedRate || 1);
 }
 
+const CART_STORAGE_KEYS = ['active_pos_sale_id', 'active_pos_sale_cache', 'active_pos_has_items'];
+
+/**
+ * LOTE 22C (S4): solo se limpia el carrito cuando hubo un usuario autenticado y el id cambió
+ * (logout o cambio de cajero). Así la restauración inicial del mismo usuario no se descarta.
+ * @param {number|string|null|undefined} previousUserId
+ * @param {number|string|null|undefined} nextUserId
+ * @returns {boolean}
+ */
+export function shouldClearCartOnSessionChange(previousUserId, nextUserId) {
+  if (previousUserId === null || previousUserId === undefined) return false;
+  return previousUserId !== (nextUserId ?? null);
+}
+
+/**
+ * Borra el estado persistido del carrito para que el siguiente cajero no vea la venta anterior.
+ * @param {Storage|null} [storage]
+ */
+export function clearPersistedCartState(storage = (typeof sessionStorage !== 'undefined' ? sessionStorage : null)) {
+  if (!storage) return;
+  for (const key of CART_STORAGE_KEYS) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Storage puede no estar disponible (modo privado); el estado en memoria ya se limpia.
+    }
+  }
+}
+
+/**
+ * LOTE 22C (S4): limpieza exacta que ejecuta el provider en logout/cambio de cajero. Se exporta
+ * para poder verificar (sin DOM) que se cubren todas las superficies, incluido `pendingExchange`.
+ * @param {object} state - setters del provider, ref de peticiones y limpiadores inyectables.
+ */
+export function clearCartForSessionChange({
+  cartRequestIdRef,
+  setCurrentSale = () => {},
+  setSelectedItemId = () => {},
+  setPendingRecovery = () => {},
+  setRecoveryResolved = () => {},
+  setRecoveryError = () => {},
+  setRecoveryProcessing = () => {},
+  setError = () => {},
+  setLoading = () => {},
+  clearSnapshot = clearRecoverySnapshot,
+  storage,
+  clearExchange,
+} = {}) {
+  if (cartRequestIdRef) cartRequestIdRef.current += 1;
+  setCurrentSale(null);
+  setSelectedItemId(null);
+  setPendingRecovery(null);
+  setRecoveryResolved(true);
+  setRecoveryError(null);
+  setRecoveryProcessing(false);
+  setError(null);
+  setLoading(false);
+  clearSnapshot();
+  clearPersistedCartState(storage);
+  clearExchange?.();
+}
+
 /**
  * 8.186-T4 (S2/S3): USD EFECTIVO de la venta activa — inverso del Total Bs.S EFECTIVO que el
  * servidor cobra (monto real transado), cero desfase de display (2dp al mostrar) y 4dp contable.
  * Server-first: 1) `effectiveTotalUSD` derivado por el backend (SaleDto ← TotalBsS+AppliedRate
  * persistidos, ANEXO XII B1); 2) SOLO si el servidor no lo envía, inversa de display Bs.S/tasa a
- * 4dp; 3) canónico `totalUSD` (gates/contratos). NO replica la política de redondeo (S3): el
- * motor Core es la única autoridad; acá se consume/formatea, no se redondea quirúrgicamente.
+ * 4dp delegada en `bsToUsd`; 3) canónico `totalUSD` (gates/contratos). NO replica la política de
+ * redondeo (S3): el motor Core es la única autoridad; acá se consume/formatea, no se redondea
+ * quirúrgicamente.
  * @param {object} sale SaleDto actual (puede traer effectiveTotalUSD)
  * @param {number} totalBsS Total Bs.S efectivo exhibido
  * @param {number} rateToUse Tasa activa (selectEffectiveRate)
@@ -49,16 +114,53 @@ export function resolveEffectiveTotalUSD(sale, totalBsS, rateToUse, canonicalTot
   const effectiveBsS = Number(totalBsS);
   const rate = Number(rateToUse);
   if (Number.isFinite(effectiveBsS) && effectiveBsS > 0 && Number.isFinite(rate) && rate > 0) {
-    return Math.round((effectiveBsS / rate) * 10000) / 10000;
+    return bsToUsd(effectiveBsS, rate);
   }
 
   const canonical = Number(canonicalTotalUSD);
   return Number.isFinite(canonical) ? canonical : 0;
 }
 
+/**
+ * Guarded customer update shared by CartContext and unit tests.
+ * Monotonic requestIdRef prevents out-of-order responses from overwriting newer cart state.
+ */
+export async function updateCustomerWithGuard({
+  saleId,
+  customerId,
+  requestIdRef,
+  updateCustomerRequest = updateSaleCustomer,
+  setCurrentSale = () => {},
+  setLoading = () => {},
+  setError = () => {},
+}) {
+  if (!saleId) return undefined;
+  const reqId = ++requestIdRef.current;
+  setLoading(true);
+  setError(null);
+  try {
+    const updatedSale = await updateCustomerRequest(saleId, customerId);
+    if (reqId !== requestIdRef.current) return null;
+    setCurrentSale(updatedSale);
+    return updatedSale;
+  } catch (err) {
+    console.error('[CartContext] Error actualizando cliente:', err);
+    if (reqId === requestIdRef.current) {
+      setError(err?.message || 'Error al actualizar el cliente de la venta');
+    }
+    return undefined;
+  } finally {
+    if (reqId === requestIdRef.current) {
+      setLoading(false);
+    }
+  }
+}
+
 export function CartProvider({ children }) {
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
+  const exchangeCtx = useExchangeReturn();
+  const clearExchange = exchangeCtx?.clearExchange;
   const [currentSale, setCurrentSale] = useState(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -89,6 +191,33 @@ export function CartProvider({ children }) {
   currentSaleRef.current = currentSale;
   const recoveryUnresolvedRef = useRef(Boolean(pendingRecovery));
   recoveryUnresolvedRef.current = Boolean(pendingRecovery);
+  // S4: id vigente y cajero previo para detectar logout/cambio de usuario también en callbacks
+  // async ya en vuelo (un response tardío no debe repoblar el carrito del usuario anterior).
+  const userIdRef = useRef(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
+  const previousUserIdRef = useRef(user?.id ?? null);
+
+  // LOTE 22C (S4): logout o cambio de cajero limpian de inmediato venta activa, recuperación,
+  // selección, caché persistida y `pendingExchange` (que vive en ExchangeReturnContext).
+  useEffect(() => {
+    const nextUserId = user?.id ?? null;
+    const previousUserId = previousUserIdRef.current;
+    previousUserIdRef.current = nextUserId;
+    if (!shouldClearCartOnSessionChange(previousUserId, nextUserId)) return;
+
+    clearCartForSessionChange({
+      cartRequestIdRef,
+      setCurrentSale,
+      setSelectedItemId,
+      setPendingRecovery,
+      setRecoveryResolved,
+      setRecoveryError,
+      setRecoveryProcessing,
+      setError,
+      setLoading,
+      clearExchange,
+    });
+  }, [user?.id, clearExchange]);
 
   const persistSaleState = useCallback((saleOverride) => {
     if (typeof window === 'undefined') return;
@@ -184,9 +313,12 @@ export function CartProvider({ children }) {
     }
     setLoading(true);
     setError(null);
+    const saleUserId = user?.id;
     const promise = (async () => {
       try {
-        const sale = await startSale(user?.id);
+        const sale = await startSale(saleUserId);
+        // S4: si el cajero cambió mientras se creaba la venta, no se publica en el carrito nuevo.
+        if (userIdRef.current !== saleUserId) return null;
         setCurrentSale(sale);
         setSelectedItemId(null);
         setError(null);
@@ -243,10 +375,13 @@ export function CartProvider({ children }) {
     if (!user?.id || !recoveryResolved || currentSaleRef.current?.id) return;
 
     const restoreOrStartSale = async () => {
+      const restoreUserId = user?.id;
       const savedSaleId = sessionStorage.getItem('active_pos_sale_id');
       if (savedSaleId) {
         try {
           const sale = await getSale(Number(savedSaleId));
+          // S4: el usuario cambió durante la restauración; no restaurar la venta del anterior.
+          if (userIdRef.current !== restoreUserId) return;
           if (sale?.status === 'OnHold') {
             setError('Los pedidos en espera se editan desde Pedidos Guardados.');
             sessionStorage.removeItem('active_pos_sale_id');
@@ -260,11 +395,13 @@ export function CartProvider({ children }) {
             return;
           }
         } catch {
+          if (userIdRef.current !== restoreUserId) return;
           sessionStorage.removeItem('active_pos_sale_id');
           sessionStorage.removeItem('active_pos_sale_cache');
           sessionStorage.removeItem('active_pos_has_items');
         }
       }
+      if (userIdRef.current !== restoreUserId) return;
       createNewSale();
     };
 
@@ -470,9 +607,11 @@ const resetCart = useCallback(async () => {
 
     setRecoveryProcessing(true);
     setRecoveryError(null);
+    const recoveryUserId = userIdRef.current;
 
     try {
       const sale = await getSale(Number(snapshot.saleId));
+      if (userIdRef.current !== recoveryUserId) return false;
       if (sale?.id && sale.status === 'Pending') {
         setCurrentSale(sale);
         setSelectedItemId(null);
@@ -505,21 +644,18 @@ const resetCart = useCallback(async () => {
   const flushSaleState = useCallback(() => persistSaleState(), [persistSaleState]);
 
   // Actualizar cliente de la venta
-  const updateCustomer = useCallback(async (customerId) => {
-    if (!currentSale?.id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const updatedSale = await updateSaleCustomer(currentSale.id, customerId);
-      setCurrentSale(updatedSale);
-      return updatedSale;
-    } catch (err) {
-      console.error('[CartContext] Error actualizando cliente:', err);
-      setError(err.message || 'Error al actualizar el cliente de la venta');
-    } finally {
-      setLoading(false);
-    }
-  }, [currentSale?.id]);
+  const updateCustomer = useCallback(
+    (customerId) =>
+      updateCustomerWithGuard({
+        saleId: currentSale?.id,
+        customerId,
+        requestIdRef: cartRequestIdRef,
+        setCurrentSale,
+        setLoading,
+        setError,
+      }),
+    [currentSale?.id]
+  );
 
 const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
   const subtotalUSD = useMemo(
@@ -559,8 +695,16 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     effectiveTotalUSD,
   }), [currentSale, pendingRecovery, recoveryError, recoveryProcessing, items, selectedItemId, loading, error, subtotalUSD, totalUSD, subtotalBsS, totalBsS, effectiveTotalUSD]);
 
+  const applySaleUpdate = useCallback((updatedSale) => {
+    if (!updatedSale?.id) return;
+    setCurrentSale(updatedSale);
+    setError(null);
+    persistSaleState(updatedSale);
+  }, [persistSaleState]);
+
   const actionsValue = useMemo(() => ({
     addItem,
+    applySaleUpdate,
     updateQuantity,
     removeItem,
     resetCart,
@@ -571,7 +715,7 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     recoverPendingSale,
     discardPendingRecovery,
     flushSaleState,
-  }), [addItem, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
+  }), [addItem, applySaleUpdate, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
 
   return (
     <CartStateContext.Provider value={stateValue}>

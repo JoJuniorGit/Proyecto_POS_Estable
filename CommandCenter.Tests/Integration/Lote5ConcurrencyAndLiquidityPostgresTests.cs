@@ -10,7 +10,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -160,7 +160,7 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
 
         var drawer = new CashDrawerService(salesDb, profile);
         var credit = new CustomerCreditService(salesDb, drawer, invService, settings, profile);
-        var sales = new SalesService(salesDb, invService, Mock.Of<IMediator>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
+        var sales = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
         var returns = new SalesReturnService(salesDb, invService, drawer, credit, settings, profile, todayRateProvider: rateProvider.Object);
         var petty = new PettyCashService(salesDb, drawer, invService, settings, monetaryProfileService: profile);
         return (sales, returns, credit, drawer, petty);
@@ -465,24 +465,45 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
             var drawer = new CashDrawerService(cDb, profile);
             var closureService = new DailyClosureService(cDb, rateProvider.Object, drawer, settings, profile);
             var expectedTotals = await closureService.GetExpectedTotalsByPaymentMethodAsync(DateTime.UtcNow);
-            var declarations = expectedTotals.Select(e => new DeclaredPaymentAmount(e.PaymentMethodId, e.ExpectedAmountBsS)).ToList();
-            return await closureService.CreateClosureFromCommandAsync(
+
+            // Lote 20: el cierre declara el efectivo CONTADO por método (fondo inicial + ventas),
+            // no el esperado de turno. El rollover abre la sesión siguiente con ese conteo.
+            var activeSession = await drawer.GetActiveSessionAsync();
+            var physicalBalances = activeSession is null
+                ? Array.Empty<PhysicalMethodBalanceDto>()
+                : (await drawer.GetPhysicalMethodBalancesAsync(activeSession.Id)).ToArray();
+            var declarations = expectedTotals.Select(e =>
+            {
+                var physical = physicalBalances.FirstOrDefault(b => b.PaymentMethodId == e.PaymentMethodId);
+                decimal actualBsS = physical is null
+                    ? e.ExpectedAmountBsS
+                    : string.Equals(physical.CurrencyCode, "USD", StringComparison.Ordinal)
+                        ? PricingCalculator.RoundToDigital(physical.CurrentBalance * Rate)
+                        : physical.CurrentBalance;
+                return new DeclaredPaymentAmount(e.PaymentMethodId, actualBsS);
+            }).ToList();
+            decimal declaredLocal = declarations.First(d => d.PaymentMethodId == 2).Amount;
+
+            var result = await closureService.CreateClosureFromCommandAsync(
                 new CreateClosureCommand(DateTime.UtcNow, adminId.ToString(), "Cierre concurrente", declarations),
                 CancellationToken.None);
+            return (Result: result, DeclaredLocal: declaredLocal);
         });
 
         gate.SetResult();
-        bool saleCommitted = await tSale;
-        var closureResult = await tClosure;
+        await tSale;
+        var (closureResult, declaredLocal) = await tClosure;
         Assert.True(closureResult.ClosureId > 0);
 
-        // Si la venta ocurrió ANTES del cierre, el saldo arrastrado a la nueva sesión debe ser 1500; si cerró antes, 1000.
+        // La sesión nueva abre con el efectivo contado declarado; el saldo teórico ya no manda.
         await using var verifyDb = database.CreateSalesDbContext();
         var activeAfter = await verifyDb.CashDrawerSessions.AsNoTracking().SingleAsync(s => s.Status == CashDrawerStatus.Open);
-        decimal expectedCarryover = saleCommitted ? 1500m : 1000m;
+        var closedAfter = await verifyDb.CashDrawerSessions.AsNoTracking().SingleAsync(s => s.Status == CashDrawerStatus.Closed);
         var verifyDrawer = new CashDrawerService(verifyDb, ProfileMock().Object);
         decimal newPhysicalLocal = await verifyDrawer.GetPhysicalBalanceAsync(activeAfter.Id, PettyCashCurrency.BsS);
-        Assert.Equal(expectedCarryover, newPhysicalLocal);
+        Assert.Equal(declaredLocal, activeAfter.OpeningBalanceLocal);
+        Assert.Equal(declaredLocal, closedAfter.ClosingBalanceLocal);
+        Assert.Equal(declaredLocal, newPhysicalLocal);
     }
 
     // ------------------------------------------------------------------

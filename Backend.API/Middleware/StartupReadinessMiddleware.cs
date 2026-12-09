@@ -39,5 +39,5 @@ public sealed class StartupReadinessMiddleware
     private static bool IsAllowedWhileStarting(PathString path)
         => path.Equals("/health", System.StringComparison.OrdinalIgnoreCase)
            || path.Equals("/api/health", System.StringComparison.OrdinalIgnoreCase)
-           || path.StartsWithSegments("/api/version-check");
+           || path.StartsWithSegments("/api/system/version-check");
 }

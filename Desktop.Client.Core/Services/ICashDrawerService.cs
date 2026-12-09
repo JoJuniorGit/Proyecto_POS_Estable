@@ -244,6 +244,11 @@ public class CashDrawerSessionDto
     // Needed by CashDrawerView's "Recent Transactions" grid.
     public System.Collections.Generic.List<CashTransactionDto> Transactions { get; set; } = new();
 
+    // Lote 21 (S6): server-side totals over the whole session. Null means the payload came from an
+    // older server/test double; the view model then falls back to summing Transactions.
+    public decimal? TotalPhysicalIncomeLocal { get; set; }
+    public decimal? TotalPhysicalExpenseLocal { get; set; }
+
     // 8.212-WU4: null for legacy sessions without WU1 method rows.
     public System.Collections.Generic.List<PhysicalMethodBalanceClientDto>? PhysicalMethodBalances { get; set; }
 

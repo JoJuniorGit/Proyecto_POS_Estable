@@ -20,17 +20,20 @@ public class AuthController : ControllerBase
     private readonly ITokenService _tokenService;
     private readonly ISecurityStampValidator? _stampValidator;
     private readonly Sales.Module.Interfaces.IManagementClaimService? _claimService;
+    private readonly IManualPricePolicy? _manualPricePolicy;
 
     public AuthController(
         IAuthService authService,
         ITokenService tokenService,
         ISecurityStampValidator? stampValidator = null,
-        Sales.Module.Interfaces.IManagementClaimService? claimService = null)
+        Sales.Module.Interfaces.IManagementClaimService? claimService = null,
+        IManualPricePolicy? manualPricePolicy = null)
     {
         _authService = authService;
         _tokenService = tokenService;
         _stampValidator = stampValidator;
         _claimService = claimService;
+        _manualPricePolicy = manualPricePolicy;
     }
 
     [AllowAnonymous]
@@ -82,9 +85,12 @@ public class AuthController : ControllerBase
             Response.Cookies.Append("pos_jwt", token, cookieOptions);
         }
 
+        var userDto = UserDto.FromEntity(user);
+        userDto.CanDirectOverrideManualPrice = await ResolveCanDirectOverrideAsync(user.Role, cancellationToken);
+
         return Ok(new LoginResultDto
         {
-            User = ToUserDto(user),
+            User = userDto,
             Token = isWeb ? null : token
         });
     }
@@ -95,21 +101,14 @@ public class AuthController : ControllerBase
     {
         var idClaim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
                    ?? User?.FindFirst("sub")?.Value;
-        if (int.TryParse(idClaim, out int uid))
+        if (int.TryParse(idClaim, out int uid) && _claimService != null)
         {
-            if (_stampValidator != null)
+            // 15B/S1: el logout cierra solo la sesion del llamador. Rotar SecurityStamp aqui
+            // revocaba todos los JWT del usuario y expulsaba sus demas terminales; esa rotacion
+            // queda reservada a cambio de clave, baja y revocacion por Admin (S2).
+            var sessionId = Request?.Headers["X-Claim-Session"].ToString();
+            if (!string.IsNullOrWhiteSpace(sessionId))
             {
-                var stampClaim = User?.FindFirst("security_stamp")?.Value;
-                if (string.IsNullOrEmpty(stampClaim)
-                    || await _stampValidator.ValidateStampAsync(uid, stampClaim, forceImmediateCheck: true))
-                {
-                    await _stampValidator.RevokeUserStampAsync(uid);
-                }
-            }
-
-            if (_claimService != null)
-            {
-                var sessionId = Request?.Headers["X-Claim-Session"].ToString();
                 try
                 {
                     await _claimService.ReleaseAllForSessionAsync(uid, sessionId, cancellationToken);
@@ -194,18 +193,17 @@ public class AuthController : ControllerBase
             return this.ApiUnauthorized("No autorizado.");
         }
 
+        user.CanDirectOverrideManualPrice = await ResolveCanDirectOverrideAsync(user.Role, cancellationToken);
         return Ok(user);
     }
 
-    private static UserDto ToUserDto(Core.Entities.User user)
+    private async Task<bool> ResolveCanDirectOverrideAsync(Core.Entities.UserRole role, CancellationToken cancellationToken)
     {
-        return new UserDto
+        if (_manualPricePolicy is not null)
         {
-            Id = user.Id,
-            Cedula = user.Cedula,
-            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
-            Role = user.Role,
-            IsActive = user.IsActive
-        };
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role, cancellationToken);
+        }
+
+        return role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
     }
 }

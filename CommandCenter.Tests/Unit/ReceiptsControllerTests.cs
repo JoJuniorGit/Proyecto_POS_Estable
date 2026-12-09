@@ -38,7 +38,6 @@ public class ReceiptsControllerTests
         string format = "Venezuelan")
         => new ReceiptsController(
             new SalesReceiptService(db),
-            new SaleReceiptRenderer(),
             currentUserService,
             CreateSettingsMock(format).Object);
 
@@ -105,6 +104,7 @@ public class ReceiptsControllerTests
         Assert.Equal("application/pdf", fileContentResult.ContentType);
         Assert.NotNull(fileContentResult.FileContents);
         Assert.NotEmpty(fileContentResult.FileContents);
+        Assert.Contains("Recibo_01001_42_", fileContentResult.FileDownloadName);
         var header = Encoding.ASCII.GetString(fileContentResult.FileContents.AsSpan(0, 5).ToArray());
         Assert.Equal("%PDF-", header);
     }

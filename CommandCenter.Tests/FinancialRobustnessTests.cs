@@ -13,7 +13,6 @@ using Desktop.Client.Services;
 using Inventory.Module.Data;
 using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -51,11 +50,11 @@ public class FinancialRobustnessTests
         return new InventoryDbContext(options);
     }
 
-    private (SalesService service, Mock<IMediator> mediator, Mock<ICashDrawerService> cashDrawer) CreateSalesService(SalesDbContext context)
+    private (SalesService service, Mock<IDomainEventDispatcher> mediator, Mock<ICashDrawerService> cashDrawer) CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -99,7 +98,7 @@ public class FinancialRobustnessTests
         Assert.NotNull(savedSale);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Once);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -137,7 +136,7 @@ public class FinancialRobustnessTests
         Assert.NotNull(savedSale);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Once);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -217,7 +216,7 @@ public class FinancialRobustnessTests
         Assert.Equal(30m, savedSale.Payments[0].Amount);
 
         // SaleMadeEvent NO debe haberse publicado
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
@@ -354,7 +353,7 @@ public class FinancialRobustnessTests
         Assert.Equal(1000m, savedItem.UnitCostLocal);
 
         // Publicación de SaleMadeEvent garantizada post-commit
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Once);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -388,7 +387,7 @@ public class FinancialRobustnessTests
         var unchangedSale = await context.Sales.FindAsync(sale.Id);
         Assert.NotNull(unchangedSale);
         Assert.Equal(SaleStatus.Pending, unchangedSale.Status);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
@@ -424,7 +423,7 @@ public class FinancialRobustnessTests
         Assert.NotNull(updatedSale.PickupDate);
 
         // ConfirmPickup jamás debe publicar SaleMadeEvent (evita doble descuento de stock)
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
@@ -501,7 +500,7 @@ public class FinancialRobustnessTests
         await db.SaveChangesAsync();
 
         // Ejecutar el handler
-        await handler.Handle(saleEvent, CancellationToken.None);
+        await handler.HandleAsync(saleEvent, CancellationToken.None);
 
         // Como ya estaba procesado, UpdateStockAsync no debió ser llamado
         mockInventoryService.Verify(s => s.UpdateStockAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<string>()), Times.Never);
@@ -513,7 +512,7 @@ public class FinancialRobustnessTests
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -560,7 +559,7 @@ public class FinancialRobustnessTests
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -602,7 +601,7 @@ public class FinancialRobustnessTests
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -647,7 +646,7 @@ public class FinancialRobustnessTests
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -687,7 +686,7 @@ public class FinancialRobustnessTests
         using var context = GetInMemorySalesDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -750,7 +749,7 @@ public class FinancialRobustnessTests
         });
         await db.SaveChangesAsync();
 
-        await handler.Handle(saleEvent, CancellationToken.None);
+        await handler.HandleAsync(saleEvent, CancellationToken.None);
 
         // 8.16-H03: aunque el reason diverja, la idempotencia por SaleId evita doble deducción.
         mockInventoryService.Verify(s => s.UpdateStockBatchAsync(It.IsAny<IEnumerable<Core.Interfaces.StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);

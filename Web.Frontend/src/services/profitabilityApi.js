@@ -2,7 +2,7 @@
 // La lectura usa el contrato Admin/Manager de /api/profitability; el CRUD de reglas usa el
 // contrato Admin-only de /api/payment-method-fees. La comisión es costo del negocio y nunca
 // se agrega al cliente.
-import { ApiError, api, getBaseUrl } from './api';
+import { ApiError, api, getBaseUrl, CLIENT_VERSION } from './api';
 
 export const PROFITABILITY_PRESET = Object.freeze({
   Today: 0,
@@ -257,7 +257,7 @@ export async function exportProfitability(filters = {}, format = 'csv', signal) 
     headers: {
       Accept: '*/*',
       'X-Client-Platform': 'Web',
-      'X-Client-Version': '1.0.0',
+      'X-Client-Version': CLIENT_VERSION,
     },
     signal: createExportSignal(signal),
   });

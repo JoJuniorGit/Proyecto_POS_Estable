@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { amountToCents } from '../../utils/formatters';
 import { bsToUsd, resolveSuggestedPaymentAmount } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import './PaymentForm.css';
 
 /**
@@ -21,7 +21,97 @@ export function resolveCashAmountRules({ mode, secondaryCurrencyCode } = {}) {
   };
 }
 
-export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAddPayment }) {
+/**
+ * 14B/S1: parseo y validación del monto capturado, compartidos por el render y el submit.
+ * `requiresIntegerCash` conserva la regla del backend (Dual USD/VES solo enteros o .00) y
+ * `amountToCents` evita corromper formatos mixtos como "12.345,67".
+ * @param {string} amountText
+ * @param {{ isCashSelected?: boolean, requiresIntegerCash?: boolean }} rules
+ * @returns {{ parsedCents: number, isValidNum: boolean, isIntegerOrZeroDecimal: boolean, isAmountValid: boolean, hasDecimalError: boolean }}
+ */
+export function validatePaymentAmountText(amountText, { isCashSelected = false, requiresIntegerCash = false } = {}) {
+  const trimmedAmountText = String(amountText ?? '').trim();
+  const parsedCents = amountToCents(trimmedAmountText);
+  const hasInvalidFormat = trimmedAmountText === '' || /[^\d.,]/.test(trimmedAmountText);
+  const isValidNum = !hasInvalidFormat && parsedCents > 0;
+  const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
+  const isAmountValid = isCashSelected && requiresIntegerCash
+    ? (isValidNum && isIntegerOrZeroDecimal)
+    : isValidNum;
+  const hasDecimalError = isCashSelected && requiresIntegerCash && isValidNum && !isIntegerOrZeroDecimal;
+
+  return { parsedCents, isValidNum, isIntegerOrZeroDecimal, isAmountValid, hasDecimalError };
+}
+
+/**
+ * Resolves the native entry currency for the selected payment method from its server-provided
+ * `currency` field (falling back to the profile's local currency for legacy mocks).
+ */
+export function resolvePaymentMethodCurrencyMode(selectedMethod, {
+  mode,
+  primaryCurrencyCode,
+  primaryCurrencySymbol,
+  secondaryCurrencyCode,
+  secondaryCurrencySymbol,
+} = {}) {
+  const isDual = mode === MONETARY_MODE_DUAL;
+  const normalizedPrimary = normalizeCurrencyCode(primaryCurrencyCode) || 'USD';
+  const normalizedSecondary = isDual ? normalizeCurrencyCode(secondaryCurrencyCode) : null;
+  const localCode = normalizedSecondary || normalizedPrimary;
+  const localSymbol = (isDual && secondaryCurrencySymbol) || primaryCurrencySymbol || displayCurrencyCode(localCode);
+  const localLabel = displayCurrencyCode(localCode) || localSymbol;
+  const primarySymbol = primaryCurrencySymbol || displayCurrencyCode(normalizedPrimary) || '$';
+
+  const methodNorm = normalizeCurrencyCode(selectedMethod?.currency);
+  const isUsdMethod = methodNorm === 'USD'
+    || (!methodNorm && !isDual && normalizedPrimary === 'USD');
+  const methodCurrencyCode = isUsdMethod ? 'USD' : (methodNorm || localCode);
+
+  return {
+    isUsdMethod,
+    methodCurrencyCode,
+    localCurrencySymbol: localSymbol,
+    inputCurrencySymbol: isUsdMethod ? primarySymbol : localSymbol,
+    equivalentCurrencyLabel: isUsdMethod ? localLabel : (primaryCurrencyCode || normalizedPrimary),
+  };
+}
+
+/**
+ * Builds the payment item added to CheckoutModal state, preserving the method's native
+ * `currency` so preview/finalization payloads only send the native leg entered by the cashier.
+ */
+export function buildPaymentFormEntry({
+  selectedMethod,
+  parsedCents,
+  exchangeRate,
+  reference = '',
+  profile = {},
+  uid = null,
+}) {
+  const finalAmount = (Number(parsedCents) || 0) / 100;
+  const { isUsdMethod, methodCurrencyCode } = resolvePaymentMethodCurrencyMode(selectedMethod, profile);
+  const rate = Number(exchangeRate) || 0;
+
+  const amountBsS = isUsdMethod
+    ? (rate > 0 ? Math.round(finalAmount * rate * 100) / 100 : 0)
+    : finalAmount;
+  const amountUsd = isUsdMethod
+    ? finalAmount
+    : Number(bsToUsd(finalAmount, rate).toFixed(2));
+
+  return {
+    uid: uid || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+    methodId: selectedMethod.id,
+    methodName: selectedMethod.name,
+    isCash: selectedMethod.isCash,
+    currency: methodCurrencyCode,
+    amountBsS,
+    amountUsd,
+    reference: String(reference ?? '').trim() || null,
+  };
+}
+
+export default function PaymentForm({ methods, remainingBsS, remainingUsd, exchangeRate, onAddPayment }) {
   const {
     mode,
     primaryCurrencyCode,
@@ -29,9 +119,16 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
     secondaryCurrencyCode,
     secondaryCurrencySymbol,
     formatPrimary,
+    formatSecondary,
   } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
-  const localCurrencySymbol = (isDual && secondaryCurrencySymbol) || primaryCurrencySymbol;
+  const profileSnapshot = {
+    mode,
+    primaryCurrencyCode,
+    primaryCurrencySymbol,
+    secondaryCurrencyCode,
+    secondaryCurrencySymbol,
+  };
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
   // 8.211-T4b2b1 (S9): la equivalencia solo tiene sentido si el USD pertenece al perfil; en
   // Single la única moneda es la primaria y la línea se oculta por completo.
@@ -50,34 +147,39 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
     }
   }, [methods, selectedMethodId]);
 
-  const selectedMethod = methods.find((m) => m.id.toString() === selectedMethodId);
+  const selectedMethod = (methods || []).find((m) => m.id.toString() === selectedMethodId);
   const isCashSelected = !!selectedMethod?.isCash;
+  const {
+    isUsdMethod,
+    inputCurrencySymbol,
+    equivalentCurrencyLabel,
+  } = resolvePaymentMethodCurrencyMode(selectedMethod, profileSnapshot);
+  const requiresIntegerInput = !isUsdMethod && requiresIntegerCash;
   const isManuallyEditedRef = useRef(false);
 
   // Prellenar el monto al cambiar saldo restante o método de pago, sin sobreescribir edición manual (CLEAN-02)
   useEffect(() => {
     if (!isManuallyEditedRef.current) {
-      setAmountText(resolveSuggestedPaymentAmount(remainingBsS, isCashSelected));
+      if (isUsdMethod) {
+        const fallbackUsd = exchangeRate > 0 ? bsToUsd(remainingBsS, exchangeRate) : 0;
+        const targetUsd = remainingUsd != null && Number.isFinite(Number(remainingUsd))
+          ? Number(remainingUsd)
+          : fallbackUsd;
+        setAmountText(resolveSuggestedPaymentAmount(targetUsd, false));
+      } else {
+        setAmountText(resolveSuggestedPaymentAmount(remainingBsS, isCashSelected));
+      }
     }
-  }, [remainingBsS, isCashSelected, selectedMethodId]);
+  }, [remainingBsS, remainingUsd, exchangeRate, isCashSelected, isUsdMethod, selectedMethodId]);
 
-  // Normalización del texto (soporta punto y coma decimal) y parseo en escala entera de
-  // centésimas mediante la rutina canónica (8.9-M18): >2 decimales se redondea al céntimo.
-  const normalizedText = amountText.replace(',', '.').trim();
-  const amountMatch = normalizedText.match(/^(\d+)(?:\.(\d+))?$/);
-  const parsedCents = amountMatch ? amountToCents(normalizedText) : 0;
-  const isValidNum = !!amountMatch && parsedCents > 0;
-
-  // Verificación de número entero o terminación en .00 (ej: 10, 12.00, 15.00)
-  const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
-
-  // Validación de monto (8.211-T4b2b1): replica la regla del backend. El efectivo Dual USD/VES
-  // solo acepta enteros o .00; Single y Dual no-VES aceptan centavos. Los métodos no-efectivo
-  // conservan la validación decimal existente.
-  const isAmountValid = isCashSelected && requiresIntegerCash
-    ? (isValidNum && isIntegerOrZeroDecimal)
-    : isValidNum;
-  const hasDecimalError = isCashSelected && requiresIntegerCash && isValidNum && !isIntegerOrZeroDecimal;
+  // Parseo canónico (8.9-M18/S1): acepta separadores de miles y coma decimal sin corromper
+  // formatos mixtos ("12.345,67"); el texto se conserva tal cual para no duplicar aritmética.
+  const {
+    parsedCents,
+    isValidNum,
+    isAmountValid,
+    hasDecimalError,
+  } = validatePaymentAmountText(amountText, { isCashSelected, requiresIntegerCash: requiresIntegerInput });
 
   // Integración con el mensaje de validación nativo de HTML5 (Validation Bubble)
   useEffect(() => {
@@ -92,10 +194,11 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
     } else {
       inputRef.current.setCustomValidity('');
     }
-  }, [hasDecimalError, amountText, isValidNum, requiresIntegerCash]);
+  }, [hasDecimalError, amountText, isValidNum, requiresIntegerInput]);
 
-  const finalAmountBsS = parsedCents / 100;
-  const usdPreview = bsToUsd(finalAmountBsS, exchangeRate).toFixed(2);
+  const finalAmount = parsedCents / 100;
+  const usdPreview = bsToUsd(finalAmount, exchangeRate).toFixed(2);
+  const localPreview = exchangeRate > 0 ? Math.round(finalAmount * exchangeRate * 100) / 100 : 0;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -106,7 +209,7 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
       return;
     }
 
-    if (!selectedMethod || !isAmountValid || finalAmountBsS <= 0) return;
+    if (!selectedMethod || !isAmountValid || finalAmount <= 0) return;
 
     if (selectedMethod.requiresReference && !reference.trim()) {
       setReferenceError(`El método de pago (${selectedMethod.name}) requiere un número de referencia.`);
@@ -114,15 +217,13 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
       return;
     }
 
-    onAddPayment({
-      uid: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-      methodId: selectedMethod.id,
-      methodName: selectedMethod.name,
-      isCash: selectedMethod.isCash,
-      amountBsS: finalAmountBsS,
-      amountUsd: Number(usdPreview),
-      reference: reference.trim() || null,
-    });
+    onAddPayment(buildPaymentFormEntry({
+      selectedMethod,
+      parsedCents,
+      exchangeRate,
+      reference,
+      profile: profileSnapshot,
+    }));
 
     setReference('');
     setReferenceError(null);
@@ -152,13 +253,13 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
 
       <div className="form-row">
         <div className="form-group flex-1">
-          <label className="form-label">Monto ({localCurrencySymbol})</label>
+          <label className="form-label">Monto ({inputCurrencySymbol})</label>
           <input
             ref={inputRef}
             type="text"
             inputMode="decimal"
             className={`form-input font-bold ${hasDecimalError ? 'is-invalid' : ''}`}
-            placeholder={isCashSelected ? '10 o 10.00' : '0.00'}
+            placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
             value={amountText}
             onChange={(e) => {
               isManuallyEditedRef.current = true;
@@ -176,17 +277,23 @@ export default function PaymentForm({ methods, remainingBsS, exchangeRate, onAdd
             >
               {hasDecimalError
                 ? 'El pago en efectivo solo acepta números enteros (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
-                : requiresIntegerCash
+                : requiresIntegerInput
                   ? 'El pago en efectivo acepta números enteros (ej: 10 o 10.00).'
-                  : 'El pago en efectivo acepta centavos de la moneda local (ej: 15.01).'}
+                  : isUsdMethod
+                    ? `El pago en efectivo (${primaryCurrencyCode}) acepta centavos (ej: 15.01).`
+                    : 'El pago en efectivo acepta centavos de la moneda local (ej: 15.01).'}
             </small>
           )}
         </div>
 
         {showUsdEquivalent && (
           <div className="form-group flex-1">
-            <label className="form-label">Equivalente {primaryCurrencyCode}</label>
-            <div className="form-read-only">{formatPrimary(parseFloat(usdPreview))} {primaryCurrencyCode}</div>
+            <label className="form-label">Equivalente {equivalentCurrencyLabel}</label>
+            <div className="form-read-only">
+              {isUsdMethod
+                ? formatSecondary(localPreview)
+                : `${formatPrimary(parseFloat(usdPreview))} ${primaryCurrencyCode}`}
+            </div>
           </div>
         )}
       </div>

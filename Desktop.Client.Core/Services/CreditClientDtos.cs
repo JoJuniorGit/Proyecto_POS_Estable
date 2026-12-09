@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Core.Entities;
-using Sales.Module.Entities;
+using Desktop.Client.Services.Contracts;
 
 namespace Desktop.Client.Services;
 

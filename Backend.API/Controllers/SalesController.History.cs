@@ -26,6 +26,16 @@ public partial class SalesController
 
         var (scopeToCashier, cashierId) = GetCashierReadScope();
         var (items, totalCount) = await _salesService.GetSalesHistoryAsync(page, pageSize, startDate, endDate, search, scopeToCashier ? cashierId : null, cancellationToken);
+
+        // LOTE 22B (S3): las devoluciones anidadas del historial llevan costo de venta.
+        if (!ReturnCostMasker.CanViewCosts(ResolveActorRole()))
+        {
+            foreach (var item in items)
+            {
+                ReturnCostMasker.Mask(item);
+            }
+        }
+
         var hasMore = (page * pageSize) < totalCount;
         return Ok(new PagedResultDto<SaleHistoryDto>(items, totalCount, hasMore));
     }
@@ -44,6 +54,10 @@ public partial class SalesController
         try
         {
             var detail = await _salesService.GetSaleHistoryDetailAsync(id, cancellationToken);
+            if (!ReturnCostMasker.CanViewCosts(ResolveActorRole()))
+            {
+                ReturnCostMasker.Mask(detail);
+            }
             return Ok(detail);
         }
         catch (System.Collections.Generic.KeyNotFoundException)

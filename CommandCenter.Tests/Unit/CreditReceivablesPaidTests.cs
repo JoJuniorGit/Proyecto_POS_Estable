@@ -190,6 +190,38 @@ public class CreditReceivablesPaidTests
     }
 
 
+    [Fact]
+    public async Task GetPaidReceivablesAsync_PaginatesInSqlByLatestPaymentAndClampsPageSize()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var customer = await SeedCustomerAsync(context, "Cliente Paginado");
+        var method = await SeedMethodAsync(context);
+        var oldest = await SeedReceivableAsync(context, customer, 701, 10m, ReceivableStatus.Pagada, balance: 0m);
+        var middle = await SeedReceivableAsync(context, customer, 702, 20m, ReceivableStatus.Pagada, balance: 0m);
+        var newest = await SeedReceivableAsync(context, customer, 703, 30m, ReceivableStatus.Pagada, balance: 0m);
+
+        await SeedPaymentAsync(context, customer, oldest, method, 10m, 40m, "PG-OLD", NowUtc.AddDays(-6));
+        await SeedPaymentAsync(context, customer, middle, method, 20m, 40m, "PG-MID", NowUtc.AddDays(-3));
+        await SeedPaymentAsync(context, customer, newest, method, 30m, 40m, "PG-NEW", NowUtc.AddDays(-1));
+
+        var service = CreateService(context);
+        var page1 = await service.GetPaidReceivablesAsync(new PaidReceivablesFilterDto { Page = 1, PageSize = 2 });
+
+        Assert.Equal(3, page1.TotalCount);
+        Assert.True(page1.HasMore);
+        Assert.Equal(new[] { newest.Id, middle.Id }, page1.Items.Select(item => item.ObligationId));
+        Assert.Equal(3, page1.Summary.PaidDebtsCount); // el resumen cubre todo el filtro, no solo la página
+        Assert.Equal(60m, page1.Summary.TotalCollectedUsd);
+
+        var page2 = await service.GetPaidReceivablesAsync(new PaidReceivablesFilterDto { Page = 2, PageSize = 2 });
+        Assert.False(page2.HasMore);
+        Assert.Equal(oldest.Id, Assert.Single(page2.Items).ObligationId);
+
+        var clamped = await service.GetPaidReceivablesAsync(new PaidReceivablesFilterDto { Page = 0, PageSize = 999 });
+        Assert.Equal(1, clamped.Page);
+        Assert.Equal(200, clamped.PageSize);
+    }
+
     private static CreditService CreateService(SalesDbContext context) =>
         new(context, new FixedRateProvider(50m));
 

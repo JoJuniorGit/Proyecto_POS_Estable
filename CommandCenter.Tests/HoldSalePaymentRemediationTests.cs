@@ -6,7 +6,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -53,7 +53,7 @@ public class HoldSalePaymentRemediationTests
         return new SalesService(
             context,
             resolvedInventory,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawer ?? CreateMockCashDrawer().Object,
             new Mock<ISystemSettingsService>().Object);
     }

@@ -13,7 +13,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -860,7 +860,7 @@ public sealed class Lote2AccountingAndMoraUnitTests
         var salesService = new SalesService(
             context,
             inv.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             DefaultSettings().Object,
             monetaryProfileService: profile);
