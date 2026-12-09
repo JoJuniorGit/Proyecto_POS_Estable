@@ -28,10 +28,10 @@ El sistema POS es una aplicación multiplataforma:
                     │        Backend.API (ASP.NET Core 10)        │
                     │  ┌──────────────┐  ┌────────────────────┐  │
                     │  │   REST API   │  │  ExchangeRateHub   │  │
-                    │  │(14 Controllers)│ │  (SignalR)        │  │
+                    │  │(41 Controllers)│ │  (SignalR)        │  │
                     │  └──────────────┘  └────────────────────┘  │
                     │  ┌──────────────┐  ┌────────────────────┐  │
-                    │  │ MediatR Bus  │  │ BackgroundService  │  │
+                    │  │ Domain Events│  │ BackgroundService  │  │
                     │  └──────────────┘  │ Jobs               │  │
                     │                     └────────────────────┘  │
                     └───────────────────┬─────────────────────────┘
@@ -130,7 +130,7 @@ El sistema POS es una aplicación multiplataforma:
 | Backend API | ASP.NET Core | 10.x |
 | ORM | EF Core | 10.x |
 | Database | PostgreSQL | 16/18 |
-| Mensajería | MediatR | latest |
+| Eventos de dominio | DomainEventDispatcher | built-in |
 | Tiempo real | SignalR | ^10.0.5 |
 | JWT | Microsoft.IdentityModel.Tokens | built-in |
 | Web Frontend | React | 19.2.7 |

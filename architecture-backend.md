@@ -46,11 +46,11 @@ Dependencias: `Core`
 
 ### 2.4 `Backend.API`
 
-Dependencias: Core, Sales.Module, Inventory.Module, MediatR
+Dependencias: Core, Sales.Module, Inventory.Module
 
 | Componente | Contenido |
 |---|---|
-| `Controllers/` | 14 controladores REST |
+| `Controllers/` | 41 controladores REST |
 | `Hubs/` | ExchangeRateHub (SignalR) |
 | `Jobs/` | 5 BackgroundServices (BCV, Reservas, Stock, Outbox, Idempotencia) |
 | `Middleware/` | GlobalExceptionHandler, VersionCheck, SecurityHeaders |
@@ -110,7 +110,7 @@ Request
 ├─────────────────────────────────┤
 │ UseAuthorization (Roles)        │
 ├─────────────────────────────────┤
-│ MapControllers                  │  ← 14 controladores
+│ MapControllers                  │  ← 41 controladores
 ├─────────────────────────────────┤
 │ MapHub<ExchangeRateHub>         │  ← SignalR
 └─────────────────────────────────┘

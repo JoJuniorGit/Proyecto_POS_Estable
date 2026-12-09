@@ -718,7 +718,7 @@ public class SalesServiceUnitTests
 
         var added = await service.AddItemAsync(
             sale.Id, 21, 2m, 50m,
-            customUnitPriceUsd: 10m,
+            customUnitPriceUsd: 12m,
             customUnitPriceLocal: 600m,
             isPriceOverrideAuthorized: true);
 
@@ -729,7 +729,7 @@ public class SalesServiceUnitTests
         var updated = await service.UpdateExchangeRateAsync(sale.Id, 60m);
 
         Assert.Equal(600m, updated.Items.Single().UnitPriceBsS);
-        Assert.Equal(10m, updated.Items.Single().UnitPrice);
+        Assert.Equal(12m, updated.Items.Single().UnitPrice);
     }
 
     [Fact]

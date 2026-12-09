@@ -11,18 +11,22 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// 14B/S5: el cliente Web embebido (servido por el mismo backend) queda exento de la puerta
-/// 426; un Desktop antiguo sin marcadores Web sigue recibiendo 426 ClientVersionObsolete.
+/// 14B/S5 + Lote 20: solo el navegador servido por el mismo backend (Sec-Fetch-Site:
+/// same-origin, cabecera que un script no puede falsificar) queda exento de la puerta 426.
+/// X-Client-Platform es falsificable y ya no otorga exención.
 /// </summary>
 public class Lote14BVersionCheckMiddlewareTests
 {
     private const string ApiPath = "/api/sales";
 
     [Theory]
-    [InlineData("Web", "1.0.0")]
-    [InlineData("Web", null)]
-    [InlineData("web", "0.9.0")]
-    public async Task VersionCheckMiddleware_EmbeddedWebPlatform_IsExemptFrom426(string platform, string? version)
+    [InlineData("Web", "1.0.0", (int)HttpStatusCode.UpgradeRequired)]
+    [InlineData("Web", null, (int)HttpStatusCode.BadRequest)]
+    [InlineData("web", "0.9.0", (int)HttpStatusCode.UpgradeRequired)]
+    public async Task VersionCheckMiddleware_ForgeableWebPlatformHeader_DoesNotBypassVersionGate(
+        string platform,
+        string? version,
+        int expectedStatusCode)
     {
         var (nextCalled, context) = await InvokeAsync(request =>
         {
@@ -33,8 +37,8 @@ public class Lote14BVersionCheckMiddlewareTests
             }
         });
 
-        Assert.True(nextCalled);
-        Assert.NotEqual((int)HttpStatusCode.UpgradeRequired, context.Response.StatusCode);
+        Assert.False(nextCalled);
+        Assert.Equal(expectedStatusCode, context.Response.StatusCode);
     }
 
     [Fact]

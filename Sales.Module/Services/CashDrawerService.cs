@@ -423,17 +423,72 @@ public class CashDrawerService : ICashDrawerService
         decimal carryOverBalance = await GetCurrentBalanceLocalAsync(activeSession.Id, cancellationToken);
         decimal carryOverBalanceUsd = await GetPhysicalBalanceAsync(activeSession.Id, PettyCashCurrency.Usd, cancellationToken);
 
+        string localDrawerCurrency = await ResolveLocalDrawerCurrencyAsync(cancellationToken);
+        string localIso = CurrencyCodeNormalizer.NormalizeToIso(localDrawerCurrency) ?? localDrawerCurrency;
+        var profile = await ResolveMonetaryProfileOrNullAsync(cancellationToken);
+        var allowedCurrencies = ResolveAllowedPhysicalCurrencies(profile, localDrawerCurrency);
+
+        // Lote 20: el cierre recién persistido manda el arqueo real por método. Sin cierre
+        // (rollover directo o legacy), se conserva el arrastre teórico histórico.
+        var closure = await LoadLatestClosureForSessionAsync(activeSession.Id, cancellationToken);
+        var declaredAmounts = closure is null
+            ? new Dictionary<int, DeclaredSessionAmount>()
+            : await ResolveDeclaredSessionAmountsAsync(closure, allowedCurrencies, cancellationToken);
+
+        var openingAmountByMethodId = carryOverMethodBalances
+            .ToDictionary(entry => entry.Row.PaymentMethodId, entry => entry.Balance);
+        var currencyByMethodId = carryOverMethodBalances
+            .ToDictionary(entry => entry.Row.PaymentMethodId, entry => entry.Row.CurrencyCode);
+
+        decimal closingBalanceLocal = carryOverBalance;
+        decimal closingBalanceUsd = carryOverBalanceUsd;
+
+        if (declaredAmounts.Count > 0)
+        {
+            foreach (var (methodId, declared) in declaredAmounts)
+            {
+                if (openingAmountByMethodId.TryGetValue(methodId, out decimal theoretical))
+                {
+                    decimal difference = declared.Amount - theoretical;
+                    if (difference != 0m)
+                    {
+                        // El faltante/sobrante se asienta en la sesión que cierra; la caja
+                        // siguiente abre solo con lo contado y nunca hereda el descuadre.
+                        await PostRolloverSettlementAsync(
+                            activeSession.Id,
+                            methodId,
+                            declared,
+                            theoretical,
+                            difference,
+                            currentExchangeRate,
+                            closure!.Id,
+                            cancellationToken);
+                    }
+                }
+
+                openingAmountByMethodId[methodId] = declared.Amount;
+                currencyByMethodId[methodId] = declared.CurrencyCode;
+            }
+
+            closingBalanceLocal = openingAmountByMethodId
+                .Where(entry => string.Equals(currencyByMethodId[entry.Key], localIso, StringComparison.Ordinal))
+                .Sum(entry => entry.Value);
+            closingBalanceUsd = openingAmountByMethodId
+                .Where(entry => string.Equals(currencyByMethodId[entry.Key], PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal))
+                .Sum(entry => entry.Value);
+        }
+
         await CloseSessionAsync(
-            carryOverBalance,
+            closingBalanceLocal,
             currentExchangeRate,
-            actualClosingBalanceUsd: carryOverBalanceUsd,
+            actualClosingBalanceUsd: closingBalanceUsd,
             cancellationToken: cancellationToken);
 
-        var requestedOpeningBalances = carryOverMethodBalances
+        var requestedOpeningBalances = openingAmountByMethodId
             .Select(entry => new OpenSessionMethodBalanceRequest
             {
-                PaymentMethodId = entry.Row.PaymentMethodId,
-                OpeningAmount = entry.Balance
+                PaymentMethodId = entry.Key,
+                OpeningAmount = entry.Value
             })
             .ToList();
 
@@ -445,12 +500,6 @@ public class CashDrawerService : ICashDrawerService
             var requestedMethodIds = requestedOpeningBalances
                 .Select(request => request.PaymentMethodId)
                 .ToHashSet();
-
-            var profile = await ResolveMonetaryProfileOrNullAsync(cancellationToken);
-            var localDrawerCurrency = profile is null
-                ? PaymentMethodCurrencyResolver.LocalCurrency
-                : CashDrawerBalanceService.ResolveLocalCurrency(profile);
-            var allowedCurrencies = ResolveAllowedPhysicalCurrencies(profile, localDrawerCurrency);
 
             var activeCashMethods = await _context.PaymentMethods
                 .AsNoTracking()
@@ -477,11 +526,112 @@ public class CashDrawerService : ICashDrawerService
         }
 
         await OpenSessionAsync(
-            carryOverBalance,
+            closingBalanceLocal,
             currentExchangeRate,
             cancellationToken,
-            carryOverBalanceUsd,
+            closingBalanceUsd,
             requestedOpeningBalances.Count > 0 ? requestedOpeningBalances : null);
+    }
+
+    private sealed record DeclaredSessionAmount(decimal Amount, string CurrencyCode);
+
+    private async Task<DailyClosure?> LoadLatestClosureForSessionAsync(int sessionId, CancellationToken cancellationToken)
+    {
+        return await _context.DailyClosures
+            .AsNoTracking()
+            .Include(closure => closure.Details)
+            .Where(closure => closure.SessionId == sessionId)
+            .OrderByDescending(closure => closure.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Lote 20: traduce el arqueo declarado del cierre (en moneda local por renglón) al monto
+    /// nativo de cada método físico. Un método USD se reconstruye dividiendo por la tasa anclada
+    /// del cierre; el resto usa el monto local tal cual.
+    /// </summary>
+    private async Task<Dictionary<int, DeclaredSessionAmount>> ResolveDeclaredSessionAmountsAsync(
+        DailyClosure closure,
+        HashSet<string> allowedCurrencies,
+        CancellationToken cancellationToken)
+    {
+        var declared = new Dictionary<int, DeclaredSessionAmount>();
+        if (closure.Details.Count == 0 || closure.ExchangeRate <= 0m)
+        {
+            return declared;
+        }
+
+        var methodIds = closure.Details
+            .Select(detail => detail.PaymentMethodId)
+            .Distinct()
+            .ToList();
+
+        var cashMethods = await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(method => method.IsCash && method.IsActive && !method.IsDeleted && methodIds.Contains(method.Id))
+            .ToListAsync(cancellationToken);
+
+        var detailByMethodId = closure.Details
+            .GroupBy(detail => detail.PaymentMethodId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        foreach (var method in cashMethods)
+        {
+            string? currency = CurrencyCodeNormalizer.NormalizeToIso(
+                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name));
+            if (currency is null || !allowedCurrencies.Contains(currency))
+            {
+                continue;
+            }
+
+            var detail = detailByMethodId[method.Id];
+            decimal amount = string.Equals(currency, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal)
+                ? PricingCalculator.ToUSD(detail.ActualAmountBsS, closure.ExchangeRate, 4)
+                : detail.ActualAmountBsS;
+
+            declared[method.Id] = new DeclaredSessionAmount(Math.Max(0m, amount), currency);
+        }
+
+        return declared;
+    }
+
+    private async Task PostRolloverSettlementAsync(
+        int sessionId,
+        int paymentMethodId,
+        DeclaredSessionAmount declared,
+        decimal theoretical,
+        decimal difference,
+        decimal currentExchangeRate,
+        int closureId,
+        CancellationToken cancellationToken)
+    {
+        bool isUsdBucket = string.Equals(declared.CurrencyCode, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal);
+        decimal amount = Math.Abs(difference);
+        decimal amountLocal = isUsdBucket
+            ? PricingCalculator.RoundToDigital(amount * currentExchangeRate)
+            : amount;
+        // Un descuadre que no alcanza un centavo local no se puede asentar como movimiento.
+        if (amountLocal <= 0m)
+        {
+            return;
+        }
+
+        decimal amountUsd = isUsdBucket
+            ? amount
+            : PricingCalculator.ToUSD(amount, currentExchangeRate, 4);
+
+        string kind = difference > 0m ? "sobrante" : "faltante";
+        await AddTransactionAsync(
+            sessionId,
+            difference > 0m ? CashTransactionType.Income : CashTransactionType.Expense,
+            CashTransactionSource.ManualAdjustment,
+            amountLocal,
+            amountUsd,
+            currentExchangeRate,
+            $"Ajuste por arqueo (cierre #{closureId}, {kind}): sistema {MoneyFormat.N2(theoretical)} -> contado {MoneyFormat.N2(declared.Amount)} {declared.CurrencyCode}",
+            paymentMethodId: paymentMethodId,
+            cancellationToken: cancellationToken,
+            resolvedCurrencyCode: declared.CurrencyCode);
     }
 
     public async Task<CashTransactionResponseDto> AddTransactionAsync(
@@ -879,6 +1029,8 @@ public class CashDrawerService : ICashDrawerService
 
         var items = await query
             .OrderByDescending(t => t.TransactionTime)
+            // Lote 20: desempate estable para la paginación de movimientos con la misma marca de tiempo.
+            .ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new CashTransactionResponseDto

@@ -23,6 +23,8 @@ export function hasGenericCustomerMarker(customer) {
 
   const name = String(customer.name ?? customer.customerName ?? '')
     .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   if (!name) return false;
 

@@ -274,6 +274,8 @@ internal sealed class SalesHistoryService
 
         var items = await query
             .OrderByDescending(s => s.Date)
+            // Lote 20: desempate estable para que Skip/Take no repita ni omita ventas del mismo día.
+            .ThenByDescending(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(s => new SaleHistoryDto

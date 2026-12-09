@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
@@ -883,10 +884,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     // Ya no hay umbral local 0.05: la liquidación completa la define el servidor.
     public bool IsFullLiquidation => IsPreviewFresh && _preview!.IsFullyPaid;
-    public bool IsDefaultCustomer => !_sale.CustomerId.HasValue 
-        || string.IsNullOrWhiteSpace(_sale.CustomerName) 
-        || _sale.CustomerName.ToLower().Contains("consumidor final") 
-        || _sale.CustomerName.ToLower().Contains("general");
+    public bool IsDefaultCustomer => DefaultCustomerMarkers.IsDefaultCustomer(
+        !_sale.CustomerId.HasValue
+            || string.IsNullOrWhiteSpace(_sale.CustomerName)
+            || _sale.Customer?.IsDefault == true,
+        _sale.CustomerCedula ?? _sale.Customer?.CedulaOrRif,
+        _sale.CustomerName);
     public bool IsCustodyAllowed => (IsExchangeMode ? ComputeExchangeIsFullLiquidation() : IsFullLiquidation) && !IsDefaultCustomer;
 
     public bool CanFinalize => IsExchangeMode

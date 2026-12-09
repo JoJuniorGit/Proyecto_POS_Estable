@@ -48,7 +48,7 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
     private const int ProductId = 10;
     private const decimal Quantity = 2m;
     private const decimal CustomUsd = 9.99m;
-    private const decimal CustomLocal = 1234.5m;
+    private const decimal CustomLocal = 499.5m;
     private const decimal ExchangeRate = 50m;
 
     private readonly ProtectedActionTestFixture _app;

@@ -17,8 +17,6 @@ namespace Sales.Module.Services;
 
 public partial class SalesReturnService
 {
-    private const decimal ExchangeCustomPriceToleranceLocal = 0.05m;
-
     private sealed record ExchangeSettlementOutcome(
         Sale ExchangeSale,
         decimal AppliedCreditBsS,
@@ -175,16 +173,13 @@ public partial class SalesReturnService
                 }
                 unitPriceUsd = requestedUsd.Value;
 
-                // Lote 10 (S3): si el ítem envía ambas monedas, deben ser coherentes con la tasa
-                // efectiva del servidor; una pareja inflada no puede colarse como precio aprobado.
-                if (lineReq.CustomUnitPriceLocal.HasValue && effectiveRate > 0m)
+                // Lote 20: misma validación compartida que el alta de ítems; solo contrasta
+                // cuando el cliente envía ambas monedas y la tasa efectiva es válida.
+                if (lineReq.CustomUnitPriceLocal.HasValue
+                    && !ManualPriceConsistency.IsConsistent(unitPriceUsd, lineReq.CustomUnitPriceLocal.Value, effectiveRate))
                 {
-                    decimal expectedLocal = PricingCalculator.RoundToDigital(unitPriceUsd * effectiveRate);
-                    if (Math.Abs(lineReq.CustomUnitPriceLocal.Value - expectedLocal) > ExchangeCustomPriceToleranceLocal)
-                    {
-                        throw new ArgumentException(
-                            $"El precio personalizado para '{product.Name}' no coincide con la tasa de cambio vigente.");
-                    }
+                    throw new ArgumentException(
+                        $"El precio personalizado para '{product.Name}' no coincide con la tasa de cambio vigente.");
                 }
             }
             else

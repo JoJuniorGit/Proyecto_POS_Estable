@@ -49,6 +49,8 @@ public class VersionCheckMiddleware
         // 14B/S5: el cliente Web embebido se despliega junto al servidor; un bundle
         // cacheado con una versión anterior no debe quedar bloqueado con 426.
         // Solo se omite la puerta de versión: autenticación y autorización no cambian.
+        // Lote 20: X-Client-Platform es falsificable por cualquier script; la única
+        // señal confiable de navegador embebido es Sec-Fetch-Site, impuesta por el navegador.
         if (IsEmbeddedWebClient(context.Request))
         {
             await _next(context);
@@ -108,13 +110,12 @@ public class VersionCheckMiddleware
         await _next(context);
     }
 
-    // 14B/S5: cliente Web embebido = plataforma declarada Web o navegador same-origin
-    // servido por el propio backend. Un Desktop antiguo no envía ninguna de las dos señales.
+    // 14B/S5 + Lote 20: cliente Web embebido = navegador servido por el propio backend.
+    // Sec-Fetch-Site es una cabecera prohibida para scripts/fetch, así que no puede forjarse
+    // desde otro origen; X-Client-Platform sí, por eso ya no concede la exención.
     private static bool IsEmbeddedWebClient(HttpRequest request)
     {
-        var platform = request.Headers["X-Client-Platform"].ToString();
         var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
-        return string.Equals(platform, "Web", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase);
     }
 }

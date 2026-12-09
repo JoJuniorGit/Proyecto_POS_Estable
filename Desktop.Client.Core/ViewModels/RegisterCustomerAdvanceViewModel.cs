@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
@@ -435,9 +436,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
 
     private static bool IsEligibleCustomer(CustomerDto c) =>
         c.IsActive
-        && !c.IsDefault
-        && !string.Equals(c.CedulaOrRif?.Trim(), "V-00000000", StringComparison.OrdinalIgnoreCase)
-        && !(c.Name ?? string.Empty).Contains("cliente general", StringComparison.OrdinalIgnoreCase);
+        && !DefaultCustomerMarkers.IsDefaultCustomer(c.IsDefault, c.CedulaOrRif, c.Name);
 
     private void NotifyDerived()
     {

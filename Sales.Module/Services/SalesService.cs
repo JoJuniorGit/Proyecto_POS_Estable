@@ -498,6 +498,11 @@ public partial class SalesService : ISalesService
 
         sale.AppliedRate = await ResolveAnchoredRateAsync(exchangeRate, contextLabel: "AddItem", referenceId: sale.Id);
 
+        // Lote 20: si llegan ambas monedas, deben representar el mismo precio a la tasa anclada.
+        // Se valida antes de derivar la pata omitida para no confundir un precio calculado con
+        // una pareja contradictoria enviada por el cliente.
+        EnsureManualPriceConsistency(customUnitPriceUsd, customUnitPriceLocal, sale.AppliedRate);
+
         if (customUnitPriceLocal.HasValue && !customUnitPriceUsd.HasValue && sale.AppliedRate > 0m)
         {
             customUnitPriceUsd = PricingCalculator.ToUSD(customUnitPriceLocal.Value, sale.AppliedRate, 4);
@@ -569,6 +574,18 @@ public partial class SalesService : ISalesService
         if (customUnitPriceLocal.HasValue && customUnitPriceLocal.Value <= 0m)
         {
             throw new ArgumentException("El precio en moneda local debe ser mayor a cero.", nameof(customUnitPriceLocal));
+        }
+    }
+
+    private static void EnsureManualPriceConsistency(decimal? customUnitPriceUsd, decimal? customUnitPriceLocal, decimal appliedRate)
+    {
+        if (customUnitPriceUsd.HasValue
+            && customUnitPriceLocal.HasValue
+            && !ManualPriceConsistency.IsConsistent(customUnitPriceUsd.Value, customUnitPriceLocal.Value, appliedRate))
+        {
+            throw new ArgumentException(
+                "El precio manual en moneda local no coincide con el precio en USD a la tasa de cambio vigente.",
+                nameof(customUnitPriceLocal));
         }
     }
 

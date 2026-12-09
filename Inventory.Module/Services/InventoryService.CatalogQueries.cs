@@ -186,7 +186,7 @@ public partial class InventoryService
 
         var baseQuery = query;
 
-        query = (sortBy?.ToLower().Trim()) switch
+        IOrderedQueryable<Product> orderedQuery = (sortBy?.ToLower().Trim()) switch
         {
             "name" => isDescending 
                 ? query.OrderByDescending(p => p.Name) 
@@ -211,7 +211,13 @@ public partial class InventoryService
             _ => isDescending ? query.OrderByDescending(p => p.Name) : query.OrderBy(p => p.Name)
         };
 
-        var items = await query
+        // Lote 20: desempate estable en la misma dirección del orden principal para que
+        // Skip/Take no repita ni omita productos con la misma clave de orden.
+        IQueryable<Product> stableQuery = isDescending
+            ? orderedQuery.ThenByDescending(p => p.Id)
+            : orderedQuery.ThenBy(p => p.Id);
+
+        var items = await stableQuery
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(p => new Core.DTOs.ProductDto

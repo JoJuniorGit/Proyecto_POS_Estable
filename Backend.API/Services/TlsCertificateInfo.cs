@@ -16,10 +16,14 @@ public sealed class TlsCertificateInfo
         Sha256Thumbprint = certificate is null
             ? null
             : Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        NotAfterUtc = certificate?.NotAfter.ToUniversalTime();
     }
 
     /// <summary>64 caracteres hexadecimales en mayúsculas, sin separadores; null sin TLS.</summary>
     public string? Sha256Thumbprint { get; }
+
+    /// <summary>Fecha de expiración del certificado en UTC; null sin TLS.</summary>
+    public DateTime? NotAfterUtc { get; }
 
     /// <summary>Huella legible para comparación visual: AB:CD:...</summary>
     public string? FormattedThumbprint => Sha256Thumbprint is null

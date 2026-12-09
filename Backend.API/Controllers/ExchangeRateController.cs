@@ -4,7 +4,6 @@ using Core.Logging;
 using Inventory.Module.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Backend.API.Services;
 using System;
 using System.Collections.Generic;
@@ -27,21 +26,18 @@ public class ExchangeRateController : ControllerBase
     private readonly IExchangeRateWriteService? _writeService;
     private readonly ITimeZoneProvider _timeZoneProvider;
     private readonly Core.Interfaces.ICurrentUserService _currentUserService;
-    private readonly IMemoryCache? _cache;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ExchangeRateController(
         IExchangeRateHistoryService historyService,
         IExchangeRateWriteService writeService,
         ITimeZoneProvider timeZoneProvider,
-        Core.Interfaces.ICurrentUserService currentUserService,
-        IMemoryCache? cache = null)
+        Core.Interfaces.ICurrentUserService currentUserService)
     {
         _historyService = historyService;
         _writeService = writeService;
         _timeZoneProvider = timeZoneProvider;
         _currentUserService = currentUserService;
-        _cache = cache;
     }
 
     [AllowAnonymous]
@@ -49,11 +45,6 @@ public class ExchangeRateController : ControllerBase
     public async Task<ActionResult> GetTodayAsync(CancellationToken cancellationToken = default)
     {
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-        var cacheKey = $"er_today_{today:yyyy-MM-dd}";
-        if (_cache != null && _cache.TryGetValue(cacheKey, out object? cached))
-        {
-            return Ok(cached);
-        }
 
         var (rate, date, updatedAt) = await _historyService.GetTodayRateWithMetadataAsync(cancellationToken);
         var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
@@ -79,11 +70,6 @@ public class ExchangeRateController : ControllerBase
             };
         }
 
-        _cache?.Set(cacheKey, result, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(20),
-            Size = 1
-        });
         return Ok(result);
     }
 
@@ -134,8 +120,6 @@ public class ExchangeRateController : ControllerBase
         {
             await effectiveWriteService.UpsertTodayRateAsync(roundedRate);
         }
-
-        _cache?.Remove($"er_today_{today:yyyy-MM-dd}");
 
         var tz = await _timeZoneProvider.GetTimeZoneInfoAsync();
         var nowUtc = DateTime.UtcNow;
@@ -237,9 +221,6 @@ public class ExchangeRateController : ControllerBase
             {
                 return this.ApiBadRequest("La tasa extraída del BCV se encuentra fuera del rango válido (0, 1.000.000].");
             }
-
-            var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-            _cache?.Remove($"er_today_{today:yyyy-MM-dd}");
 
             // La respuesta refleja la tasa ACTIVA de hoy, no una Fecha Valor futura.
             var (activeRate, activeDate, updatedAt) = await _historyService.GetTodayRateWithMetadataAsync(cancellationToken);

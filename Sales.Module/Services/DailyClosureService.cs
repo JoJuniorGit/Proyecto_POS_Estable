@@ -750,6 +750,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 pettyCashWindowStartUtc,
                 pettyCashWindowEndUtc,
                 cancellationToken);
+            // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
+            // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
             await _cashDrawerService.RolloverSessionAfterClosureAsync(resolvedRate.SnapshotRate, cancellationToken);
 
             var result = new CloseShiftResult(

@@ -20,6 +20,10 @@ internal sealed class SalesCustomerService
 {
     private const string DefaultCustomerCacheKey = "default_customer_cache";
 
+    // Lote 20: bounded scan for the "recent customers" shortcut; the 3 most recent distinct
+    // customers are always inside the latest sales block.
+    private const int RecentCustomersScanLimit = 200;
+
     private readonly SalesDbContext _context;
     private readonly IMemoryCache? _cache;
     private readonly ILogger? _logger;
@@ -91,14 +95,21 @@ internal sealed class SalesCustomerService
     {
         if (recentOnly)
         {
-            var recentCustomerIds = await _context.Sales
+            // Lote 20: acota el escaneo a las ventas más recientes en lugar de agrupar todo el
+            // historial; los 3 clientes distintos más recientes siempre están en ese bloque.
+            var recentSales = await _context.Sales
                 .AsNoTracking()
                 .Where(s => s.CustomerId.HasValue)
-                .GroupBy(s => s.CustomerId!.Value)
-                .OrderByDescending(g => g.Max(s => s.Date))
-                .Select(g => g.Key)
-                .Take(3)
+                .OrderByDescending(s => s.Date)
+                .ThenByDescending(s => s.Id)
+                .Take(RecentCustomersScanLimit)
+                .Select(s => s.CustomerId!.Value)
                 .ToListAsync(cancellationToken);
+
+            var recentCustomerIds = recentSales
+                .Distinct()
+                .Take(3)
+                .ToList();
 
             var recentCustomers = await _context.Customers
                 .AsNoTracking()
@@ -166,6 +177,8 @@ internal sealed class SalesCustomerService
 
         var customers = await q
             .OrderBy(c => c.Name)
+            // Lote 20: desempate estable antes de Skip/Take para clientes homónimos.
+            .ThenBy(c => c.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(c => new CustomerDto

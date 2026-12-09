@@ -7,7 +7,10 @@ namespace CommandCenter.Tests.Unit;
 /// <summary>
 /// 8.151 (W4, R8/design D7): dialogo de precio manual del POS. Valida al menos un monto positivo,
 /// rechaza negativos/cero/invalidos y deriva la moneda faltante con la tasa vigente.
+/// Depende de MonetaryProfilePresenter.Instance (estado global CurrencyDisplay), así que se
+/// serializa con la colección que aísla ese estado.
 /// </summary>
+[Xunit.Collection(CommandCenter.Tests.CurrencyDisplayStateCollection.Name)]
 public class ManualPriceDialogViewModelTests
 {
     private const decimal Rate = 50m;

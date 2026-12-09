@@ -11,6 +11,7 @@ import {
 } from './customer.js';
 import { computeCheckoutGate } from '../components/checkout/CheckoutModal.jsx';
 import { computeCreditCheckoutState, CREDIT_STATUS } from '../components/credit/creditLogic.js';
+import { isEligibleCustomer } from '../components/credit/RegisterAdvanceModal.jsx';
 import CustomerSelectorCard from '../components/checkout/CustomerSelectorCard.jsx';
 
 describe('Exact generic customer detection [Lote 15A]', () => {
@@ -127,5 +128,39 @@ describe('Exact generic customer detection [Lote 15A]', () => {
     ).replace(/<!--[\s\S]*?-->/g, '');
     assert.match(defaultHtml, /Consumidor Final \(V-00000000\)/);
     assert.match(defaultHtml, /Mercancía en custodia requiere asignar un cliente identificado/);
+  });
+
+  it('4. accented generic prefixes match, accented real businesses do not', () => {
+    assert.strictEqual(
+      hasGenericCustomerMarker({ id: 6, name: 'Cliente Generál', cedulaOrRif: 'J-99999999', isDefault: false }),
+      true
+    );
+    assert.strictEqual(
+      hasGenericCustomerMarker({ id: 7, name: 'Consumidór Final', cedulaOrRif: 'J-99999999', isDefault: false }),
+      true
+    );
+    assert.strictEqual(
+      hasGenericCustomerMarker({ id: 8, name: 'Comercial Generál C.A.', cedulaOrRif: 'J-12345678', isDefault: false }),
+      false
+    );
+    assert.strictEqual(
+      hasGenericCustomerMarker({ id: 15, name: 'Comercial General C.A.', cedulaOrRif: 'J-12345678', isDefault: false }),
+      false
+    );
+  });
+
+  it('5. RegisterAdvanceModal eligibility keeps Comercial General C.A. and excludes exact generic markers', () => {
+    assert.strictEqual(
+      isEligibleCustomer({ id: 15, name: 'Comercial General C.A.', cedulaOrRif: 'J-12345678', isDefault: false }),
+      true
+    );
+    assert.strictEqual(
+      isEligibleCustomer({ id: 2, name: 'Cliente General', cedulaOrRif: 'J-99999999', isDefault: false }),
+      false
+    );
+    assert.strictEqual(
+      isEligibleCustomer({ id: 3, name: 'Juan Perez', cedulaOrRif: 'V-00000000', isDefault: false }),
+      false
+    );
   });
 });

@@ -152,11 +152,12 @@ public static class PricingCalculator
     }
 
     /// <summary>
-    /// [CLEAN-09]: Canonical calculation of a suggested USD selling price from USD cost and profit margin percentage,
-    /// rounded to digital precision (2 decimals, AwayFromZero).
+    /// [CLEAN-09] Lote 20: Canonical calculation of a suggested USD selling price from USD cost and
+    /// profit margin percentage, rounded UP to digital precision (ceiling, never down) to match the
+    /// server fallback in the inventory catalog.
     /// </summary>
     public static decimal CalculateSuggestedPrice(decimal costUsd, decimal profitMarginPercent)
     {
-        return RoundToDigital(costUsd * (1m + (profitMarginPercent / 100m)));
+        return RoundPriceUp(costUsd * (1m + (profitMarginPercent / 100m)));
     }
 }

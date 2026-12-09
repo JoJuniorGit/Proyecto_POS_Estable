@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Backend.API.DTOs;
+using Backend.API.Services;
 using Backend.API.Services.Backup;
 using Core.Constants;
 using Core.Interfaces;
@@ -22,6 +23,7 @@ public class HealthController : ControllerBase
     private readonly IWebHostEnvironment _environment;
     private readonly Backend.API.Metrics.RequestMetricsRegistry _requestMetrics;
     private readonly ISystemSettingsService? _settingsService;
+    private readonly TlsCertificateInfo? _tlsCertificateInfo;
 
     public HealthController(
         ISalesHealthProbe salesHealthProbe,
@@ -29,7 +31,8 @@ public class HealthController : ControllerBase
         IConfiguration configuration,
         IWebHostEnvironment environment,
         Backend.API.Metrics.RequestMetricsRegistry requestMetrics,
-        ISystemSettingsService? settingsService = null)
+        ISystemSettingsService? settingsService = null,
+        TlsCertificateInfo? tlsCertificateInfo = null)
     {
         _salesHealthProbe = salesHealthProbe;
         _inventoryHealthProbe = inventoryHealthProbe;
@@ -37,6 +40,7 @@ public class HealthController : ControllerBase
         _environment = environment;
         _requestMetrics = requestMetrics;
         _settingsService = settingsService;
+        _tlsCertificateInfo = tlsCertificateInfo;
     }
 
     [AllowAnonymous]
@@ -128,7 +132,7 @@ public class HealthController : ControllerBase
         decimal? bcvToday = await _inventoryHealthProbe.GetTodayRateAsync(cancellationToken);
         decimal? bcvLatest = await _inventoryHealthProbe.GetLatestRateAsync(cancellationToken);
 
-        DateTime? certExpiryUtc = ResolveCertificateExpiry();
+        DateTime? certExpiryUtc = _tlsCertificateInfo?.NotAfterUtc;
         var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh) =
             await ResolveLastBackupAsync(cancellationToken);
         var (convStatus, convVersion, convError) = Backend.API.Startup.StartupDiagnostics.GetConvergence();
@@ -153,35 +157,6 @@ public class HealthController : ControllerBase
             ConvergenceError = convError,
             Timestamp = DateTime.UtcNow.ToString("o")
         });
-    }
-
-    private DateTime? ResolveCertificateExpiry()
-    {
-        try
-        {
-            var path = _configuration["Kestrel:Certificates:Default:Path"];
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return null;
-            }
-
-            var certPath = Path.IsPathRooted(path) ? path : Path.Combine(_environment.ContentRootPath, path);
-            if (!System.IO.File.Exists(certPath))
-            {
-                return null;
-            }
-
-            var password = _configuration["Kestrel:Certificates:Default:Password"];
-            using var cert = string.IsNullOrEmpty(password)
-                ? System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(certPath, null)
-                : System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(certPath, password);
-            return cert.NotAfter.ToUniversalTime();
-        }
-        catch (Exception ex)
-        {
-            Core.Logging.AppLogger.LogStart($"[HealthController] No se pudo inspeccionar el certificado TLS: {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>

@@ -27,7 +27,6 @@ public class SettingsController : ControllerBase
     private readonly IExchangeRateWriteService? _writeService;
     private readonly ITimeZoneProvider _timeZoneProvider;
     private readonly Microsoft.AspNetCore.SignalR.IHubContext<Backend.API.Hubs.ExchangeRateHub>? _hubContext;
-    private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache? _cache;
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly IMonetaryTransitionGuard? _monetaryTransitionGuard;
@@ -42,7 +41,6 @@ public class SettingsController : ControllerBase
         IExchangeRateWriteService? writeService = null,
         ITimeZoneProvider? timeZoneProvider = null,
         Microsoft.AspNetCore.SignalR.IHubContext<Backend.API.Hubs.ExchangeRateHub>? hubContext = null,
-        Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null,
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
         IMonetaryTransitionGuard? monetaryTransitionGuard = null,
@@ -55,7 +53,6 @@ public class SettingsController : ControllerBase
         _writeService = writeService;
         _timeZoneProvider = timeZoneProvider ?? new Core.Services.TimeZoneProvider(settingsService);
         _hubContext = hubContext;
-        _cache = cache;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
         _monetaryTransitionGuard = monetaryTransitionGuard;
@@ -104,9 +101,6 @@ public class SettingsController : ControllerBase
         {
             await _writeService.UpsertTodayRateAsync(roundedRate, cancellationToken);
         }
-
-        var todayDate = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-        _cache?.Remove($"er_today_{todayDate:yyyy-MM-dd}");
 
         return Ok(new SettingValueResponseDto { Value = roundedRate, LastUpdated = DateTime.UtcNow });
     }

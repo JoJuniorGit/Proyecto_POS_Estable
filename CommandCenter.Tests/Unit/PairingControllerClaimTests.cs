@@ -97,13 +97,14 @@ public class PairingControllerClaimTests
     {
         using var certificate = CreateCertificate();
         var expectedThumbprint = Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        var tlsCertificateInfo = new TlsCertificateInfo(certificate);
         var discovery = new NetworkDiscoveryService();
 
         var controller = CreateController(
             discovery,
             IPAddress.Loopback,
             httpsRuntimeInfo: new HttpsRuntimeInfo(Enabled: true, HttpPort: 5000, HttpsPort: 5001),
-            tlsCertificateInfo: new TlsCertificateInfo(certificate));
+            tlsCertificateInfo: tlsCertificateInfo);
 
         var ok = Assert.IsType<OkObjectResult>(await controller.GetPairingInfo());
         var info = Assert.IsType<ServerPairingInfo>(ok.Value);
@@ -113,6 +114,10 @@ public class PairingControllerClaimTests
         Assert.Matches("^[0-9A-F]{64}$", info.CertThumbprint);
         Assert.Equal(expectedThumbprint, info.CertThumbprint);
         Assert.Contains($"&thumbprint={expectedThumbprint}", info.QrPayload, StringComparison.Ordinal);
+
+        // Lote 20: la expiración se toma del certificado realmente cargado y se normaliza a UTC.
+        Assert.Equal(certificate.NotAfter.ToUniversalTime(), tlsCertificateInfo.NotAfterUtc);
+        Assert.Equal(DateTimeKind.Utc, tlsCertificateInfo.NotAfterUtc!.Value.Kind);
     }
 
     private static X509Certificate2 CreateCertificate()

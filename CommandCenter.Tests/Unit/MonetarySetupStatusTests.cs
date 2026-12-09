@@ -68,7 +68,6 @@ public class MonetarySetupStatusTests
             new ExchangeRateWriteService(db, new InventoryService(db)),
             new TimeZoneProvider(settingsService),
             null,
-            null,
             new MonetaryProfileService(settingsService),
             new CurrencyRateService(db),
             null,

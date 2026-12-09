@@ -20772,3 +20772,184 @@ C2. Nuevos (4 archivos): scripts/Run-FocusedTests.ps1 (+471),
     Fixtures/TestPasswordHashes.cs (+19), Fixtures/WpfStaHelper.cs (+23),
     EnvironmentStateCollection.cs (+12) = +525.
 C3. Total combinado (46 archivos): +2261 / -441.
+
+
+================================================================================
+ANEXO CXVI: LOTE 18 — AUTENTICACIÓN, DESACTIVACIÓN LÓGICA Y LIMPIEZA (2026-12-08)
+================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Bloqueo de login (5d83973):
+    - Sales.Module/Services/AuthService.cs y AuthorizationService.cs reinician
+      AccessFailedCount a 1 cuando la ventana de bloqueo expiró y limpian
+      LockoutEndUtc en el mismo UPDATE atómico, sin re-bloquear por el contador viejo.
+    - LoginLockoutPolicy.HasExpiredLockout/RegisterFailedAttempt alinean el cálculo en
+      memoria; una política de un solo intento conserva el bloqueo inmediato.
+A2. Desactivación lógica de usuarios (c8c702a):
+    - UsersController pierde el endpoint de borrado físico; IUserService/UserService
+      (backend y Desktop) retiran DeleteUser y la UI deja de exponerlo. El usuario se
+      desactiva (IsActive=false) preservando su atribución histórica.
+A3. Superficie muerta de reservas (5732c17):
+    - Se eliminan ReservationsController, ReservationDtos, ReservationExpiryJob,
+      IReservationService y la deducción de stock basada en reservas huérfana.
+    - Se conservan la entidad StockReservation, su DbSet y el flujo vigente de stock.
+A4. Updater y bundle (45ec603, 1794a0d):
+    - UpdatePackageExtractor poda archivos obsoletos del destino solo tras un paquete
+      válido y con allowlist; se embebe la clave pública real de release (SPKI).
+    - Web api.js reemplaza AbortSignal.any/timeout por AbortController + setTimeout con
+      limpieza garantizada, con cobertura de timeout, retry y abort; bundle regenerado.
+A5. Métricas y seed (a0fadc0, 8021249):
+    - RequestMetricsRegistry usa un ring buffer fijo de 1000 muestras (p95 sobre la
+      ventana retenida; promedio y máximo de vida intactos).
+    - DatabaseInitializer recibe IHostEnvironment y decide la política de password del
+      seed con IsProduction, sin leer ASPNETCORE_ENVIRONMENT directamente.
+
+B. REFERENCIAS
+B1. Commits: 5d83973, c8c702a, 5732c17, 45ec603, 1794a0d, a0fadc0, 8021249.
+B2. Pruebas: nuevas clases AuthServiceLoginPersistenceTests,
+    Lote10AuthorizationHardeningPostgresTests, UserDeactivationSoftDeleteTests,
+    RequestMetricsRegistryTests, DatabaseInitializerEnvironmentTests y
+    api.legacyAbortSignal.test.js; ajustes en AuthorizationServiceTests,
+    UserServiceLastAdminProtectionTests, UpdaterSignatureTests,
+    UpdaterSecurityIntegrationTests, api.timeoutRetry.test.js y suites de reservas.
+
+================================================================================
+ANEXO CXVII: LOTE 19A — HIGIENE E2E/WPF Y MENSAJES DE LOGIN (2026-12-08)
+================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. E2E full-stack (f879e9c):
+    - tests/CommandCenter.Wpf.E2ETests/Fixtures/FullStackFixture.cs consolida el arranque
+      del backend real en 127.0.0.1 para la suite full-stack (el pin TLS se detalla en
+      el ANEXO CXVIII).
+    - FullStackCatalogPricingTests despacha un único commit al carrito después de
+      esperar la sugerencia que coincide con el producto; tolera popup vacío o con
+      placeholders y refresco de la lista, con fallback por teclado y verificación de
+      la fila del carrito.
+A2. Login WPF:
+    - LoginViewModel distingue timeout (OperationCanceledException) de error de
+      credenciales/red y usa un mensaje genérico cuando la excepción no trae texto;
+      mismo fallback en el cambio de contraseña. Nuevo LoginViewModelErrorMessageTests.
+A3. Certificado HTTPS:
+    - scripts/create-https-cert.ps1 alinea la precedencia de password con Backend.API:
+      HTTPS_CERT_PASSWORD > -SecretsFile > Backend.API\secrets.json > -certPassword >
+      generación CSPRNG persistida.
+A4. Mock E2E y contrato:
+    - E2EMockHttpMessageHandler lista primero un cajero editable (el admin deshabilita
+      el selector de rol); AGENTS.md, docs/coding-guidelines-qa.md y .gitattributes
+      acompañan la higiene de runner y fin de línea.
+
+B. REFERENCIAS
+B1. Commit: f879e9c.
+B2. Archivos: tests/CommandCenter.Wpf.E2ETests/Fixtures/FullStackFixture.cs,
+    FullStackCatalogPricingTests.cs, LoginViewModel.cs, LoginViewModelErrorMessageTests.cs,
+    E2EMockHttpMessageHandler.cs, create-https-cert.ps1.
+
+================================================================================
+ANEXO CXVIII: LOTE 19B — PIN TLS E2E, UPDATER Y CI (2026-12-08)
+================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Pin TLS del E2E:
+    - FullStackFixture siembra el pin del certificado del backend para 127.0.0.1 y
+      localhost (equivalente a la confirmación única del operador), restaura el store
+      exacto en teardown y recupera un sidecar huérfano en el siguiente arranque.
+A2. Updater (3c5e22f):
+    - UpdatePackageExtractor rechaza, antes de tocar el destino, un --targetDir que
+      parece la raíz de instalación ({app}) y paquetes sin Backend.API.dll en su raíz;
+      la poda de obsoletos solo corre en un backend válido. Cobertura en
+      UpdaterSecurityIntegrationTests.
+A3. Runners y CI:
+    - Run-DotNetTestsBatched.ps1: watchdog por lote de 900s para Postgres/All, 90s para
+      WpfUi y lotes *Wpf*, 180s para el resto; Lane All aísla PostgreSQL en lotes
+      propios con tope de 200 pruebas.
+    - ci.yml ejecuta el step de cobertura con if: always() y -BatchTimeoutSeconds 900.
+    - .gitattributes fija LF para Web.Frontend y UpdaterService/Keys/*.pem;
+      Backend.API/wwwroot/index.html pierde el BOM para que el bundle sea byte-estable
+      en el gate de sincronización.
+
+B. REFERENCIAS
+B1. Commit: 3c5e22f (más el pin TLS incorporado en f879e9c).
+B2. Archivos: FullStackFixture.cs, UpdatePackageExtractor.cs,
+    UpdaterSecurityIntegrationTests.cs, Run-DotNetTestsBatched.ps1, ci.yml, .gitattributes.
+
+================================================================================
+ANEXO CXIX: LOTE 20 — CLIENTE GENERAL, PRECIO MANUAL Y CIERRE DE AUDITORÍA (2026-12-08)
+================================================================================
+
+A. CAMBIOS PRINCIPALES
+A1. Marcadores exactos de Cliente General (Frente 3):
+    - Core/Helpers/DefaultCustomerMarkers.cs (nuevo): IsDefaultCustomer(isDefault,
+      documentId, fullName) marca genérico solo con IsDefault=true, documento
+      V-00000000 o nombre que EMPIEZA con "Consumidor Final" / "Cliente General"
+      (trim + comparación case-insensitive; sin Contains("general")).
+    - Desktop.Client.Core/ViewModels/CheckoutViewModel.cs y
+      RegisterCustomerAdvanceViewModel.cs, y Sales.Module/Services/CustomerCreditService.cs
+      reutilizan el helper único.
+    - Web.Frontend/src/components/credit/RegisterAdvanceModal.jsx reutiliza
+      hasGenericCustomerMarker de utils/customer.js (misma regla exacta).
+    - Resultado: "Comercial General C.A." (isDefault=false, J-12345678) deja de ser
+      tratado como genérico en checkout, anticipos y filtros web/WPF; "Cliente General",
+      "Consumidor Final" y V-00000000 siguen bloqueados.
+A2. Precio manual y pricing:
+    - Core/Helpers/ManualPriceConsistency.cs (nuevo): valida que las patas USD y local
+      de un precio manual coincidan a la tasa anclada (tolerancia 1% de la tasa, mínimo
+      0.05) cuando ambas vienen informadas; SalesService.AddItem y
+      SalesReturnService.Exchange comparten la validación.
+    - PricingCalculator.CalculateSuggestedPrice redondea hacia arriba (ceiling) para
+      alinear el precio sugerido con el fallback del servidor.
+A3. Cierre de hallazgos operativos:
+    - ExchangeRateController deja de cachear la tasa del día 20s (lectura fresca);
+      HealthController obtiene la expiración TLS desde TlsCertificateInfo;
+      VersionCheckMiddleware ya no confía en X-Client-Platform y solo exime por
+      Sec-Fetch-Site=same-origin.
+    - Paginación estable con desempate por Id en catálogo, clientes, historial y
+      movimientos de caja; los clientes recientes se limitan a las últimas 200 ventas.
+    - Rollover de caja: la caja siguiente abre con el efectivo contado por método y el
+      faltante/sobrante se asienta en la sesión que cierra.
+    - Se retira Core/Entities/Order.cs (entidad y DTOs muertos, sin consumidores).
+A4. Documentación:
+    - architecture-core.md y architecture-backend.md corrigen el conteo real a 41
+      controladores REST y reemplazan las menciones obsoletas de MediatR por eventos
+      de dominio (DomainEventDispatcher).
+A5. Cierre de deuda menor (2026-12-08):
+    - SettingsController: se elimina la dependencia IMemoryCache y la invalidación muerta
+      de er_today_ (la clave ya no la produce el controlador); MonetarySetupStatusTests
+      ajusta su construcción posicional.
+    - ManualPriceDialogViewModelTests se serializa en CurrencyDisplayStateCollection
+      (DisableParallelization) por depender de MonetaryProfilePresenter.Instance.
+    - DefaultCustomerMarkers (Core) y utils/customer.js normalizan diacríticos (FormD +
+      NonSpacingMark / rango U+0300-U+036F) antes del chequeo de prefijos: "Cliente Generál"
+      y "Consumidór Final" son genéricos; "Comercial Generál C.A." sigue siendo cliente real.
+      Regresiones agregadas en Lote20CustomerMarkersTests y customer.test.js.
+    - El bundle web (index.html + assets hasheados) se regenera y queda como estado final.
+
+B. VERIFICACIÓN FOCALIZADA (FRENTE 3, 2026-12-08)
+B1. pwsh scripts/Run-FocusedTests.ps1 -Filter "FullyQualifiedName~CheckoutUxTests"
+    -> 22/22 superadas, 0 fallidas, 0 omitidas (Debug).
+B2. pwsh scripts/Run-FocusedTests.ps1 -Filter "FullyQualifiedName~CustomerCredit"
+    -> 55/55 unitarias superadas. El filtro incluye 9 pruebas de integración
+    PostgreSQL que fallan sin TEST_POSTGRES_CONNECTION (estación sin Postgres); no son
+    regresiones del cambio.
+B3. pwsh scripts/Run-FocusedTests.ps1 -Filter "FullyQualifiedName~CreditCheckout"
+    -NoBuild -> 13/13 superadas.
+B4. npm --prefix Web.Frontend run test:focused -- src/utils/customer.test.js
+    -> 4/4 pass, 0 fail.
+
+C. COMPUERTA FINAL (2026-12-08)
+C1. dotnet build CommandCenter.slnx -c Release -m:1 -> 0 advertencias, 0 errores.
+C2. pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -MaxBatchSize 1000 -Lane NoDocker
+    -> 5359 pruebas descubiertas, 5359 superadas, 0 fallidas, 0 omitidas; 10/10 lotes PASS
+    (209.97 s).
+C3. Pruebas focalizadas del cierre:
+    - ManualPriceDialogViewModelTests 31/31 (3 corridas), MonetarySetupStatusTests 17/17,
+      MonetaryProfileSettingsTests 10/10, ManualPricePolicyTests 6/6,
+      Lote20CustomerMarkersTests 14/14.
+    - Web customer.test.js 5/5.
+C4. npm --prefix Web.Frontend test -> 1097 pass, 0 fail, 0 skipped (3/3 lotes).
+C5. npm --prefix Web.Frontend run lint -> 0 warnings, 0 errors (344 archivos).
+C6. npm --prefix Web.Frontend run build -> OK (2241 módulos transformados, 1.39 s).
+C7. Backend.API/wwwroot/index.html -> 0 bytes CR (LF); assets regenerados por el build.
+C8. Carril PostgreSQL no ejecutado en esta estación (sin TEST_POSTGRES_CONNECTION): los
+    filtros focalizados reportaron 13 fallos exclusivamente por esa variable (9 CustomerCredit,
+    1 CashDrawer, 2 DailyClosure, 1 SalesHistory). No son regresiones del lote.

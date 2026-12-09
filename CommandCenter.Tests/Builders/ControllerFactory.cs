@@ -8,7 +8,6 @@ using Core.Services;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Caching.Memory;
 using Sales.Module.Data;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
@@ -38,14 +37,12 @@ public static class ControllerFactory
 
     public static ExchangeRateController CreateExchangeRateController(
         InventoryDbContext context,
-        ICurrentUserService currentUserService,
-        IMemoryCache? cache = null)
+        ICurrentUserService currentUserService)
         => new(
             new ExchangeRateHistoryService(context),
             null!,
             new TimeZoneProvider(new SystemSettingsService(context)),
-            currentUserService,
-            cache);
+            currentUserService);
 
     public static SettingsController CreateSettingsController(
         InventoryDbContext context,

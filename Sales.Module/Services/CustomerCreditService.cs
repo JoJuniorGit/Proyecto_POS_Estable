@@ -172,24 +172,15 @@ public partial class CustomerCreditService : ICustomerCreditService
 
     internal static bool IsCustomerEligibleForAdvance(Customer customer)
     {
-        if (!customer.IsActive || customer.IsDefault)
+        if (!customer.IsActive)
         {
             return false;
         }
 
-        if (string.Equals(customer.CedulaOrRif?.Trim(), "V-00000000", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string upperName = (customer.Name ?? string.Empty).Trim().ToUpperInvariant();
-        if (upperName.Contains("CLIENTE GENERAL", StringComparison.Ordinal)
-            || upperName.Contains("CONSUMIDOR FINAL", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return true;
+        return !DefaultCustomerMarkers.IsDefaultCustomer(
+            customer.IsDefault,
+            customer.CedulaOrRif,
+            customer.Name);
     }
 
     internal static void EnsureCustomerEligibleOrThrow(Customer customer)
