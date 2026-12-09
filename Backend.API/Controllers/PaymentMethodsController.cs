@@ -36,6 +36,7 @@ public class PaymentMethodsController : ControllerBase
     }
 
     [HttpGet("active")]
+    [ProducesResponseType(typeof(List<PaymentMethodDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetActiveMethodsAsync(CancellationToken cancellationToken = default)
     {
         var methods = await _paymentService.GetActiveMethodsAsync(cancellationToken);
@@ -43,6 +44,7 @@ public class PaymentMethodsController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(typeof(List<PaymentMethodDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAllMethodsAsync(CancellationToken cancellationToken = default)
     {
         var methods = await _paymentService.GetAllAsync(cancellationToken);
@@ -50,6 +52,7 @@ public class PaymentMethodsController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [ProducesResponseType(typeof(PaymentMethodDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMethodAsync(int id, CancellationToken cancellationToken = default)
     {
         try

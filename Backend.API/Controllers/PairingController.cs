@@ -46,6 +46,7 @@ public class PairingController : ControllerBase
     [HttpGet("info")]
     [AllowAnonymous]
     [EnableRateLimiting("PairingInfoRateLimit")]
+    [ProducesResponseType(typeof(ServerPairingInfo), StatusCodes.Status200OK)]
     public async System.Threading.Tasks.Task<IActionResult> GetPairingInfo()
     {
         // 1. Verificar si la petición es local (Loopback / Localhost)
@@ -137,6 +138,7 @@ public class PairingController : ControllerBase
     [HttpPost("claim")]
     [AllowAnonymous]
     [EnableRateLimiting("PairingClaimRateLimit")]
+    [ProducesResponseType(typeof(PairingClaimResponse), StatusCodes.Status200OK)]
     public async System.Threading.Tasks.Task<IActionResult> ClaimPairingToken(
         [FromBody] ClaimPairingRequest? request,
         CancellationToken cancellationToken = default)
