@@ -21030,7 +21030,8 @@ F7. Verificacion: Test-InstallerIdempotency.ps1 -SkipLive exit 0 (incluye 2e rol
 F8. Documentacion: docs/INSTALLATION.md (roles, silencioso, perfil del operador),
     docs/INSTALLATION-advanced.md, installer/README.md e INSTRUCCIONES actualizados;
     handoff 07-B, pasos completados.txt y mapa de paridad. Commits locales en
-    V0.20-mobile-remoto (sin push/PR/merge).
+    V0.20-mobile-remoto (sin push/PR/merge): 40a8643e (wwwroot), 9ad7c468 (ws),
+    cab2feef (fixes de instalador/restore) y c47c6e7f (docs/cierre).
 F9. Limites vigentes: artefacto interno SIN FIRMAR (no es PASS de release); falta
     instalacion limpia hub+cliente y prueba multiusuario en VM, upgrade, restore con
     PostgreSQL real/RTO, APK firmado y E2E de hardware. 08 queda como siguiente gate.

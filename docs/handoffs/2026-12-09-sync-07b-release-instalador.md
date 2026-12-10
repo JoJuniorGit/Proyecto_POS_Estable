@@ -88,7 +88,7 @@ Cerrar 07 con un artefacto firmado y reproducible, corregir los tres hallazgos d
 - Release interno: `dist_installer\POS_System_Setup_v1.0.0.exe`, 164,162,332 bytes,
   SHA-256 `667C712A56AE910040B12D334FAF74DB32FF4C629D459725DFCB1728205C9997`, `NotSigned`.
 - Commits locales en `V0.20-mobile-remoto`: `40a8643e` (wwwroot), `9ad7c468` (ws 7.5.15),
-  y los commits de fixes/docs de 07-B.
+  `cab2feef` (fixes de instalador/restore) y `c47c6e7f` (docs/cierre 07-B).
 - Evidencia completa en ANEXO CXXI, sección F.
 - Pendiente para 08: firma con certificado del mantenedor, VM limpia multiusuario/upgrade,
   restore con PostgreSQL real y RTO, APK firmado y E2E de hardware.
