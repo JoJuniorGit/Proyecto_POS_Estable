@@ -21114,8 +21114,9 @@ F2. Para desbloquear, en orden: (1) PFX+password y signtool/Windows SDK, rebuild
     -Fast y verificar Authenticode; (2) hipervisor + VM limpia con dos cuentas,
     instalar hub y cliente /ROLE=client silencioso y probar upgrade; (3) PostgreSQL
     real de release + dump con __EFMigrationsHistory para backup/restore/RTO (el carril
-    de test ya pasa 4883/4883 con el portable); (4) JDK 17+Android SDK+keystore o
-    cuenta/proyecto EAS, APK firmado verificado con apksigner; (5) segunda PC + telefono
+    de test ya pasa 4883/4883 con el portable); (4) keystore release/EAS + APK firmado
+    de produccion e instalacion/actualizacion en hardware (el APK debug local ya esta;
+    ver F7); (5) segunda PC + telefono
     + TLS + cortes de red para E2E-01..19.
 F3. Evidencia completa y reproducible: docs/qa/2026-12-09-gate-08-e2e.md.
 F4. Sin push/PR/merge. opencode.json (plugin local) es ajeno y no se commitea.
@@ -21125,3 +21126,8 @@ F6. Revision 2026-12-09: G3 del reporte era un falso negativo. El PostgreSQL 16.
     suite completa dio 4883/4883. El restore smoke con un dump de test-schema fue
     rechazado correctamente por el guard __EFMigrationsHistory, sin restaurar. El
     restore de produccion/RTO/VM sigue BLOCKED.
+F7. APK local 2026-12-09: JDK 17.0.21.1 + Android SDK 36/35 instalados; expo prebuild +
+    assembleRelease desde la copia corta C:\a\Mobile.Client (path length). APK 92 MB
+    SHA-256 813F9F94F12A93890BEBB4F5653F3FA0BEB63614EC0E0073DC6F6F40C30B348F, firmado
+    con CN=Android Debug en dist_installer\CommandCenterPOS-mobile-1.0.0-release-debug.apk.
+    Falta keystore release/EAS, hardware y E2E; no es APK de release.
