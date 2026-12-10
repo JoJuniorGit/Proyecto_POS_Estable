@@ -175,3 +175,699 @@
   gap: 10px;
   margin-bottom: 8px;
 }
+
+/* ==========================================================================
+   Anticipos de cliente — búsqueda, tarjeta consolidada y formularios
+   ========================================================================== */
+
+.adv-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.adv-search-row .ent-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-customer-empty {
+  padding: 12px;
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+[data-theme="dark"] .adv-customer-empty {
+  color: #94a3b8;
+}
+
+.adv-customer-item small {
+  color: #64748b;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .adv-customer-item small {
+  color: #94a3b8;
+}
+
+.adv-customer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.adv-customer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adv-customer-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.adv-customer-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #4c1d95;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.adv-customer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.adv-doc-pill {
+  padding: 2px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-expiry-tag {
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-customer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adv-change-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: transparent;
+  color: #6d28d9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.adv-change-btn:hover:not(:disabled) {
+  border-color: #ddd6fe;
+  background: #f5f3ff;
+}
+
+.adv-change-btn:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+.adv-change-btn:disabled {
+  cursor: not-allowed;
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #94a3b8;
+}
+
+.adv-customer-pocket {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: #475569;
+  font-size: 12.5px;
+}
+
+.adv-customer-pocket strong {
+  color: #0f172a;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .adv-customer-card {
+  border-color: #334155;
+  background: #0f172a;
+}
+
+[data-theme="dark"] .adv-customer-avatar {
+  background: #2e1065;
+  color: #c4b5fd;
+}
+
+[data-theme="dark"] .adv-customer-name {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .adv-doc-pill {
+  border-color: #334155;
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .adv-expiry-tag {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-change-btn {
+  border-color: #475569;
+  color: #c4b5fd;
+}
+
+[data-theme="dark"] .adv-change-btn:hover:not(:disabled) {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.12);
+}
+
+[data-theme="dark"] .adv-change-btn:focus-visible {
+  outline-color: #a78bfa;
+}
+
+[data-theme="dark"] .adv-change-btn:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #64748b;
+}
+
+[data-theme="dark"] .adv-customer-pocket {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .adv-customer-pocket strong {
+  color: #f8fafc;
+}
+
+.adv-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 639px) {
+  .adv-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adv-input,
+.adv-textarea {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.adv-input {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.adv-textarea {
+  padding: 8px 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.adv-input:focus,
+.adv-textarea:focus {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+.adv-input::placeholder,
+.adv-textarea::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+[data-theme="dark"] .adv-input,
+[data-theme="dark"] .adv-textarea {
+  border-color: #334155;
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .adv-input:focus,
+[data-theme="dark"] .adv-textarea:focus {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22);
+}
+
+/* Barra KPI de 3 columnas (proyección de anticipo / impacto de devolución) */
+
+.adv-kpi-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.adv-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.adv-kpi-cell--end {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.adv-kpi-label {
+  color: #475569;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.adv-kpi-value {
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.adv-kpi-value.is-positive {
+  color: #047857;
+}
+
+.adv-kpi-value.is-danger {
+  color: #dc2626;
+}
+
+.adv-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-delta-pill.is-positive {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.adv-delta-pill.is-amber {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.adv-delta-pill.is-danger {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .adv-kpi-card {
+  border-color: #334155;
+  background: #0f172a;
+}
+
+[data-theme="dark"] .adv-kpi-label {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-kpi-value {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .adv-kpi-value.is-positive {
+  color: #34d399;
+}
+
+[data-theme="dark"] .adv-kpi-value.is-danger {
+  color: #f87171;
+}
+
+[data-theme="dark"] .adv-delta-pill {
+  border-color: #334155;
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-delta-pill.is-positive {
+  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+}
+
+[data-theme="dark"] .adv-delta-pill.is-amber {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .adv-delta-pill.is-danger {
+  border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+}
+
+/* Devolución en efectivo: monto, contador y política */
+
+.adv-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.adv-max-hint {
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .adv-max-hint {
+  color: #34d399;
+}
+
+.adv-amount-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.adv-amount-row .regmod-currency-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-tonal-btn {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #ddd6fe;
+  border-radius: 8px;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.adv-tonal-btn:hover:not(:disabled) {
+  border-color: #c4b5fd;
+  background: #ede9fe;
+}
+
+.adv-tonal-btn:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+.adv-tonal-btn:disabled {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .adv-tonal-btn {
+  border-color: rgba(167, 139, 250, 0.35);
+  background: rgba(167, 139, 250, 0.14);
+  color: #c4b5fd;
+}
+
+[data-theme="dark"] .adv-tonal-btn:hover:not(:disabled) {
+  border-color: rgba(167, 139, 250, 0.55);
+  background: rgba(167, 139, 250, 0.22);
+}
+
+[data-theme="dark"] .adv-tonal-btn:focus-visible {
+  outline-color: #a78bfa;
+}
+
+[data-theme="dark"] .adv-tonal-btn:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #64748b;
+}
+
+.adv-reason-counter {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-reason-counter.is-neutral {
+  color: #64748b;
+}
+
+.adv-reason-counter.is-amber {
+  color: #b45309;
+}
+
+.adv-reason-counter.is-emerald {
+  color: #047857;
+}
+
+[data-theme="dark"] .adv-reason-counter.is-neutral {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-reason-counter.is-amber {
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .adv-reason-counter.is-emerald {
+  color: #34d399;
+}
+
+.adv-policy-strip {
+  font-weight: 500;
+}
+
+/* Pie de los modales de anticipos */
+
+.adv-footer-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.adv-footer-hint {
+  min-width: 0;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.adv-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+[data-theme="dark"] .adv-footer-hint {
+  color: #94a3b8;
+}
+
+@media (max-width: 479px) {
+  .adv-footer-content {
+    flex-wrap: wrap;
+  }
+
+  .adv-footer-hint {
+    flex-basis: 100%;
+  }
+}
+
+/* Chip de cliente en la cabecera */
+
+.modal-header-pill.adv-client-chip {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Comprobante de anticipo */
+
+.adv-ticket-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.adv-ticket-card {
+  padding: 14px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.adv-ticket-business {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+.adv-ticket-business-name {
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.adv-ticket-business-meta {
+  color: #64748b;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.adv-ticket-divider {
+  margin: 10px 0;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.adv-ticket-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+
+.adv-ticket-row > span:first-child {
+  color: #64748b;
+}
+
+.adv-ticket-row > span:last-child {
+  color: #0f172a;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.adv-ticket-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.adv-ticket-total span {
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.adv-ticket-total strong {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-ticket-legal {
+  margin: 0;
+  text-align: center;
+}
+
+[data-theme="dark"] .adv-ticket-card {
+  border-color: #334155;
+  background: #1e293b;
+}
+
+[data-theme="dark"] .adv-ticket-business-name {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .adv-ticket-business-meta {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-ticket-divider {
+  border-top-color: #475569;
+}
+
+[data-theme="dark"] .adv-ticket-row > span:first-child {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .adv-ticket-row > span:last-child {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .adv-ticket-total {
+  border-color: #334155;
+  background: #0f172a;
+}
+
+[data-theme="dark"] .adv-ticket-total span {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .adv-ticket-total strong {
+  color: #f8fafc;
+}

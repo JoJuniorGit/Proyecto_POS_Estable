@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCustomers } from '../../services/customerApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
@@ -7,7 +7,8 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { formatNumberEs } from '../../utils/formatters';
 import { hasGenericCustomerMarker } from '../../utils/customer';
-import { AlertCircle, CheckCircle2, Loader2, Search, Wallet } from 'lucide-react';
+import { AlertCircle, Loader2, Search, Wallet } from 'lucide-react';
+import '../register/RegisterModals.css';
 import './credit-advances.css';
 
 function parseAmountValue(raw) {
@@ -35,6 +36,13 @@ function resolveMethodIso(method) {
     : 'VES';
 }
 
+function getInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export function isEligibleCustomer(customer) {
   if (!customer || customer.isActive === false) return false;
   return !hasGenericCustomerMarker(customer);
@@ -48,10 +56,16 @@ export default function RegisterAdvanceModal({
 }) {
   const { mode, primaryCurrencyCode, primaryCurrencySymbol, secondaryCurrencySymbol } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
+  const initialCustomer = preselectedCustomer && isEligibleCustomer(preselectedCustomer)
+    ? preselectedCustomer
+    : null;
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [customers, setCustomers] = useState([]);
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const searchInputRef = useRef(null);
+  const amountInputRef = useRef(null);
+
+  const [searchQuery, setSearchQuery] = useState(initialCustomer?.name || '');
+  const [customers, setCustomers] = useState(initialCustomer ? [initialCustomer] : []);
+  const [selectedCustomer, setSelectedCustomer] = useState(initialCustomer);
   const [balances, setBalances] = useState(null);
   const [allMethods, setAllMethods] = useState([]);
   const [methodId, setMethodId] = useState('');
@@ -61,11 +75,13 @@ export default function RegisterAdvanceModal({
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const controller = new AbortController();
     setError(null);
+    setSubmitAttempted(false);
     setAmountText('');
     setPaymentReference('');
     setNotes('');
@@ -119,6 +135,13 @@ export default function RegisterAdvanceModal({
     return () => controller.abort();
   }, [isOpen, selectedCustomer?.id]);
 
+  // Búsqueda primero sin cliente; monto cuando ya hay cliente preseleccionado o recién elegido.
+  useEffect(() => {
+    if (!isOpen) return;
+    const target = selectedCustomer?.id ? amountInputRef.current : searchInputRef.current;
+    target?.focus();
+  }, [isOpen, selectedCustomer?.id]);
+
   const effectiveDual = balances ? Boolean(balances.isDual) : isDual;
   const filteredMethods = useMemo(() => {
     const primaryIso = (balances?.primaryCurrencyCode || primaryCurrencyCode || 'USD').toUpperCase();
@@ -153,6 +176,7 @@ export default function RegisterAdvanceModal({
       : Number(balances.balanceLocal || 0);
   const balanceAfter = balanceBefore + parsedAmount;
   const expirationDays = Number(balances?.advanceExpirationDays || 0);
+  const requiresReference = Boolean(selectedMethod?.requiresReference);
 
   const validationError = useMemo(() => {
     if (!selectedCustomer || !isEligibleCustomer(selectedCustomer)) {
@@ -166,6 +190,10 @@ export default function RegisterAdvanceModal({
     return null;
   }, [selectedCustomer, selectedMethod, parsedAmount, paymentReference]);
 
+  const footerHint = parsedAmount <= 0
+    ? 'Ingrese un monto mayor a cero'
+    : (validationError || '');
+
   const handleSearch = async () => {
     setError(null);
     try {
@@ -176,9 +204,17 @@ export default function RegisterAdvanceModal({
     }
   };
 
+  const handleClearCustomer = () => {
+    setSelectedCustomer(null);
+    setSearchQuery('');
+    setBalances(null);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSubmitting || validationError) return;
+    if (isSubmitting) return;
+    setSubmitAttempted(true);
+    if (validationError) return;
 
     setIsSubmitting(true);
     setError(null);
@@ -199,83 +235,128 @@ export default function RegisterAdvanceModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar Anticipo de Cliente" maxWidth="620px">
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label className="form-label">1. Cliente registrado (sin Cliente General)</label>
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-            <div className="ent-search" style={{ flex: 1 }}>
-              <Search size={15} className="ent-search-icon" />
-              <input
-                type="text"
-                placeholder="Buscar cliente por nombre o cédula/RIF..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearch(); } }}
-              />
-            </div>
-            <button type="button" className="btn btn-outline" onClick={handleSearch}>Buscar</button>
-          </div>
-
-          <div className="adv-customer-list">
-            {isLoading && customers.length === 0 ? (
-              <div style={{ padding: '12px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Cargando...</div>
-            ) : customers.length === 0 ? (
-              <div style={{ padding: '12px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Sin clientes elegibles</div>
-            ) : (
-              customers.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`adv-customer-item${selectedCustomer?.id === c.id ? ' is-selected' : ''}`}
-                  onClick={() => setSelectedCustomer(c)}
-                >
-                  <span>{c.name}</span>
-                  <small style={{ color: 'var(--text-muted)' }}>{c.cedulaOrRif}</small>
-                </button>
-              ))
-            )}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="620px"
+      icon={<Wallet size={17} />}
+      iconTone="primary"
+      title={(
+        <span className="regmod-title-stack">
+          <span className="regmod-title-main">Registrar anticipo de cliente</span>
+          <span className="regmod-title-sub">Abona saldo a favor al bolsillo del cliente</span>
+        </span>
+      )}
+      footer={(
+        <div className="adv-footer-content">
+          <span className="adv-footer-hint">{footerHint}</span>
+          <div className="adv-footer-actions">
+            <button
+              type="button"
+              className="regmod-btn regmod-btn--secondary"
+              onClick={onClose}
+              disabled={isSubmitting}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="register-advance-form"
+              className="regmod-btn regmod-btn--primary"
+              disabled={isSubmitting || Boolean(validationError)}
+            >
+              {isSubmitting && <Loader2 size={15} className="animate-spin" />}
+              {isSubmitting ? 'Registrando...' : 'Registrar anticipo'}
+            </button>
           </div>
         </div>
-
-        {selectedCustomer && (
-          <div className="adv-banner adv-banner--credit">
-            <div className="adv-banner-head">
-              <span className="adv-banner-title">
-                <Wallet size={15} /> {selectedCustomer.name}
-              </span>
-              <small style={{ color: 'var(--text-muted)' }}>
-                {expirationDays <= 0 ? 'Vigencia: Ilimitada' : `Vence en ${expirationDays} días`}
-              </small>
-            </div>
-            <div className="adv-pocket-grid">
-              {effectiveDual && (
-                <div className="adv-pocket-box">
-                  <div className="adv-pocket-meta">
-                    <span className="adv-pocket-label">Bolsillo Bs.S</span>
-                    <span className="adv-pocket-val">
-                      {balances?.localCurrencySymbol || 'Bs.S'} {formatNumberEs(balances?.balanceLocal || 0)}
-                    </span>
-                  </div>
-                </div>
-              )}
-              <div className="adv-pocket-box">
-                <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo USD</span>
-                  <span className="adv-pocket-val">
-                    {balances?.primaryCurrencySymbol || '$'} {formatNumberEs(balances?.balanceUsd || 0)}
-                  </span>
-                </div>
+      )}
+    >
+      <form id="register-advance-form" className="regmod-form" onSubmit={handleSubmit}>
+        {!selectedCustomer ? (
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="register-advance-search">
+              Cliente registrado (sin Cliente General)
+            </label>
+            <div className="adv-search-row">
+              <div className="ent-search">
+                <Search size={15} className="ent-search-icon" />
+                <input
+                  id="register-advance-search"
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Buscar por nombre o cédula/RIF..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSearch(); } }}
+                />
               </div>
+              <button type="button" className="regmod-btn regmod-btn--secondary" onClick={handleSearch}>
+                Buscar
+              </button>
+            </div>
+
+            <div className="adv-customer-list">
+              {isLoading && customers.length === 0 ? (
+                <div className="adv-customer-empty">Cargando...</div>
+              ) : customers.length === 0 ? (
+                <div className="adv-customer-empty">Sin clientes elegibles</div>
+              ) : (
+                customers.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="adv-customer-item"
+                    onClick={() => setSelectedCustomer(c)}
+                  >
+                    <span>{c.name}</span>
+                    <small>{c.cedulaOrRif}</small>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="adv-customer-card">
+            <div className="adv-customer-card-top">
+              <div className="adv-customer-main">
+                <span className="adv-customer-avatar" aria-hidden="true">
+                  {getInitials(selectedCustomer.name)}
+                </span>
+                <span className="adv-customer-name">{selectedCustomer.name}</span>
+                {selectedCustomer.cedulaOrRif && (
+                  <span className="adv-doc-pill">{selectedCustomer.cedulaOrRif}</span>
+                )}
+              </div>
+              <div className="adv-customer-meta">
+                <span className="adv-expiry-tag">
+                  {expirationDays <= 0 ? 'Vigencia ilimitada' : `Vence en ${expirationDays} días`}
+                </span>
+                <button
+                  type="button"
+                  className="adv-change-btn"
+                  onClick={handleClearCustomer}
+                  disabled={isSubmitting}
+                >
+                  Cambiar
+                </button>
+              </div>
+            </div>
+            <div className="adv-customer-pocket">
+              <span>{`Bolsillo ${methodIso === 'USD' ? 'USD' : 'Bs.S'}:`}</span>
+              <strong>{`${methodSymbol} ${formatNumberEs(balanceBefore)}`}</strong>
             </div>
           </div>
         )}
 
-        <div className="form-row">
-          <div className="form-group flex-1">
-            <label className="form-label">2. Método de Pago Recibido</label>
+        <div className="adv-form-grid">
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="register-advance-method">
+              Método de pago recibido *
+            </label>
             <select
-              className="form-select"
+              id="register-advance-method"
+              className="regmod-select"
               value={methodId}
               onChange={(e) => setMethodId(e.target.value)}
               disabled={isSubmitting}
@@ -285,39 +366,48 @@ export default function RegisterAdvanceModal({
               ))}
             </select>
           </div>
-          <div className="form-group flex-1">
-            <label className="form-label">Monto ({methodSymbol})</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              className="form-input font-bold"
-              placeholder="0.00"
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
-              disabled={isSubmitting}
-            />
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="register-advance-amount">
+              Monto *
+            </label>
+            <div className="regmod-currency-field">
+              <span className="regmod-currency-prefix">{methodSymbol}</span>
+              <input
+                id="register-advance-amount"
+                ref={amountInputRef}
+                type="text"
+                inputMode="decimal"
+                className="regmod-currency-input"
+                placeholder="0,00"
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value)}
+                disabled={isSubmitting}
+                data-autofocus={selectedCustomer ? '' : undefined}
+              />
+            </div>
           </div>
-        </div>
-
-        <div className="form-row">
-          <div className="form-group flex-1">
-            <label className="form-label">
-              Referencia {selectedMethod?.requiresReference ? '*' : '(opcional)'}
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="register-advance-reference">
+              Referencia {requiresReference ? '*' : '(opcional)'}
             </label>
             <input
+              id="register-advance-reference"
               type="text"
-              className="form-input"
+              className="adv-input"
               placeholder="N° comprobante o transferencia"
               value={paymentReference}
               onChange={(e) => setPaymentReference(e.target.value)}
               disabled={isSubmitting}
             />
           </div>
-          <div className="form-group flex-1">
-            <label className="form-label">Nota / Observación (opcional)</label>
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="register-advance-notes">
+              Nota / Observación (opcional)
+            </label>
             <input
+              id="register-advance-notes"
               type="text"
-              className="form-input"
+              className="adv-input"
               placeholder="Ej: abono adelantado pedido"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -326,29 +416,34 @@ export default function RegisterAdvanceModal({
           </div>
         </div>
 
-        <div className="adv-proj-grid">
-          <div>
-            <div className="adv-pocket-label">Saldo anterior</div>
-            <div className="adv-pocket-val">{methodSymbol} {formatNumberEs(balanceBefore)}</div>
+        <div className="adv-kpi-card">
+          <div className="adv-kpi-cell">
+            <span className="adv-kpi-label">SALDO ANTERIOR</span>
+            <span className="adv-kpi-value">{`${methodSymbol} ${formatNumberEs(balanceBefore)}`}</span>
           </div>
-          <div>
-            <div className="adv-pocket-label">Nuevo saldo en bolsillo</div>
-            <div className="adv-pocket-val" style={{ color: '#059669' }}>{methodSymbol} {formatNumberEs(balanceAfter)}</div>
+          <span className={`adv-delta-pill${parsedAmount > 0 ? ' is-positive' : ''}`}>
+            {`+ ${parsedAmount > 0 ? `${methodSymbol} ` : ''}${formatNumberEs(parsedAmount)} \u2192`}
+          </span>
+          <div className="adv-kpi-cell adv-kpi-cell--end">
+            <span className="adv-kpi-label">NUEVO SALDO</span>
+            <span className={`adv-kpi-value${parsedAmount > 0 ? ' is-positive' : ''}`}>
+              {`${methodSymbol} ${formatNumberEs(balanceAfter)}`}
+            </span>
           </div>
         </div>
 
-        {(error || validationError) && (
-          <div className="alert alert-danger mt-3" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlertCircle size={16} /> <span>{error || validationError}</span>
+        {error && (
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
+            <span>{error}</span>
           </div>
         )}
-
-        <div className="credit-modal-actions mt-3">
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={isSubmitting}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting || Boolean(validationError)}>
-            {isSubmitting ? <><Loader2 size={16} className="animate-spin" /> Registrando...</> : <><CheckCircle2 size={16} /> Registrar Anticipo</>}
-          </button>
-        </div>
+        {!error && submitAttempted && validationError && (
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
+            <span>{validationError}</span>
+          </div>
+        )}
       </form>
     </Modal>
   );
