@@ -386,6 +386,13 @@
   margin-top: 12px;
 }
 
+/* Two fields plus an action, the shape used by the pricing and commission cards. */
+.set-form-grid--fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  margin-top: 12px;
+}
+
 .set-form-grid--fees {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   margin-top: 12px;
@@ -468,6 +475,10 @@
   cursor: default;
 }
 
+.set-form-margin {
+  margin-top: 16px;
+}
+
 .set-page .set-inline-error {
   margin: 12px 0 0;
 }
@@ -525,7 +536,8 @@
   border-radius: 13px;
   background: var(--ent-surface-soft);
   border-color: var(--ent-border);
-  color: var(--set-muted);
+  /* #64748B on #F1F5F9 measured 4.34:1; the rail tone reaches 6.9:1 without looking loud. */
+  color: var(--set-rail-text);
   font-size: 11.5px;
   font-weight: 700;
   line-height: 1.2;
@@ -637,8 +649,13 @@
   padding: 32px 24px;
 }
 
-.set-row-inactive {
-  opacity: 0.55;
+/* Inactive rows: mute the surface, never the status pill (opacity on the row broke AA). */
+.set-page .set-row-inactive {
+  background: var(--set-soft);
+}
+
+.set-page .set-row-inactive td {
+  color: var(--set-muted);
 }
 
 /* ── Callouts semánticos ── */
@@ -868,8 +885,8 @@
 }
 
 .set-fee-mobile-grid span {
-  color: var(--set-subtle);
-  font-size: 10px;
+  color: var(--set-muted);
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1171,18 +1188,20 @@
   }
 
   .set-nav-tabs {
-    flex-direction: row;
-    gap: 4px;
-    overflow-x: auto;
-    padding-bottom: 2px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   .set-tab {
-    width: auto;
-    flex: 0 0 auto;
+    width: 100%;
     margin: 0;
-    padding: 9px 14px;
-    white-space: nowrap;
+    padding: 9px 12px;
+    white-space: normal;
+    justify-content: flex-start;
+    text-align: left;
   }
 
   .set-panels {
@@ -1255,6 +1274,7 @@
 
   .set-form-grid--commission,
   .set-form-grid--name,
+  .set-form-grid--fields,
   .set-form-grid--fees {
     grid-template-columns: 1fr;
   }

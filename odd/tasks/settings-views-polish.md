@@ -62,3 +62,28 @@ L5. Second pass (user follow-up: "mejora la seccion de sistema y mantenimiento")
 L6. Verification after L5: `dotnet build -c Release` 0/0; `Lane WpfUi` 41/41 (2/2 batches); Web focused 11/11; Web suite 1127/1127; lint 0/0; bundle rebuilt.
 
 Risk (L5): none; presentation only, plus the dead CSS removal. Not visually verified on the running WPF app.
+
+L7. Third pass — verified findings from the design critique (26/40, "Acceptable") that were unambiguous defects, not product decisions. Fixed:
+- English enums leaked into a Spanish UI: `row.status` (`Succeeded`/`Failed`/`Running`), `row.operationType` and the verify-day list. Added `Web.Frontend/src/components/settings/backupLabels.js`, which mirrors `Desktop.Client.Core/Formatting/BackupDisplayFormatter.cs` verbatim (`Completada`, `No completada`, `En curso`, `Automática (al iniciar)`, `Domingo…Sábado`), covered by `backupLabels.test.js`. The API keeps the English values.
+- `.set-row-inactive { opacity: 0.55 }` dimmed the whole payment row, dragging the "Inactivo" pill to 2.71:1 (2.40 dark) and the row text to 4.0:1, while the pills stay clickable. Replaced with a muted surface plus muted cell text; the status pill keeps full contrast.
+- `.set-fee-mobile-grid span` was 10px `--set-subtle` (#94A3B8) = 2.45:1; now 11px `--set-muted`.
+- `.set-page .ent-pill` default text `#64748B` on `#F1F5F9` measured 4.34:1 (below AA 4.5); now `--set-rail-text` = 6.9:1.
+- At ≤1024 the tab rail was a single scrolling strip 834px wide in 712px of space, hiding the fourth section. Replaced with a 2×2 grid from 1024 down, wrapping labels.
+
+L8. Deferred to a product decision (not taken unilaterally): the Web has no negative-stock, pricing/rounding or cash-advance-commission controls even though `SettingsController` already exposes `allow-negative-stock`, `pricing-policies` and `cash-advance-commission` (GET/PUT). "Moneda, Tasas y Formato" also promises rates without showing the BCV rate. Both need an IA decision, not a silent patch.
+
+L9. Verification after L7: Web focused 13/13, full suite 1130/1130, lint 0/0 (349 files), bundle rebuilt. No XAML touched in this pass.
+
+Risk (L7): arrows in the tab rail were replaced by a 2×2 grid; verified by CSS and unit tests, not by a rendered screenshot.
+
+L10. Parity close (user approved "Añadir 5ª sección en Web"). The backend already exposed the three missing rules; only the Web client lacked them. Implemented:
+- New `Web.Frontend/src/services/settingsApi.js` over `allow-negative-stock`, `pricing-policies` and `cash-advance-commission`, with the rounding enums sent by name and `parseCommissionPct` enforcing (0, 100]. Covered by `settingsApi.test.js` (7 cases).
+- Fifth section `inventory` ("Inventario y Reglas de Venta", lucide `Package`) mirroring the WPF tab order: currency → payments → inventory → network → system.
+- `SettingsInventoryRules.jsx`: negative-stock toggle with the amber warning when enabled, plus the advance-expiration and return-window cards moved out of Payments (WPF keeps them under Inventory).
+- `SettingsPricingPolicies.jsx` in the currency section: USD and Bs.S rounding selects (`Sin redondeo`, `Psicológico USD (.99/.95/.75/.50/.25)`, `Entero`, `Múltiplo de 5`, `Múltiplo de 10`) and the margin-floor toggle, auto-saving with the ✓ Guardado pill like the WPF card.
+- `SettingsCashAdvanceCommission.jsx` in Payments: transfer and cash percentages with inline validation.
+- Inline field validation now exists in these cards (`aria-invalid` + `aria-describedby` + `role="alert"` callout), which also answers the critique's F12 for the moved forms.
+
+L11. Verification after L10: focused 13/13 and 16/16 across suites, full Web suite 1137/1137, lint 0/0 (354 files), bundle rebuilt (`SettingsPage-*.js` grew to 81.6 kB). No backend change; no XAML change.
+
+L12. Still open from the critique (needs its own decisions): "Tasas" has no BCV rate shown, open 11-field creation form, per-row saved state/undo, responsive pay-tables and backup cards, and the shell-level contrast items (sidebar Salir).

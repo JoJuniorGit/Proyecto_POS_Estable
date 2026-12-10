@@ -12,6 +12,12 @@ export const SETTINGS_SECTIONS = Object.freeze([
     description: 'Medios habilitados, comisiones y reglas de cobro.',
   },
   {
+    id: 'inventory',
+    label: 'Inventario y Reglas de Venta',
+    icon: 'inventory',
+    description: 'Stock negativo, vigencia de anticipos y plazo de devoluciones.',
+  },
+  {
     id: 'network',
     label: 'Conectividad y Red Local',
     icon: 'network',

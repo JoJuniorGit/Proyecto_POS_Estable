@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { getAllPaymentMethods } from '../services/paymentApi';
-import { Settings, Power, Loader2, CircleDollarSign, CreditCard, Wifi, Settings2 } from 'lucide-react';
+import { Settings, Power, Loader2, CircleDollarSign, CreditCard, Wifi, Settings2, Package } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
-import { getAdvanceExpirationDays, setAdvanceExpirationDays } from '../services/customerCreditApi';
-import { getReturnWindowDays, setReturnWindowDays } from '../services/salesReturnApi';
 import { useCurrencyFormat } from '../context/CurrencyFormatContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
@@ -15,12 +13,16 @@ import SettingsPaymentMethods from './SettingsPaymentMethods';
 import PaymentMethodFeeRules from '../components/settings/PaymentMethodFeeRules';
 import BackupsSection from '../components/settings/BackupsSection';
 import ManualPriceRolesSection from '../components/settings/ManualPriceRolesSection';
+import SettingsInventoryRules from '../components/settings/SettingsInventoryRules';
+import SettingsPricingPolicies from '../components/settings/SettingsPricingPolicies';
+import SettingsCashAdvanceCommission from '../components/settings/SettingsCashAdvanceCommission';
 import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
 
 // Parity with the WPF SettingsView tabs: each section carries its own PackIcon.
 const SECTION_ICONS = {
   currency: CircleDollarSign,
   payments: CreditCard,
+  inventory: Package,
   network: Wifi,
   system: Settings2,
 };
@@ -42,10 +44,6 @@ function SettingsPageContent() {
   const { currencyFormat, setCurrencyFormat, formatBsS, formatUSD } = useCurrencyFormat();
   const [methods, setMethods] = useState([]);
   const [loadingMethods, setLoadingMethods] = useState(false);
-  const [advanceExpirationDays, setAdvanceDaysState] = useState('0');
-  const [savingAdvanceDays, setSavingAdvanceDays] = useState(false);
-  const [returnWindowDays, setReturnWindowDaysState] = useState('0');
-  const [savingReturnWindow, setSavingReturnWindow] = useState(false);
   const [message, setMessage] = useState(null);
   const [restarting, setRestarting] = useState(false);
   const [restartModalOpen, setRestartModalOpen] = useState(false);
@@ -104,12 +102,6 @@ function SettingsPageContent() {
 
   useEffect(() => {
     loadMethods();
-    getAdvanceExpirationDays()
-      .then((days) => setAdvanceDaysState(String(days ?? 0)))
-      .catch(() => {});
-    getReturnWindowDays()
-      .then((days) => setReturnWindowDaysState(String(days ?? 0)))
-      .catch(() => {});
 
     const handleMethodsUpdated = () => {
       loadMethods();
@@ -119,54 +111,6 @@ function SettingsPageContent() {
       window.removeEventListener('onPaymentMethodsUpdated', handleMethodsUpdated);
     };
   }, []);
-
-  const handleSaveAdvanceDays = async (e) => {
-    e.preventDefault();
-    const parsed = Number.parseInt(String(advanceExpirationDays).trim(), 10);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
-      setMessage({ type: 'danger', text: 'Ingrese un entero entre 0 y 3650 días para vigencia de anticipos.' });
-      return;
-    }
-    setSavingAdvanceDays(true);
-    try {
-      const saved = await setAdvanceExpirationDays(parsed);
-      setAdvanceDaysState(String(saved));
-      setMessage({
-        type: 'success',
-        text: saved === 0
-          ? 'Vigencia guardada: los anticipos nuevos no tendrán fecha de vencimiento.'
-          : `Vigencia guardada: los anticipos nuevos vencerán tras ${saved} día(s).`,
-      });
-    } catch (err) {
-      setMessage({ type: 'danger', text: err?.message || 'Error al guardar la vigencia de anticipos.' });
-    } finally {
-      setSavingAdvanceDays(false);
-    }
-  };
-
-  const handleSaveReturnWindow = async (e) => {
-    e.preventDefault();
-    const parsed = Number.parseInt(String(returnWindowDays).trim(), 10);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
-      setMessage({ type: 'danger', text: 'Ingrese un entero entre 0 y 3650 días para el plazo de devoluciones.' });
-      return;
-    }
-    setSavingReturnWindow(true);
-    try {
-      const saved = await setReturnWindowDays(parsed);
-      setReturnWindowDaysState(String(saved));
-      setMessage({
-        type: 'success',
-        text: saved === 0
-          ? 'Plazo guardado: las devoluciones no tendrán límite de días.'
-          : `Plazo guardado: las devoluciones quedarán habilitadas durante ${saved} día(s) desde la emisión.`,
-      });
-    } catch (err) {
-      setMessage({ type: 'danger', text: err?.message || 'Error al guardar el plazo de devoluciones.' });
-    } finally {
-      setSavingReturnWindow(false);
-    }
-  };
 
   const handleRestartSystem = async () => {
     setRestartModalOpen(false);
@@ -267,6 +211,7 @@ function SettingsPageContent() {
               formatBsS={formatBsS}
               formatUSD={formatUSD}
             />
+            <SettingsPricingPolicies isAdmin={isAdmin} setMessage={setMessage} />
           </section>
 
           <section
@@ -287,56 +232,19 @@ function SettingsPageContent() {
             />
             <PaymentMethodFeeRules methods={methods} setMessage={setMessage} />
 
-            <p className="set-section-label">Vigencias y Plazos</p>
-            <div className="set-card">
-              <h3 className="set-card-title">Vigencia de Anticipos y Saldo a Favor</h3>
-              <p className="set-card-subtitle">
-                Configure los días de validez para nuevos anticipos registrados (0 = sin vencimiento). Los lotes previos conservan su fecha original.
-              </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveAdvanceDays}>
-                <div className="set-form-field">
-                  <label className="form-label" htmlFor="advance-expiration-days">Vigencia de anticipos (días)</label>
-                  <input
-                    id="advance-expiration-days"
-                    type="number"
-                    min="0"
-                    max="3650"
-                    className="form-input"
-                    value={advanceExpirationDays}
-                    onChange={(e) => setAdvanceDaysState(e.target.value)}
-                    disabled={!isAdmin || savingAdvanceDays}
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary set-submit" disabled={!isAdmin || savingAdvanceDays}>
-                  {savingAdvanceDays ? 'Guardando...' : 'Guardar vigencia'}
-                </button>
-              </form>
-            </div>
+            <p className="set-section-label">Adelantos de Caja</p>
+            <SettingsCashAdvanceCommission isAdmin={isAdmin} setMessage={setMessage} />
+          </section>
 
-            <div className="set-card">
-              <h3 className="set-card-title">Plazo Máximo de Devoluciones (Días)</h3>
-              <p className="set-card-subtitle">
-                Ventana en días calendario desde la emisión de cada factura para admitir devoluciones o cambios (0 = sin límite de plazo).
-              </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveReturnWindow}>
-                <div className="set-form-field">
-                  <label className="form-label" htmlFor="return-window-days">Plazo máximo (días)</label>
-                  <input
-                    id="return-window-days"
-                    type="number"
-                    min="0"
-                    max="3650"
-                    className="form-input"
-                    value={returnWindowDays}
-                    onChange={(e) => setReturnWindowDaysState(e.target.value)}
-                    disabled={!isAdmin || savingReturnWindow}
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary set-submit" disabled={!isAdmin || savingReturnWindow}>
-                  {savingReturnWindow ? 'Guardando...' : 'Guardar plazo'}
-                </button>
-              </form>
-            </div>
+          <section
+            role="tabpanel"
+            id="settings-panel-inventory"
+            aria-labelledby="settings-tab-inventory"
+            hidden={activeSection !== 'inventory'}
+            className="set-panel"
+          >
+            <h2 className="set-visually-hidden">Inventario y Reglas de Venta</h2>
+            <SettingsInventoryRules isAdmin={isAdmin} setMessage={setMessage} />
           </section>
 
           <section

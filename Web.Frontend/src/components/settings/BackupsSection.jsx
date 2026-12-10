@@ -7,8 +7,12 @@ import {
   formatBackupBytes,
 } from '../../services/backupsApi';
 import './BackupsSection.css';
+import {
+  VERIFY_DAY_OPTIONS,
+  operationTypeLabel,
+  statusLabel,
+} from './backupLabels';
 
-const VERIFY_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const INTERVAL_OPTIONS = [6, 12, 24];
 
 function formatDate(utcStr) {
@@ -187,7 +191,7 @@ export default function BackupsSection({ isAdmin }) {
           <span className="backup-metric__value">{formatDate(overview?.lastSuccessfulBackupUtc)}</span>
         </div>
         <div className="backup-metric">
-          <span className="backup-metric__label">Última Prueba Restore</span>
+          <span className="backup-metric__label">Última Verificación</span>
           <span className="backup-metric__value">{formatDate(overview?.lastSuccessfulRestoreVerifyUtc)}</span>
         </div>
         <div className="backup-metric">
@@ -244,8 +248,8 @@ export default function BackupsSection({ isAdmin }) {
             value={form.weeklyVerifyDayOfWeek}
             onChange={(e) => setForm((f) => ({ ...f, weeklyVerifyDayOfWeek: e.target.value }))}
           >
-            {VERIFY_DAYS.map((day) => (
-              <option key={day} value={day}>{day}</option>
+            {VERIFY_DAY_OPTIONS.map((day) => (
+              <option key={day.value} value={day.value}>{day.label}</option>
             ))}
           </select>
         </div>
@@ -298,8 +302,8 @@ export default function BackupsSection({ isAdmin }) {
                 return (
                   <tr key={`${row.id}-${row.startedAtUtc}`}>
                     <td>{formatDate(row.startedAtUtc)}</td>
-                    <td>{row.operationType}</td>
-                    <td><span className={pillClass}>{row.status}</span></td>
+                    <td>{operationTypeLabel(row.operationType)}</td>
+                    <td><span className={pillClass}>{statusLabel(row.status)}</span></td>
                     <td>{row.fileSizeBytes ? formatBackupBytes(row.fileSizeBytes) : '—'}</td>
                     <td>{row.durationMs != null ? `${row.durationMs} ms` : '—'}</td>
                     <td>{row.errorSummary || row.verifiedMigrationId || row.fileName || '—'}</td>
