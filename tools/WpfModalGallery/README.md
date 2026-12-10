@@ -52,5 +52,6 @@ cada corrida.
 - Es una herramienta de evidencia, no forma parte de `CommandCenter.slnx` ni del build de producción.
 - No usa la base de datos real. Los modales que dependen de datos del backend (devoluciones,
   variantes, cartera) muestran el estado vacío del mock.
-- Algunas ventanas anchas conservan el recorte del layout original en su borde derecho.
+- La composición final dibuja en DIPs (no en píxeles), así que cada PNG incluye el contenido
+  completo incluso a 120 DPI.
 - El proceso fuerza su salida al terminar; no deja `Desktop.Client` ni `testhost` colgados.

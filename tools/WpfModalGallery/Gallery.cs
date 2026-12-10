@@ -915,8 +915,11 @@ internal sealed class Gallery
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen())
         {
-            context.DrawRectangle(Brushes.White, null, new Rect(0, 0, pixelWidth, pixelHeight));
-            context.DrawImage(raw, new Rect(0, 0, pixelWidth, pixelHeight));
+            // DrawingVisual coordinates are DIPs. Using pixel extents here scales the image by
+            // Dpi/96 (120 DPI => 1.25x), and the composed viewport only shows its left/top 80%.
+            var surface = new Rect(0, 0, pixelWidth * 96d / Dpi, pixelHeight * 96d / Dpi);
+            context.DrawRectangle(Brushes.White, null, surface);
+            context.DrawImage(raw, surface);
         }
 
         composed.Render(drawing);
