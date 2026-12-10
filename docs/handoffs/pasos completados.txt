@@ -228,3 +228,14 @@ Handoff 07-B cerrado: release sin -Fast, bundle web y fixes del instalador.
 - Fixes: /ROLE=client+/HUBURL (silencioso cliente probado end-to-end: sin BackendAPI/servicio/firewall); client_settings vía ExecAsOriginalUser en el perfil del operador; Stop-Service del restore dentro del try con reinicio verificado en vivo; ws 7.5.13→7.5.15.
 - Límites: artefacto interno SIN FIRMAR; faltan VM limpia multiusuario/upgrade, restore con PostgreSQL real/RTO, APK firmado y E2E hardware.
 Siguiente: 08 E2E/gate de release (depende de 07-B).
+
+paso 08
+Gate 08 intentado: BLOCKED por prerequisitos externos; sin PASS inventado.
+- G1 firma: sin PFX/certificado Code Signing ni signtool/Windows SDK; artefacto 667C...9997 verificado NotSigned.
+- G2 VM limpia: sin hipervisor/VM (Hyper-V, Sandbox, VBox, VMware, QEMU ausentes).
+- G3 restore/PG: sin PostgreSQL, Docker ni TEST_POSTGRES_CONNECTION; carril PG no ejecutable.
+- G4 APK: sin JDK 17, Android SDK, EAS CLI/sesion/proyecto ni keystore.
+- G5 E2E/hardware: una PC, sin telefono/emulador (adb devices vacio); E2E-01..19 BLOCKED.
+- Verificacion local: build 0/0; WPF E2E 11/11; .NET 4816/4883 (67 fallos solo PG-lane sin conexion); cobertura Core 0.8562/Sales 0.9098/Inventory 0.9008 OK; web 875/877 (2 preexistentes) y lint 0/0; mobile 32/32 + typecheck; Test-InstallerIdempotency -SkipLive exit 0.
+- Evidencia: docs/qa/2026-12-09-gate-08-e2e.md; ANEXO CXXII. Sin push/PR/merge.
+Siguiente: desbloquear en orden (firma, VM, PostgreSQL/RTO, APK, E2E hardware).

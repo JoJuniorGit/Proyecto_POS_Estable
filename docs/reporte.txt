@@ -21042,3 +21042,81 @@ F9. Limites vigentes: artefacto interno SIN FIRMAR (no es PASS de release); falt
     instalacion limpia hub+cliente y prueba multiusuario en VM, upgrade, restore con
     PostgreSQL real/RTO, APK firmado y E2E de hardware. 08 queda como siguiente gate.
 F10. Risk: item 5 (delivery/installer: setup.iss, restore de datos y build/firma).
+
+ANEXO CXXII - GATE 08 QA E2E: BLOQUEADO POR PREREQUISITOS EXTERNOS - 2026-12-09
+
+A. OBJETIVO
+A1. Ejecutar el gate 08 (handoff 2026-12-03-sync-08-qa-e2e) en el orden exigido:
+    firma Authenticode, VM limpia hub/cliente, restore real con PostgreSQL/RTO, APK
+    firmado y E2E-01..19 con hardware real. Regla: sin evidencia observada no hay
+    PASS; un prerequisito externo faltante se marca BLOCKED con su causa.
+A2. Estado de partida: 07-B cerrado tecnicamente; instalador interno
+    dist_installer\POS_System_Setup_v1.0.0.exe, 164,162,332 bytes, SHA-256
+    667C712A56AE910040B12D334FAF74DB32FF4C629D459725DFCB1728205C9997, NotSigned.
+
+B. ENTORNO VERIFICADO (2026-12-09)
+B1. Windows 10 Enterprise LTSC 10.0.19044; SDK .NET 10.0.404 en %USERPROFILE%\.dotnet.
+B2. Sin certificado de firma Code Signing en CurrentUser\My ni LocalMachine\My; sin
+    PFX/P12 en el repo; sin signtool ni C:\Program Files (x86)\Windows Kits.
+B3. Sin hipervisor/VM: modulo Hyper-V ausente, Windows Sandbox no instalado, sin
+    VirtualBox/VMware/QEMU.
+B4. Sin PostgreSQL local (servicio, binarios y C:\Program Files\PostgreSQL ausentes),
+    sin Docker y sin TEST_POSTGRES_CONNECTION.
+B5. Java 1.8.0_341 (solo JRE), sin javac/JDK 17; sin Android SDK (ANDROID_HOME y
+    ANDROID_SDK_ROOT vacios; solo adb en C:\Program Files\platform-tools); sin eas
+    CLI; .expo\state.json sin sesion; app.json sin extra.eas.projectId; sin eas.json.
+B6. adb devices vacio: ningun dispositivo Android conectado; una sola PC disponible.
+
+C. GATES EXTERNOS - VEREDICTOS
+C1. G1 firma/rebuild/verificar Authenticode: BLOCKED - sin PFX/certificado y sin
+    signtool; el artefacto verificado es NotSigned y su hash coincide con 07-B.
+C2. G2 VM limpia hub+cliente (multiusuario, upgrade, /ROLE=client silencioso):
+    BLOCKED - sin hipervisor ni VM. La compilacion ISCC y el test estructural de
+    07-B no sustituyen la instalacion real.
+C3. G3 restore real PostgreSQL/RTO: BLOCKED - sin PostgreSQL ni Docker; el carril
+    PostgreSQL de dotnet test falla por conexion ausente, no por regresion.
+C4. G4 APK firmado (EAS o prebuild+Gradle): BLOCKED - sin JDK 17, Android SDK,
+    proyecto/sesion EAS ni keystore.
+C5. G5 E2E-01..19 y hardware real: BLOCKED - sin segunda PC, sin telefono/emulador
+    y sin entorno de corte/reconexion multi-dispositivo.
+
+D. MATRIZ E2E
+D1. E2E-01..14, E2E-19: BLOCKED por ausencia de entorno multi-dispositivo (una PC,
+    cero telefonos); la cobertura automatizada existente (backend, mobile, WPF) es
+    evidencia parcial de regresion, no un PASS de E2E.
+D2. E2E-15 y E2E-16: BLOCKED por falta de VM limpia y de cuentas Admin+operador.
+D3. E2E-17: BLOCKED por falta de PostgreSQL real y VM (RTO no medible).
+D4. E2E-18: BLOCKED por falta de APK firmado y dispositivo Android.
+D5. Ningun escenario se marco PASS. Detalle por escenario en
+    docs/qa/2026-12-09-gate-08-e2e.md, seccion 4.
+
+E. VERIFICACION LOCAL EJECUTADA
+E1. dotnet build CommandCenter.slnx -c Release (SDK 10.0.404): 0 errores / 0
+    advertencias, 46.42 s.
+E2. dotnet test CommandCenter.slnx -c Release --no-build: CommandCenter.Wpf.E2ETests
+    11/11 PASS; CommandCenter.Tests 4816 PASS / 67 FAIL / 4883. Los 67 fallos son
+    exclusivamente el carril PostgreSQL sin conexion ("Carril PostgreSQL real sin
+    conexion utilizable: no hay conexion configurada"); no hay otros fallos.
+E3. Cobertura (scripts/check-coverage.py sobre coverage.cobertura.xml): Core 0.8562
+    (min 0.70), Sales.Module 0.9098 (min 0.80), Inventory.Module 0.9008 (min 0.72):
+    OK.
+E4. Web.Frontend: npm ci 0 vulnerabilidades; npm test 875 PASS / 2 FAIL de 877
+    (HistoryPage.test.js:79 y RegisterClosePage.usd-count.test.js:21, preexistentes
+    documentados en CXXI-F6); npm run lint 0 warnings / 0 errors.
+E5. Mobile.Client: npm test 32/32 PASS; npm run typecheck sin errores.
+E6. tests/Test-InstallerIdempotency.ps1 -SkipLive: exit 0 (rol silencioso, perfil
+    del operador, guards y finally del restore).
+E7. Instalador: SHA-256 667C...9997 verificado; Get-AuthenticodeSignature NotSigned.
+
+F. LIMITES Y PROXIMO PASO
+F1. El release sigue siendo interno y sin firmar; no es un PASS de release.
+F2. Para desbloquear, en orden: (1) PFX+password y signtool/Windows SDK, rebuild sin
+    -Fast y verificar Authenticode; (2) hipervisor + VM limpia con dos cuentas,
+    instalar hub y cliente /ROLE=client silencioso y probar upgrade; (3) PostgreSQL
+    real + TEST_POSTGRES_CONNECTION, carril PostgreSQL, backup/restore con RTO y
+    restore fallido; (4) JDK 17+Android SDK+keystore o cuenta/proyecto EAS, APK
+    firmado verificado con apksigner; (5) segunda PC + telefono + TLS + cortes de
+    red para E2E-01..19.
+F3. Evidencia completa y reproducible: docs/qa/2026-12-09-gate-08-e2e.md.
+F4. Sin push/PR/merge. opencode.json (plugin local) es ajeno y no se commitea.
+F5. Risk: none (cambio solo de documentacion/evidencia; no se modifico codigo).
