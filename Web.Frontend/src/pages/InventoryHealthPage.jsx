@@ -550,7 +550,7 @@ export function InventoryHealthDashboard({
   );
 }
 
-function PromotionModal({ selection, percentage, onPercentageChange, onClose, onApply, applying, error }) {
+export function PromotionModal({ selection, percentage, onPercentageChange, onClose, onApply, applying, error }) {
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true">
       <div className="modal-container ih-promotion-modal">

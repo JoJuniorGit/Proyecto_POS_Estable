@@ -5,5 +5,26 @@
       "maxFindings": 5,
       "maxChars": 8000
     }
+  },
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "consolas",
+        "createdAt": "2026-12-10T18:23:50.810Z",
+        "reason": "DESIGN.md L167 declares Consolas, Menlo, monospace as Label/Mono Font"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "Web.Frontend/src/components/pending/PartialDeliveryModal.css"
+        ],
+        "createdAt": "2026-12-10T19:00:07.432Z",
+        "reason": "parent task spec and DESIGN.md: table row state indicator uses inset 3px 0 0 left accent bar inside .ppd-table"
+      }
+    ]
   }
 }
