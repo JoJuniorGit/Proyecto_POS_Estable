@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * 8.186-T2/T7 (S1/S3, web): la búsqueda del POS relanza la consulta activa de sugerencias cuando
  * la tasa vigente cambia (SignalR) para que el servidor reproyecte el efectivo. Tras el refactor
- * T7 (H3) existe UN único efecto con deps [exchangeRate, debouncedQuery, categoryId]: la transición
+ * T7 (H3) existe UN único efecto con deps [exchangeRate, debouncedQuery]: la transición
  * inicial 0 → tasa NO refetchea (el fetch ya usó la proyección del servidor) y no hay un segundo
  * efecto de tasa que duplique la petición cuando tasa y consulta cambian en el mismo commit.
  */
@@ -22,7 +22,7 @@ describe('SearchBar — refetch de sugerencias al cambiar la tasa (8.186-T2, S1;
       'el guard debe decidir el refetch por cambio de tasa'
     );
     assert.ok(
-      normalizedSource.includes('getProductSuggestions(debouncedQuery, controller.signal, categoryId)'),
+      normalizedSource.includes('getProductSuggestions(debouncedQuery, controller.signal)'),
       'el refetch de tasa debe volver a consultar la búsqueda activa'
     );
     assert.ok(
@@ -35,18 +35,18 @@ describe('SearchBar — refetch de sugerencias al cambiar la tasa (8.186-T2, S1;
     );
   });
 
-  it('2. Un único efecto con deps [exchangeRate, debouncedQuery, categoryId] (sin efecto dedicado)', () => {
+  it('2. Un único efecto con deps [exchangeRate, debouncedQuery] (sin efecto dedicado)', () => {
     assert.ok(
-      normalizedSource.includes('}, [exchangeRate, debouncedQuery, categoryId]);'),
-      'las deps del efecto único deben incluir tasa, consulta y categoría'
+      normalizedSource.includes('}, [exchangeRate, debouncedQuery]);'),
+      'las deps del efecto único deben incluir tasa y consulta'
     );
     assert.ok(
       !normalizedSource.includes('rateFetchRef'),
       'el efecto dedicado de tasa debe desaparecer (elimina el fetch duplicado H3)'
     );
     assert.ok(
-      !normalizedSource.includes('}, [debouncedQuery, categoryId]);'),
-      'no debe quedar el efecto principal anterior: duplicaría el fetch en el mismo commit'
+      !normalizedSource.includes('categoryId'),
+      'el filtro de categoría debe desaparecer del buscador POS'
     );
     assert.ok(
       !normalizedSource.includes('rateReloadToken'),

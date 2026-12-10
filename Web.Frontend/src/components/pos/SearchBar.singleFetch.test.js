@@ -8,8 +8,8 @@ import { resolveSuggestionFetchMode } from './SearchBar.jsx';
 /**
  * 8.186-T7 (S1, refactor H3): el buscador del POS debe tener UN ÚNICO camino de fetch de
  * sugerencias. `resolveSuggestionFetchMode` decide, para cada commit del efecto único
- * ([exchangeRate, debouncedQuery, categoryId]), una sola acción: 'fetch' cuando cambia la
- * consulta/categoría o la tasa real; 'skip' en la transición inicial 0 → tasa y en repeticiones
+ * ([exchangeRate, debouncedQuery]), una sola acción: 'fetch' cuando cambia la consulta o la
+ * tasa real; 'skip' en la transición inicial 0 → tasa y en repeticiones
  * (shouldRefetchOnRateChange); 'clear' sin consulta activa. Tasa y consulta en el mismo commit
  * producen un único 'fetch' (los dos efectos de 8.186-T2 duplicaban la petición).
  * node:test corre sin DOM: la cobertura combina la decisión pura y pines del cableado del efecto
@@ -23,58 +23,41 @@ describe('SearchBar — un único fetch de sugerencias (8.186-T7, S1, H3)', () =
   it('1. Cambio de consulta → una petición', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: '', categoryId: '' },
-        { rate: 50, query: 'leche', categoryId: '' }
+        { rate: 50, query: '' },
+        { rate: 50, query: 'leche' }
       ),
       'fetch'
     );
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: '' },
-        { rate: 50, query: 'leche entera', categoryId: '' }
+        { rate: 50, query: 'leche' },
+        { rate: 50, query: 'leche entera' }
       ),
       'fetch'
     );
   });
 
-  it('2. Cambio de categoría con la misma consulta → una petición', () => {
+  it('2. Cambio real de tasa con la consulta activa → refetch (reproyección del servidor)', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: '' },
-        { rate: 50, query: 'leche', categoryId: 5 }
+        { rate: 50, query: 'leche' },
+        { rate: 60, query: 'leche' }
       ),
       'fetch'
     );
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: 5 },
-        { rate: 50, query: 'leche', categoryId: 7 }
-      ),
-      'fetch'
-    );
-  });
-
-  it('3. Cambio real de tasa con la consulta activa → refetch (reproyección del servidor)', () => {
-    assert.strictEqual(
-      resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: '' },
-        { rate: 60, query: 'leche', categoryId: '' }
-      ),
-      'fetch'
-    );
-    assert.strictEqual(
-      resolveSuggestionFetchMode(
-        { rate: 60, query: 'leche', categoryId: 5 },
-        { rate: 50, query: 'leche', categoryId: 5 }
+        { rate: 60, query: 'leche' },
+        { rate: 50, query: 'leche' }
       ),
       'fetch'
     );
   });
 
-  it('4. Tasa y consulta en el MISMO commit → una sola decisión de fetch y un solo call site', () => {
+  it('3. Tasa y consulta en el MISMO commit → una sola decisión de fetch y un solo call site', () => {
     const mode = resolveSuggestionFetchMode(
-      { rate: 50, query: '', categoryId: '' },
-      { rate: 60, query: 'leche', categoryId: '' }
+      { rate: 50, query: '' },
+      { rate: 60, query: 'leche' }
     );
     assert.strictEqual(mode, 'fetch');
 
@@ -86,74 +69,67 @@ describe('SearchBar — un único fetch de sugerencias (8.186-T7, S1, H3)', () =
     );
   });
 
-  it('5. Transición inicial 0 → tasa con consulta activa → skip (sin re-trigger de montaje)', () => {
+  it('4. Transición inicial 0 → tasa con consulta activa → skip (sin re-trigger de montaje)', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 0, query: 'leche', categoryId: '' },
-        { rate: 36.5, query: 'leche', categoryId: '' }
+        { rate: 0, query: 'leche' },
+        { rate: 36.5, query: 'leche' }
       ),
       'skip'
     );
   });
 
-  it('6. Tasa repetida → skip (el mismo disparo no refetchea dos veces; StrictMode-safe)', () => {
+  it('5. Tasa repetida → skip (el mismo disparo no refetchea dos veces; StrictMode-safe)', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 36.5, query: 'leche', categoryId: '' },
-        { rate: 36.5, query: 'leche', categoryId: '' }
-      ),
-      'skip'
-    );
-    assert.strictEqual(
-      resolveSuggestionFetchMode(
-        { rate: 36.5, query: 'leche', categoryId: 5 },
-        { rate: 36.5, query: 'leche', categoryId: 5 }
+        { rate: 36.5, query: 'leche' },
+        { rate: 36.5, query: 'leche' }
       ),
       'skip'
     );
   });
 
-  it('7. Tasa → 0 con consulta activa → skip (semántica shouldRefetchOnRateChange intacta)', () => {
+  it('6. Tasa → 0 con consulta activa → skip (semántica shouldRefetchOnRateChange intacta)', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 36.5, query: 'leche', categoryId: '' },
-        { rate: 0, query: 'leche', categoryId: '' }
+        { rate: 36.5, query: 'leche' },
+        { rate: 0, query: 'leche' }
       ),
       'skip'
     );
   });
 
-  it('8. Consulta vacía o sólo espacios → clear (sin búsqueda activa, sin petición)', () => {
+  it('7. Consulta vacía o sólo espacios → clear (sin búsqueda activa, sin petición)', () => {
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: '' },
-        { rate: 50, query: '', categoryId: '' }
+        { rate: 50, query: 'leche' },
+        { rate: 50, query: '' }
       ),
       'clear'
     );
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 50, query: 'leche', categoryId: '' },
-        { rate: 50, query: '   ', categoryId: '' }
+        { rate: 50, query: 'leche' },
+        { rate: 50, query: '   ' }
       ),
       'clear'
     );
     assert.strictEqual(
       resolveSuggestionFetchMode(
-        { rate: 0, query: '', categoryId: '' },
-        { rate: 0, query: '', categoryId: '' }
+        { rate: 0, query: '' },
+        { rate: 0, query: '' }
       ),
       'clear'
     );
   });
 
-  it('9. El efecto único decide, usa las deps fusionadas y aborta al superseder y al desmontar', () => {
+  it('8. El efecto único decide, usa las deps fusionadas y aborta al superseder y al desmontar', () => {
     assert.ok(
       normalizedSource.includes('const mode = resolveSuggestionFetchMode(previousTrigger, nextTrigger);'),
       'el efecto debe decidir con resolveSuggestionFetchMode'
     );
     assert.ok(
-      normalizedSource.includes('}, [exchangeRate, debouncedQuery, categoryId]);'),
+      normalizedSource.includes('}, [exchangeRate, debouncedQuery]);'),
       'deps fusionadas del efecto único'
     );
     assert.ok(

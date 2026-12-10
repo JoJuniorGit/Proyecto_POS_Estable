@@ -175,14 +175,6 @@
   border-color: #8B5CF6;
 }
 
-/* 8.179-T3 (S4): filtro de categoría de las sugerencias POS — tope de ancho para no comprimir el buscador. */
-.pos-category-select {
-  height: 44px;
-  max-width: 170px;
-  min-width: 0;
-  flex-shrink: 0;
-}
-
 /* Columna derecha: ícono Precio manual (F6) + Eliminar exactamente al 100% de Resumen de Venta */
 .pos-right-toolbar {
   display: grid;
