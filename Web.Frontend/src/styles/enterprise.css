@@ -671,9 +671,23 @@
   background: var(--ent-accent-pressed);
 }
 
-/* Dark theme: white on #A78BFA renders 2.7:1; dark ink reaches 6.6:1 and mirrors the Settings page primary. */
+/* Dark theme: CTA sólido #7C3AED con texto blanco (5.7:1), sin lila pastel. */
 [data-theme="dark"] .ent-btn-primary {
-  color: #0F172A;
+  background: #7C3AED;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .ent-btn-primary:hover:not(:disabled) {
+  background: #6D28D9;
+}
+
+[data-theme="dark"] .ent-btn-primary:active:not(:disabled) {
+  background: #5B21B6;
+}
+
+[data-theme="dark"] .ent-tab.is-active {
+  background: #7C3AED;
+  color: #FFFFFF;
 }
 
 .ent-btn-primary:disabled {

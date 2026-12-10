@@ -80,6 +80,8 @@ describe('AuthorizationWaitModal (structural, SSR)', () => {
     assert.match(html, /00:30/);
     assert.match(html, /Autorización Local/);
     assert.match(html, /Cancelar/);
+    assert.match(html, /La operación continúa automáticamente al aprobarse\./);
+    assert.ok(html.indexOf('Cancelar') < html.indexOf('Autorización Local'), 'Cancelar must appear before Autorización Local');
     assert.ok(!html.includes(AUTHORIZATION_STRINGS.rejected), 'waiting state must not show the rejection copy');
   });
 

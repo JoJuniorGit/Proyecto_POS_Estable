@@ -87,6 +87,13 @@ export default function AuthorizationWaitModal({
       ? AUTHORIZATION_STRINGS.expired
       : AUTHORIZATION_STRINGS.waiting;
 
+  const safeSeconds = Math.max(0, Math.floor(Number(remainingSeconds) || 0));
+  const countdownToneClass = safeSeconds <= 10
+    ? ' is-critical'
+    : safeSeconds <= 30
+      ? ' is-warning'
+      : '';
+
   const handleLocalSubmit = (e) => {
     e.preventDefault();
     if (!username.trim() || !password) return;
@@ -104,16 +111,16 @@ export default function AuthorizationWaitModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="awm-icon-row">
-          <div className={`awm-icon-circle${phase === AUTHORIZATION_PHASES.REJECTED ? ' awm-icon-danger' : ''}`}>
-            <ShieldAlert size={28} />
+          <div className={`awm-icon-badge${phase === AUTHORIZATION_PHASES.REJECTED ? ' awm-icon-danger' : ''}`}>
+            <ShieldAlert size={22} />
           </div>
         </div>
 
         <h3 id={titleId} className="awm-title">{title}</h3>
 
         {phase === AUTHORIZATION_PHASES.WAITING && (
-          <div className="awm-countdown">
-            <Timer size={18} />
+          <div className={`awm-countdown${countdownToneClass}`}>
+            <Timer size={15} aria-hidden="true" />
             <span className="awm-countdown-value">{formatCountdown(remainingSeconds)}</span>
           </div>
         )}
@@ -221,17 +228,21 @@ export default function AuthorizationWaitModal({
           </div>
         )}
 
+        {phase === AUTHORIZATION_PHASES.WAITING && (
+          <p className="awm-auto-note">La operación continúa automáticamente al aprobarse.</p>
+        )}
+
         {phase === AUTHORIZATION_PHASES.REJECTED && reason && (
           <p className="awm-reason">{reason}</p>
         )}
 
         {phase === AUTHORIZATION_PHASES.WAITING && !isLocalFormOpen && (
           <div className="awm-actions">
+            <button type="button" className="btn btn-outline awm-btn awm-btn-cancel" onClick={onCancel}>
+              {AUTHORIZATION_STRINGS.cancel}
+            </button>
             <button type="button" className="btn awm-btn awm-btn-local" onClick={onOpenLocalForm}>
               {AUTHORIZATION_STRINGS.localAuthorization}
-            </button>
-            <button type="button" className="btn btn-outline awm-btn" onClick={onCancel}>
-              {AUTHORIZATION_STRINGS.cancel}
             </button>
           </div>
         )}
@@ -270,6 +281,9 @@ export default function AuthorizationWaitModal({
             </label>
 
             <div className="awm-actions">
+              <button type="button" className="btn btn-outline awm-btn awm-btn-cancel" onClick={onCloseLocalForm}>
+                {AUTHORIZATION_STRINGS.cancel}
+              </button>
               <button
                 type="submit"
                 className="btn awm-btn awm-btn-local"
@@ -277,28 +291,27 @@ export default function AuthorizationWaitModal({
               >
                 {AUTHORIZATION_STRINGS.authorize}
               </button>
-              <button type="button" className="btn btn-outline awm-btn" onClick={onCloseLocalForm}>
-                {AUTHORIZATION_STRINGS.cancel}
-              </button>
             </div>
           </form>
         )}
 
         {phase === AUTHORIZATION_PHASES.EXPIRED && (
-          <div className="awm-actions awm-actions-stacked">
+          <div className="awm-actions-group">
             {retryError && <div className="awm-error" role="alert">{retryError}</div>}
-            <button type="button" className="btn awm-btn awm-btn-local" onClick={onRetry}>
-              {AUTHORIZATION_STRINGS.retry}
-            </button>
-            <button type="button" className="btn btn-outline awm-btn" onClick={onCancel}>
-              {AUTHORIZATION_STRINGS.cancel}
-            </button>
+            <div className="awm-actions">
+              <button type="button" className="btn btn-outline awm-btn awm-btn-cancel" onClick={onCancel}>
+                {AUTHORIZATION_STRINGS.cancel}
+              </button>
+              <button type="button" className="btn awm-btn awm-btn-local" onClick={onRetry}>
+                {AUTHORIZATION_STRINGS.retry}
+              </button>
+            </div>
           </div>
         )}
 
         {phase === AUTHORIZATION_PHASES.REJECTED && (
           <div className="awm-actions">
-            <button type="button" className="btn btn-outline awm-btn" onClick={onCancel}>
+            <button type="button" className="btn btn-outline awm-btn awm-btn-cancel" onClick={onCancel}>
               {AUTHORIZATION_STRINGS.cancel}
             </button>
           </div>
@@ -309,14 +322,16 @@ export default function AuthorizationWaitModal({
         )}
 
         {isExecuting && retryError && (
-          <div className="awm-actions awm-actions-stacked">
+          <div className="awm-actions-group">
             <div className="awm-error" role="alert">{retryError}</div>
-            <button type="button" className="btn awm-btn awm-btn-local" onClick={onRetryExecution}>
-              {AUTHORIZATION_STRINGS.retry}
-            </button>
-            <button type="button" className="btn btn-outline awm-btn" onClick={onCancel}>
-              {AUTHORIZATION_STRINGS.cancel}
-            </button>
+            <div className="awm-actions">
+              <button type="button" className="btn btn-outline awm-btn awm-btn-cancel" onClick={onCancel}>
+                {AUTHORIZATION_STRINGS.cancel}
+              </button>
+              <button type="button" className="btn awm-btn awm-btn-local" onClick={onRetryExecution}>
+                {AUTHORIZATION_STRINGS.retry}
+              </button>
+            </div>
           </div>
         )}
       </div>

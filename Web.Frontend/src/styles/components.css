@@ -626,16 +626,37 @@
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  color: #64748B;
+  border-radius: 8px;
+  display: inline-flex;
   cursor: pointer;
 }
 
+[data-theme="dark"] .modal-close-btn {
+  color: #94A3B8;
+}
+
 .modal-close-btn:hover {
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
+  background-color: #F1F5F9;
+  color: #0F172A;
+}
+
+[data-theme="dark"] .modal-close-btn:hover {
+  background-color: #243047;
+  color: #F8FAFC;
+}
+
+.modal-close-btn:focus {
+  outline: none;
+}
+
+.modal-close-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 1px;
 }
 
 .modal-body {
@@ -869,13 +890,21 @@
 }
 
 .btn-primary {
-  background-color: var(--accent-primary);
-  color: var(--text-on-accent);
+  background-color: var(--btn-solid);
+  color: #FFFFFF;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background-color: var(--accent-primary-hover);
-  box-shadow: var(--shadow-md);
+  background-color: var(--btn-solid-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: var(--btn-solid-active);
+}
+
+.btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
 }
 
 .btn-success {
