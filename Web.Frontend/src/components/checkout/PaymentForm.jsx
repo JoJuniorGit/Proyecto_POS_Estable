@@ -231,10 +231,11 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
   };
 
   return (
-    <form className="payment-form" onSubmit={handleSubmit} noValidate={false}>
+    <form className="payment-form pf-form" onSubmit={handleSubmit} noValidate={false}>
       <div className="form-group">
-        <label className="form-label">Método de Pago</label>
+        <label className="form-label" htmlFor="pf-method">Método de pago</label>
         <select
+          id="pf-method"
           className="form-select"
           value={selectedMethodId}
           onChange={(e) => {
@@ -245,51 +246,38 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
         >
           {methods.map((method) => (
             <option key={method.id} value={method.id}>
-              {method.name} {method.isCash ? '(Efectivo)' : ''}
+              {method.name}
             </option>
           ))}
         </select>
       </div>
 
-      <div className="form-row">
-        <div className="form-group flex-1">
-          <label className="form-label">Monto ({inputCurrencySymbol})</label>
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="decimal"
-            className={`form-input font-bold ${hasDecimalError ? 'is-invalid' : ''}`}
-            placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
-            value={amountText}
-            onChange={(e) => {
-              isManuallyEditedRef.current = true;
-              setAmountText(e.target.value);
-            }}
-            onFocus={(e) => e.target.select()}
-          />
-          {isCashSelected && (
-            <small
-              className="form-text pf-hint"
-              style={{
-                color: hasDecimalError ? '#ef4444' : 'var(--text-muted)',
-                fontWeight: hasDecimalError ? 600 : 400
+      <div className={`pf-amount-row${showUsdEquivalent ? ' pf-amount-row--two' : ''}`}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="pf-amount">Monto ({inputCurrencySymbol})</label>
+          <div className={`pf-input-wrap${hasDecimalError ? ' is-invalid' : ''}`}>
+            <span className="pf-prefix" aria-hidden="true">{inputCurrencySymbol}</span>
+            <input
+              id="pf-amount"
+              ref={inputRef}
+              type="text"
+              inputMode="decimal"
+              className="pf-input"
+              placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
+              value={amountText}
+              onChange={(e) => {
+                isManuallyEditedRef.current = true;
+                setAmountText(e.target.value);
               }}
-            >
-              {hasDecimalError
-                ? 'El pago en efectivo solo acepta números enteros (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
-                : requiresIntegerInput
-                  ? 'El pago en efectivo acepta números enteros (ej: 10 o 10.00).'
-                  : isUsdMethod
-                    ? `El pago en efectivo (${primaryCurrencyCode}) acepta centavos (ej: 15.01).`
-                    : 'El pago en efectivo acepta centavos de la moneda local (ej: 15.01).'}
-            </small>
-          )}
+              onFocus={(e) => e.target.select()}
+            />
+          </div>
         </div>
 
         {showUsdEquivalent && (
-          <div className="form-group flex-1">
-            <label className="form-label">Equivalente {equivalentCurrencyLabel}</label>
-            <div className="form-read-only">
+          <div className="form-group">
+            <span className="form-label">Equivalente {equivalentCurrencyLabel}</span>
+            <div className="form-read-only pf-readonly">
               {isUsdMethod
                 ? formatSecondary(localPreview)
                 : `${formatPrimary(parseFloat(usdPreview))} ${primaryCurrencyCode}`}
@@ -298,14 +286,25 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
         )}
       </div>
 
+      {isCashSelected && (
+        <small className={`pf-hint${hasDecimalError ? ' pf-hint--error' : ''}`}>
+          {hasDecimalError
+            ? 'El pago en efectivo solo acepta números enteros (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
+            : requiresIntegerInput
+              ? 'Efectivo: solo enteros (ej: 10 o 10.00).'
+              : 'Efectivo: acepta centavos (ej: 15.01).'}
+        </small>
+      )}
+
       {selectedMethod?.requiresReference && (
         <div className="form-group">
-          <label className="form-label">Número de Referencia *</label>
+          <label className="form-label" htmlFor="pf-reference">Número de referencia *</label>
           <input
+            id="pf-reference"
             ref={refInputRef}
             type="text"
             className={`form-input ${referenceError ? 'is-invalid' : ''}`}
-            placeholder="Ingrese el N° de transacción / referencia"
+            placeholder="N° de transacción / referencia"
             value={reference}
             onChange={(e) => {
               setReference(e.target.value);
@@ -323,10 +322,10 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
 
       <button
         type="submit"
-        className="btn btn-outline btn-block"
+        className="pf-add-btn"
         disabled={!isAmountValid}
       >
-        <Plus size={16} /> Agregar Pago
+        <Plus size={16} /> Agregar pago
       </button>
     </form>
   );

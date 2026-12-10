@@ -42,7 +42,7 @@ import {
 
 import { MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
-import { AlertTriangle, ArrowLeftRight, Check, Download, Loader2, PackageCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Banknote, Check, Download, Loader2, Package, PackageCheck, Wallet, X } from 'lucide-react';
 import './CheckoutModal.css';
 import '../credit/credit.css';
 import '../credit/credit-advances.css';
@@ -920,7 +920,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
             : null)
         : (!hasValidPayments
-            ? 'Agregue al menos un método de pago presionando "+ Agregar Pago" para procesar el cobro.'
+            ? 'Agregue al menos un método de pago presionando "+ Agregar pago" para procesar el cobro.'
             : (previewConnectionError
                 ? 'No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
                 : (!overrideSale && !isFullLiquidation ? 'El monto acumulado aún no cubre el 100% del total de la venta.' : null))));
@@ -1360,316 +1360,343 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     );
   }
 
+  const modalTitle = isExchangeMode
+    ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}`
+    : (overrideSale ? 'Liquidar / Registrar Abono' : 'Cobranza');
+  const hasRemaining = remainingBsS > 0.009;
+  const coversTotal = !effectiveCreditMode && hasValidPayments && !hasRemaining;
+  const footerMessage = displayError
+    ? { tone: 'error', text: displayError }
+    : (noPaymentsNotice
+      ? { tone: 'neutral', text: noPaymentsNotice }
+      : (coversTotal
+        ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
+        : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' }));
+  const pickupBlocked = !effectiveIsFullLiquidation || isDefaultCust;
+
   return (
     <>
-      <Modal 
-        isOpen={isOpen} 
-        onClose={handleRequestClose} 
-        title={isExchangeMode ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}` : (overrideSale ? (isFullLiquidation ? "Liquidar Pedido Completo" : "Liquidar / Registrar Abono al Pedido") : "Cobranza")} 
-        maxWidth="560px"
+      <Modal
+        isOpen={isOpen}
+        onClose={handleRequestClose}
+        hideHeader
+        ariaLabel={modalTitle}
+        maxWidth="860px"
+        className="chk-modal"
       >
-      <CustomerSelectorCard
-        ref={customerSelectorRef}
-        currentCustomer={activeSale?.customer || (activeSale?.customerName ? { id: activeSale.customerId, name: activeSale.customerName, cedulaOrRif: activeSale.customerCedula } : null)}
-        isPendingPickup={effectiveIsPendingPickup}
-        onSelectCustomer={handleSelectCustomer}
-        disabled={isProcessing}
-        readOnly={!!overrideSale}
-      />
-
-      {isExchangeMode && (
-        <div className="sr-card" style={{ marginBottom: '12px' }}>
-          <p className="sr-card-label">Crédito por Devolución Aplicado ({localCreditLabel})</p>
-          <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
-            <span>Total Nuevo Carrito:</span>
-            <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
-          </div>
-          <div className="checkout-summary-row" style={{ marginBottom: '6px', color: 'var(--color-primary)' }}>
-            <span>Crédito Devolución Aplicado:</span>
-            <strong>- {formatSecondary(exchangeView.appliedCreditBsS)}</strong>
-          </div>
-          {exchangeView.surplusBsS > 0.009 ? (
-            <div className="checkout-summary-row" style={{ color: '#059669' }}>
-              <span>Excedente a Saldo a Favor (Bolsillo {localCreditLabel}):</span>
-              <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
-            </div>
-          ) : (
-            <div className="checkout-summary-row">
-              <span>Diferencia Neta a Cobrar:</span>
-              <strong>{formatSecondary(exchangeView.differenceBsS)}</strong>
-            </div>
-          )}
-          {exchangeView.changeBsS > 0.009 && (
-            <div className="checkout-summary-row" style={{ marginTop: '6px', color: '#0284c7' }}>
-              <span>Vuelto sobre diferencia pagada:</span>
-              <strong>{formatSecondary(exchangeView.changeBsS)}</strong>
-            </div>
-          )}
-        </div>
-      )}
-
-      {isExchangeMode && exchangeView.surplusBlockedByGeneral && (
-        <div className="sr-banner sr-banner--warn" style={{ marginBottom: '12px' }}>
-          <span>
-            El nuevo carrito es menor al crédito devuelto y <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Agregue mercancía o asigne un cliente registrado.
-          </span>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => customerSelectorRef.current?.openPicker?.()}
-          >
-            Seleccionar / Registrar Cliente
-          </button>
-        </div>
-      )}
-
-      {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
-      {!isExchangeMode && (
-      <div className="checkout-section">
-        <div className="checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
-          <button
-            type="button"
-            className={`btn ${!effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setPaymentMode('cash')}
-            disabled={isProcessing}
-            aria-pressed={!effectiveCreditMode}
-          >
-            Contado
-          </button>
-          <button
-            type="button"
-            className={`btn ${effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setPaymentMode('credit')}
-            disabled={isProcessing || isFullLiquidation}
-            aria-pressed={effectiveCreditMode}
-          >
-            <Wallet size={16} /> Crédito (CxC)
-          </button>
-        </div>
-      </div>
-      )}
-
-      <div className="checkout-summary-box">
-        <div className="checkout-summary-row">
-          <span>{overrideSale ? "Saldo Pendiente:" : "Total Venta:"}</span>
-          <div className="text-right">
-            <div className="font-bold color-primary chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-
-        <div className="checkout-summary-row text-success">
-          <span>Total Pagado Ahora:</span>
-          <div className="text-right">
-            <div className="font-bold chk-font-paid">{formatSecondary(paidBsS)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-
-        <div className="checkout-summary-row text-danger highlight">
-          <span>Restante Tras Cobro:</span>
-          <div className="text-right">
-            <div className="font-bold chk-font-remaining">{formatSecondary(remainingBsS)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {effectiveCreditMode && (
-        <CheckoutCreditPanel
-          customerName={hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}
-          creditProfile={creditProfile}
-          creditView={creditView}
-          isCreditProfileLoading={isCreditProfileLoading}
-          isDual={isDual}
-          formatPrimary={formatPrimary}
-          formatSecondary={formatSecondary}
-          onChangeCustomer={() => customerSelectorRef.current?.openPicker()}
-          disabled={isProcessing}
-          hasValidPayments={hasValidPayments}
-        />
-      )}
-
-      {showCustomerCreditBanner && (
-        <div className="adv-banner adv-banner--credit">
-          <div className="adv-banner-head">
-            <span className="adv-banner-title">
-              <Wallet size={16} /> Saldo a Favor Disponible
-            </span>
-          </div>
-          <div className="adv-pocket-grid">
-            {creditPocket.showsUsdPocket && (
-              <div className="adv-pocket-box">
-                <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo {primaryCreditCode}</span>
-                  <span className="adv-pocket-val">{primaryCreditSymbol} {formatNumberEs(availableCreditUsd)}</span>
-                </div>
-                <div className="adv-pocket-actions">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="adv-mini-input"
-                    placeholder="Máx"
-                    value={creditUsdText}
-                    onChange={(e) => setCreditUsdText(e.target.value)}
-                    disabled={isProcessing}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
-                    onClick={() => handleApplyCreditPocket('USD')}
-                  >
-                    Aplicar {primaryCreditSymbol}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {creditPocket.showsLocalPocket && (
-              <div className="adv-pocket-box">
-                <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo {localCreditLabel}</span>
-                  <span className="adv-pocket-val">{localCreditSymbol} {formatNumberEs(availableCreditLocal)}</span>
-                </div>
-                <div className="adv-pocket-actions">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="adv-mini-input"
-                    placeholder="Máx"
-                    value={creditLocalText}
-                    onChange={(e) => setCreditLocalText(e.target.value)}
-                    disabled={isProcessing}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
-                    onClick={() => handleApplyCreditPocket(localCreditCode)}
-                  >
-                    Aplicar {localCreditSymbol}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {(!isExchangeMode || exchangeView.needsPayment) ? (
-        <div className="checkout-section">
-          <PaymentForm
-            methods={methods}
-            remainingBsS={remainingBsS}
-            remainingUsd={effectiveRemainingUsd}
-            exchangeRate={rateToUse}
-            onAddPayment={handleAddPayment}
-          />
-        </div>
-      ) : (
-        <div className="sr-banner sr-banner--info" style={{ marginBottom: '12px' }}>
-          <span>El crédito de la devolución cubre el 100% del carrito de cambio. No se requiere cobro adicional en caja.</span>
-        </div>
-      )}
-
-      <div className="checkout-section">
-        <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
-      </div>
-
-      {!effectiveCreditMode && (
-      <div className="checkout-section mt-3">
-        <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-box--disabled' : ''}`}
-        >
-          <label className={`flex-align-center gap-2 cursor-pointer font-bold chk-pickup-label${isPendingPickup ? ' chk-pickup-label--pending' : ''}`}>
-            <input
-              type="checkbox"
-              checked={isPendingPickup}
-              disabled={!effectiveIsFullLiquidation || isDefaultCust}
-              onChange={(e) => setIsPendingPickup(e.target.checked)}
-              className={`chk-pickup-checkbox${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-checkbox--disabled' : ''}`}
+        <div className="chk-header">
+          <div className="chk-header-left">
+            <span className="chk-icon-badge" aria-hidden="true"><Banknote size={18} /></span>
+            <h3 className="chk-title">{modalTitle}</h3>
+            <CustomerSelectorCard
+              ref={customerSelectorRef}
+              compact
+              currentCustomer={activeSale?.customer || (activeSale?.customerName ? { id: activeSale.customerId, name: activeSale.customerName, cedulaOrRif: activeSale.customerCedula } : null)}
+              isPendingPickup={effectiveIsPendingPickup}
+              onSelectCustomer={handleSelectCustomer}
+              disabled={isProcessing}
+              readOnly={!!overrideSale}
             />
-            <span>📦 Mercancía en Custodia (Pendiente por Retirar)</span>
-          </label>
-
-          {!effectiveIsFullLiquidation ? (
-            <div className="text-xs text-warning mt-2 pl-6 chk-warning-note">
-              ⚠️ Requiere pagar el 100% de la venta para poder enviar a Retiros Pendientes.
-            </div>
-          ) : isDefaultCust ? (
-            <div className="text-xs text-warning mt-2 pl-6 chk-warning-note">
-              ⚠️ Requiere seleccionar un cliente real (Nombre, Cédula y Teléfono) para activar la entrega posterior.
-            </div>
-          ) : isPendingPickup && (
-            <div className="text-xs text-muted mt-2 pl-6 chk-info-note">
-              El cliente cancela la factura al 100% en caja y deja los productos resguardados en el local para su retiro posterior. El inventario se descuenta inmediatamente.
-            </div>
-          )}
+          </div>
+          <div className="chk-header-right">
+            {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
+            {!isExchangeMode && (
+              <div className="chk-seg checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
+                <button
+                  type="button"
+                  className={`chk-seg-btn${!effectiveCreditMode ? ' is-active' : ''}`}
+                  onClick={() => setPaymentMode('cash')}
+                  disabled={isProcessing}
+                  aria-pressed={!effectiveCreditMode}
+                >
+                  Contado
+                </button>
+                <button
+                  type="button"
+                  className={`chk-seg-btn${effectiveCreditMode ? ' is-active' : ''}`}
+                  onClick={() => setPaymentMode('credit')}
+                  disabled={isProcessing || isFullLiquidation}
+                  aria-pressed={effectiveCreditMode}
+                >
+                  Crédito (CxC)
+                </button>
+              </div>
+            )}
+            <button type="button" className="modal-close-btn chk-close" onClick={handleRequestClose} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
         </div>
-      </div>
-      )}
 
-      <div className="checkout-footer">
-        {displayError ? (
-          <div className="alert alert-danger mb-3 chk-alert-note">
-            {displayError}
-          </div>
-        ) : (noPaymentsNotice && (
-          <div className="alert alert-warning mb-3 chk-alert-note">
-            {noPaymentsNotice}
-          </div>
-        ))}
-
-        <button
-          type="button"
-          className="btn btn-primary btn-lg btn-block"
-          disabled={finalizeDisabled}
-          onClick={handleFinalizeSale}
-        >
-          {isProcessing ? (
-            <>
-              <Loader2 className="animate-spin" size={20} /> Procesando...
-            </>
-          ) : (
-            <>
-              {isExchangeMode ? (
-                <>
-                  <ArrowLeftRight size={20} /> Confirmar Cambio por Mercancía
-                </>
-              ) : effectiveCreditMode ? (
-                <>
-                  <Wallet size={20} /> Registrar Venta a Crédito
-                </>
-              ) : effectiveIsPendingPickup ? (
-                <>
-                  <PackageCheck size={20} /> Cobrar y Enviar a Retiros Pendientes
-                </>
-              ) : overrideSale ? (
-                isFullLiquidation ? (
-                  <>
-                    <Check size={20} /> Liquidar Pedido
-                  </>
+        <div className="chk-body">
+          <div className="chk-col chk-col--left">
+            {isExchangeMode && (
+              <div className="sr-card">
+                <p className="sr-card-label">Crédito por Devolución Aplicado ({localCreditLabel})</p>
+                <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
+                  <span>Total Nuevo Carrito:</span>
+                  <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
+                </div>
+                <div className="checkout-summary-row" style={{ marginBottom: '6px', color: 'var(--color-primary)' }}>
+                  <span>Crédito Devolución Aplicado:</span>
+                  <strong>- {formatSecondary(exchangeView.appliedCreditBsS)}</strong>
+                </div>
+                {exchangeView.surplusBsS > 0.009 ? (
+                  <div className="checkout-summary-row" style={{ color: '#059669' }}>
+                    <span>Excedente a Saldo a Favor (Bolsillo {localCreditLabel}):</span>
+                    <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
+                  </div>
                 ) : (
-                  <>
-                    <Check size={20} /> Registrar Abono
-                  </>
-                )
+                  <div className="checkout-summary-row">
+                    <span>Diferencia Neta a Cobrar:</span>
+                    <strong>{formatSecondary(exchangeView.differenceBsS)}</strong>
+                  </div>
+                )}
+                {exchangeView.changeBsS > 0.009 && (
+                  <div className="checkout-summary-row" style={{ marginTop: '6px', color: '#0284c7' }}>
+                    <span>Vuelto sobre diferencia pagada:</span>
+                    <strong>{formatSecondary(exchangeView.changeBsS)}</strong>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isExchangeMode && exchangeView.surplusBlockedByGeneral && (
+              <div className="sr-banner sr-banner--warn">
+                <span>
+                  El nuevo carrito es menor al crédito devuelto y <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Agregue mercancía o asigne un cliente registrado.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => customerSelectorRef.current?.openPicker?.()}
+                >
+                  Seleccionar / Registrar Cliente
+                </button>
+              </div>
+            )}
+
+            <div className="chk-card chk-balance">
+              <div className="chk-balance-row">
+                <span className="chk-balance-label">{overrideSale ? 'Saldo pendiente' : 'Total venta'}</span>
+                <div className="chk-balance-values">
+                  <div className="font-bold chk-balance-main chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
+                  {isDual && (
+                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="chk-balance-row">
+                <span className="chk-balance-label">Pagado ahora</span>
+                <div className="chk-balance-values chk-tone-ok">
+                  <div className="font-bold chk-balance-main chk-font-paid">{formatSecondary(paidBsS)}</div>
+                  {isDual && (
+                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="chk-divider" />
+
+              <div className="chk-balance-row">
+                <span className="chk-balance-label">Restante tras cobro</span>
+                <div className={`chk-balance-values ${hasRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
+                  <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(remainingBsS)}</div>
+                  {isDual && (
+                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {effectiveCreditMode && (
+              <CheckoutCreditPanel
+                customerName={hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}
+                creditProfile={creditProfile}
+                creditView={creditView}
+                isCreditProfileLoading={isCreditProfileLoading}
+                isDual={isDual}
+                formatPrimary={formatPrimary}
+                formatSecondary={formatSecondary}
+                onChangeCustomer={() => customerSelectorRef.current?.openPicker()}
+                disabled={isProcessing}
+                hasValidPayments={hasValidPayments}
+              />
+            )}
+
+            {showCustomerCreditBanner && (
+              <div className="chk-card chk-pockets">
+                <div className="chk-card-title">
+                  <Wallet size={15} aria-hidden="true" /> Saldo a Favor Disponible
+                </div>
+                {creditPocket.showsUsdPocket && (
+                  <div className="chk-pocket-row">
+                    <div className="chk-pocket-meta">
+                      <span className="chk-pocket-label">Bolsillo {primaryCreditCode}</span>
+                      <span className="chk-pocket-val">{primaryCreditSymbol} {formatNumberEs(availableCreditUsd)}</span>
+                    </div>
+                    <div className="chk-pocket-actions">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="chk-pocket-input"
+                        placeholder="Máx"
+                        aria-label={`Monto a aplicar del bolsillo ${primaryCreditCode}`}
+                        value={creditUsdText}
+                        onChange={(e) => setCreditUsdText(e.target.value)}
+                        disabled={isProcessing}
+                      />
+                      <button
+                        type="button"
+                        className="chk-apply-btn"
+                        disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
+                        onClick={() => handleApplyCreditPocket('USD')}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {creditPocket.showsLocalPocket && (
+                  <div className="chk-pocket-row">
+                    <div className="chk-pocket-meta">
+                      <span className="chk-pocket-label">Bolsillo {localCreditLabel}</span>
+                      <span className="chk-pocket-val">{localCreditSymbol} {formatNumberEs(availableCreditLocal)}</span>
+                    </div>
+                    <div className="chk-pocket-actions">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="chk-pocket-input"
+                        placeholder="Máx"
+                        aria-label={`Monto a aplicar del bolsillo ${localCreditLabel}`}
+                        value={creditLocalText}
+                        onChange={(e) => setCreditLocalText(e.target.value)}
+                        disabled={isProcessing}
+                      />
+                      <button
+                        type="button"
+                        className="chk-apply-btn"
+                        disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
+                        onClick={() => handleApplyCreditPocket(localCreditCode)}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!effectiveCreditMode && (
+              <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${pickupBlocked ? ' chk-pickup-box--disabled' : ''}`}>
+                <label className={`chk-pickup-label${isPendingPickup ? ' chk-pickup-label--pending' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={isPendingPickup}
+                    disabled={pickupBlocked}
+                    onChange={(e) => setIsPendingPickup(e.target.checked)}
+                    className={`chk-pickup-checkbox${pickupBlocked ? ' chk-pickup-checkbox--disabled' : ''}`}
+                  />
+                  <Package size={18} className="chk-pickup-icon" aria-hidden="true" />
+                  <span>Mercancía en Custodia (Pendiente por Retirar)</span>
+                </label>
+
+                {!effectiveIsFullLiquidation ? (
+                  <div className="chk-pickup-note chk-warning-note">
+                    Requiere pagar el 100% de la venta para enviar a Retiros Pendientes.
+                  </div>
+                ) : isDefaultCust ? (
+                  <div className="chk-pickup-note chk-warning-note">
+                    Requiere seleccionar un cliente real (Nombre, Cédula y Teléfono).
+                  </div>
+                ) : isPendingPickup && (
+                  <div className="chk-pickup-note chk-info-note">
+                    El cliente paga el 100% en caja y los productos quedan resguardados para su retiro. El inventario se descuenta de inmediato.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="chk-col chk-col--right">
+            {(!isExchangeMode || exchangeView.needsPayment) ? (
+              <PaymentForm
+                methods={methods}
+                remainingBsS={remainingBsS}
+                remainingUsd={effectiveRemainingUsd}
+                exchangeRate={rateToUse}
+                onAddPayment={handleAddPayment}
+              />
+            ) : (
+              <div className="sr-banner sr-banner--info">
+                <span>El crédito de la devolución cubre el 100% del carrito de cambio. No se requiere cobro adicional en caja.</span>
+              </div>
+            )}
+
+            <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
+          </div>
+        </div>
+
+        <div className="chk-footer checkout-footer">
+          <p
+            className={`chk-footer-msg chk-footer-msg--${footerMessage.tone}`}
+            role={footerMessage.tone === 'error' ? 'alert' : 'status'}
+            title={footerMessage.text}
+          >
+            {footerMessage.text}
+          </p>
+          <div className="chk-footer-actions">
+            <button type="button" className="chk-cancel-btn" onClick={handleRequestClose}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary chk-cta"
+              disabled={finalizeDisabled}
+              onClick={handleFinalizeSale}
+            >
+              {isProcessing ? (
+                <>
+                  <Loader2 className="animate-spin" size={18} /> Procesando...
+                </>
               ) : (
                 <>
-                  <Check size={20} /> Cobrar y Finalizar
+                  {isExchangeMode ? (
+                    <>
+                      <ArrowLeftRight size={18} /> Confirmar Cambio por Mercancía
+                    </>
+                  ) : effectiveCreditMode ? (
+                    <>
+                      <Wallet size={18} /> Registrar Venta a Crédito
+                    </>
+                  ) : effectiveIsPendingPickup ? (
+                    <>
+                      <PackageCheck size={18} /> Cobrar y Enviar a Retiros Pendientes
+                    </>
+                  ) : overrideSale ? (
+                    isFullLiquidation ? (
+                      <>
+                        <Check size={18} /> Liquidar Pedido
+                      </>
+                    ) : (
+                      <>
+                        <Check size={18} /> Registrar Abono
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <Check size={18} /> Finalizar Venta
+                    </>
+                  )}
                 </>
               )}
-            </>
-          )}
-        </button>
-      </div>
-    </Modal>
+            </button>
+          </div>
+        </div>
+      </Modal>
 
     {/* Confirmación personalizada si intenta salir con al menos 1 pago registrado */}
     <ConfirmModal

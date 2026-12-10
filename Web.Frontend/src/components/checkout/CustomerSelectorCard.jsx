@@ -11,7 +11,8 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   forceExpand = false,
   onSelectCustomer,
   disabled = false,
-  readOnly = false
+  readOnly = false,
+  compact = false
 }, ref) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState('');
@@ -216,16 +217,40 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
   const isWarningHighlight = isPendingPickup && isDefaultCust;
 
+  const chipName = isDefaultCust
+    ? 'Consumidor Final'
+    : (currentCustomer?.name || currentCustomer?.customerName || '');
+  const chipCedula = isDefaultCust
+    ? 'V-00000000'
+    : (currentCustomer?.cedulaOrRif || currentCustomer?.customerCedula || '');
+  const chipText = chipCedula ? `${chipName} · ${chipCedula}` : chipName;
+
   return (
     <div
       ref={containerRef}
-      className="csc-card"
-      style={{
+      className={`csc-card${compact ? ' csc-card--compact' : ''}`}
+      style={compact ? undefined : {
         border: isWarningHighlight ? '1px solid var(--warning)' : '1px solid var(--border)',
         backgroundColor: isWarningHighlight ? 'var(--warning-light)' : 'var(--bg-surface)'
       }}
     >
-      {/* Ficha Resumida Superior */}
+      {compact ? (
+        <div className={`csc-chip${isWarningHighlight ? ' csc-chip--warn' : ''}`}>
+          <User size={14} className="flex-shrink-0" aria-hidden="true" />
+          <span className="csc-chip-text" title={chipText}>{chipText}</span>
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={disabled || saving}
+              onClick={handleToggleExpand}
+              className="csc-chip-btn"
+              aria-expanded={isExpanded}
+            >
+              {saving ? <Loader2 className="animate-spin" size={12} /> : isExpanded ? 'Cerrar' : (isDefaultCust ? 'Asignar' : 'Cambiar')}
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="flex-align-center justify-between gap-2">
         <div className="flex-align-center gap-2 csc-fill">
           <div
@@ -279,9 +304,10 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
           </button>
         )}
       </div>
+      )}
 
       {/* Alerta si es necesario asignar cliente para Mercancía en Custodia */}
-      {isWarningHighlight && !isExpanded && (
+      {!compact && isWarningHighlight && !isExpanded && (
         <div className="text-xs mt-2 font-medium text-warning d-flex flex-align-center gap-1">
           ⚠️ Mercancía en custodia requiere asignar un cliente identificado.
         </div>
@@ -289,7 +315,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
       {/* Buscador Colapsable */}
       {isExpanded && (
-        <div className="mt-3 pt-3 border-top csc-relative">
+        <div className={compact ? 'csc-popover' : 'mt-3 pt-3 border-top csc-relative'}>
           {error && (
             <div className="alert alert-danger mb-2 py-1 px-2 text-xs csc-radius-6">
               {error}

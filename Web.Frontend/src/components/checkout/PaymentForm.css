@@ -12,3 +12,191 @@
   font-size: 0.75rem;
   color: #ef4444;
 }
+/* ── Formulario compacto del checkout (estándar ManualPriceModal) ── */
+.pf-form {
+  gap: 10px;
+  padding: 12px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+}
+
+[data-theme="dark"] .pf-form {
+  background: #1E293B;
+  border-color: #2A354B;
+}
+
+.pf-amount-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.pf-amount-row--two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pf-input-wrap {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  background: #FFFFFF;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .pf-input-wrap {
+  border-color: #334155;
+  background: #111827;
+}
+
+.pf-input-wrap:focus-within {
+  border-color: #7C3AED;
+  outline: 2px solid rgba(124, 58, 237, 0.45);
+  outline-offset: 0;
+}
+
+.pf-input-wrap.is-invalid {
+  border-color: #DC2626;
+}
+
+.pf-prefix {
+  padding: 0 10px;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  background: #F1F5F9;
+  border-right: 1px solid #CBD5E1;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .pf-prefix {
+  color: #CBD5E1;
+  background: #1E293B;
+  border-right-color: #334155;
+}
+
+.pf-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pf-readonly {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.pf-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+[data-theme="dark"] .pf-hint {
+  color: #94A3B8;
+}
+
+.pf-hint--error {
+  color: #DC2626;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .pf-hint--error {
+  color: #F87171;
+}
+
+.pf-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  border: 1px solid #7C3AED;
+  border-radius: 10px;
+  background: #F5F3FF;
+  color: #5B21B6;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .pf-add-btn {
+  background: rgba(124, 58, 237, 0.16);
+  color: #DDD6FE;
+}
+
+.pf-add-btn:hover:not(:disabled) {
+  background: #EDE9FE;
+}
+
+[data-theme="dark"] .pf-add-btn:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.28);
+}
+
+.pf-add-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pf-add-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+/* ── Lista de pagos compacta ── */
+.payment-list-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.payment-item-bss,
+.payment-item-usd {
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-item .delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #B91C1C;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .payment-item .delete-btn {
+  color: #F87171;
+}
+
+.payment-item .delete-btn:hover {
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.payment-item .delete-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 1px;
+}

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { CheckCircle2, ShoppingBag, Clock, Check } from 'lucide-react';
+import { CheckCircle2, Clock, Check } from 'lucide-react';
 import '../ui/SuccessScreen.css';
 
 export default function SuccessScreen({ 
@@ -15,7 +15,19 @@ export default function SuccessScreen({
     const timer = setTimeout(() => {
       onClose();
     }, 4500);
-    return () => clearTimeout(timer);
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onClose]);
 
   const displayBadge = badgeText || (invoiceNumber ? `Factura N° ${invoiceNumber.toString().padStart(6, '0')}` : null);
@@ -44,10 +56,13 @@ export default function SuccessScreen({
           type="button"
           className="btn btn-primary btn-block ss-actions-btn"
           onClick={onClose}
+          autoFocus
         >
-          {type === 'checkout' ? <ShoppingBag size={18} /> : <Check size={18} />}
+          <Check size={18} aria-hidden="true" />
           {buttonText}
         </button>
+
+        <p className="ss-enter-hint">Enter para continuar</p>
       </div>
     </div>
   );

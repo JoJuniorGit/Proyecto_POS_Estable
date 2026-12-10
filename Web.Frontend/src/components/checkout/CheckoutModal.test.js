@@ -213,3 +213,20 @@ describe('checkout credit auto-switch', () => {
     assert.strictEqual(shouldSwitchCreditToCash(), false);
   });
 });
+
+describe('CheckoutModal Contado / Crédito / Custodia SSR controls', () => {
+  beforeEach(() => {
+    clearProfile();
+    cachedSale = null;
+  });
+
+  it('renders Contado/Crédito segmented toggle and Custodia checkbox in cash mode', () => {
+    const html = renderCheckout();
+
+    assert.match(html, /aria-label="Modalidad de cobro"/);
+    assert.match(html, /Contado<\/button>/);
+    assert.match(html, /Crédito \(CxC\)<\/button>/);
+    assert.match(html, /Mercancía en Custodia \(Pendiente por Retirar\)/);
+    assert.match(html, /chk-pickup-checkbox/);
+  });
+});
