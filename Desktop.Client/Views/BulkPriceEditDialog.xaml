@@ -791,7 +791,10 @@
                           VirtualizingStackPanel.VirtualizationMode="Recycling"
                           AutomationProperties.AutomationId="BulkPriceEdit_PreviewGrid">
                     <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="PRODUCTO" Width="1.55*">
+                        <DataGridTemplateColumn Header="PRODUCTO"
+                                                Width="1.55*"
+                                                MinWidth="260"
+                                                HeaderStyle="{StaticResource BulkPriceHeaderLeft}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel VerticalAlignment="Center" Margin="12,7">
