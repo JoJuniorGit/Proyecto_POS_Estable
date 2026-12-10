@@ -180,6 +180,23 @@ public class AuthorizationWaitViewModelTests
         Assert.Equal(AuthorizationWaitPhase.Expired, h.Vm.Phase);
     }
 
+    [Fact]
+    public async Task RemainingTimeLow_IsTrueAtSixtySecondsAndFalseAbove()
+    {
+        var h = new Harness(expiresAt: Start.AddSeconds(61));
+        await h.Vm.StartCommand.ExecuteAsync(null);
+
+        Assert.Equal(AuthorizationWaitPhase.Waiting, h.Vm.Phase);
+        Assert.Equal(61, h.Vm.RemainingSeconds);
+        Assert.False(h.Vm.IsRemainingTimeLow);
+
+        h.Now = Start.AddSeconds(1);
+        h.Timer.RaiseTick();
+
+        Assert.Equal(60, h.Vm.RemainingSeconds);
+        Assert.True(h.Vm.IsRemainingTimeLow);
+    }
+
     // ── Aprobacion con token ──────────────────────────────────────────────
 
     [Fact]

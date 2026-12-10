@@ -38,7 +38,7 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
     public const string WaitingMessage = "Esperando autorización remota...";
     public const string RejectedMessage = "Solicitud rechazada.";
     public const string ExpiredMessage = "Expirada";
-    public const string LocalAuthorizationMessage = "Autorización Local";
+    public const string LocalAuthorizationMessage = "Autorización local";
     public const string RetryMessage = "Reintentar";
     public const string CancelMessage = "Cancelar";
     public const string AuthorizeMessage = "Autorizar";
@@ -177,6 +177,9 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
     };
 
     public string RemainingTimeDisplay => $"{RemainingSeconds / 60:00}:{RemainingSeconds % 60:00}";
+
+    /// <summary>Último minuto: la píldora del countdown cambia a su paleta de advertencia.</summary>
+    public bool IsRemainingTimeLow => RemainingSeconds is > 0 and <= 60;
 
     public bool IsWaiting => Phase == AuthorizationWaitPhase.Waiting;
     public bool IsRejected => Phase == AuthorizationWaitPhase.Rejected;
@@ -602,6 +605,7 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
     partial void OnRemainingSecondsChanged(int value)
     {
         OnPropertyChanged(nameof(RemainingTimeDisplay));
+        OnPropertyChanged(nameof(IsRemainingTimeLow));
     }
 
     partial void OnIsLocalFormOpenChanged(bool value)
