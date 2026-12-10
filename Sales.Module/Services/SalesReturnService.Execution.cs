@@ -313,9 +313,20 @@ public partial class SalesReturnService
                 foreach (var reqLine in request.Items)
                 {
                     var si = sale.Items.FirstOrDefault(i => i.Id == reqLine.OriginalOrderItemId);
-                    if (si != null && saleProducts.TryGetValue(si.ProductId, out var sp) && sp.IsCashAdvance)
+                    if (si != null && saleProducts.TryGetValue(si.ProductId, out var sp))
                     {
-                        throw new ArgumentException($"El servicio '{si.ProductName}' no admite devolución de mercancía.");
+                        if (sp.IsCashAdvance)
+                        {
+                            throw new ArgumentException($"El servicio '{si.ProductName}' no admite devolución de mercancía.");
+                        }
+
+                        // S2: validar la cantidad cruda antes del redondeo de ComputeReturnImpact,
+                        // para que valores como 0.99995 no pasen como 1 en productos por unidad.
+                        if (!sp.IsFractional)
+                        {
+                            string productName = string.IsNullOrWhiteSpace(sp.Name) ? si.ProductName : sp.Name;
+                            ValidateUnitProductQuantities(reqLine, productName);
+                        }
                     }
                 }
 
@@ -644,6 +655,17 @@ public partial class SalesReturnService
 
         await NotifyAllRelevantChannelsAsync(notifyPickups, notifyReceivables, notifyWallet, createdCashShiftId, cancellationToken);
         return result;
+    }
+
+    private static void ValidateUnitProductQuantities(SalesReturnLineRequest line, string productName)
+    {
+        bool hasFraction = (line.GoodConditionQty != 0m && line.GoodConditionQty % 1m != 0m)
+            || (line.DamagedMermaQty != 0m && line.DamagedMermaQty % 1m != 0m)
+            || (line.CustodyReleasedQty != 0m && line.CustodyReleasedQty % 1m != 0m);
+        if (hasFraction)
+        {
+            throw new ArgumentException($"La cantidad de '{productName}' debe ser un número entero porque se vende por unidad.");
+        }
     }
 
     private async Task<ClaimExecutionContext> ResolveScopedClaimContextAsync(

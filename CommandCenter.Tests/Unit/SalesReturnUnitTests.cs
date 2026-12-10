@@ -161,6 +161,30 @@ public sealed class SalesReturnUnitTests
             return (prod, customer, admin);
         }
 
+        public async Task<Product> SeedFractionalProductAsync(
+            UnitOfMeasureType unitOfMeasure = UnitOfMeasureType.Kg,
+            decimal stock = 10m,
+            decimal costUsd = 6m,
+            decimal priceUsd = 10m)
+        {
+            int nextProductId = await InventoryDb.Products.AnyAsync()
+                ? await InventoryDb.Products.MaxAsync(p => p.Id) + 1
+                : 1;
+            var prod = new ProductBuilder()
+                .WithId(nextProductId)
+                .WithSku("FRAC-" + Guid.NewGuid().ToString("N")[..5])
+                .WithName("Producto por peso")
+                .WithStock(stock)
+                .WithCostAndMargin(costUsd, 30m)
+                .WithManualRetailPrice(priceUsd)
+                .AsFractional(unitOfMeasure)
+                .Build();
+            prod.PriceBsS = prod.PriceUSD * Rate;
+            InventoryDb.Products.Add(prod);
+            await InventoryDb.SaveChangesAsync();
+            return prod;
+        }
+
         public async Task<Sale> SeedCompletedSaleAsync(
             Customer customer,
             User actor,
@@ -451,4 +475,128 @@ public sealed class SalesReturnUnitTests
 
         Assert.Contains("no coincide con la tasa", ex.Message);
         Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
-    }}
+    }
+
+    [Fact]
+    public async Task GetReturnableSale_ExposesIsFractionalMatchingAssociatedProduct()
+    {
+        using var h = new ReturnHarness();
+        var (unitProd, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var unitSale = await h.SeedCompletedSaleAsync(cust, admin, unitProd, qty: 2m, deliveredQty: 2m);
+
+        var fractionalProd = await h.SeedFractionalProductAsync(UnitOfMeasureType.Kg, stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var fractionalSale = await h.SeedCompletedSaleAsync(cust, admin, fractionalProd, qty: 1.5m, deliveredQty: 1.5m);
+
+        var unitReturnable = await h.ReturnService.GetReturnableSaleAsync(unitSale.Id);
+        var fractionalReturnable = await h.ReturnService.GetReturnableSaleAsync(fractionalSale.Id);
+
+        var unitItem = Assert.Single(unitReturnable.Items);
+        var fractionalItem = Assert.Single(fractionalReturnable.Items);
+        Assert.True(unitReturnable.IsEligible);
+        Assert.True(fractionalReturnable.IsEligible);
+        Assert.False(unitItem.IsFractional);
+        Assert.True(fractionalItem.IsFractional);
+        Assert.Equal(unitProd.Id, unitItem.ProductId);
+        Assert.Equal(fractionalProd.Id, fractionalItem.ProductId);
+        Assert.Equal(1.5m, fractionalItem.TotalAvailableToReturnQuantity);
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.99995)]
+    public async Task ExecuteReturn_FractionalQtyOnUnitProduct_IsRejectedBeforeRoundingAndDoesNotMutate(decimal qty)
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        GoodConditionQty = qty
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        // S2: el mensaje exacto se construye con el nombre del producto y se mapea a 400 en el controlador.
+        Assert.Equal($"La cantidad de '{prod.Name}' debe ser un número entero porque se vende por unidad.", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+        var unchangedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, unchangedProd.StockQuantity);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ExecuteReturn_FractionalMermaOrCustodyQtyOnUnitProduct_IsRejected(bool fractionalMerma, bool fractionalCustody)
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        // Venta parcialmente entregada: deja disponibilidad real tanto para merma (2) como
+        // para custodia (1); así el único rechazo posible es la validación de enteros cruda.
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 2m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        DamagedMermaQty = fractionalMerma ? 0.5m : 0m,
+                        CustodyReleasedQty = fractionalCustody ? 0.5m : 0m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Equal($"La cantidad de '{prod.Name}' debe ser un número entero porque se vende por unidad.", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+        var unchangedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, unchangedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_FractionalQtyOnFractionalProduct_SucceedsWithExactDecimal()
+    {
+        using var h = new ReturnHarness();
+        var (_, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var fractionalProd = await h.SeedFractionalProductAsync(UnitOfMeasureType.Kg, stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, fractionalProd, qty: 3m, deliveredQty: 3m);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 0.5m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(0.5m, line.GoodConditionQty);
+        Assert.Equal(0m, line.DamagedMermaQty);
+        Assert.Equal(0m, line.CustodyReleasedQty);
+        // 0,5 de 3 unidades a $10 c/u con tasa histórica 50 => $5 = 250 Bs.S.
+        Assert.Equal(5m, res.TotalReturnedUsd);
+        Assert.Equal(250m, res.TotalReturnedBsS);
+        Assert.Equal(250m, res.CreditNoteGeneratedBsS);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == fractionalProd.Id);
+        Assert.Equal(10.5m, updatedProd.StockQuantity);
+    }
+}
