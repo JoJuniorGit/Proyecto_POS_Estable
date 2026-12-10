@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         Title="Verificar certificado del servidor"
-        SizeToContent="WidthAndHeight"
+        SizeToContent="Height"
         Width="600"
         MinWidth="560"
         WindowStartupLocation="CenterOwner"
@@ -178,6 +178,7 @@
                                    FontWeight="SemiBold"
                                    Foreground="#2563EB"
                                    TextWrapping="Wrap"
+                                   Typography.NumeralAlignment="Tabular"
                                    Margin="0,4,0,0"
                                    AutomationProperties.AutomationId="CertificateTrust_Thumbprint"/>
 
