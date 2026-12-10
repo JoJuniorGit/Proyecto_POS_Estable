@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T12:00:00Z",
+  "title": "Design System: CommandCenter POS",
+  "extensions": {
+    "colorMeta": {
+      "command-violet": {
+        "role": "primary",
+        "displayName": "Command Violet",
+        "canonical": "#6D28D9",
+        "tonalRamp": ["oklch(18% 0.06 293)", "oklch(26% 0.10 293)", "oklch(34% 0.15 293)", "oklch(42% 0.20 293)", "oklch(45% 0.24 293)", "oklch(62% 0.20 293)", "oklch(80% 0.12 293)", "oklch(93% 0.04 293)"]
+      },
+      "command-violet-dark": {
+        "role": "primary",
+        "displayName": "Command Violet Dark",
+        "canonical": "#7C3AED",
+        "tonalRamp": ["oklch(18% 0.06 293)", "oklch(27% 0.11 293)", "oklch(37% 0.16 293)", "oklch(45% 0.21 293)", "oklch(51% 0.25 293)", "oklch(65% 0.21 293)", "oklch(82% 0.12 293)", "oklch(94% 0.04 293)"]
+      },
+      "lavender-accent-dark": {
+        "role": "primary",
+        "displayName": "Lavender Accent Dark",
+        "canonical": "#A78BFA",
+        "tonalRamp": ["oklch(22% 0.05 293)", "oklch(32% 0.08 293)", "oklch(44% 0.11 293)", "oklch(56% 0.13 293)", "oklch(70% 0.14 293)", "oklch(80% 0.12 293)", "oklch(88% 0.08 293)", "oklch(95% 0.04 293)"]
+      },
+      "lavender-wash": {
+        "role": "primary",
+        "displayName": "Lavender Wash",
+        "canonical": "#EDE9FE",
+        "tonalRamp": ["oklch(24% 0.07 293)", "oklch(34% 0.11 293)", "oklch(46% 0.15 293)", "oklch(60% 0.14 293)", "oklch(72% 0.10 293)", "oklch(82% 0.07 293)", "oklch(90% 0.05 293)", "oklch(94% 0.035 293)"]
+      },
+      "legacy-violet": {
+        "role": "primary",
+        "displayName": "Legacy Violet",
+        "canonical": "#673AB7",
+        "tonalRamp": ["oklch(18% 0.06 293)", "oklch(27% 0.10 293)", "oklch(36% 0.15 293)", "oklch(44% 0.19 293)", "oklch(47% 0.21 293)", "oklch(63% 0.17 293)", "oklch(81% 0.10 293)", "oklch(93% 0.04 293)"]
+      },
+      "ink-slate": {
+        "role": "neutral",
+        "displayName": "Ink Slate",
+        "canonical": "#0F172A",
+        "tonalRamp": ["oklch(10% 0.015 255)", "oklch(15% 0.025 255)", "oklch(21% 0.04 255)", "oklch(28% 0.04 255)", "oklch(38% 0.035 255)", "oklch(54% 0.028 255)", "oklch(76% 0.015 255)", "oklch(93% 0.006 255)"]
+      },
+      "cool-paper": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "#F8FAFC",
+        "tonalRamp": ["oklch(14% 0.02 247)", "oklch(24% 0.025 247)", "oklch(36% 0.02 247)", "oklch(50% 0.018 247)", "oklch(64% 0.014 247)", "oklch(78% 0.009 247)", "oklch(89% 0.005 247)", "oklch(98.5% 0.002 247)"]
+      },
+      "muted-slate": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#475569",
+        "tonalRamp": ["oklch(13% 0.02 250)", "oklch(21% 0.03 250)", "oklch(30% 0.04 250)", "oklch(38% 0.04 250)", "oklch(44% 0.04 250)", "oklch(58% 0.035 250)", "oklch(74% 0.02 250)", "oklch(90% 0.008 250)"]
+      },
+      "border-slate": {
+        "role": "neutral",
+        "displayName": "Border Slate",
+        "canonical": "#CBD5E1",
+        "tonalRamp": ["oklch(16% 0.02 250)", "oklch(28% 0.025 250)", "oklch(42% 0.025 250)", "oklch(56% 0.022 250)", "oklch(70% 0.02 250)", "oklch(80% 0.018 250)", "oklch(86% 0.02 250)", "oklch(95% 0.008 250)"]
+      },
+      "ledger-green": {
+        "role": "success",
+        "displayName": "Ledger Green",
+        "canonical": "#16A34A",
+        "tonalRamp": ["oklch(20% 0.05 150)", "oklch(30% 0.08 150)", "oklch(40% 0.11 150)", "oklch(50% 0.14 150)", "oklch(60% 0.16 150)", "oklch(72% 0.13 150)", "oklch(86% 0.07 150)", "oklch(95% 0.03 150)"]
+      },
+      "alert-red": {
+        "role": "danger",
+        "displayName": "Alert Red",
+        "canonical": "#DC2626",
+        "tonalRamp": ["oklch(20% 0.06 27)", "oklch(30% 0.10 27)", "oklch(40% 0.14 27)", "oklch(50% 0.18 27)", "oklch(58% 0.20 27)", "oklch(72% 0.15 27)", "oklch(86% 0.08 27)", "oklch(95% 0.03 27)"]
+      },
+      "pause-amber": {
+        "role": "warning",
+        "displayName": "Pause Amber",
+        "canonical": "#D97706",
+        "tonalRamp": ["oklch(22% 0.05 60)", "oklch(32% 0.08 60)", "oklch(42% 0.11 60)", "oklch(52% 0.14 60)", "oklch(63% 0.16 60)", "oklch(75% 0.13 60)", "oklch(87% 0.07 60)", "oklch(95% 0.03 60)"]
+      }
+    },
+    "typographyMeta": {
+      "page-title": { "displayName": "Page Title", "purpose": "Encabezado de página con badge de ícono; 22px, variantes 24px y 19px." },
+      "section-title": { "displayName": "Section Title", "purpose": "Título dentro de tarjeta o banda de tabla." },
+      "body": { "displayName": "Body", "purpose": "Texto de tabla, descripciones y formularios." },
+      "label": { "displayName": "Label", "purpose": "Encabezados de tabla, etiquetas KPI y campos." },
+      "data": { "displayName": "Data", "purpose": "Montos, cantidades, IDs y fechas con tabular-nums." }
+    },
+    "shadows": [
+      { "name": "card-rest", "value": "0 1px 2px rgba(15, 23, 42, 0.03)", "purpose": "Separación mínima de tarjetas enterprise en reposo." },
+      { "name": "raised", "value": "0 4px 10px -6px rgba(15, 23, 42, 0.18)", "purpose": "Hover de elementos elevados y tooltips." },
+      { "name": "legacy-md", "value": "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)", "purpose": "Capa POS anterior; tolerada en superficies no migradas." }
+    ],
+    "motion": [
+      { "name": "fast", "value": "150ms ease", "purpose": "Transiciones de estado: hover, foco, color y borde." },
+      { "name": "normal", "value": "250ms ease", "purpose": "Cambios de tema y movimiento de la sidebar." },
+      { "name": "modal-enter", "value": "200ms ease", "purpose": "fadeIn del overlay y scaleUp del contenedor." }
+    ],
+    "breakpoints": [
+      { "name": "lg", "value": "1024px" },
+      { "name": "md", "value": "900px" },
+      { "name": "sm", "value": "768px" },
+      { "name": "xs", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción primaria violeta: cobrar, guardar, confirmar.",
+      "html": "<button class='ds-btn-primary' type='button'>Cobrar</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 16px;border:0;border-radius:8px;background:var(--ent-accent,#6D28D9);color:#fff;font-family:Inter,system-ui,sans-serif;font-size:13.5px;font-weight:600;line-height:1;cursor:pointer;transition:background-color 150ms ease}.ds-btn-primary:hover:not(:disabled){background:var(--ent-accent-hover,#5B21B6)}.ds-btn-primary:active:not(:disabled){background:var(--ent-accent-pressed,#4C1D95)}.ds-btn-primary:focus-visible{outline:2px solid var(--ent-accent,#6D28D9);outline-offset:2px}.ds-btn-primary:disabled{background:#E2E8F0;color:#64748B;cursor:not-allowed}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción secundaria con borde; hover lavanda.",
+      "html": "<button class='ds-btn-secondary' type='button'>Actualizar</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 16px;border:1px solid var(--ent-border-strong,#94A3B8);border-radius:8px;background:var(--ent-surface,#fff);color:var(--ent-text-soft,#1E293B);font-family:Inter,system-ui,sans-serif;font-size:13.5px;font-weight:600;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease}.ds-btn-secondary:hover:not(:disabled){background:var(--ent-accent-soft,#EDE9FE);border-color:var(--ent-accent,#6D28D9);color:var(--ent-accent,#6D28D9)}.ds-btn-secondary:focus-visible{outline:2px solid var(--ent-accent,#6D28D9);outline-offset:2px}.ds-btn-secondary:disabled{opacity:.65;cursor:not-allowed}"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Búsqueda de 42px con ícono y foco violeta de 2px.",
+      "html": "<div class='ds-search'><svg class='ds-search-icon' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/></svg><input type='search' placeholder='Buscar por cliente, cédula/RIF o ID…' aria-label='Buscar' /></div>",
+      "css": ".ds-search{position:relative;display:flex;align-items:center;width:100%;max-width:460px}.ds-search-icon{position:absolute;left:12px;color:#64748B;pointer-events:none}.ds-search input{width:100%;height:42px;padding:0 36px 0 38px;border:1.2px solid var(--ent-border-strong,#94A3B8);border-radius:8px;background:var(--ent-surface,#fff);color:var(--ent-text,#0F172A);font-family:Inter,system-ui,sans-serif;font-size:14px;outline:none;transition:border-color 150ms ease}.ds-search input::placeholder{color:#64748B}.ds-search input:focus{border-color:var(--ent-accent,#6D28D9);border-width:2px;padding-left:37.2px}"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "pill-success",
+      "description": "Estado vigente en píldora completa con punto semántico.",
+      "html": "<span class='ds-pill ds-pill--success'>Tasa BCV del día: 36,54 Bs.S/USD</span>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid #16A34A;border-radius:999px;background:#DCFCE7;color:#16A34A;font-family:Inter,system-ui,sans-serif;font-size:11.5px;font-weight:600;white-space:nowrap}.ds-pill::before{content:'';width:6px;height:6px;border-radius:999px;background:currentColor}.ds-pill--warning{border-color:#D97706;background:#FEF3C7;color:#D97706}.ds-pill--danger{border-color:#DC2626;background:#FEE2E2;color:#DC2626}.ds-pill--accent{border-color:#DDD6FE;background:#EDE9FE;color:#6D28D9}"
+    },
+    {
+      "name": "Accent Chip",
+      "kind": "chip",
+      "refersTo": "chip-accent",
+      "description": "Metadato corto en chip de 6px con conteo o filtro.",
+      "html": "<span class='ds-chip ds-chip--accent'>En espera: 3</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F1F5F9;color:#1E293B;font-family:Inter,system-ui,sans-serif;font-size:11.5px;font-weight:600;white-space:nowrap}.ds-chip--accent{background:#EDE9FE;border-color:#DDD6FE;color:#6D28D9}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Tarjeta enterprise de 12px: borde 1px y sombra casi invisible.",
+      "html": "<section class='ds-card'><h3 class='ds-card-title'>Formato Numérico y de Moneda</h3><p class='ds-card-text'>Seleccione cómo desea visualizar y formatear los montos monetarios en todo el sistema.</p></section>",
+      "css": ".ds-card{padding:16px 18px;background:var(--ent-surface,#fff);border:1px solid var(--ent-border,#CBD5E1);border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.03);font-family:Inter,system-ui,sans-serif}.ds-card-title{margin:0;font-size:15px;font-weight:700;color:var(--ent-text,#0F172A)}.ds-card-text{margin:4px 0 0;font-size:13px;line-height:1.45;color:var(--ent-text-muted,#475569)}"
+    },
+    {
+      "name": "KPI Card",
+      "kind": "custom",
+      "description": "Cifra operativa con regla izquierda de estado y número tabular.",
+      "html": "<div class='ds-kpi'><span class='ds-kpi-label'>Ventas del día</span><span class='ds-kpi-value'>Bs.S 12.490,25</span><span class='ds-kpi-sub'>Equivalente $ 8.420,40</span></div>",
+      "css": ".ds-kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:12px 14px 12px 18px;background:var(--ent-surface,#fff);border:1px solid var(--ent-border,#CBD5E1);border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.03);overflow:hidden;font-family:Inter,system-ui,sans-serif}.ds-kpi::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:0 2px 2px 0;background:var(--ent-accent,#6D28D9)}.ds-kpi-label{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#475569}.ds-kpi-value{margin-top:2px;font-size:22px;font-weight:700;color:#0F172A;font-variant-numeric:tabular-nums;white-space:nowrap}.ds-kpi-sub{font-size:11px;color:#475569}"
+    },
+    {
+      "name": "POS Summary",
+      "kind": "custom",
+      "description": "Ancla del cobro: total dual y botón de 52px; superficie legacy violeta.",
+      "html": "<div class='ds-pos-summary'><span class='ds-summary-label'>Total</span><span class='ds-summary-primary'>Bs.S 172.786,94</span><span class='ds-summary-secondary'>$ 1.250,50</span><button class='ds-checkout' type='button'>Cobrar</button></div>",
+      "css": ".ds-pos-summary{display:flex;flex-direction:column;align-items:center;gap:4px;width:320px;padding:20px 16px;background:#fff;border:1px solid #CBD5E1;border-radius:12px;font-family:Inter,system-ui,sans-serif}.ds-summary-label{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#64748B}.ds-summary-primary{font-size:29.6px;font-weight:800;line-height:1.2;color:#673AB7;font-variant-numeric:tabular-nums}.ds-summary-secondary{font-size:15.2px;font-weight:600;color:#475569;font-variant-numeric:tabular-nums}.ds-checkout{width:100%;height:52px;margin-top:12px;border:0;border-radius:8px;background:#673AB7;color:#fff;font-size:16px;font-weight:600;cursor:pointer;transition:background-color 150ms ease}.ds-checkout:hover{background:#512DA8}.ds-checkout:focus-visible{outline:2px solid #673AB7;outline-offset:2px}"
+    },
+    {
+      "name": "Sidebar Link",
+      "kind": "nav",
+      "refersTo": "nav-link-active",
+      "description": "Navegación lateral; el ítem activo es el bloque violeta de referencia.",
+      "html": "<a class='ds-nav-item ds-nav-item--active' href='#'>Punto de Venta</a>",
+      "css": ".ds-nav-item{display:flex;align-items:center;gap:12px;width:calc(100% - 16px);margin:1px 8px;padding:6.7px 16px;border-radius:6px;font-family:Inter,system-ui,sans-serif;font-size:14px;font-weight:500;color:#1A1A2E;text-decoration:none;transition:background-color 150ms ease,color 150ms ease}.ds-nav-item:hover{background:#E2E8F0}.ds-nav-item--active{background:#6D28D9;color:#fff}"
+    }
+  ],
+  "narrative": {
+    "northStar": "El Libro del Mostrador",
+    "overview": "CommandCenter POS se ve como un libro contable abierto sobre el mostrador: papel frío, tinta pizarra y columnas de números que se alinean solas. No hay decoración compitiendo con la venta. La interfaz es un instrumento de trabajo que se lee de un vistazo bajo luz de local comercial, con el cajero de pie y el gerente revisando el mismo dato desde otra pantalla.\n\nLa densidad es de software empresarial, no de landing page: 13,5px de cuerpo, filas de 56px, encabezados de tabla de 44px y cifras en tabular-nums. La jerarquía se construye con posición, peso y borde —no con color—. El violeta es la única voz de acción; verde, rojo y ámbar solo hablan de dinero y estado.\n\nEl sistema es plano en reposo y se define por bordes de 1px y radios contenidos: 12px en tarjetas, 8px en controles, píldoras completas para estado. El tema por defecto es oscuro (fallback de pos-theme); el claro es la variante diurna. En oscuro, el acento de texto sube a #A78BFA y las acciones sólidas usan #7C3AED para conservar contraste; la estructura no cambia.",
+    "keyCharacteristics": [
+      "Tabla primero: la pantalla operativa arranca con datos, no con tarjetas.",
+      "Violeta Command único para acción, navegación activa y selección.",
+      "Cifras tabulares y formato dual Bs.S / USD en toda superficie monetaria.",
+      "Bordes fríos, sombra casi invisible, cero gradientes decorativos.",
+      "Interfaz en español con dos formatos numéricos globales (venezolano contable e internacional).",
+      "Paridad visual con el cliente WPF: mismos contratos, misma lectura."
+    ],
+    "rules": [
+      { "name": "La Regla del Único Color de Acción", "body": "El violeta se reserva para lo que el usuario puede accionar o para el estado que acaba de elegir. Si un elemento no es botón, enlace, pestaña activa, fila seleccionada o foco, no lleva violeta.", "section": "colors" },
+      { "name": "El Color Semántico No Decora", "body": "Verde, rojo y ámbar solo codifican estado financiero u operativo. Nunca se usan para dar vida a una sección, un ícono o un encabezado.", "section": "colors" },
+      { "name": "La Regla del Número Tabulado", "body": "Todo monto, cantidad o fecha que se repita en columna usa font-variant-numeric: tabular-nums. Un total que baila entre filas es un error de diseño, no un detalle.", "section": "typography" },
+      { "name": "La Regla del Texto Real", "body": "El proyecto declara Inter pero no embarca el archivo: en Windows el render real cae a Segoe UI. Diseñá contra la pila completa, no contra Inter como si estuviera garantizada.", "section": "typography" },
+      { "name": "La Tabla Primero", "body": "Si la pantalla lista entidades —pedidos, ventas, productos, movimientos— la tabla es el primer objeto después del encabezado. Las tarjetas resumen van arriba, nunca en lugar de la tabla.", "section": "layout" },
+      { "name": "La Regla de lo Plano en Reposo", "body": "Una superficie en reposo no flota. La sombra aparece solo como respuesta a hover, elevación real o modal; si una tarjeta necesita sombra para entenderse, el problema es el borde o el contraste.", "section": "elevation" },
+      { "name": "La Regla 12/8", "body": "Tarjetas a 12px, controles a 8px. Si dudás, ese es el radio; cualquier otro valor tiene que justificarse por función (píldora, badge, avatar).", "section": "shapes" }
+    ],
+    "dos": [
+      "Do usar Command Violet (#6D28D9) para acción primaria, navegación activa y selección; en oscuro, #7C3AED para acciones sólidas y #A78BFA solo para texto, foco y bordes.",
+      "Do alinear montos a la derecha con tabular-nums y mantener el formato dual Bs.S / USD en la misma jerarquía visual.",
+      "Do respetar 12px en tarjetas y 8px en controles; 6px solo para chips, tabs y paginadores.",
+      "Do empezar las pantallas de listado con una tabla enterprise y su paginación integrada.",
+      "Do usar píldoras para estado y chips para metadatos; el punto de color va antes del texto.",
+      "Do mantener la copy en español y los dos formatos numéricos configurables (venezolano contable e internacional).",
+      "Do dejar el reposo plano: borde de 1px y sombra card-rest como máximo."
+    ],
+    "donts": [
+      "Don't introducir Legacy Violet (#673AB7) en pantallas nuevas; es deuda de migración, no un segundo color de marca.",
+      "Don't usar verde, rojo o ámbar como decoración ni para destacar una sección sin significado de estado.",
+      "Don't escribir montos en columnas sin tabular-nums.",
+      "Don't poner texto blanco sobre Lavender Accent Dark (#A78BFA): rinde 2,7:1 y no pasa AA. Sobre ese violeta claro, el texto va oscuro; para botones sólidos usá #7C3AED.",
+      "Don't poner sombras grandes o gradientes en tarjetas en reposo.",
+      "Don't usar mayúsculas en párrafos; se reservan para etiquetas, encabezados de tabla y secciones de navegación.",
+      "Don't inventar radios fuera de la escala (4px, 14px, 20px) ni mezclar el radio legacy de 6px en tarjetas.",
+      "Don't convertir el resumen de venta en una tarjeta más: su total es el ancla de la pantalla de cobro."
+    ]
+  }
+}

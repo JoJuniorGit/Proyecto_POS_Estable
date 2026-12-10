@@ -184,17 +184,13 @@ private void UserControl_PreviewKeyDown(object sender, KeyEventArgs e)
 
 ## 6. POS Keyboard Hotkey Standards & Modal Gating
 
-| Key | Standard Action | Modal Gating Guard |
-| :--- | :--- | :--- |
-| `F1` | Checkout / Cobrar | Suppressed when modal is open |
-| `F2` | Focus Search Input | Suppressed when modal is open |
-| `F3` | Change / Pick Customer | Suppressed when modal is open |
-| `F4` | Hold Order (En Espera) | Suppressed when modal is open |
-| `F5` | Sync BCV Rate / Catalog | Suppressed when modal is open |
-| `F7` | Toggle Price List (Retail/Wholesale) | Allowed outside modals |
-| `F8` | Cancel / Clear Current Sale | Prompt confirmation |
-| `ESC` | Hierarchy: Close Top Modal -> Clear Search | Closes active dialog first |
-| `+` / `-` / `Supr` | Modify Quantity / Remove Item | **Suppressed when focused in TextBox/Input** |
+**Canonical map:** `PRODUCT.md` → Operating Context (F1–F8, ESC, +/−/Supr). Do not duplicate it here.
+
+This skill only owns the WPF implementation:
+
+- `PosView.xaml` declares F1, F3, F4, F5, F7 and F8 as `KeyBinding` commands.
+- F2 (focus buscador) and F6 (precio manual) live in `PosView.xaml.cs` `PreviewKeyDown`.
+- With a modal open, global shortcuts are suppressed and ESC closes the top dialog first. Use `Dispatcher.BeginInvoke` for focus (see §4).
 
 ---
 
