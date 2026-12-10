@@ -183,11 +183,9 @@ function HistoryPageContent() {
   const [error, setError] = useState(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [cashierFilter, setCashierFilter] = useState('');
-  const [hideTestSales, setHideTestSales] = useState(false);
   const [cashierOptions, setCashierOptions] = useState([]);
   const [isSecondaryFilterOpen, setIsSecondaryFilterOpen] = useState(false);
   const [draftCashierFilter, setDraftCashierFilter] = useState('');
-  const [draftHideTestSales, setDraftHideTestSales] = useState(false);
   const [cashierDropdownOpen, setCashierDropdownOpen] = useState(false);
   const [cashierActiveIndex, setCashierActiveIndex] = useState(-1);
   const flyoutRef = useRef(null);
@@ -263,9 +261,7 @@ function HistoryPageContent() {
     setStartDate(todayIso());
     setEndDate(todayIso());
     setCashierFilter('');
-    setHideTestSales(false);
     setDraftCashierFilter('');
-    setDraftHideTestSales(false);
     setIsSecondaryFilterOpen(false);
     setCashierDropdownOpen(false);
     setCashierActiveIndex(-1);
@@ -279,7 +275,6 @@ function HistoryPageContent() {
       return;
     }
     setDraftCashierFilter(cashierFilter);
-    setDraftHideTestSales(hideTestSales);
     setIsSecondaryFilterOpen(true);
   };
 
@@ -323,17 +318,15 @@ function HistoryPageContent() {
 
   const applySecondaryFilters = () => {
     const next = applySecondaryFilterDrafts(
-      { cashierFilter, hideTestSales },
-      { cashierFilter: draftCashierFilter, hideTestSales: draftHideTestSales }
+      { cashierFilter },
+      { cashierFilter: draftCashierFilter }
     );
     setCashierFilter(next.cashierFilter);
-    setHideTestSales(next.hideTestSales);
     setIsSecondaryFilterOpen(false);
   };
 
   const clearSecondaryFilterDrafts = () => {
     setDraftCashierFilter('');
-    setDraftHideTestSales(false);
   };
 
 const handlePageChange = (newPage) => {
@@ -369,8 +362,8 @@ const handlePageChange = (newPage) => {
   };
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter, hideTestSales });
-  const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter, hideTestSales });
+  const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter });
+  const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter });
 
   // WPF SalesHistoryViewModel.TotalBsSForThePeriod/TotalUsdForThePeriod: la suma cubre las
   // ventas visibles de la página, no el universo paginado completo (el contrato solo pagina).
@@ -502,7 +495,7 @@ const handlePageChange = (newPage) => {
               className={`ent-btn ent-btn-secondary history-funnel-btn${hasActiveSecondaryFilters ? ' is-active' : ''}`}
               aria-expanded={isSecondaryFilterOpen}
               aria-controls="history-secondary-filters"
-              aria-label="Filtros secundarios: cajero y ocultar transacciones de prueba"
+              aria-label="Filtros secundarios: cajero"
               onClick={toggleSecondaryFilters}
             >
               <Filter size={16} aria-hidden="true" />
@@ -567,17 +560,6 @@ const handlePageChange = (newPage) => {
             </div>
           </div>
 
-          <div className="history-toggle-col">
-            <label className="history-toggle-label">
-              <input
-                type="checkbox"
-                checked={draftHideTestSales}
-                onChange={(e) => setDraftHideTestSales(e.target.checked)}
-              />
-              Ocultar transacciones de prueba (BOT_STRESS_TEST)
-            </label>
-          </div>
-
           <div className="history-flyout-actions">
             <span className="history-hidden-count">
               {hiddenCount > 0
@@ -623,7 +605,7 @@ const handlePageChange = (newPage) => {
               <Filter size={24} />
             </span>
             <p className="ent-empty-title">Ninguna venta coincide con el filtro aplicado</p>
-            <p className="ent-empty-subtitle">Ajusta el cajero o desactiva la ocultación de transacciones de prueba.</p>
+            <p className="ent-empty-subtitle">Ajusta el cajero o limpia los filtros aplicados.</p>
             <div className="ent-empty-actions">
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
                 Limpiar filtros

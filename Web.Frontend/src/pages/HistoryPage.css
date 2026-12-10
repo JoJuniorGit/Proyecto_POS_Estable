@@ -76,7 +76,7 @@
   background: #EF4444;
 }
 
-/* Flyout de filtros secundarios: panel claro también en tema oscuro (paridad WPF). */
+/* Flyout de filtros secundarios: hereda los tokens del tema activo (claro/oscuro). */
 .history-filter-row-secondary {
   display: none;
   width: 100%;
@@ -85,53 +85,13 @@
   gap: 16px;
   align-items: flex-end;
   flex-wrap: wrap;
-  background: #F8FAFC;
-  border: 1px solid #E2E8F0;
+  background: var(--ent-surface-muted);
+  border: 1px solid var(--ent-border);
   border-radius: 10px;
 }
 
 .history-filter-row-secondary.open {
   display: flex;
-}
-
-.history-filter-row-secondary .ent-field-label {
-  color: #475569;
-}
-
-.history-filter-row-secondary .ent-input {
-  background: #FFFFFF;
-  border-color: #CBD5E1;
-  color: #0F172A;
-}
-
-.history-filter-row-secondary .ent-input::placeholder {
-  color: #94A3B8;
-}
-
-.history-filter-row-secondary .ent-input:focus {
-  border-color: #6D28D9;
-}
-
-/* Los botones del panel claro conservan la paleta clara también en tema oscuro. */
-.history-filter-row-secondary .ent-btn-secondary {
-  background: #FFFFFF;
-  border-color: #94A3B8;
-  color: #1E293B;
-}
-
-.history-filter-row-secondary .ent-btn-secondary:hover:not(:disabled) {
-  background: #EDE9FE;
-  border-color: #6D28D9;
-  color: #6D28D9;
-}
-
-.history-filter-row-secondary .ent-btn-primary {
-  background: #6D28D9;
-  color: #FFFFFF;
-}
-
-.history-filter-row-secondary .ent-btn-primary:hover:not(:disabled) {
-  background: #5B21B6;
 }
 
 .history-cashier-field {
@@ -159,8 +119,8 @@
   max-height: 240px;
   overflow-y: auto;
   list-style: none;
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  background: var(--ent-surface);
+  border: 1px solid var(--ent-border);
   border-radius: 8px;
   box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.35);
 }
@@ -168,45 +128,21 @@
 .history-cashier-option {
   padding: 8px 12px;
   font-size: 0.85rem;
-  color: #1E293B;
+  color: var(--ent-text);
   cursor: pointer;
   border-radius: 6px;
 }
 
 .history-cashier-option:hover,
 .history-cashier-option.selected {
-  background: #F1F5F9;
+  background: var(--ent-accent-soft);
+  color: var(--ent-accent);
 }
 
 .history-cashier-empty {
   padding: 8px 12px;
   font-size: 0.8rem;
-  color: #64748B;
-}
-
-.history-toggle-col {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 11px;
-}
-
-.history-toggle-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: #475569;
-  cursor: pointer;
-  user-select: none;
-}
-
-.history-toggle-label input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: #6D28D9;
-  cursor: pointer;
+  color: var(--ent-text-muted);
 }
 
 .history-flyout-actions {
@@ -219,7 +155,7 @@
 
 .history-hidden-count {
   font-size: 0.8rem;
-  color: #64748B;
+  color: var(--ent-text-muted);
 }
 
 /* ── Tabla del historial ────────────────────────────────────── */
