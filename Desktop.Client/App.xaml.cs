@@ -103,6 +103,16 @@ public partial class App : Application
                 {
                     dialog.Owner = owner;
                 }
+                else
+                {
+                    // 15C: el primer contacto TLS ocurre durante el arranque, cuando todavía no
+                    // existe una ventana dueña. El diálogo se crea sin owner, con
+                    // ShowInTaskbar=False y CenterOwner sin dueño: MainWindow y el diálogo de
+                    // conexión se muestran encima y el prompt queda inalcanzable (modal fantasma).
+                    // Centrado en pantalla + Topmost garantizan que el operador pueda resolverlo.
+                    dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                    dialog.Topmost = true;
+                }
 
                 return dialog.ShowDialog() == true;
             }));

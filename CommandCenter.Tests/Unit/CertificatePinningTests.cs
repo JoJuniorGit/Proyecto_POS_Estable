@@ -220,6 +220,53 @@ public class CertificatePinningTests
         Assert.NotNull(validator.LastFailure);
     }
 
+    [Fact]
+    public void ForgetHost_RemovesPinAndNextContactRequiresPromptAgain()
+    {
+        var store = new InMemoryPinStore();
+        using var oldCertificate = CreateCertificate("server-a");
+        using var rotatedCertificate = CreateCertificate("server-b");
+        var validator = new CertificatePinValidator(store, _ => true);
+
+        Assert.True(validator.IsTrusted(PrivateHost, oldCertificate, SslPolicyErrors.RemoteCertificateChainErrors, 5001));
+        Assert.False(validator.IsTrusted(PrivateHost, rotatedCertificate, SslPolicyErrors.None, 5001));
+
+        Assert.True(validator.ForgetHost(PrivateHost));
+        Assert.False(store.Pins.ContainsKey(PrivateHost));
+
+        // Tras olvidar el pin, el certificado rotado vuelve a exigir confirmación y se re-pinea.
+        Assert.True(validator.IsTrusted(PrivateHost, rotatedCertificate, SslPolicyErrors.RemoteCertificateChainErrors, 5001));
+        Assert.Equal(Sha256Thumbprint(rotatedCertificate), store.Pins[PrivateHost]);
+    }
+
+    [Fact]
+    public void ForgetHost_UnknownHost_ReturnsFalseAndPersistsNothing()
+    {
+        var store = new InMemoryPinStore();
+        var validator = new CertificatePinValidator(store);
+
+        Assert.False(validator.ForgetHost(PrivateHost));
+        Assert.Equal(0, store.SaveCount);
+    }
+
+    [Fact]
+    public void ForgetHost_ThenRejectedPrompt_RejectsAndPersistsNothing()
+    {
+        var store = new InMemoryPinStore();
+        using var oldCertificate = CreateCertificate("server-a");
+        using var rotatedCertificate = CreateCertificate("server-b");
+        bool approve = true;
+        var validator = new CertificatePinValidator(store, _ => approve);
+
+        Assert.True(validator.IsTrusted(PrivateHost, oldCertificate, SslPolicyErrors.RemoteCertificateChainErrors, 5001));
+        Assert.True(validator.ForgetHost(PrivateHost));
+
+        approve = false;
+        Assert.False(validator.IsTrusted(PrivateHost, rotatedCertificate, SslPolicyErrors.RemoteCertificateChainErrors, 5001));
+        Assert.False(store.Pins.ContainsKey(PrivateHost));
+        Assert.Equal(2, store.SaveCount); // pin inicial + olvido; el prompt rechazado no persiste nada
+    }
+
     private sealed class InMemoryPinStore : ICertificatePinStore
     {
         public Dictionary<string, string> Pins { get; } = new(StringComparer.OrdinalIgnoreCase);

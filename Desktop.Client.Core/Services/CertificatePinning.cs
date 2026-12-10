@@ -122,7 +122,19 @@ public sealed class CertificatePinValidator
 
         foreach (var pair in store.Load())
         {
-            _knownThumbprints.TryAdd(pair.Key, NormalizeThumbprint(pair.Value) ?? pair.Value);
+            var normalized = NormalizeThumbprint(pair.Value);
+            if (normalized is null)
+            {
+                // Lote 15 cambió el pin a SHA-256; un pin con formato viejo (p. ej. SHA-1)
+                // jamás puede coincidir y bloquearía el host para siempre. Se descarta y el
+                // primer contacto vuelve a exigir confirmación explícita.
+                ClientStateLogger.LogWarning(
+                    $"[SECURITY] Pin TLS persistido con formato inválido u obsoleto descartado para {pair.Key}; se exigirá re-confirmación explícita.",
+                    nameof(CertificatePinValidator));
+                continue;
+            }
+
+            _knownThumbprints.TryAdd(pair.Key, normalized);
         }
     }
 
@@ -154,6 +166,31 @@ public sealed class CertificatePinValidator
 
     public void ClearLastFailure() => Volatile.Write(ref _lastFailure, null);
 
+    /// <summary>
+    /// 15C: rotación del certificado del servidor (reinstalación, cambio de contraseña del pfx
+    /// o reset manual). Elimina el pin persistido y cualquier huella esperada del host para que
+    /// el próximo contacto vuelva a exigir confirmación explícita en vez de quedar bloqueado.
+    /// </summary>
+    public bool ForgetHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        lock (_sync)
+        {
+            _expectedThumbprints.TryRemove(host, out _);
+            if (!_knownThumbprints.TryRemove(host, out _))
+            {
+                return false;
+            }
+
+            _store.Save(new Dictionary<string, string>(_knownThumbprints, StringComparer.OrdinalIgnoreCase));
+            return true;
+        }
+    }
+
     public bool IsTrusted(string host, X509Certificate? cert, SslPolicyErrors errors, int port = 0)
     {
         if (string.IsNullOrWhiteSpace(host) || cert is null)
@@ -173,7 +210,7 @@ public sealed class CertificatePinValidator
                 SetFailure(
                     $"[SECURITY] El certificado TLS de {host} no coincide con la huella del emparejamiento. " +
                     $"Esperado: {FormatThumbprint(expected)}. Recibido: {FormatThumbprint(received)}. " +
-                    "Re-paree la terminal o solicite un reset administrativo.");
+                    "Re-paree la terminal o use 'Olvidar certificado' en Configuración de Servidor POS.");
                 return false;
             }
 
@@ -185,7 +222,7 @@ public sealed class CertificatePinValidator
                     SetFailure(
                         $"[SECURITY] El certificado TLS de {host} no coincide con el pin guardado. " +
                         $"Esperado: {FormatThumbprint(pinnedForExpected)}. Recibido: {FormatThumbprint(received)}. " +
-                        "Re-paree la terminal o solicite un reset administrativo.");
+                        "Re-paree la terminal o use 'Olvidar certificado' en Configuración de Servidor POS.");
                     return false;
                 }
 
@@ -207,7 +244,7 @@ public sealed class CertificatePinValidator
             SetFailure(
                 $"[SECURITY] El certificado TLS de {host} no coincide con el pin guardado. " +
                 $"Esperado: {FormatThumbprint(pinned)}. Recibido: {FormatThumbprint(received)}. " +
-                "Re-paree la terminal o solicite un reset administrativo.");
+                "Re-paree la terminal o use 'Olvidar certificado' en Configuración de Servidor POS.");
             return false;
         }
 
@@ -341,6 +378,9 @@ public static class CertificatePinning
         => Validator.ClearExpectedThumbprint(host);
 
     public static void ClearLastFailure() => Validator.ClearLastFailure();
+
+    /// <summary>Olvida el pin TLS del host para permitir re-confirmar la huella tras una rotación.</summary>
+    public static bool ForgetHost(string host) => Validator.ForgetHost(host);
 
     public static string? LastFailure => Validator.LastFailure;
 

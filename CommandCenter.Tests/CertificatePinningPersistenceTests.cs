@@ -24,6 +24,8 @@ public class CertificatePinningPersistenceTests
 
         public int SaveCount { get; private set; }
 
+        public void Seed(string host, string thumbprint) => _pins[host] = thumbprint;
+
         public IReadOnlyDictionary<string, string> Load()
         {
             return new Dictionary<string, string>(_pins, StringComparer.OrdinalIgnoreCase);
@@ -76,6 +78,22 @@ public class CertificatePinningPersistenceTests
 
         Assert.True(validator.IsTrusted("192.168.1.50", trusted, SslPolicyErrors.RemoteCertificateChainErrors));
         Assert.False(validator.IsTrusted("192.168.1.50", impostor, SslPolicyErrors.RemoteCertificateChainErrors));
+    }
+
+    [Fact]
+    public void IsTrusted_LegacySha1Pin_IsDiscardedAndRepinnedInSha256()
+    {
+        var store = new InMemoryPinStore();
+        using var certificate = CreateCertificate("server-a");
+
+        // Lote 15 migró el pin a SHA-256; un pin persistido con formato viejo (SHA-1, 40 hex)
+        // no puede coincidir nunca y debe descartarse para exigir re-confirmación explícita.
+        store.Seed("192.168.1.50", certificate.Thumbprint);
+        var validator = new CertificatePinValidator(store, _ => true);
+
+        Assert.True(validator.IsTrusted("192.168.1.50", certificate, SslPolicyErrors.RemoteCertificateChainErrors));
+        Assert.Equal(1, store.SaveCount);
+        Assert.Equal(64, store.Load()["192.168.1.50"].Length);
     }
 
     [Fact]

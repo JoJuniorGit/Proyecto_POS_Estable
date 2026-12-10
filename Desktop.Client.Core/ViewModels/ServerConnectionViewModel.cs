@@ -46,6 +46,9 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
     private bool? _testSuccess;
 
     [ObservableProperty]
+    private bool _canForgetCertificate;
+
+    [ObservableProperty]
     private ObservableCollection<DiscoveredServer> _discoveredServers = new();
 
     [ObservableProperty]
@@ -77,6 +80,7 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
     {
         TestResultMessage = string.Empty;
         TestSuccess = null;
+        CanForgetCertificate = false;
 
         if (_pendingThumbprintHost is null)
         {
@@ -193,6 +197,7 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
 
         IsTesting = true;
         TestSuccess = null;
+        CanForgetCertificate = false;
         ErrorMessage = string.Empty;
         TestResultMessage = "Probando conexión con el servidor...";
 
@@ -214,7 +219,13 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
             else
             {
                 TestSuccess = false;
-                TestResultMessage = "El servidor no respondió o el certificado TLS no coincide. Verifique la IP y que el servicio POS esté en ejecución.";
+                CanForgetCertificate = true;
+                // El detalle real (huella esperada vs recibida) permite distinguir un pin TLS
+                // obsoleto de un servidor caído, y habilita la recuperación con "Olvidar certificado".
+                var failure = CertificatePinning.LastFailure;
+                TestResultMessage = string.IsNullOrWhiteSpace(failure)
+                    ? "El servidor no respondió o el certificado TLS no coincide. Verifique la IP y que el servicio POS esté en ejecución."
+                    : failure;
                 ErrorMessage = TestResultMessage;
             }
         }
@@ -228,6 +239,24 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
         {
             IsTesting = false;
         }
+    }
+
+    [RelayCommand]
+    private async Task ForgetCertificateAsync()
+    {
+        var host = TryGetHost(StripQuery(ServerAddress));
+        if (host is null)
+        {
+            return;
+        }
+
+        // 15C: recuperación ante rotación del certificado del servidor (reinstalación o
+        // regeneración del pfx). Sin esto, un pin obsoleto bloquea la terminal para siempre.
+        CertificatePinning.ForgetHost(host);
+        _pendingExpectedThumbprint = null;
+        _pendingThumbprintHost = null;
+
+        await TestConnectionAsync();
     }
 
     [RelayCommand]
@@ -249,6 +278,9 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
         ServerAddress = cleanAddress;
 
         IsTesting = true;
+        TestResultMessage = string.Empty;
+        TestSuccess = null;
+        CanForgetCertificate = false;
         ErrorMessage = string.Empty;
 
         try
@@ -265,7 +297,11 @@ public partial class ServerConnectionViewModel : ObservableObject, IDisposable
             }
             else
             {
-                ErrorMessage = "No se pudo establecer la conexión con la dirección especificada.";
+                CanForgetCertificate = true;
+                var failure = CertificatePinning.LastFailure;
+                ErrorMessage = string.IsNullOrWhiteSpace(failure)
+                    ? "No se pudo establecer la conexión con la dirección especificada."
+                    : failure;
             }
         }
         catch (Exception)

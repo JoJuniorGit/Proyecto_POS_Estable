@@ -701,6 +701,19 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 15C: recuperación ante rotación del certificado del servidor. -->
+                    <Button Margin="0,8,0,0"
+                            HorizontalAlignment="Left"
+                            Height="30"
+                            FontSize="11.5"
+                            Padding="10,0"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Content="Olvidar certificado y reintentar"
+                            ToolTip="Elimina el pin TLS guardado de este servidor y vuelve a pedir confirmación de la huella."
+                            IsEnabled="{Binding IsTesting, Converter={StaticResource InverseBooleanConverter}}"
+                            Command="{Binding ForgetCertificateCommand}"
+                            Visibility="{Binding CanForgetCertificate, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
                     <!-- Local mode notice -->
                     <Border Margin="0,12,0,0"
                             Background="#F8FAFC"
