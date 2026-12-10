@@ -314,6 +314,54 @@ if ($stopInFinally.Count -ne 0) {
 Write-Host "OK: Stop-Service dentro del try y Start-Service en el finally." -ForegroundColor Green
 
 
+Write-Host "`n=== [TEST 2d-ter] restore: stop fallido reinicia el servicio ===" -ForegroundColor Cyan
+$dynRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-restore-dyn-" + [Guid]::NewGuid().ToString("N"))
+try {
+    $dynBin = Join-Path $dynRoot "bin"
+    New-Item -ItemType Directory -Force -Path $dynBin | Out-Null
+    foreach ($exe in @("psql.exe", "createdb.exe", "pg_restore.exe")) {
+        Copy-Item "$env:SystemRoot\System32\cmd.exe" (Join-Path $dynBin $exe)
+    }
+    Set-Content -Path (Join-Path $dynRoot "dump.dump") -Value "x" -NoNewline
+    $harnessPath = Join-Path $dynRoot "harness.ps1"
+    $harness = @'
+param([string]$Target, [string]$Dump, [string]$PgRestore)
+$global:state = "Running"
+$global:calls = @()
+function global:Get-Service {
+    [CmdletBinding()] param([string]$Name)
+    $global:calls += "Get($global:state)"
+    $o = [pscustomobject]@{ Status = $global:state }
+    $o | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { param($s, $t) } -Force
+    $o
+}
+function global:Stop-Service {
+    [CmdletBinding()] param([string]$Name, [switch]$Force)
+    $global:calls += "Stop"
+    $global:state = "Stopped"
+    throw "simulated stop timeout"
+}
+function global:Start-Service {
+    [CmdletBinding()] param([string]$Name)
+    $global:calls += "Start"
+    $global:state = "Running"
+}
+try {
+    & $Target -DumpFile $Dump -Force -ConnectionString "Host=localhost;Port=5432;Database=testdb;Username=u;Password=p" -ServiceName FakeSvc -PgRestorePath $PgRestore 6>$null
+} catch { }
+if ($global:state -ne "Running") { throw "El servicio quedo '$($global:state)' tras un stop fallido." }
+if ($global:calls -notcontains "Start") { throw "El finally no llamo a Start-Service." }
+exit 0
+'@
+    Set-Content -Encoding UTF8 -Path $harnessPath -Value $harness
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $harnessPath -Target $restoreScript -Dump (Join-Path $dynRoot "dump.dump") -PgRestore (Join-Path $dynBin "pg_restore.exe")
+    if ($LASTEXITCODE -ne 0) { throw "El harness del restore fallo (exit $LASTEXITCODE)." }
+    Write-Host "OK: un stop fallido deja el servicio arriba (Start-Service en finally)." -ForegroundColor Green
+} finally {
+    Remove-Item -LiteralPath $dynRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+
 Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia ===" -ForegroundColor Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
