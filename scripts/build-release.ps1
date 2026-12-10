@@ -9,7 +9,8 @@ param(
     [switch]$Fast,
     [string]$UpdaterSigningKeyPath = $env:UPDATER_SIGNING_PRIVATE_KEY,
     [string]$ReleaseVersion = "",
-    [switch]$RequireSignedUpdate
+    [switch]$RequireSignedUpdate,
+    [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = "Stop"
@@ -422,7 +423,9 @@ try {
         }
         $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
-    if ($iscc -and (Test-Path $iscc)) {
+    if ($SkipInstaller) {
+        Write-Host "Instalador omitido (-SkipInstaller): publish/ listo para compilar con ISCC en forma manual." -ForegroundColor Yellow
+    } elseif ($iscc -and (Test-Path $iscc)) {
         $setupIss = Join-Path $rootDir "installer\setup.iss"
 
         $nssmPath = Join-Path $rootDir "installer\nssm.exe"
