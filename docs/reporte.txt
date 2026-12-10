@@ -21113,10 +21113,15 @@ F1. El release sigue siendo interno y sin firmar; no es un PASS de release.
 F2. Para desbloquear, en orden: (1) PFX+password y signtool/Windows SDK, rebuild sin
     -Fast y verificar Authenticode; (2) hipervisor + VM limpia con dos cuentas,
     instalar hub y cliente /ROLE=client silencioso y probar upgrade; (3) PostgreSQL
-    real + TEST_POSTGRES_CONNECTION, carril PostgreSQL, backup/restore con RTO y
-    restore fallido; (4) JDK 17+Android SDK+keystore o cuenta/proyecto EAS, APK
-    firmado verificado con apksigner; (5) segunda PC + telefono + TLS + cortes de
-    red para E2E-01..19.
+    real de release + dump con __EFMigrationsHistory para backup/restore/RTO (el carril
+    de test ya pasa 4883/4883 con el portable); (4) JDK 17+Android SDK+keystore o
+    cuenta/proyecto EAS, APK firmado verificado con apksigner; (5) segunda PC + telefono
+    + TLS + cortes de red para E2E-01..19.
 F3. Evidencia completa y reproducible: docs/qa/2026-12-09-gate-08-e2e.md.
 F4. Sin push/PR/merge. opencode.json (plugin local) es ajeno y no se commitea.
 F5. Risk: none (cambio solo de documentacion/evidencia; no se modifico codigo).
+F6. Revision 2026-12-09: G3 del reporte era un falso negativo. El PostgreSQL 16.4
+    portable esta disponible en %TEMP%\opencode\pg16; con TEST_POSTGRES_CONNECTION la
+    suite completa dio 4883/4883. El restore smoke con un dump de test-schema fue
+    rechazado correctamente por el guard __EFMigrationsHistory, sin restaurar. El
+    restore de produccion/RTO/VM sigue BLOCKED.
