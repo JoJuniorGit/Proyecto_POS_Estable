@@ -102,6 +102,11 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public decimal CustodyReleasedQty => ParseNonNegative(CustodyReleasedQtyText, IsFractional);
     public decimal TotalSelectedQty => GoodConditionQty + DamagedMermaQty + CustodyReleasedQty;
 
+    public bool HasSelectedQty => TotalSelectedQty > 0m;
+    public bool HasGoodConditionQty => GoodConditionQty > 0m;
+    public bool HasDamagedMermaQty => DamagedMermaQty > 0m;
+    public bool HasCustodyQty => CustodyReleasedQty > 0m;
+
     public decimal LineSubtotalBsS => PricingCalculator.RoundToDigital(TotalSelectedQty * Source.OriginalUnitPriceBsS);
     public string LineSubtotalDisplay => $"Bs.S {LineSubtotalBsS:N2}";
 
@@ -144,17 +149,53 @@ public partial class ReturnLineEntryViewModel : ObservableObject
         CustodyReleasedQtyText = "0";
     }
 
+    [RelayCommand]
+    private void IncrementGoodCondition()
+        => GoodConditionQtyText = FormatStepQty(ClampStep(GoodConditionQty, 1m, Math.Max(0m, AvailableDeliveredQuantity - DamagedMermaQty)));
+
+    [RelayCommand]
+    private void DecrementGoodCondition()
+        => GoodConditionQtyText = FormatStepQty(ClampStep(GoodConditionQty, -1m, Math.Max(0m, AvailableDeliveredQuantity - DamagedMermaQty)));
+
+    [RelayCommand]
+    private void IncrementDamagedMerma()
+        => DamagedMermaQtyText = FormatStepQty(ClampStep(DamagedMermaQty, 1m, Math.Max(0m, AvailableDeliveredQuantity - GoodConditionQty)));
+
+    [RelayCommand]
+    private void DecrementDamagedMerma()
+        => DamagedMermaQtyText = FormatStepQty(ClampStep(DamagedMermaQty, -1m, Math.Max(0m, AvailableDeliveredQuantity - GoodConditionQty)));
+
+    [RelayCommand]
+    private void IncrementCustody()
+        => CustodyReleasedQtyText = FormatStepQty(ClampStep(CustodyReleasedQty, 1m, AvailableCustodyQuantity));
+
+    [RelayCommand]
+    private void DecrementCustody()
+        => CustodyReleasedQtyText = FormatStepQty(ClampStep(CustodyReleasedQty, -1m, AvailableCustodyQuantity));
+
     private void NotifyLineComputed()
     {
         OnPropertyChanged(nameof(GoodConditionQty));
         OnPropertyChanged(nameof(DamagedMermaQty));
         OnPropertyChanged(nameof(CustodyReleasedQty));
         OnPropertyChanged(nameof(TotalSelectedQty));
+        OnPropertyChanged(nameof(HasSelectedQty));
+        OnPropertyChanged(nameof(HasGoodConditionQty));
+        OnPropertyChanged(nameof(HasDamagedMermaQty));
+        OnPropertyChanged(nameof(HasCustodyQty));
         OnPropertyChanged(nameof(LineSubtotalBsS));
         OnPropertyChanged(nameof(LineSubtotalDisplay));
         OnPropertyChanged(nameof(LineValidationError));
         OnPropertyChanged(nameof(HasLineValidationError));
     }
+
+    private static decimal ClampStep(decimal current, decimal delta, decimal max)
+        => Math.Min(Math.Max(current + delta, 0m), Math.Max(0m, max));
+
+    private string FormatStepQty(decimal value)
+        => IsFractional
+            ? value.ToString("0.###", CultureInfo.InvariantCulture)
+            : Math.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
 
     private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -249,11 +290,21 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             ? $"{ReturnableSale.CustomerName} · {ReturnableSale.CustomerCedula}"
             : "Cargando cliente...";
 
+    public string InvoiceBadgeDisplay => ReturnableSale?.InvoiceNumber.HasValue == true
+        ? $"Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
+        : $"Venta #{_saleId}";
+
     public string OriginalRateDisplay => ReturnableSale != null
         ? $"Tasa histórica factura: 1 $ = {ReturnableSale.OriginalExchangeRate:N2} Bs.S"
         : string.Empty;
 
     public bool HasAnyCustodyLines => Lines.Any(l => l.HasCustodyAvailable);
+
+    public int SelectedLineCount => Lines.Count(l => l.TotalSelectedQty > 0m);
+
+    public string SelectionSummary => $"{SelectedLineCount} de {Lines.Count} seleccionados";
+
+    public bool HasAnySelectedQuantity => TotalSelectedUnits > 0m;
 
     public bool HasOpenReceivable => ReturnableSale?.HasOpenReceivable == true;
 
@@ -282,6 +333,8 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool HasCxcReduction => LocalCxcReducedUsd > 0.005m;
+
     public decimal LocalAvailableCreditBsS
     {
         get
@@ -300,6 +353,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public decimal TotalSelectedUnits => Lines.Sum(l => l.TotalSelectedQty);
 
     public string TotalReturnedSummaryDisplay => $"Bs.S {LocalTotalReturnedBsS:N2}";
+    public string TotalReturnedUsdSummaryDisplay => $"$ {LocalTotalReturnedUsd:N2}";
     public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
     public string AvailableCreditSummaryDisplay => $"Bs.S {LocalAvailableCreditBsS:N2}";
 
@@ -418,6 +472,17 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         foreach (var line in Lines)
         {
             line.FillMaxCommand.Execute(null);
+        }
+    }
+
+    [RelayCommand]
+    private void ClearAllQuantities()
+    {
+        foreach (var line in Lines)
+        {
+            line.GoodConditionQtyText = "0";
+            line.DamagedMermaQtyText = "0";
+            line.CustodyReleasedQtyText = "0";
         }
     }
 
@@ -741,8 +806,12 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(CustomerBadgeDisplay));
+        OnPropertyChanged(nameof(InvoiceBadgeDisplay));
         OnPropertyChanged(nameof(OriginalRateDisplay));
         OnPropertyChanged(nameof(HasAnyCustodyLines));
+        OnPropertyChanged(nameof(SelectedLineCount));
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(HasAnySelectedQuantity));
         OnPropertyChanged(nameof(HasOpenReceivable));
         OnPropertyChanged(nameof(IsEffectiveGeneralCustomer));
         OnPropertyChanged(nameof(LocalTotalReturnedBsS));
@@ -752,6 +821,8 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(TotalMermaUnits));
         OnPropertyChanged(nameof(TotalSelectedUnits));
         OnPropertyChanged(nameof(TotalReturnedSummaryDisplay));
+        OnPropertyChanged(nameof(TotalReturnedUsdSummaryDisplay));
+        OnPropertyChanged(nameof(HasCxcReduction));
         OnPropertyChanged(nameof(CxcReducedSummaryDisplay));
         OnPropertyChanged(nameof(AvailableCreditSummaryDisplay));
         OnPropertyChanged(nameof(HasPositiveAvailableCredit));
