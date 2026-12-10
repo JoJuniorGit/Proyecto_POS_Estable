@@ -172,15 +172,21 @@
                                    FontWeight="Bold"
                                    Foreground="#64748B"
                                    Margin="0,14,0,0"/>
-                        <TextBlock Text="{Binding ThumbprintFormatted}"
-                                   FontFamily="Consolas"
-                                   FontSize="13.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="#2563EB"
-                                   TextWrapping="Wrap"
-                                   Typography.NumeralAlignment="Tabular"
-                                   Margin="0,4,0,0"
-                                   AutomationProperties.AutomationId="CertificateTrust_Thumbprint"/>
+                        <!-- La huella es un token continuo con ':' y sin espacios: el code-behind la
+                             parte en dos líneas de 16 pares; la columna * acota el ancho para el wrap. -->
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ThumbprintText"
+                                       FontFamily="Consolas"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#2563EB"
+                                       TextWrapping="Wrap"
+                                       Typography.NumeralAlignment="Tabular"
+                                       AutomationProperties.AutomationId="CertificateTrust_Thumbprint"/>
+                        </Grid>
 
                         <Grid Margin="0,14,0,0">
                             <Grid.ColumnDefinitions>
