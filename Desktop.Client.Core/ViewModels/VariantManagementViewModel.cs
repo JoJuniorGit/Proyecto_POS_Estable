@@ -5,8 +5,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -32,6 +34,14 @@ public partial class VariantManagementViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _statusMessageIsSuccess;
+
+    [ObservableProperty]
+    private bool _hasPersistedChanges;
+
+    partial void OnStatusMessageChanged(string value) => StatusMessageIsSuccess = false;
 
     [ObservableProperty]
     private bool _isLinkingPanelOpen;
@@ -88,7 +98,7 @@ public partial class VariantManagementViewModel : ObservableObject, IDisposable
             {
                 Variants.Add(new VariantItemViewModel(dto, HasIndependentPricing, IsStockShared, _exchangeRateService.CurrentRate));
             }
-            StatusMessage = $"{Variants.Count} variantes cargadas.";
+            StatusMessage = FormatVariantCountMessage(Variants.Count);
         }
         catch (Exception ex)
         {
@@ -100,6 +110,9 @@ public partial class VariantManagementViewModel : ObservableObject, IDisposable
             IsLoading = false;
         }
     }
+
+    private static string FormatVariantCountMessage(int variantCount) =>
+        variantCount == 1 ? "1 variante cargada" : $"{variantCount} variantes cargadas";
 
     [RelayCommand]
     public async Task SaveBatchAsync()
@@ -169,53 +182,40 @@ public partial class VariantManagementViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task AddVariantAsync()
     {
-        string? name = await _dialogService.ShowTextInputAsync("Nueva Variante", "Nombre de la variante (ej. Sabor Fresa, Talla L):");
-        if (string.IsNullOrWhiteSpace(name)) return;
-
-        string? sku = await _dialogService.ShowTextInputAsync("SKU de Variante", "Código SKU numérico para la variante:");
-        if (string.IsNullOrWhiteSpace(sku)) return;
+        var context = new VariantCreationContext
+        {
+            ParentProductId = ParentProduct.Id,
+            ParentName = ParentProduct.Name,
+            ParentSku = ParentProduct.SKU,
+            CategoryIds = ParentProduct.Categories.Select(c => c.Id).ToList(),
+            CategoryDisplay = ParentProduct.Categories.Count == 0
+                ? "Sin categoría"
+                : string.Join(", ", ParentProduct.Categories.Select(c => c.Name)),
+            IsFractional = ParentProduct.IsFractional,
+            Unit = ParentProduct.UnitOfMeasure,
+            InheritPrices = !ParentProduct.HasIndependentPricing,
+            ShareStock = ParentProduct.IsStockShared,
+            ParentCost = ParentProduct.CostPriceUSD > 0 ? ParentProduct.CostPriceUSD : ParentProduct.Cost,
+            ParentRetailPrice = ParentProduct.PriceRetailUSD > 0 ? ParentProduct.PriceRetailUSD : ParentProduct.PriceUSD,
+            ParentWholesalePrice = ParentProduct.PriceWholesaleUSD,
+            ParentRetailMargin = ParentProduct.ProfitMarginRetail > 0 ? ParentProduct.ProfitMarginRetail : ParentProduct.ProfitPercentage,
+            ParentWholesaleMargin = ParentProduct.ProfitMarginWholesale,
+            ParentHasWholesale = ParentProduct.HasWholesale,
+            ParentMinWholesaleQuantity = ParentProduct.MinWholesaleQuantity > 0 ? ParentProduct.MinWholesaleQuantity : 6m,
+            ParentLowStockThreshold = ParentProduct.LowStockThreshold,
+        };
 
         try
         {
             IsSaving = true;
-            var newProd = new CreateProductDto
-            {
-                Name = name.Trim(),
-                SKU = sku.Trim(),
-                ParentProductId = ParentProduct.Id,
-                IsGroupHeader = false,
-                IsStockShared = false,
-                HasIndependentPricing = false,
-                IsActive = true
-            };
+            var created = await _dialogService.ShowVariantCreationDialogAsync(context);
+            if (created == null) return;
 
-            if (!HasIndependentPricing)
-            {
-                newProd.CostPriceUSD = ParentProduct.CostPriceUSD;
-                newProd.ProfitMarginRetail = ParentProduct.ProfitMarginRetail;
-                newProd.PriceRetailUSD = ParentProduct.PriceRetailUSD;
-                newProd.PriceUSD = ParentProduct.PriceRetailUSD;
-                newProd.HasWholesale = ParentProduct.HasWholesale;
-                newProd.ProfitMarginWholesale = ParentProduct.ProfitMarginWholesale;
-                newProd.PriceWholesaleUSD = ParentProduct.PriceWholesaleUSD;
-                newProd.MinWholesaleQuantity = ParentProduct.MinWholesaleQuantity;
-                newProd.IsFractional = ParentProduct.IsFractional;
-                newProd.UnitOfMeasure = ParentProduct.UnitOfMeasure;
-            }
-            else
-            {
-                newProd.CostPriceUSD = ParentProduct.CostPriceUSD;
-                newProd.ProfitMarginRetail = ParentProduct.ProfitMarginRetail;
-                newProd.PriceRetailUSD = ParentProduct.PriceRetailUSD;
-                newProd.PriceUSD = ParentProduct.PriceRetailUSD;
-            }
-
-            newProd.StockQuantity = 0m;
-            newProd.LowStockThreshold = IsStockShared ? 0m : 5m;
-
-            await _productService.CreateAsync(newProd);
-            _dialogService.ShowSuccessDialog($"Variante '{newProd.Name}' agregada con éxito.");
-            await LoadVariantsAsync();
+            // Sin recarga completa: las ediciones inline sin guardar de las filas hermanas se conservan.
+            Variants.Add(new VariantItemViewModel(created, HasIndependentPricing, IsStockShared, _exchangeRateService.CurrentRate));
+            HasPersistedChanges = true;
+            StatusMessage = $"{FormatVariantCountMessage(Variants.Count)} · Variante «{created.Name}» creada y guardada";
+            StatusMessageIsSuccess = true;
         }
         catch (Exception ex)
         {
@@ -231,6 +231,18 @@ public partial class VariantManagementViewModel : ObservableObject, IDisposable
     public void Close()
     {
         RequestClose?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Frente 2: tras cerrar el modal, el catálogo del POS se refresca solo si hubo cambios
+    /// persistidos (variante creada). Se expone como método para poder verificarlo sin WPF.
+    /// </summary>
+    public void NotifyCatalogRefreshIfNeeded()
+    {
+        if (HasPersistedChanges)
+        {
+            WeakReferenceMessenger.Default.Send(new CatalogUpdatedMessage());
+        }
     }
 
     public void Dispose()

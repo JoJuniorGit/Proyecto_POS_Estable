@@ -146,6 +146,110 @@ public class ProductDialogLayoutUiTests
         }
     }
 
+    [Fact]
+    public void ProductEditor_InVariantMode_ShowsParentPillReadOnlyPricingAndVariantAction()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null)
+                {
+                    var app = new Desktop.Client.App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    app.InitializeComponent();
+                }
+
+                var context = new VariantCreationContext
+                {
+                    ParentProductId = 7,
+                    ParentName = "7Up 1,5L",
+                    ParentSku = "7591031003588",
+                    CategoryIds = new[] { 2 },
+                    CategoryDisplay = "Bebidas",
+                    IsFractional = false,
+                    Unit = UnitOfMeasureType.Und,
+                    InheritPrices = true,
+                    ShareStock = true,
+                    ParentCost = 10m,
+                    ParentRetailPrice = 15m,
+                    ParentRetailMargin = 50m,
+                    ParentWholesalePrice = 13m,
+                    ParentWholesaleMargin = 30m,
+                    ParentHasWholesale = true,
+                    ParentMinWholesaleQuantity = 6m,
+                    ParentLowStockThreshold = 5m,
+                };
+
+                var productService = new Mock<IProductService>();
+                productService.Setup(s => s.GetParentsAsync()).ReturnsAsync(new List<ProductDto>());
+                var exchangeRate = new Mock<IExchangeRateService>();
+                exchangeRate.SetupGet(s => s.CurrentRate).Returns(50m);
+                var session = new UserSession
+                {
+                    CurrentUser = new UserDto { Name = "Test Admin", Role = UserRole.Admin },
+                };
+
+                using var vm = new ProductDialogViewModel(
+                    productService.Object, exchangeRate.Object, product: null, session, variantContext: context);
+                var dialog = new ProductDialog(vm);
+                try
+                {
+                    var root = (FrameworkElement)dialog.Content;
+                    dialog.Content = null;
+                    root.DataContext = vm;
+                    TextElement.SetFontFamily(root, dialog.FontFamily);
+
+                    root.Measure(new Size(1060, 689));
+                    root.Arrange(new Rect(0, 0, 1060, 689));
+                    root.UpdateLayout();
+
+                    Assert.Equal("Nueva variante", vm.DialogTitle);
+                    Assert.NotNull(FindByText(root, $"Variante de: {context.ParentName} · SKU {context.ParentSku}"));
+                    Assert.NotNull(FindByText(root, "Precios heredados del padre"));
+                    Assert.NotNull(FindByText(root, "Heredado del producto padre"));
+                    Assert.NotNull(FindByText(root, "Stock compartido con el producto padre"));
+
+                    var save = Assert.IsType<Button>(FindByName<Button>(root, "SaveButton"));
+                    Assert.Equal("Crear variante", save.Content);
+                    Assert.True(save.IsEnabled);
+
+                    var categoryToggle = FindByName<ToggleButton>(root, "CategoryAssignToggle");
+                    Assert.NotNull(categoryToggle);
+                    Assert.Equal(Visibility.Collapsed, categoryToggle!.Visibility);
+
+                    var variantCategoryCard = FindByName<Border>(root, "VariantCategoryCard");
+                    Assert.NotNull(variantCategoryCard);
+                    Assert.Equal(Visibility.Visible, variantCategoryCard!.Visibility);
+                    var inheritedCategoryLabel = FindByText(variantCategoryCard, "Heredado del producto padre");
+                    Assert.NotNull(inheritedCategoryLabel);
+                    Assert.Equal(Visibility.Visible, inheritedCategoryLabel!.Visibility);
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failure is not null)
+        {
+            throw failure;
+        }
+    }
+
     private static T? FindByName<T>(DependencyObject root, string name) where T : FrameworkElement
     {
         if (root is T element && element.Name == name)

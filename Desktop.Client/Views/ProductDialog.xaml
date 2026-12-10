@@ -15,7 +15,8 @@
         FontFamily="{DynamicResource MaterialDesignFont}"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal"
-        TextOptions.TextRenderingMode="Auto">
+        TextOptions.TextRenderingMode="Auto"
+        Loaded="ProductDialog_Loaded">
 
     <!-- 8.143: guardar/cerrar el modal con Ctrl+Enter; Enter ya no cierra la ventana. -->
     <Window.InputBindings>
@@ -144,6 +145,16 @@
                 <Setter Property="Foreground" Value="#0F172A"/>
                 <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             </Style>
+
+            <!-- ItemTemplate explícito: ModalComboBoxStyle no hereda DisplayMemberPath en la caja de
+                 selección (molde BulkPriceEditDialog); sin esto el combo muestra el ToString() del
+                 record/DTO en lugar de la etiqueta. -->
+            <DataTemplate x:Key="ProductParentOptionTemplate">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DataTemplate>
+            <DataTemplate x:Key="ProductRoundingOptionTemplate">
+                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DataTemplate>
 
             <!-- Cápsulas de opciones (reemplazan los checkboxes sueltos) -->
             <Style x:Key="ProductCapsule" TargetType="CheckBox">
@@ -426,6 +437,17 @@
                     <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding DialogTitle}" FontSize="16.5" FontWeight="Bold"
                                    Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                        <Border Margin="0,4,0,0" Height="24" CornerRadius="12" Padding="10,0"
+                                HorizontalAlignment="Left" Background="#F5F3FF" BorderBrush="#DDD6FE"
+                                BorderThickness="1" SnapsToDevicePixels="True"
+                                Visibility="{Binding IsVariantMode, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="PackageVariantClosed" Width="13" Height="13"
+                                                         Foreground="#6D28D9" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding VariantContextDisplay}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="#6D28D9" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0"
                                     Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVisConverter}}">
                             <TextBlock Text="{Binding Name}" FontSize="12" Foreground="#64748B"
@@ -538,7 +560,7 @@
                             </TextBlock>
                             <Border Style="{StaticResource ProductFieldFrame}">
                                 <Grid>
-                                    <TextBox Style="{StaticResource ProductTextBox}" TabIndex="1"
+                                    <TextBox x:Name="NameTextBox" Style="{StaticResource ProductTextBox}" TabIndex="1"
                                              Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
                                     <TextBlock Text="Ej. 7Up 1,5L" Style="{StaticResource ProductWatermark}"
                                                Visibility="{Binding Name, Converter={StaticResource EmptyToVis}}"/>
@@ -570,12 +592,24 @@
 
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Unidad de Medida" Style="{StaticResource ProductFieldLabel}"/>
-                                    <Border Style="{StaticResource ProductFieldFrame}"
-                                            IsEnabled="{Binding CanEditPricing}">
+                                    <Border>
+                                        <Border.Style>
+                                            <Style TargetType="Border" BasedOn="{StaticResource ProductFieldFrame}">
+                                                <Setter Property="IsEnabled" Value="{Binding CanEditPricing}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsVariantMode}" Value="True">
+                                                        <Setter Property="IsEnabled" Value="False"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <ComboBox Style="{StaticResource ProductComboBox}" TabIndex="3"
                                                   ItemsSource="{Binding UnitOfMeasureTypes}"
                                                   SelectedItem="{Binding UnitOfMeasureType}"/>
                                     </Border>
+                                    <TextBlock Text="Heredado del producto padre" FontSize="10" Foreground="#64748B"
+                                               Margin="2,3,0,0"
+                                               Visibility="{Binding IsVariantMode, Converter={StaticResource BoolToVisConverter}}"/>
                                 </StackPanel>
                             </Grid>
 
@@ -599,8 +633,21 @@
                                 </TextBlock.Style>
                             </TextBlock>
 
-                            <StackPanel Margin="0,8,0,0"
-                                        Visibility="{Binding IsGroupHeader, Converter={StaticResource InverseBoolToVisConverter}}">
+                            <StackPanel Margin="0,8,0,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsGroupHeader}" Value="False"/>
+                                                    <Condition Binding="{Binding ShowParentConfigurationControls}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
                                 <TextBlock Text="Producto Padre (Opcional)" Style="{StaticResource ProductFieldLabel}"/>
                                 <Border Style="{StaticResource ProductFieldFrame}"
                                         IsEnabled="{Binding CanSelectParentProduct}"
@@ -608,7 +655,7 @@
                                     <ComboBox Style="{StaticResource ProductComboBox}"
                                               ItemsSource="{Binding ParentProducts}"
                                               SelectedItem="{Binding SelectedParentProduct}"
-                                              DisplayMemberPath="Name"/>
+                                              ItemTemplate="{StaticResource ProductParentOptionTemplate}"/>
                                 </Border>
                             </StackPanel>
 
@@ -658,7 +705,8 @@
 
                                 <Border Grid.Column="1" Height="22" CornerRadius="11" Padding="8,0"
                                         Background="#F1F5F9" VerticalAlignment="Center"
-                                        HorizontalAlignment="Left" Margin="8,0,0,0">
+                                        HorizontalAlignment="Left" Margin="8,0,0,0"
+                                        Visibility="{Binding IsVariantMode, Converter={StaticResource InverseBoolToVisConverter}}">
                                     <TextBlock Text="{Binding SelectedCategoriesCount, StringFormat={}{0} seleccionadas}"
                                                FontSize="11" FontWeight="SemiBold" Foreground="#475569"
                                                VerticalAlignment="Center"/>
@@ -668,6 +716,7 @@
                                         Style="{StaticResource ProductVioletButton}"
                                         Command="{Binding ManageCategoriesCommand}"
                                         IsEnabled="{Binding CanEditCategories}"
+                                        Visibility="{Binding IsVariantMode, Converter={StaticResource InverseBoolToVisConverter}}"
                                         Margin="0,0,6,0" TabIndex="15"
                                         ToolTip="Crear, renombrar, mover o eliminar categorías del catálogo"/>
 
@@ -675,6 +724,7 @@
                                               Style="{StaticResource ProductIconToggle}"
                                               TabIndex="16"
                                               IsEnabled="{Binding CanEditCategories}"
+                                              Visibility="{Binding IsVariantMode, Converter={StaticResource InverseBoolToVisConverter}}"
                                               ToolTip="Asignar categorías a este producto"
                                               AutomationProperties.Name="Asignar categorías">
                                     <materialDesign:PackIcon Kind="Plus" Width="16" Height="16"/>
@@ -715,6 +765,17 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
+                            <Border x:Name="VariantCategoryCard" Margin="0,8,0,0" Padding="10,8" CornerRadius="8"
+                                    Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                                    Visibility="{Binding IsVariantMode, Converter={StaticResource BoolToVisConverter}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding VariantCategoryDisplay}" FontSize="12"
+                                               Foreground="#334155" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Heredado del producto padre" FontSize="10" Foreground="#64748B"
+                                               Margin="2,3,0,0"/>
+                                </StackPanel>
+                            </Border>
+
                             <Grid Margin="0,8,0,0">
                                 <Grid.Style>
                                     <Style TargetType="Grid">
@@ -724,6 +785,7 @@
                                                 <MultiDataTrigger.Conditions>
                                                     <Condition Binding="{Binding SelectedCategoriesCount}" Value="0"/>
                                                     <Condition Binding="{Binding IsLoadingCategories}" Value="False"/>
+                                                    <Condition Binding="{Binding IsVariantMode}" Value="False"/>
                                                 </MultiDataTrigger.Conditions>
                                                 <Setter Property="Visibility" Value="Visible"/>
                                             </MultiDataTrigger>
@@ -784,6 +846,7 @@
                                 <CheckBox Grid.Column="0" Style="{StaticResource ProductCapsule}"
                                           IsChecked="{Binding IsGroupHeader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                           IsEnabled="{Binding CanEditGroupHeader}"
+                                          Visibility="{Binding ShowParentConfigurationControls, Converter={StaticResource BoolToVisConverter}}"
                                           ToolTip="{Binding GroupHeaderToolTip}"
                                           AutomationProperties.HelpText="{Binding GroupHeaderToolTip}">
                                     <TextBlock Text="Agrupador de Presentaciones" TextWrapping="Wrap"
@@ -816,11 +879,32 @@
                                 </CheckBox>
                             </StackPanel>
 
-                            <CheckBox Style="{StaticResource ProductCheckBox}" Margin="2,8,0,0"
-                                      IsChecked="{Binding IsCashAdvance, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBlock Text="Guarde el producto como agrupador para administrar sus variantes."
+                                       FontSize="11" Foreground="#B45309" TextWrapping="Wrap" Margin="2,6,0,0"
+                                       Visibility="{Binding ShowGroupHeaderSaveHint, Converter={StaticResource BoolToVisConverter}}"/>
+
+                            <TextBlock Text="Heredado del producto padre" FontSize="10" Foreground="#64748B"
+                                       Margin="2,6,0,0"
+                                       Visibility="{Binding IsVariantMode, Converter={StaticResource BoolToVisConverter}}"/>
+
+                            <CheckBox IsChecked="{Binding IsCashAdvance, UpdateSourceTrigger=PropertyChanged}"
                                       IsEnabled="{Binding IsGroupHeader, Converter={StaticResource InverseBoolConverter}}"
-                                      Visibility="{Binding IsCreateMode, Converter={StaticResource BoolToVisConverter}}"
                                       ToolTip="Este producto habilita el servicio de entrega de dinero en efectivo en el POS">
+                                <CheckBox.Style>
+                                    <Style TargetType="CheckBox" BasedOn="{StaticResource ProductCheckBox}">
+                                        <Setter Property="Margin" Value="2,8,0,0"/>
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsCreateMode}" Value="True"/>
+                                                    <Condition Binding="{Binding ShowParentConfigurationControls}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </CheckBox.Style>
                                 <TextBlock Text="Es Servicio de Adelanto de Efectivo (Retira de gaveta)" TextWrapping="Wrap"
                                            FontSize="12" Foreground="#334155"/>
                             </CheckBox>
@@ -830,6 +914,102 @@
 
                 <!-- COLUMNA DERECHA: precios, redondeo y stock -->
                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
+
+                    <!-- Modo variante: aviso de stock compartido con el padre -->
+                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10"
+                            Padding="14,10" Margin="0,0,0,12"
+                            Visibility="{Binding ShowVariantSharedStockNotice, Converter={StaticResource BoolToVisConverter}}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="PackageVariantClosed" Foreground="#1D4ED8" Width="18" Height="18"
+                                                     VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Stock compartido con el producto padre"
+                                       Foreground="#1D4ED8" FontWeight="SemiBold" FontSize="12"
+                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Modo variante: precios heredados de solo lectura -->
+                    <Border Style="{StaticResource ProductCard}"
+                            Visibility="{Binding ShowVariantInheritedPriceCard, Converter={StaticResource BoolToVisConverter}}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <materialDesign:PackIcon Kind="LockOutline" Foreground="#6D28D9" Width="17" Height="17"
+                                                         VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Precios heredados del padre" Style="{StaticResource ProductCardTitle}"
+                                           Margin="0" VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1.2*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Costo" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantContext.ParentCost, Converter={StaticResource PrimaryAmountConverter}}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Margen detal" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantContext.ParentRetailMargin, StringFormat={}{0:0.##} %}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Precio detal" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantContext.ParentRetailPrice, Converter={StaticResource PrimaryAmountConverter}}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="3">
+                                    <TextBlock Text="Bs.S" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantInheritedRetailBsS, Converter={StaticResource LocalAmountConverter}}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#334155"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,10,0,0"
+                                  Visibility="{Binding VariantContext.ParentHasWholesale, Converter={StaticResource BoolToVisConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="1.2*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Margen mayor" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantContext.ParentWholesaleMargin, StringFormat={}{0:0.##} %}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Precio mayor" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantContext.ParentWholesalePrice, Converter={StaticResource PrimaryAmountConverter}}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Bs.S" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="{Binding VariantInheritedWholesaleBsS, Converter={StaticResource LocalAmountConverter}}"
+                                               FontSize="13" FontWeight="Bold" Foreground="#334155"
+                                               Typography.NumeralAlignment="Tabular"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Heredado del producto padre" FontSize="10" Foreground="#64748B"
+                                       Margin="2,8,0,0"/>
+                        </StackPanel>
+                    </Border>
 
                     <!-- Banner: precios individuales por presentación -->
                     <Border Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="10"
@@ -904,7 +1084,7 @@
                                             <ComboBox Style="{StaticResource ProductComboBox}"
                                                       ItemsSource="{Binding RoundingUsdOptions}"
                                                       SelectedItem="{Binding SelectedRoundingUsdOption, Mode=TwoWay}"
-                                                      DisplayMemberPath="Label"
+                                                      ItemTemplate="{StaticResource ProductRoundingOptionTemplate}"
                                                       ToolTip="{Binding SelectedRoundingUsdOption.Label}"
                                                       AutomationProperties.AutomationId="ProductDialog_RoundingUsdCombo"/>
                                         </Border>
@@ -919,7 +1099,7 @@
                                             <ComboBox Style="{StaticResource ProductComboBox}"
                                                       ItemsSource="{Binding RoundingCashOptions}"
                                                       SelectedItem="{Binding SelectedRoundingCashOption, Mode=TwoWay}"
-                                                      DisplayMemberPath="Label"
+                                                      ItemTemplate="{StaticResource ProductRoundingOptionTemplate}"
                                                       ToolTip="{Binding SelectedRoundingCashOption.Label}"
                                                       AutomationProperties.AutomationId="ProductDialog_RoundingCashCombo"/>
                                         </Border>
@@ -1361,35 +1541,62 @@
 
         <!-- PIE ANCLADO -->
         <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- Modo variante: error inline de creación (el diálogo permanece abierto) -->
+                <Border Margin="0,0,0,10">
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource ModalErrorBannerStyle}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsVariantMode}" Value="True"/>
+                                        <Condition Binding="{Binding HasVariantCreationError}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Foreground="#B91C1C" Width="18" Height="18"
+                                                 VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding VariantCreationError}" Foreground="#B91C1C"
+                                   FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="* Campos obligatorios" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
-                    <Button Content="Administrar Variantes"
-                            Command="{Binding ManageVariantsCommand}"
-                            Visibility="{Binding ShowManageVariantsButton, Converter={StaticResource BoolToVisConverter}}"
-                            Style="{StaticResource ProductSecondaryButton}"
-                            Height="38" Padding="16,0" Margin="16,0,0,0"
-                            TabIndex="18"/>
-                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Cancelar" Command="{Binding CancelCommand}"
-                            Style="{StaticResource ProductSecondaryButton}"
-                            Height="38" Padding="18,0" Margin="0,0,10,0"
-                            IsCancel="True" TabIndex="13"/>
-                    <!-- 8.143: sin IsDefault — Enter ya no guarda/cierra; el atajo es Ctrl+Enter (InputBindings). -->
-                    <Button Content="Guardar" Command="{Binding SaveCommand}"
-                            IsEnabled="{Binding UserSession.CanMutateCatalog}"
-                            Style="{StaticResource ProductPrimaryButton}"
-                            Height="38" Padding="24,0" TabIndex="12"/>
-                </StackPanel>
-            </Grid>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="* Campos obligatorios" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
+                        <Button Content="Administrar Variantes"
+                                Command="{Binding ManageVariantsCommand}"
+                                Visibility="{Binding ShowManageVariantsButton, Converter={StaticResource BoolToVisConverter}}"
+                                Style="{StaticResource ProductSecondaryButton}"
+                                Height="38" Padding="16,0" Margin="16,0,0,0"
+                                TabIndex="18"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Cancelar" Command="{Binding CancelCommand}"
+                                Style="{StaticResource ProductSecondaryButton}"
+                                Height="38" Padding="18,0" Margin="0,0,10,0"
+                                IsCancel="True" TabIndex="13"/>
+                        <!-- 8.143: sin IsDefault — Enter ya no guarda/cierra; el atajo es Ctrl+Enter (InputBindings). -->
+                        <Button x:Name="SaveButton" Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}"
+                                IsEnabled="{Binding CanSave}"
+                                Style="{StaticResource ProductPrimaryButton}"
+                                Height="38" Padding="24,0" TabIndex="12"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

@@ -157,6 +157,7 @@ public partial class InventoryService
         var parent = await _context.Products.FindAsync(new object[] { product.ParentProductId!.Value }, cancellationToken);
         if (parent != null && !parent.IsDeleted)
         {
+            EnsureParentIsGroupHeader(parent);
             product.IsGroupHeader = false;
             product.IsStockShared = false;
             product.HasIndependentPricing = false;

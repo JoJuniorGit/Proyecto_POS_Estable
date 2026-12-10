@@ -197,6 +197,14 @@ public partial class InventoryService
         };
     }
 
+    private static void EnsureParentIsGroupHeader(Product parent)
+    {
+        if (!parent.IsGroupHeader)
+        {
+            throw new ArgumentException($"El producto '{parent.Name}' (ID {parent.Id}) no está configurado como producto padre / agrupador.");
+        }
+    }
+
     public async Task<List<Core.DTOs.ProductDto>> LinkVariantsBatchAsync(int parentId, List<int> productIds, System.Threading.CancellationToken token = default)
     {
         EnsureCatalogMutationPermission();
@@ -221,10 +229,7 @@ public partial class InventoryService
                 {
                     throw new KeyNotFoundException($"Producto padre con ID {parentId} no encontrado.");
                 }
-                if (!parent.IsGroupHeader)
-                {
-                    throw new ArgumentException($"El producto '{parent.Name}' (ID {parentId}) no está configurado como producto padre / agrupador.");
-                }
+                EnsureParentIsGroupHeader(parent);
 
                 var candidates = await _context.Products
                     .Where(p => distinctIds.Contains(p.Id))

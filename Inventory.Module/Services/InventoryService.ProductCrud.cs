@@ -283,6 +283,7 @@ public partial class InventoryService : IProductManagementService
         {
             throw new KeyNotFoundException($"Producto padre con ID {product.ParentProductId.Value} no encontrado.");
         }
+        EnsureParentIsGroupHeader(parent);
 
         product.IsGroupHeader = false;
         product.IsStockShared = false;

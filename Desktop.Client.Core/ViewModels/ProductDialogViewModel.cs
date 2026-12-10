@@ -30,6 +30,31 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
     public int ResultProductId { get; private set; }
     public UserSession? UserSession { get; }
 
+    // Frente 1: modo "creación de variante". El contexto se captura al abrir el diálogo y el
+    // guardado persiste de inmediato en lugar de publicar ResultProduct para el llamador.
+    public VariantCreationContext? VariantContext { get; }
+    public bool IsVariantMode => VariantContext != null;
+    public ProductDto? CreatedVariant { get; private set; }
+    public string VariantContextDisplay => VariantContext is null
+        ? string.Empty
+        : $"Variante de: {VariantContext.ParentName} · SKU {VariantContext.ParentSku}";
+    public string VariantCategoryDisplay => VariantContext?.CategoryDisplay ?? string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanSave))]
+    private bool _isCreatingVariant;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVariantCreationError))]
+    private string _variantCreationError = string.Empty;
+
+    public bool HasVariantCreationError => !string.IsNullOrEmpty(VariantCreationError);
+    public string SaveButtonText => IsVariantMode
+        ? (IsCreatingVariant ? "Creando..." : "Crear variante")
+        : "Guardar";
+    public bool CanSave => (UserSession?.CanMutateCatalog ?? true) && !IsCreatingVariant;
+
     [ObservableProperty]
     private string _dialogTitle;
 
@@ -101,7 +126,7 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
     public ObservableCollection<Core.Entities.UnitOfMeasureType> UnitOfMeasureTypes { get; } = new(Enum.GetValues<Core.Entities.UnitOfMeasureType>());
     public ObservableCollection<string> UnitOfMeasures { get; } = new ObservableCollection<string>();
 
-    public ProductDialogViewModel(IProductService productService, IExchangeRateService exchangeRateService, ProductDto? product = null, UserSession? userSession = null, IDialogService? dialogService = null, IDispatcherInvoker? dispatcherInvoker = null, ISettingsService? settingsService = null)
+    public ProductDialogViewModel(IProductService productService, IExchangeRateService exchangeRateService, ProductDto? product = null, UserSession? userSession = null, IDialogService? dialogService = null, IDispatcherInvoker? dispatcherInvoker = null, ISettingsService? settingsService = null, VariantCreationContext? variantContext = null)
     {
         _productService = productService;
         _exchangeRateService = exchangeRateService;
@@ -112,6 +137,7 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
         // defaults ExactMath/ExactMath/piso activo y los selectores quedan en "Heredar global").
         _settingsService = settingsService;
         UserSession = userSession;
+        VariantContext = variantContext;
 
         IsEditMode = product != null;
         DialogTitle = IsEditMode ? "Editar Producto" : "Nuevo Producto";
@@ -149,6 +175,23 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
             MinWholesaleQuantity = 6.000m;
             PriceBsS = 0;
             ConversionFactor = 1.0000m;
+
+            if (VariantContext != null)
+            {
+                DialogTitle = "Nueva variante";
+                CostPriceUSD = VariantContext.ParentCost;
+                ProfitMarginRetail = VariantContext.ParentRetailMargin;
+                PriceRetailUSD = VariantContext.ParentRetailPrice;
+                HasWholesale = VariantContext.ParentHasWholesale;
+                ProfitMarginWholesale = VariantContext.ParentWholesaleMargin;
+                PriceWholesaleUSD = VariantContext.ParentWholesalePrice;
+                MinWholesaleQuantity = VariantContext.ParentMinWholesaleQuantity;
+                IsFractional = VariantContext.IsFractional;
+                UnitOfMeasureType = VariantContext.Unit;
+                LowStockThreshold = VariantContext.ParentLowStockThreshold;
+                StockQuantity = 0m;
+                ResultProduct.CategoryIds = VariantContext.CategoryIds.ToList();
+            }
         }
 
         // 8.184-T3 (S4): pre-selección de los selectores de redondeo desde los overrides del
@@ -385,6 +428,11 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
     [RelayCommand]
     private async Task SaveAsync()
     {
+        if (IsCreatingVariant)
+        {
+            return;
+        }
+
         CalculatePricing("Cost");
         ValidateAllProperties();
 
@@ -494,6 +542,42 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
         {
             ResultProductId = _initialProduct.Id;
             ResultProduct.IsActive = _initialProduct.IsActive;
+        }
+
+        if (IsVariantMode)
+        {
+            var context = VariantContext!;
+
+            // Contrato de variante: el padre manda; las banderas de agrupador/stock compartido
+            // nunca viajan desde el editor y las categorías son siempre las heredadas.
+            ResultProduct.ParentProductId = context.ParentProductId;
+            ResultProduct.IsGroupHeader = false;
+            ResultProduct.IsStockShared = false;
+            ResultProduct.HasIndependentPricing = false;
+            ResultProduct.CategoryIds = context.CategoryIds.ToList();
+            ResultProduct.IsFractional = context.IsFractional;
+            ResultProduct.UnitOfMeasure = context.Unit;
+
+            if (context.ShareStock)
+            {
+                ResultProduct.StockQuantity = 0m;
+                ResultProduct.LowStockThreshold = 0m;
+            }
+
+            IsCreatingVariant = true;
+            try
+            {
+                CreatedVariant = await _productService.CreateAsync(ResultProduct);
+            }
+            catch (Exception ex)
+            {
+                // La variante no se creó: el diálogo sigue abierto para corregir y reintentar.
+                IsCreatingVariant = false;
+                VariantCreationError = ex.Message;
+                return;
+            }
+
+            IsCreatingVariant = false;
         }
 
         RequestClose?.Invoke(true);

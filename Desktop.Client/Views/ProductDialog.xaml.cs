@@ -37,6 +37,16 @@ namespace Desktop.Client.Views
             base.OnClosed(e);
         }
 
+        private void ProductDialog_Loaded(object sender, RoutedEventArgs e)
+        {
+            // En modo variante el primer paso siempre es nombrar la presentación; el foco inicial
+            // evita que el usuario tenga que tabular desde el encabezado.
+            if (ViewModel.IsVariantMode)
+            {
+                NameTextBox.Focus();
+            }
+        }
+
         private void NumberValidationTextBox(object sender, System.Windows.Input.TextCompositionEventArgs e)
         {
             if (ViewModel?.IsGroupHeader == true) return;
