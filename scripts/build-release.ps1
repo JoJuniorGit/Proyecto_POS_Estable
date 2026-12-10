@@ -127,7 +127,18 @@ try {
     Write-Host "[2/8] Compilando React Web.Frontend en Backend.API/wwwroot..." -ForegroundColor Cyan
     Set-Location "$rootDir\Web.Frontend"
     if (Test-Path "package.json") {
+        if (-not (Test-Path "node_modules")) {
+            Write-Host "[2/8] Instalando dependencias web (npm ci)..." -ForegroundColor Cyan
+            npm ci
+            if ($LASTEXITCODE -ne 0) {
+                throw "npm ci fallo en Web.Frontend (exit $LASTEXITCODE)."
+            }
+        }
+
         npm run build
+        if ($LASTEXITCODE -ne 0) {
+            throw "npm run build fallo en Web.Frontend (exit $LASTEXITCODE). El instalador no debe publicar un wwwroot viejo."
+        }
     }
     Set-Location $rootDir
 

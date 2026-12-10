@@ -20966,3 +20966,12 @@ E5. Revision 2026-12-09: test estructural -SkipLive exit 0; ISCC no instalado (s
     silencioso; (b) ConfigureClient escribe {localappdata} del usuario elevado (workaround
     documentado: iniciar sesion del operador); (c) el Stop-Service del restore esta fuera
     del try/finally y un timeout deja el hub abajo. Tests/VM/APK/restore reales pendientes.
+E6. Compilacion real 2026-12-09: Inno Setup 7.1.1 x64 instalado (ISCC en Program
+    Files\Inno Setup 7). Primera corrida exit 0 pero Web.Frontend/node_modules ausente:
+    npm run build fallo y el script siguio con un wwwroot viejo; se detecto por el log.
+    Se ejecuto npm ci, se regenero Vite y se recompilo. Fix del script: npm ci si falta
+    node_modules + check de LASTEXITCODE de npm run build. Corrida final -Fast: exit 0,
+    ISCC 10.360 s, instalador dist_installer/POS_System_Setup_v1.0.0.exe (195.5 MB,
+    SHA256 1164431749C0C16387A8DE16174532FE12D762D84276549E8058323B9C68F872).
+    Firma omitida (SIGNTOOL_PATH/CODE_SIGNING_PFX); npm ci reporto 1 high severity en
+    Web.Frontend. VM/restore/APK y firma siguen pendientes.

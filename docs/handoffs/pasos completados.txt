@@ -207,8 +207,10 @@ Siguiente: 06-D antes de 08; 07 instalador puede ir en paralelo.
 paso 07
 Handoff 07 implementado: instalador hub/cliente, distribución móvil y restore.
 - Commit 549dd313; ANEXO CXXI.
-- Evidencia: build 0/0; .NET 4816/4883 (67 PG-lane sin conexión; carril PG 06-D 4883/4883); Test-InstallerIdempotency -SkipLive exit 0; verificación independiente con 2 blockers corregidos.
-- Límites: ISCC no instalado (setup.iss sin compilar); sin PostgreSQL/Android: restore/APK/VM pendientes; instalador elevado deja client_settings en el perfil elevado (workaround documentado); silencioso = Hub (sin rol cliente silencioso); el Stop-Service del restore está fuera del try/finally.
+- Evidencia: build .NET 0/0; .NET 4816/4883 (67 PG-lane sin conexión; carril PG 06-D 4883/4883); Test-InstallerIdempotency -SkipLive exit 0; verificación independiente con 2 blockers corregidos.
+- Compilación real 2026-12-09: Inno Setup 7.1.1 instalado; build-release -Fast exit 0; instalador dist_installer/POS_System_Setup_v1.0.0.exe 195.5 MB SHA-256 11644317...; web regenerada con Vite.
+- Fix build-release: npm ci si falta node_modules + check de npm run build (evita publicar wwwroot viejo).
+- Límites: instalador sin firmar y build -Fast (zip/1); VM/restore/APK pendientes; npm ci reportó 1 high severity; Backend.API/wwwroot regenerado sin commitear; silencioso = Hub; Stop-Service del restore fuera del try/finally.
 Siguiente: 08 E2E con gates de instalador/VM/APK/restore/multiusuario.
 
 paso 06-D
