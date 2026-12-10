@@ -82,7 +82,7 @@ public partial class ProductDialogViewModel
     public int SelectedCategoriesCount => CategoryOptions.Count(o => o.IsSelected);
 
     /// <summary>RBAC: los roles de consulta no pueden alterar la asignación de categorías.</summary>
-    public bool CanEditCategories => UserSession?.CanMutateCatalog ?? true;
+    public bool CanEditCategories => !IsVariantMode && (UserSession?.CanMutateCatalog ?? true);
 
     // El ctor principal dispara LoadMetadataAsync al final; ese cambio marca el arranque de la carga
     // del árbol sin acoplarse al orden del cuerpo del constructor.
@@ -90,7 +90,9 @@ public partial class ProductDialogViewModel
 
     private void TryStartCategoriesLoad()
     {
-        if (_categoriesLoadStarted || _categoryClient is null)
+        // En modo variante las categorías son las heredadas del padre: no se adjunta ni consume
+        // el cliente del árbol (la vista muestra CategoryDisplay de solo lectura).
+        if (IsVariantMode || _categoriesLoadStarted || _categoryClient is null)
         {
             return;
         }
@@ -107,7 +109,7 @@ public partial class ProductDialogViewModel
     public async Task LoadCategoriesAsync(bool preserveSelection = true)
     {
         var client = _categoryClient;
-        if (client is null)
+        if (IsVariantMode || client is null)
         {
             return;
         }

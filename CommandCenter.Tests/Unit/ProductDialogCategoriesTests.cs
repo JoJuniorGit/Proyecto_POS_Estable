@@ -176,147 +176,278 @@ public class ProductDialogCategoriesTests
 }
 
 /// <summary>
-/// 8.179-T2 (S2): gestión completa de categorías — persistencia inmediata, recarga del árbol y
-/// errores del servidor (409 legibles) sin romper el diálogo.
+/// V0.15 (S1): explorador de categorías a ancho completo — carga del árbol, buscador, contador con
+/// pluralización exacta, cableado de los modales Crear/Editar vía <see cref="IDialogService"/> y
+/// refresco del árbol tras cada mutación (incluido el 409 de borrado bloqueado).
 /// </summary>
 public class CategoryManagementDialogViewModelTests
 {
     [Fact]
-    public async Task Create_PersistsAndReloads_AndReportsChanges()
+    public async Task Load_BuildsTreeAndPluralizesCountAndStatus()
     {
-        var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SampleTree());
-        service.Setup(s => s.CreateAsync(It.IsAny<CreateCategoryRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CategoryDto(9, "Limpieza", null, 0, "Limpieza"));
-        var vm = new CategoryManagementDialogViewModel(service.Object, new Mock<IDialogService>().Object);
+        var vm = CreateViewModel(SampleTree());
         await vm.LoadTask;
 
-        vm.BeginCreateCommand.Execute(null);
-        vm.CategoryName = "Limpieza";
-        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { 1, 2, 3 }, vm.Categories.Select(c => c.Id));
+        Assert.Equal(3, vm.TotalCategoryCount);
+        Assert.Equal("3 categorías", vm.CategoryCountText);
+        Assert.Equal("3 categorías en el catálogo.", vm.StatusMessage);
+        Assert.False(vm.IsEmpty);
+        Assert.False(vm.IsFilterEmpty);
+    }
+
+    [Fact]
+    public async Task Load_WithSingleCategory_UsesSingularCountAndStatus()
+    {
+        var vm = CreateViewModel(new List<CategoryDto>
+        {
+            new(5, "Bebidas", null, 0, "Bebidas"),
+        });
+        await vm.LoadTask;
+
+        Assert.Equal("1 categoría", vm.CategoryCountText);
+        Assert.Equal("1 categoría en el catálogo.", vm.StatusMessage);
+        Assert.False(vm.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Load_WithoutCategories_FlagsEmptyState()
+    {
+        var vm = CreateViewModel(new List<CategoryDto>());
+        await vm.LoadTask;
+
+        Assert.True(vm.IsEmpty);
+        Assert.False(vm.IsFilterEmpty);
+        Assert.Equal("0 categorías", vm.CategoryCountText);
+        Assert.Equal("No hay categorías registradas; cree la primera.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task SearchText_FiltersByNameOrPath_KeepingTotalCountAndSelection()
+    {
+        var vm = CreateViewModel(SampleTree());
+        await vm.LoadTask;
+
+        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 2);
+        vm.SearchText = "láct";
+        Assert.Equal(new[] { 2 }, vm.Categories.Select(c => c.Id));
+        Assert.Equal(2, vm.SelectedCategory?.Id);
+        Assert.Equal(3, vm.TotalCategoryCount);
+        Assert.Equal("3 categorías", vm.CategoryCountText);
+        Assert.False(vm.IsFilterEmpty);
+
+        // La ruta del hijo también participa del filtro.
+        vm.SearchText = "alimentos";
+        Assert.Equal(new[] { 1, 2 }, vm.Categories.Select(c => c.Id));
+
+        vm.SearchText = "no-existe";
+        Assert.Empty(vm.Categories);
+        Assert.True(vm.IsFilterEmpty);
+        Assert.Null(vm.SelectedCategory);
+
+        vm.SearchText = string.Empty;
+        Assert.Equal(new[] { 1, 2, 3 }, vm.Categories.Select(c => c.Id));
+        Assert.False(vm.IsFilterEmpty);
+    }
+
+    [Fact]
+    public async Task NewCategory_WhenDialogCreates_ReloadsAndReportsExactStatus()
+    {
+        var categories = SampleTree();
+        var created = new CategoryDto(9, "Limpieza", null, 0, "Limpieza");
+        CreateCategoryDialogViewModel? captured = null;
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowCreateCategoryDialog(It.IsAny<CreateCategoryDialogViewModel>()))
+            .Callback<CreateCategoryDialogViewModel>(vm => captured = vm)
+            .Returns(() =>
+            {
+                categories.Add(created);
+                return created;
+            });
+        var vm = CreateViewModel(categories, dialog.Object);
+        await vm.LoadTask;
+
+        await vm.NewCategoryCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.False(captured!.IsSubcategory);
+        Assert.Equal(0, captured.SelectedParent?.Id);
+        Assert.True(vm.HasChanges);
+        Assert.Equal("Categoría «Limpieza» creada.", vm.StatusMessage);
+        Assert.True(vm.StatusIsSuccess);
+        Assert.Equal(4, vm.TotalCategoryCount);
+        Assert.Equal(9, vm.SelectedCategory?.Id);
+        Assert.Contains(vm.Categories, c => c.Id == 9);
+    }
+
+    [Fact]
+    public async Task AddSubcategory_PassesParentPreselectedToCreateDialog()
+    {
+        var categories = SampleTree();
+        CreateCategoryDialogViewModel? captured = null;
+        var created = new CategoryDto(10, "Quesos", 1, 1, "Alimentos > Quesos");
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowCreateCategoryDialog(It.IsAny<CreateCategoryDialogViewModel>()))
+            .Callback<CreateCategoryDialogViewModel>(vm => captured = vm)
+            .Returns(() =>
+            {
+                categories.Add(created);
+                return created;
+            });
+        var vm = CreateViewModel(categories, dialog.Object);
+        await vm.LoadTask;
+
+        await vm.AddSubcategoryCommand.ExecuteAsync(vm.Categories.Single(c => c.Id == 1));
+
+        Assert.NotNull(captured);
+        Assert.True(captured!.IsSubcategory);
+        Assert.Equal(1, captured.SelectedParent?.Id);
+        Assert.Equal("Categoría «Quesos» creada.", vm.StatusMessage);
+        Assert.Equal(10, vm.SelectedCategory?.Id);
+    }
+
+    [Fact]
+    public async Task EditCategory_WhenDialogSaves_ReloadsAndReportsExactStatus()
+    {
+        var categories = SampleTree();
+        var updated = new CategoryDto(2, "Lácteos y Cremería", 1, 1, "Alimentos > Lácteos y Cremería");
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowEditCategoryDialog(It.IsAny<EditCategoryDialogViewModel>()))
+            .Returns(() =>
+            {
+                categories[1] = updated;
+                return new CategoryEditResult(updated, false);
+            });
+        var vm = CreateViewModel(categories, dialog.Object);
+        await vm.LoadTask;
+
+        await vm.EditCategoryCommand.ExecuteAsync(vm.Categories.Single(c => c.Id == 2));
+
+        Assert.True(vm.HasChanges);
+        Assert.Equal("Cambios guardados en «Lácteos y Cremería».", vm.StatusMessage);
+        Assert.True(vm.StatusIsSuccess);
+        Assert.Equal(2, vm.SelectedCategory?.Id);
+        Assert.Equal("Lácteos y Cremería", vm.Categories.Single(c => c.Id == 2).Name);
+    }
+
+    [Fact]
+    public async Task EditCategory_WhenDialogDeletes_ReloadsAndReportsDeletedStatus()
+    {
+        var categories = SampleTree();
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowEditCategoryDialog(It.IsAny<EditCategoryDialogViewModel>()))
+            .Returns(() =>
+            {
+                categories.RemoveAll(c => c.Id == 3);
+                return new CategoryEditResult(null, true);
+            });
+        var vm = CreateViewModel(categories, dialog.Object);
+        await vm.LoadTask;
+
+        await vm.EditCategoryCommand.ExecuteAsync(vm.Categories.Single(c => c.Id == 3));
+
+        Assert.True(vm.HasChanges);
+        Assert.Equal("Categoría eliminada.", vm.StatusMessage);
+        Assert.True(vm.StatusIsSuccess);
+        Assert.DoesNotContain(vm.Categories, c => c.Id == 3);
+        Assert.Null(vm.SelectedCategory);
+    }
+
+    [Fact]
+    public async Task DeleteCategory_WhenConfirmedAndAccepted_ReloadsAndReportsChanges()
+    {
+        var categories = SampleTree();
+        var service = new Mock<ICategoryService>();
+        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => categories);
+        service.Setup(s => s.DeleteAsync(3, It.IsAny<CancellationToken>()))
+            .Callback(() => categories.RemoveAll(c => c.Id == 3))
+            .Returns(Task.CompletedTask);
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+        var vm = new CategoryManagementDialogViewModel(service.Object, dialog.Object);
+        await vm.LoadTask;
+        var target = vm.Categories.Single(c => c.Id == 3);
+        vm.SelectedCategory = target;
+
+        await vm.DeleteCategoryCommand.ExecuteAsync(target);
 
         Assert.True(vm.HasChanges);
         Assert.Equal(string.Empty, vm.ErrorMessage);
-        service.Verify(
-            s => s.CreateAsync(
-                It.Is<CreateCategoryRequestDto>(r => r.Name == "Limpieza" && r.ParentCategoryId == null),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task Create_WhenServerRejectsDuplicate_ShowsReadableErrorWithoutThrowing()
-    {
-        var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SampleTree());
-        service.Setup(s => s.CreateAsync(It.IsAny<CreateCategoryRequestDto>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new Exception("Ya existe una categoría con ese nombre en el mismo nivel."));
-        var vm = new CategoryManagementDialogViewModel(service.Object, new Mock<IDialogService>().Object);
-        await vm.LoadTask;
-
-        vm.BeginCreateCommand.Execute(null);
-        vm.CategoryName = "Bebidas";
-        await vm.SaveCommand.ExecuteAsync(null);
-
-        Assert.Contains("Ya existe una categoría", vm.ErrorMessage);
-        Assert.False(vm.HasChanges);
-        Assert.NotEmpty(vm.Categories);
-    }
-
-    [Fact]
-    public async Task DeleteSelected_WhenServerRejects_ShowsReadableErrorAndKeepsDialogAlive()
-    {
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
-        var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SampleTree());
-        service.Setup(s => s.DeleteAsync(1, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new Exception("No se puede eliminar la categoría porque tiene productos asignados."));
-        var vm = new CategoryManagementDialogViewModel(service.Object, dialog.Object);
-        await vm.LoadTask;
-
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 1);
-        await vm.DeleteSelectedCommand.ExecuteAsync(null);
-
-        Assert.Contains("productos asignados", vm.ErrorMessage);
-        Assert.False(vm.HasChanges);
-        Assert.NotEmpty(vm.Categories);
-    }
-
-    [Fact]
-    public async Task DeleteSelected_WhenConfirmedAndAccepted_ReloadsAndReportsChanges()
-    {
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
-        var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SampleTree());
-        service.Setup(s => s.DeleteAsync(3, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        var vm = new CategoryManagementDialogViewModel(service.Object, dialog.Object);
-        await vm.LoadTask;
-
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 3);
-        await vm.DeleteSelectedCommand.ExecuteAsync(null);
-
-        Assert.True(vm.HasChanges);
-        Assert.Equal(string.Empty, vm.ErrorMessage);
+        Assert.Equal("Categoría eliminada.", vm.StatusMessage);
+        Assert.True(vm.StatusIsSuccess);
+        Assert.Null(vm.SelectedCategory);
+        Assert.DoesNotContain(vm.Categories, c => c.Id == 3);
         service.Verify(s => s.DeleteAsync(3, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Manage_RenameChildAfterSelectingParent_SendsRealParentId()
+    public async Task DeleteCategory_WhenServerRejects_KeepsTreeAndShowsReadableError()
     {
-        // Fix verificación B1: el selector de padre debe re-anclarse a la categoría seleccionada;
-        // antes, renombrar una hija con el combo stale la movía en silencio (p. ej. a raíz).
         var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<CategoryDto>
-            {
-                new(1, "Alimentos", null, 0, "Alimentos"),
-                new(2, "Lácteos", 1, 1, "Alimentos > Lácteos"),
-            });
-        service.Setup(s => s.UpdateAsync(2, It.IsAny<UpdateCategoryRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CategoryDto(2, "Lácteos y quesos", 1, 1, "Alimentos > Lácteos y quesos"));
-        var vm = new CategoryManagementDialogViewModel(service.Object, new Mock<IDialogService>().Object);
+        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SampleTree());
+        service.Setup(s => s.DeleteAsync(3, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Exception("No se puede eliminar la categoría porque tiene productos asignados."));
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+        var vm = new CategoryManagementDialogViewModel(service.Object, dialog.Object);
         await vm.LoadTask;
 
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 1); // padre
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 2); // hija: debe re-anclar
-        Assert.Equal(1, vm.SelectedParent?.Id);
+        await vm.DeleteCategoryCommand.ExecuteAsync(vm.Categories.Single(c => c.Id == 3));
 
-        vm.CategoryName = "Lácteos y quesos";
-        await vm.SaveCommand.ExecuteAsync(null);
-
-        service.Verify(
-            s => s.UpdateAsync(
-                2,
-                It.Is<UpdateCategoryRequestDto>(r => r.Name == "Lácteos y quesos" && r.ParentCategoryId == 1),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+        Assert.Contains("productos asignados", vm.ErrorMessage);
+        Assert.False(vm.HasChanges);
+        Assert.False(vm.StatusIsSuccess);
+        Assert.Contains(vm.Categories, c => c.Id == 3);
     }
 
     [Fact]
-    public async Task Manage_SwitchingBetweenChildrenOfDifferentParents_ReanchorsParentOnEachSelection()
+    public async Task DeleteCategory_IsDisabledForCategoriesWithChildren()
     {
-        var service = new Mock<ICategoryService>();
-        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<CategoryDto>
-            {
-                new(1, "Alimentos", null, 0, "Alimentos"),
-                new(2, "Lácteos", 1, 1, "Alimentos > Lácteos"),
-                new(3, "Bebidas", null, 0, "Bebidas"),
-                new(4, "Jugos", 3, 1, "Bebidas > Jugos"),
-            });
-        var vm = new CategoryManagementDialogViewModel(service.Object, new Mock<IDialogService>().Object);
+        var vm = CreateViewModel(SampleTree());
         await vm.LoadTask;
 
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 2);
-        Assert.Equal(1, vm.SelectedParent?.Id);
+        var parent = vm.Categories.Single(c => c.Id == 1);
+        Assert.False(parent.CanDelete);
+        Assert.Contains("subcategorías", parent.DeleteToolTip);
+        Assert.False(vm.DeleteCategoryCommand.CanExecute(parent));
 
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 4);
-        Assert.Equal(3, vm.SelectedParent?.Id);
+        var leaf = vm.Categories.Single(c => c.Id == 3);
+        Assert.True(leaf.CanDelete);
+        Assert.True(vm.DeleteCategoryCommand.CanExecute(leaf));
+    }
 
-        vm.SelectedCategory = vm.Categories.Single(c => c.Id == 1); // raíz → "Sin categoría padre"
-        Assert.Equal(0, vm.SelectedParent?.Id);
+    [Fact]
+    public async Task Close_ReturnsWhetherThereWereChanges()
+    {
+        var categories = SampleTree();
+        var created = new CategoryDto(9, "Limpieza", null, 0, "Limpieza");
+        var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowCreateCategoryDialog(It.IsAny<CreateCategoryDialogViewModel>()))
+            .Returns(() =>
+            {
+                categories.Add(created);
+                return created;
+            });
+        var vm = CreateViewModel(categories, dialog.Object);
+        await vm.LoadTask;
+        bool? closedWith = null;
+        vm.RequestClose = result => closedWith = result;
+
+        vm.CloseCommand.Execute(null);
+        Assert.False(closedWith);
+
+        await vm.NewCategoryCommand.ExecuteAsync(null);
+        vm.CloseCommand.Execute(null);
+        Assert.True(closedWith);
+    }
+
+    private static CategoryManagementDialogViewModel CreateViewModel(
+        List<CategoryDto> categories,
+        IDialogService? dialogService = null)
+    {
+        var service = new Mock<ICategoryService>();
+        service.Setup(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => categories);
+        return new CategoryManagementDialogViewModel(service.Object, dialogService ?? new Mock<IDialogService>().Object);
     }
 
     private static List<CategoryDto> SampleTree() => new()

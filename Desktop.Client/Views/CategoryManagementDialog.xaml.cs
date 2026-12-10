@@ -1,6 +1,9 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using Desktop.Client.ViewModels;
 
 namespace Desktop.Client.Views
@@ -32,7 +35,65 @@ namespace Desktop.Client.Views
             {
                 ViewModel.CloseCommand.Execute(null);
                 e.Handled = true;
+                return;
             }
+
+            if (e.Key != Key.F2 && e.Key != Key.Enter)
+            {
+                return;
+            }
+
+            // En Enter, el foco en un control interactivo conserva su comportamiento nativo
+            // (activar el botón, elegir en el combo, buscar); F2 siempre edita el nodo.
+            if (e.Key == Key.Enter && IsInteractiveElement(Keyboard.FocusedElement))
+            {
+                return;
+            }
+
+            if (ViewModel.SelectedCategory is { } category &&
+                ViewModel.EditCategoryCommand.CanExecute(category))
+            {
+                ViewModel.EditCategoryCommand.Execute(category);
+                e.Handled = true;
+            }
+        }
+
+        private void CategoryTree_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            // El doble clic sobre las acciones de la fila (+ Subcategoría/Editar/papelera) no debe
+            // abrir el editor del nodo; el clic en zona vacía del ListBox tampoco.
+            var source = e.OriginalSource as DependencyObject;
+            if (FindAncestor<Button>(source) is not null || FindAncestor<ListBoxItem>(source) is null)
+            {
+                return;
+            }
+
+            if (ViewModel.SelectedCategory is { } category &&
+                ViewModel.EditCategoryCommand.CanExecute(category))
+            {
+                ViewModel.EditCategoryCommand.Execute(category);
+                e.Handled = true;
+            }
+        }
+
+        private static bool IsInteractiveElement(IInputElement? focused) =>
+            focused is TextBoxBase or ComboBox or ComboBoxItem or Button;
+
+        private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
+        {
+            while (current is not null)
+            {
+                if (current is T match)
+                {
+                    return match;
+                }
+
+                current = current is Visual
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+
+            return null;
         }
 
         protected override void OnClosed(EventArgs e)
