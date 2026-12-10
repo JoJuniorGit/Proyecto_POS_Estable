@@ -59,7 +59,8 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 | 06-C | `2026-12-09-sync-06c-precio-vigencia.md` | 1 | 06-B | Acotar versión de precio por vigencia (completado, ANEXO CXIX) |
 | 06-D | `2026-12-09-sync-06d-occurredat-cota-inferior.md` | 1 | 06-C | Cota inferior de `occurredAt` y días cerrados (completado, ANEXO CXX) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
-| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 06-D, 07 | E2E multi-dispositivo + gate de release |
+| 07-B | `2026-12-09-sync-07b-release-instalador.md` | 1–2 | 07 | Firma, wwwroot, fixes de instalador y release (siguiente) |
+| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 06-D, 07-B | E2E multi-dispositivo + gate de release |
 | — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
 
 ## 5. Protocolo de sesión
