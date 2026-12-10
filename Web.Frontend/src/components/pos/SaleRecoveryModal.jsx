@@ -1,12 +1,19 @@
-import { formatUSD } from '../../utils/formatters';
+import { Clock } from 'lucide-react';
+import { formatBsS, formatUSD } from '../../utils/formatters';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import './SaleRecoveryModal.css';
 
 export default function SaleRecoveryModal({ isOpen, recovery, isProcessing = false, error = null, onRecover, onDiscard }) {
+  const monetary = useMonetaryProfile();
+  const isDualMode = monetary?.profile?.mode === 'Dual' || monetary?.mode === 'Dual';
+
   if (!isOpen) return null;
 
-  const customerText = recovery?.customerName ? ` de ${recovery.customerName}` : '';
-  const itemCount = recovery?.itemCount ?? 0;
-  const totalUSD = recovery?.totalUSD || 0;
+  const customerName = recovery?.customerName?.trim() || 'Sin cliente asignado';
+  const itemCount = Number(recovery?.itemCount ?? 0);
+  const itemsLabel = `${itemCount} ${itemCount === 1 ? 'artículo' : 'artículos'}`;
+  const totalUSD = Number(recovery?.totalUSD || 0);
+  const hasDraftBsS = recovery?.totalBsS != null && Number.isFinite(Number(recovery.totalBsS)) && Number(recovery.totalBsS) > 0;
 
   return (
     <div className="modal-overlay srm-overlay">
@@ -17,20 +24,45 @@ export default function SaleRecoveryModal({ isOpen, recovery, isProcessing = fal
         aria-labelledby="sale-recovery-title"
         aria-describedby="sale-recovery-detail"
       >
-        <h3 id="sale-recovery-title" className="srm-title">Venta sin finalizar detectada</h3>
+        <div className="srm-header">
+          <span className="srm-icon-badge" aria-hidden="true">
+            <Clock size={20} />
+          </span>
+          <h3 id="sale-recovery-title" className="srm-title">Venta sin finalizar detectada</h3>
+        </div>
+
+        <div className="srm-summary-card">
+          <div className="srm-summary-row">
+            <span className="srm-summary-label">Cliente</span>
+            <span className="srm-summary-value">{customerName}</span>
+          </div>
+          <div className="srm-summary-row">
+            <span className="srm-summary-label">Artículos</span>
+            <span className="srm-summary-value srm-tabular">{itemsLabel}</span>
+          </div>
+          <div className="srm-summary-row srm-summary-total-row">
+            <span className="srm-summary-label">Total</span>
+            <div className="srm-total-group">
+              <span className="srm-total-usd srm-tabular">{formatUSD(totalUSD)}</span>
+              {isDualMode && hasDraftBsS && (
+                <span className="srm-total-bss srm-tabular">{formatBsS(Number(recovery.totalBsS))}</span>
+              )}
+            </div>
+          </div>
+        </div>
 
         <p id="sale-recovery-detail" className="srm-detail">
-          Se encontró una venta en curso sin finalizar{customerText} con {itemCount} artículo(s) por un total de {formatUSD(totalUSD)}. ¿Desea recuperarla donde la dejó?
+          ¿Desea retomar esta venta donde la dejó?
         </p>
 
         {error && (
-          <div className="alert alert-danger srm-alert">{error}</div>
+          <div className="alert alert-danger srm-alert" role="alert">{error}</div>
         )}
 
         <div className="srm-actions">
           <button
             type="button"
-            className="btn btn-outline"
+            className="btn btn-outline srm-btn-discard"
             onClick={onDiscard}
           >
             Descartar
@@ -38,7 +70,7 @@ export default function SaleRecoveryModal({ isOpen, recovery, isProcessing = fal
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn srm-btn-recover"
             disabled={isProcessing}
             onClick={onRecover}
           >

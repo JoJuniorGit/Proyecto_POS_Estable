@@ -9,7 +9,9 @@ import {
   XCircle, 
   Plus, 
   Minus, 
-  Barcode 
+  Barcode,
+  X,
+  Wand2,
 } from 'lucide-react';
 import Modal from '../ui/Modal';
 import BarcodeScannerHud from './BarcodeScannerHud';
@@ -646,7 +648,14 @@ export default function BarcodeScannerModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Escanear código de barras" maxWidth="540px">
+    <Modal isOpen={isOpen} onClose={handleClose} hideHeader ariaLabel="Escanear código de barras" maxWidth="540px" className="scanner-modal">
+      <div className="scanner-header">
+        <span className="scanner-badge" aria-hidden="true"><Barcode size={18} /></span>
+        <h3 className="scanner-title">Escanear código de barras</h3>
+        <button type="button" className="scanner-close" onClick={handleClose} aria-label="Cerrar">
+          <X size={18} />
+        </button>
+      </div>
       <div className="scanner-container">
         {/* Canvas de procesamiento oculto para filtros de laptop */}
         <canvas ref={filterCanvasRef} className="scanner-filter-canvas" />
@@ -668,8 +677,6 @@ export default function BarcodeScannerModal({
         {/* Controles Flotantes Superiores y Barra de Zoom */}
         <BarcodeScannerControls
           isLaptop={isLaptop}
-          laptopEnhancement={laptopEnhancement}
-          onToggleLaptopEnhancement={handleToggleLaptopEnhancement}
           videoDevices={videoDevices}
           currentDeviceId={currentDeviceId}
           onSwitchCamera={switchCamera}
@@ -751,16 +758,31 @@ export default function BarcodeScannerModal({
           </div>
         )}
 
-        {/* Estado y Privacidad */}
-        <div className={`scanner-status ${status.type}`}>
-          {status.text}
-          {engineType === 'native' && <span className="scanner-engine-badge">GPU Nativo</span>}
-          {isLaptop && laptopEnhancement && <span className="scanner-engine-badge">Sauvola + Sharpen 1D Activo</span>}
+        {/* Estado + privacidad + alto contraste. El mensaje de error vive solo en el visor. */}
+        <div className="scanner-statusbar">
+          <div className="scanner-status-left">
+            <span className={`scanner-dot ${starting ? 'pending' : status.type}`} aria-hidden="true" />
+            <div className={`scanner-status ${status.type}`}>
+              <span className="scanner-status-text">
+                {status.type === 'error' ? 'Cámara inactiva' : starting ? 'Iniciando cámara…' : status.text}
+                {engineType === 'native' && <span className="scanner-engine-badge">GPU Nativo</span>}
+              </span>
+              <span className="scanner-privacy">Procesamiento 100% local · Sin envío de imágenes</span>
+            </div>
+          </div>
+          {isLaptop && (
+            <button
+              type="button"
+              className={`scanner-contrast-btn ${laptopEnhancement ? 'active' : ''}`}
+              onClick={handleToggleLaptopEnhancement}
+              title="Mejora de lectura para códigos borrosos o con reflejo"
+              aria-pressed={laptopEnhancement}
+            >
+              <Wand2 size={14} aria-hidden="true" />
+              Alto contraste: {laptopEnhancement ? 'Activo' : 'Inactivo'}
+            </button>
+          )}
         </div>
-
-        <p className="scanner-privacy">
-          Privacidad: la cámara procesa localmente en su dispositivo. No se transmiten imágenes.
-        </p>
       </div>
     </Modal>
   );

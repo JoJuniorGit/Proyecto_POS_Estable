@@ -121,11 +121,11 @@ function BarcodeScannerHud({
       {!starting && status?.type === 'error' && (
         <div className="scanner-overlay error">
           {status.text === insecureContextMessage ? (
-            <ShieldAlert size={28} />
+            <ShieldAlert size={28} className="scanner-ico-error" />
           ) : (
-            <CameraOff size={28} />
+            <CameraOff size={28} className={status.text.startsWith('Se solicitará') ? 'scanner-ico-wait' : 'scanner-ico-error'} />
           )}
-          <span>{status.text}</span>
+          <span className="scanner-overlay-msg">{status.text}</span>
           {onRetry && status.text !== insecureContextMessage && (
             <button type="button" className="scanner-retry-btn" onClick={onRetry}>
               Reintentar

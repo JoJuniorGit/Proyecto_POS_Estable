@@ -355,7 +355,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
         </div>
         <button
           type="button"
-          className="hold-close-btn"
+          className="modal-close-btn hold-close-btn"
           onClick={handleCancel}
           disabled={submitting}
           aria-label="Cerrar"

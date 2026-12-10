@@ -1,6 +1,5 @@
 import { memo } from 'react';
 import {
-  Wand2,
   SwitchCamera,
   Flashlight,
   FlashlightOff,
@@ -9,9 +8,6 @@ import {
 } from 'lucide-react';
 
 function BarcodeScannerControls({
-  isLaptop,
-  laptopEnhancement,
-  onToggleLaptopEnhancement,
   videoDevices = [],
   currentDeviceId,
   onSwitchCamera,
@@ -27,24 +23,6 @@ function BarcodeScannerControls({
     <>
       {/* Controles Flotantes Superiores */}
       <div className="scanner-controls-top">
-        {/* Botón de Realce Óptico exclusivo para Laptops */}
-        {isLaptop && (
-          <button
-            type="button"
-            className={`scanner-icon-btn ${laptopEnhancement ? 'active' : ''}`}
-            onClick={onToggleLaptopEnhancement}
-            title={
-              laptopEnhancement
-                ? 'Desactivar Realce Óptico Laptop'
-                : 'Activar Realce Óptico Laptop (Sauvola + Sharpen + Zoom)'
-            }
-            aria-label="Realce Óptico Laptop"
-            aria-pressed={laptopEnhancement}
-          >
-            <Wand2 size={18} />
-          </button>
-        )}
-
         {videoDevices.length > 1 && (
           <button
             type="button"

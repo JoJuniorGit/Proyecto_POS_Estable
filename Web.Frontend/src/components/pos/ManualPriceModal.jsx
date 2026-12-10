@@ -381,7 +381,7 @@ export default function ManualPriceModal({
                     className="mp-currency-input"
                     type="text"
                     inputMode="decimal"
-                    placeholder="0.00"
+                    placeholder="0,00"
                     value={usdText}
                     onChange={handleUsdChange}
                     disabled={isSubmitting}
@@ -402,7 +402,7 @@ export default function ManualPriceModal({
                       className="mp-currency-input"
                       type="text"
                       inputMode="decimal"
-                      placeholder="0.00"
+                      placeholder="0,00"
                       value={localText}
                       onChange={handleLocalChange}
                       disabled={isSubmitting}

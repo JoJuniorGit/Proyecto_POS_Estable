@@ -1,29 +1,199 @@
-/* ══════════════════════════════════════════════════════════
-   VariantSelectorModal — Clases propias reemplazando estilos
-   inline sin utilidad 1:1 en utilities.css / index.css
-   ══════════════════════════════════════════════════════════ */
-.vs-relative { position: relative; }
-
-.vs-title-box { padding: 0 36px; }
-
-.vs-modal-title { margin: 0; }
-
-.vs-btn-close {
-  position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
+/* VariantSelectorModal — plantilla ManualPriceModal (claro/oscuro, sin glow) */
+.vs-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 94vw);
+  max-height: 90vh;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
 }
 
-.vs-loading {
-  padding: 2.5rem 0;
+[data-theme="dark"] .vs-modal {
+  background: #151c2c;
+  color: #f8fafc;
+  border-color: #2a354b;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.vs-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+[data-theme="dark"] .vs-header { border-bottom-color: #2a354b; }
+
+.vs-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+[data-theme="dark"] .vs-badge { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
+
+.vs-heading { flex: 1; min-width: 0; }
+
+.vs-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-subtitle { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+[data-theme="dark"] .vs-subtitle { color: #94a3b8; }
+
+.vs-close {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.vs-close:hover { background: #f1f5f9; color: #0f172a; }
+[data-theme="dark"] .vs-close { color: #94a3b8; }
+[data-theme="dark"] .vs-close:hover { background: #243047; color: #f8fafc; }
+.vs-close:focus-visible,
+.vs-card:focus-visible,
+.vs-btn-cancel:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+
+.vs-body { padding: 16px 20px; overflow-y: auto; background: #f8fafc; }
+[data-theme="dark"] .vs-body { background: #151c2c; }
+
+.vs-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 10px;
+  padding: 2.5rem 0;
+  text-align: center;
+  color: #64748b;
 }
+[data-theme="dark"] .vs-state { color: #94a3b8; }
+.vs-error { color: #b91c1c; }
+[data-theme="dark"] .vs-error { color: #f87171; }
 
-.vs-alert-error { border-radius: 8px; }
+.vs-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 640px) { .vs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.vs-empty { padding: 2.5rem 0; }
+.vs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.vs-card:hover:not(:disabled) { border-color: #7c3aed; }
+[data-theme="dark"] .vs-card { background: #1e293b; border-color: #2a354b; color: #f8fafc; }
+[data-theme="dark"] .vs-card:hover:not(:disabled) { border-color: #8b5cf6; background: #273449; }
+.vs-card:disabled { cursor: not-allowed; opacity: 0.6; }
 
-.vs-card-price { line-height: 1.2; }
+.vs-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.vs-card-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vs-name { font-size: 1rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.vs-sku { font-size: 0.75rem; font-variant-numeric: tabular-nums; color: #64748b; }
+[data-theme="dark"] .vs-sku { color: #94a3b8; }
 
-.vs-price-bs { color: var(--accent-primary, #6366f1); }
+.vs-price { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; line-height: 1.25; }
+.vs-price-main { font-weight: 700; font-variant-numeric: tabular-nums; color: #5b21b6; }
+[data-theme="dark"] .vs-price-main { color: #a78bfa; }
+.vs-price-ref { font-size: 0.75rem; font-variant-numeric: tabular-nums; color: #64748b; }
+[data-theme="dark"] .vs-price-ref { color: #94a3b8; }
+
+.vs-card-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+}
+[data-theme="dark"] .vs-card-bottom { border-top-color: #2a354b; }
+
+.vs-stock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #d1fae5;
+  color: #065f46;
+}
+[data-theme="dark"] .vs-stock { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+.vs-stock.low { background: #fef3c7; color: #92400e; }
+[data-theme="dark"] .vs-stock.low { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+.vs-stock.out { background: #fee2e2; color: #991b1b; }
+[data-theme="dark"] .vs-stock.out { background: rgba(248, 113, 113, 0.15); color: #fca5a5; }
+
+.vs-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #64748b;
+  transition: color 0.15s ease;
+}
+[data-theme="dark"] .vs-cta { color: #94a3b8; }
+.vs-card:hover:not(:disabled) .vs-cta,
+.vs-card:focus-visible .vs-cta { color: #6d28d9; }
+[data-theme="dark"] .vs-card:hover:not(:disabled) .vs-cta,
+[data-theme="dark"] .vs-card:focus-visible .vs-cta { color: #c4b5fd; }
+
+.vs-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid #e2e8f0;
+}
+[data-theme="dark"] .vs-footer { border-top-color: #2a354b; }
+.vs-hint { font-size: 0.75rem; color: #64748b; }
+[data-theme="dark"] .vs-hint { color: #94a3b8; }
+
+.vs-btn-cancel {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vs-btn-cancel:hover { background: #f1f5f9; }
+[data-theme="dark"] .vs-btn-cancel { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+[data-theme="dark"] .vs-btn-cancel:hover { background: #273449; }
