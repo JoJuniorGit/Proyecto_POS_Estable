@@ -14,7 +14,8 @@ El asistente pregunta el rol en la primera página:
 | **Cliente desktop** | Solo Desktop WPF + `Configure-PosClient.ps1` | Escribe `%LocalAppData%\ProyectoPOS\client_settings.json` con la dirección HTTPS del hub (preserva `SyncDeviceId`) y prueba `/health` sin bloquear si el hub está offline |
 
 - Instalación silenciosa (`/SILENT`): rol **Hub** por defecto.
-  Para cajas desatendidas: `/SILENT /ROLE=client /HUBURL=https://host:5001/`.
+  Para cajas desatendidas: `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROLE=client /HUBURL=https://host:5001/`
+  (`/SUPPRESSMSGBOXES` evita que un fallo de configuración deje una ventana esperando).
   El rol cliente silencioso no copia BackendAPI, PostgreSQL, NSSM ni registra servicio;
   `client_settings.json` se escribe en el perfil del usuario que inició el setup
   (`ExecAsOriginalUser`, no la cuenta elevada). Sin `/HUBURL` la config se completa en la app.

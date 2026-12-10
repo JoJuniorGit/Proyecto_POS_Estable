@@ -20978,8 +20978,9 @@ E6. Compilacion real 2026-12-09: Inno Setup 7.1.1 x64 instalado (ISCC en Program
 
 F. CIERRE 07-B - RELEASE DEL INSTALADOR (HANDOFF 07-B) - 2026-12-09
 F1. Bundle web: commit 40a8643e (solo Backend.API/wwwroot; opencode.json queda fuera).
-    67 archivos (index.html + assets con hash); referencias de index.html verificadas
-    (0 faltantes) y `npm run build` posterior reproducible sin diff en wwwroot.
+    Arbol wwwroot: 67 archivos (index.html + assets con hash); el commit toco 30
+    entradas (altas/bajas/renombres). Referencias de index.html verificadas (0
+    faltantes) y `npm run build` posterior reproducible sin diff en wwwroot.
 F2. Release sin -Fast: build-release.ps1 exit 0; Vite 64 assets; publish self-contained
     con el perfil de release (sin overrides -Fast, analyzers activos); scrub de secretos,
     pfx y config dev OK. Observacion preexistente: ningun csproj/props define
@@ -21023,13 +21024,18 @@ F6. npm audit: el high era ws 7.5.13 transitivo de @microsoft/signalr. Se actual
     875/877 tests; los 2 fallos (HistoryPage etiqueta con comentarios React y
     RegisterClosePage esperando closeShift de 2 args) son PREEXISTENTES y ajenos a 07-B.
 F7. Verificacion: Test-InstallerIdempotency.ps1 -SkipLive exit 0 (incluye 2e rol
-    silencioso/ExecAsOriginalUser, 2c-quater LOCALAPPDATA y 2d-bis restore);
-    dotnet build CommandCenter.slnx -c Release 0 advertencias / 0 errores (SDK 10.0.404);
-    dotnet test CommandCenter.Tests: 4816 superados / 67 fallos / 4883 (los 67 son el
-    carril PostgreSQL sin conexion, misma linea base de CXVIII-CXXI).
+    silencioso/ExecAsOriginalUser, 2c-quater LOCALAPPDATA y 2d-bis/2d-ter restore:
+    AST + stop fallido reinicia el servicio); dotnet build CommandCenter.slnx -c Release
+    0 advertencias / 0 errores (SDK 10.0.404); dotnet test CommandCenter.Tests:
+    4816 superados / 67 fallos / 4883 (los 67 son el carril PostgreSQL sin conexion,
+    misma linea base de CXVIII-CXXI). Verificacion independiente (gentle-ai-verify,
+    baseline 6171b474): sin blockers candidate-caused; S1/S3-S8 PASS y S2 PARTIAL por
+    R2R preexistente documentado.
 F8. Documentacion: docs/INSTALLATION.md (roles, silencioso, perfil del operador),
     docs/INSTALLATION-advanced.md, installer/README.md e INSTRUCCIONES actualizados;
-    handoff 07-B, pasos completados.txt y mapa de paridad. Commits locales en
+    handoff 07-B, pasos completados.txt y mapa de paridad. Los ejemplos de despliegue
+    desatendido usan /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROLE=client /HUBURL=...
+    porque SuppressibleMsgBox solo se suprime con /SUPPRESSMSGBOXES. Commits locales en
     V0.20-mobile-remoto (sin push/PR/merge): 40a8643e (wwwroot), 9ad7c468 (ws),
     cab2feef (fixes de instalador/restore) y c47c6e7f (docs/cierre).
 F9. Limites vigentes: artefacto interno SIN FIRMAR (no es PASS de release); falta

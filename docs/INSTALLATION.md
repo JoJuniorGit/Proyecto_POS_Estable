@@ -119,9 +119,11 @@ Fusión (orden de precedencia):
 4. Prueba `/health` de forma informativa. Si el hub no responde, la instalación termina
    igual y el desktop arranca en **modo offline**.
 5. **Despliegue silencioso de cajas:**
-   `POS_System_Setup_v1.0.0.exe /SILENT /ROLE=client /HUBURL=https://192.168.1.10:5001/`.
+   `POS_System_Setup_v1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROLE=client /HUBURL=https://192.168.1.10:5001/`.
    Sin `/ROLE=client` el silencioso instala Hub (compatibilidad). Sin `/HUBURL` la
-   instalación termina y la dirección se configura dentro de la app.
+   instalación termina y la dirección se configura dentro de la app. `/SUPPRESSMSGBOXES`
+   es obligatorio en despliegues desatendidos: sin él, un fallo de configuración del
+   cliente puede dejar una ventana esperando confirmación.
 6. **Vínculo (pairing):** el código de 8 caracteres se genera en el hub (diálogo de
    emparejamiento o `GET /api/pairing/info`) y se ingresa en la app desktop; el flujo
    completo está en `REVERSE_PROXY.md` y en el ANEXO CX. En LAN el hub acepta HTTP para

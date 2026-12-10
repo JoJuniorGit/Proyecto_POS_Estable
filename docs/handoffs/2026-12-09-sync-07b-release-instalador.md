@@ -90,6 +90,9 @@ Cerrar 07 con un artefacto firmado y reproducible, corregir los tres hallazgos d
 - Commits locales en `V0.20-mobile-remoto`: `40a8643e` (wwwroot), `9ad7c468` (ws 7.5.15),
   `cab2feef` (fixes de instalador/restore) y `c47c6e7f` (docs/cierre 07-B).
 - Evidencia completa en ANEXO CXXI, sección F.
+- Verificación independiente: sin blockers candidate-caused; S1/S3–S8 PASS y S2 PARTIAL
+  por R2R no aplicado (preexistente, documentado). Se agregó el probe durable 2d-ter y se
+  corrigieron los ejemplos de despliegue silencioso con `/SUPPRESSMSGBOXES`.
 - Pendiente para 08: firma con certificado del mantenedor, VM limpia multiusuario/upgrade,
   restore con PostgreSQL real y RTO, APK firmado y E2E de hardware.
 

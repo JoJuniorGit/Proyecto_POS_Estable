@@ -40,7 +40,8 @@ Paso 2b: Rol de este equipo (Hub o Cliente desktop)
     Ingrese la dirección del hub (ej: https://192.168.1.10:5001/) y un nombre para el
     equipo. Luego complete el vínculo con el código de 8 caracteres que muestra el hub.
   - Despliegue silencioso de una caja (sin ventanas): ejecute el instalador con
-    /SILENT /ROLE=client /HUBURL=https://IP-DEL-HUB:5001/
+    /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROLE=client /HUBURL=https://IP-DEL-HUB:5001/
+    (/SUPPRESSMSGBOXES evita que un error quede esperando confirmacion).
     No instala backend ni servicio. La configuración queda en el perfil del operador
     que inició la instalación; si no se indica /HUBURL, se configura dentro de la app.
 
