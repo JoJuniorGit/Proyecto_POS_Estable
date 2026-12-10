@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
-import AtmAmountInput from '../ui/AtmAmountInput';
 import { Lock, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
+import { amountToCents, formatAmount } from '../../utils/formatters';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { closeCashDrawerSession } from '../../services/pettyCashApi';
-import { formatPhysicalMethodAmount } from '../../services/cashDrawerApi';
+import {
+  formatPhysicalMethodAmount,
+  formatPhysicalMethodLabel,
+  resolvePhysicalMethodBalance,
+} from '../../services/cashDrawerApi';
 import {
   buildCashDrawerClosePayload,
   canCloseCashDrawerSession,
@@ -16,7 +20,16 @@ import {
 import './RegisterModals.css';
 import './PettyCashModals.css';
 
-export const CASH_DRAWER_CLOSE_TITLE = 'Cierre de Caja';
+export const CASH_DRAWER_CLOSE_TITLE = 'Cierre de caja';
+
+function sanitizeAmountText(rawValue) {
+  return String(rawValue ?? '').replace(/[^\d.,]/g, '');
+}
+
+function formatInitialCount(value) {
+  const numeric = Number(value) || 0;
+  return numeric > 0 ? formatAmount(numeric, undefined, 2) : '';
+}
 
 /**
  * T5 (Paso 13 / 8.188, S2): arqueo y cierre de la sesión de caja con conteo USD opcional.
@@ -41,14 +54,13 @@ export default function CashDrawerCloseModal({
     formatSecondary,
     symbolFor,
   } = useMonetaryProfile();
-  const { isDual, code: localCurrencyCode, label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
-  const localCurrencySymbol = symbolFor(localCurrencyCode) || localCurrencyLabel;
+  const { isDual, label: localCurrencyLabel, symbol: localCurrencySymbol } = resolveLocalCurrencyProfile(profile);
   const primaryCurrencyLabel = displayCurrencyCode(primaryCurrencyCode);
   const usdCurrencyLabel = displayCurrencyCode('USD');
   const usdCurrencySymbol = symbolFor('USD') || usdCurrencyLabel;
 
-  const [localAmount, setLocalAmount] = useState(0);
-  const [usdAmount, setUsdAmount] = useState('');
+  const [localText, setLocalText] = useState('');
+  const [usdText, setUsdText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const idempotencyHolderRef = useRef(null);
@@ -60,13 +72,14 @@ export default function CashDrawerCloseModal({
 
   const isAllowed = canCloseCashDrawerSession(role);
   const hasTheoreticalUsd = expectedCashUsd !== null && expectedCashUsd !== undefined;
+  const methodRows = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
 
   useEffect(() => {
     // S13: reiniciar clave y monto SOLO al abrir el modal. Un update de expectedCashBsS por
     // SignalR mientras el cajero escribe o reintenta jamás debe borrar el conteo ni la clave.
     if (isOpen && !wasOpenRef.current) {
-      setLocalAmount(Number(expectedCashBsS) || 0);
-      setUsdAmount('');
+      setLocalText(formatInitialCount(expectedCashBsS));
+      setUsdText('');
       setLoading(false);
       setError('');
       idempotencyHolderRef.current.reset();
@@ -74,6 +87,15 @@ export default function CashDrawerCloseModal({
     wasOpenRef.current = isOpen;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  function blurFormat(text, setter) {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setter('');
+      return;
+    }
+    setter(formatAmount(amountToCents(trimmed) / 100, undefined, 2));
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -87,9 +109,10 @@ export default function CashDrawerCloseModal({
         return;
       }
 
+      const localAmount = localText.trim() === '' ? '' : amountToCents(localText) / 100;
       const validation = validateCashDrawerCloseDraft({
         actualClosingBalanceLocal: localAmount,
-        actualClosingBalanceUsd: usdAmount,
+        actualClosingBalanceUsd: usdText,
         localCurrencyLabel,
         usdCurrencyLabel,
       });
@@ -102,7 +125,7 @@ export default function CashDrawerCloseModal({
       try {
         const payload = buildCashDrawerClosePayload({
           actualClosingBalanceLocal: localAmount,
-          actualClosingBalanceUsd: usdAmount,
+          actualClosingBalanceUsd: usdText,
           currentExchangeRate: exchangeRate,
         });
         const result = await closeCashDrawerSession(payload, {
@@ -122,89 +145,149 @@ export default function CashDrawerCloseModal({
     }
   }
 
+  const ratePill = isDual && Number(exchangeRate) > 0 ? (
+    <span className="modal-header-pill">
+      Tasa: {formatSecondary(exchangeRate)} / {primaryCurrencyLabel}
+    </span>
+  ) : null;
+
+  const footer = (
+    <>
+      <button
+        type="button"
+        className="regmod-btn regmod-btn--secondary"
+        onClick={onClose}
+        disabled={loading}
+      >
+        Cancelar
+      </button>
+      {isAllowed && (
+        <button
+          type="submit"
+          form="cash-drawer-close-form"
+          className="regmod-btn regmod-btn--primary"
+          disabled={loading}
+        >
+          {loading && <Loader2 size={16} className="animate-spin" />}
+          Confirmar cierre
+        </button>
+      )}
+    </>
+  );
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={CASH_DRAWER_CLOSE_TITLE} maxWidth="520px">
-      <form onSubmit={handleSubmit}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={CASH_DRAWER_CLOSE_TITLE}
+      icon={<Lock size={17} />}
+      headerExtra={ratePill}
+      footer={footer}
+      maxWidth="560px"
+    >
+      <form id="cash-drawer-close-form" onSubmit={handleSubmit} className="regmod-form">
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
         {!isAllowed ? (
-          <div className="alert alert-warning flex-align-center gap-2 text-sm">
-            <ShieldAlert size={18} className="flex-shrink-0" />
+          <div className="regmod-alert regmod-alert--warning" role="alert">
+            <ShieldAlert size={16} />
             <span>Solo un Administrador o Gerente puede cerrar la sesión de caja.</span>
           </div>
         ) : (
           <>
-            <div className="pcm-close-summary p-3 mb-3">
-              <span className="pcm-close-summary-line">
-                Efectivo esperado {localCurrencyLabel}: {formatSecondary(expectedCashBsS || 0)}
-              </span>
+            <div className="regmod-expected-strip">
+              <div className="regmod-expected-card">
+                <span className="regmod-expected-label">EFECTIVO ESPERADO {localCurrencyLabel}</span>
+                <span className="regmod-expected-value">{formatSecondary(expectedCashBsS || 0)}</span>
+              </div>
               {isDual && (
-                <span className="pcm-close-summary-line">
-                  {hasTheoreticalUsd
-                    ? `Efectivo esperado ${usdCurrencyLabel}: ${formatPrimary(expectedCashUsd)}`
-                    : `Efectivo esperado ${usdCurrencyLabel}: no disponible`}
-                </span>
+                <div className="regmod-expected-card">
+                  <span className="regmod-expected-label">EFECTIVO ESPERADO {primaryCurrencyLabel}</span>
+                  <span className="regmod-expected-value">
+                    {hasTheoreticalUsd ? formatPrimary(expectedCashUsd) : 'No disponible'}
+                  </span>
+                </div>
               )}
-              {Array.isArray(physicalMethodBalances) && physicalMethodBalances.length > 0 && (
-                <span className="pcm-close-summary-line">
-                  {physicalMethodBalances.map((method) => (
-                    <span key={method.paymentMethodId} className="block">
-                      {method.name} ({method.currencyCode}): {formatPhysicalMethodAmount(method, method.currentBalance)}
+            </div>
+
+            {methodRows.length > 0 && (
+              <div className="regmod-method-list">
+                {methodRows.map((method) => (
+                  <div
+                    key={method.paymentMethodId ?? method.name}
+                    className="regmod-method-row"
+                  >
+                    <span>{formatPhysicalMethodLabel(method)}</span>
+                    <span className="regmod-method-amount">
+                      {formatPhysicalMethodAmount(method, resolvePhysicalMethodBalance(method))}
                     </span>
-                  ))}
-                </span>
-              )}
-              {isDual && (
-                <span className="pcm-close-hint">
-                  Tasa vigente: {formatSecondary(exchangeRate || 0)} / {primaryCurrencyLabel}
-                </span>
-              )}
-            </div>
-
-            <div className="form-group mb-3">
-              <label className="form-label font-medium">Efectivo {localCurrencyLabel} contado *</label>
-              <AtmAmountInput
-                value={localAmount}
-                onChange={(numeric) => setLocalAmount(numeric)}
-                prefix={localCurrencySymbol}
-                disabled={loading}
-                autoFocus
-              />
-            </div>
-
-            {isDual && (
-              <div className="form-group mb-2">
-                <label className="form-label font-medium">Efectivo {usdCurrencyLabel} contado (opcional)</label>
-                <AtmAmountInput
-                  value={usdAmount}
-                  onChange={(numeric) => setUsdAmount(numeric)}
-                  prefix={usdCurrencySymbol}
-                  disabled={loading}
-                />
+                  </div>
+                ))}
               </div>
             )}
 
-            <p className="text-muted text-xs mb-3">
-              {isDual
-                ? `El conteo ${usdCurrencyLabel} es opcional; si se deja vacío se conserva el comportamiento previo del cierre.`
-                : `El conteo físico se registra únicamente en ${localCurrencyLabel}.`}
-              {' '}El cierre diario (Reporte Z) se procesa desde la vista Cierre Diario.
-            </p>
+            <div className={isDual ? 'regmod-fields-grid' : undefined}>
+              <div className="regmod-field">
+                <label className="regmod-field-label" htmlFor="cash-drawer-local-count">
+                  Efectivo {localCurrencyLabel} contado *
+                </label>
+                <div className="regmod-currency-field">
+                  <span className="regmod-currency-prefix" aria-hidden="true">{localCurrencySymbol}</span>
+                  <input
+                    id="cash-drawer-local-count"
+                    className="regmod-currency-input"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={localText}
+                    onChange={(e) => {
+                      setLocalText(sanitizeAmountText(e.target.value));
+                      if (error) setError('');
+                    }}
+                    onBlur={() => blurFormat(localText, setLocalText)}
+                    onFocus={(e) => e.target.select()}
+                    disabled={loading}
+                    data-autofocus
+                  />
+                </div>
+              </div>
 
-            <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-              <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={onClose} disabled={loading}>
-                Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary flex-center gap-2 font-bold regmod-btn-180" disabled={loading}>
-                {loading ? <Loader2 size={16} className="animate-spin" /> : <Lock size={16} />}
-                CONFIRMAR CIERRE
-              </button>
+              {isDual && (
+                <div className="regmod-field">
+                  <label className="regmod-field-label" htmlFor="cash-drawer-usd-count">
+                    Efectivo {usdCurrencyLabel} contado (opcional)
+                  </label>
+                  <div className="regmod-currency-field">
+                    <span className="regmod-currency-prefix" aria-hidden="true">{usdCurrencySymbol}</span>
+                    <input
+                      id="cash-drawer-usd-count"
+                      className="regmod-currency-input"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      value={usdText}
+                      onChange={(e) => {
+                        setUsdText(sanitizeAmountText(e.target.value));
+                        if (error) setError('');
+                      }}
+                      onBlur={() => blurFormat(usdText, setUsdText)}
+                      disabled={loading}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
+
+            <p className="regmod-note">
+              {isDual
+                ? `El conteo en ${primaryCurrencyLabel} es opcional; si se deja vacío, el cierre se registra solo con moneda local. El Reporte Z se procesa desde Cierre Diario.`
+                : 'El cierre se registra solo con moneda local. El Reporte Z se procesa desde Cierre Diario.'}
+            </p>
           </>
         )}
       </form>

@@ -23,4 +23,21 @@ describe('Modal / ConfirmModal — Escape topmost', () => {
     assert.match(source, /onCloseRef\.current = onClose;/);
     assert.match(source, /previouslyFocused[\s\S]*?\}, \[isOpen\]\);/);
   });
+
+  it('expone la cabecera enriquecida y el pie opcionales sin romper el foco inicial', () => {
+    const source = read('./Modal.jsx');
+
+    assert.match(source, /icon = null/);
+    assert.match(source, /iconTone = 'primary'/);
+    assert.match(source, /headerExtra = null/);
+    assert.match(source, /footer = null/);
+    assert.match(source, /modal-header-badge/);
+    assert.match(source, /modal-footer/);
+    assert.match(source, /\[data-autofocus\]:not\(:disabled\)/);
+    assert.match(
+      source,
+      /input:not\(\[type="hidden"\]\):not\(:disabled\), select:not\(:disabled\), textarea:not\(:disabled\)/
+    );
+    assert.match(source, /\|\| modalRef\.current;/);
+  });
 });

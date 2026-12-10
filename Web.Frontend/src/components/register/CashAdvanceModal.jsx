@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
 import Modal from '../ui/Modal';
-import { FastForward, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Banknote, Loader2, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import {
   buildCashAdvancePayload,
   formatPhysicalMethodAmount,
+  formatPhysicalMethodLabel,
   processCashAdvance,
   resolveDispensedMethod,
+  resolvePhysicalMethodBalance,
   validateDispensedBalance,
 } from '../../services/cashDrawerApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
@@ -55,7 +57,12 @@ export default function CashAdvanceModal({
     formatPrimary,
     formatSecondary,
   } = useMonetaryProfile();
-  const { isDual, code: localCurrencyCode, label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
+  const {
+    isDual,
+    code: localCurrencyCode,
+    label: localCurrencyLabel,
+    symbol: localCurrencySymbol,
+  } = resolveLocalCurrencyProfile(profile);
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
 
   const [amountBsS, setAmountBsS] = useState('');
@@ -104,28 +111,37 @@ export default function CashAdvanceModal({
 
   const selectedMethod = paymentMethods.find(m => String(m.id) === String(selectedMethodId));
   const methodName = selectedMethod?.name || '';
-  const isTransfer = methodName.toLowerCase().includes('transfer') || 
-                     methodName.toLowerCase().includes('pago m�vil') || 
-                     methodName.toLowerCase().includes('pago movil');
+  const isTransfer = methodName.toLowerCase().includes('transfer')
+                     || methodName.toLowerCase().includes('pago móvil')
+                     || methodName.toLowerCase().includes('pago movil');
 
   const physicalMethods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
   const hasPhysicalMethods = physicalMethods.length > 0;
   const selectedDispensedMethod = resolveDispensedMethod(physicalMethods, selectedDispensedMethodId);
-  const dispensedCurrencyLabel = selectedDispensedMethod?.currencyCode || localCurrencyLabel;
+  const dispensedCurrencyLabel = selectedDispensedMethod?.currencyCode
+    || selectedDispensedMethod?.currency
+    || localCurrencyLabel;
   const dispensedRequiresInteger = requiresIntegerCash
     && String(selectedDispensedMethod?.currencyCode || localCurrencyCode).toUpperCase()
       === String(localCurrencyCode).toUpperCase();
   const formatDispensed = (value) => selectedDispensedMethod
     ? formatPhysicalMethodAmount(selectedDispensedMethod, value)
     : formatSecondary(value);
-  const availableDisplay = selectedDispensedMethod
-    ? formatPhysicalMethodAmount(selectedDispensedMethod, selectedDispensedMethod.currentBalance)
-    : formatSecondary(availableCashBsS);
-  const projectedDispensedBalance = selectedDispensedMethod
-    ? Number(selectedDispensedMethod.currentBalance) - (parseFloat(amountBsS) || 0)
+  const availableDispensedBalance = selectedDispensedMethod
+    ? resolvePhysicalMethodBalance(selectedDispensedMethod)
     : null;
+  const availableDisplay = selectedDispensedMethod
+    ? formatPhysicalMethodAmount(selectedDispensedMethod, availableDispensedBalance)
+    : formatSecondary(availableCashBsS);
+  const dispensedSymbol = selectedDispensedMethod?.currencySymbol
+    || selectedDispensedMethod?.currencyCode
+    || selectedDispensedMethod?.currency
+    || localCurrencySymbol;
+  const projectedDispensedBalance = availableDispensedBalance === null
+    ? null
+    : availableDispensedBalance - (parseFloat(amountBsS) || 0);
   const projectedDispensedDisplay = selectedDispensedMethod
-    ? `Existencia actual: ${formatPhysicalMethodAmount(selectedDispensedMethod, selectedDispensedMethod.currentBalance)} -> Existencia tras el avance: ${formatPhysicalMethodAmount(selectedDispensedMethod, projectedDispensedBalance)}`
+    ? `Existencia actual: ${formatDispensed(availableDispensedBalance)} -> Existencia tras el avance: ${formatDispensed(projectedDispensedBalance)}`
     : '';
 
   useEffect(() => {
@@ -153,6 +169,10 @@ export default function CashAdvanceModal({
     percentage: commissionPercentage,
     exchangeRate,
   });
+
+  const commissionLabel = hasResolvedCommission
+    ? `Comisión de ganancia (${commissionPercentage}%):`
+    : 'Comisión de ganancia:';
 
   const handleKeyDown = (e) => {
     const blocked = dispensedRequiresInteger ? ['.', ',', 'e', 'E', '+', '-'] : ['e', 'E', '+', '-'];
@@ -233,81 +253,128 @@ export default function CashAdvanceModal({
     }
   };
 
+  const footer = successInfo ? null : (
+    <>
+      <button
+        type="button"
+        className="regmod-btn regmod-btn--secondary"
+        onClick={handleClose}
+        disabled={loading}
+      >
+        Cancelar
+      </button>
+      <button
+        type="submit"
+        form="cash-advance-form"
+        className="regmod-btn regmod-btn--primary"
+        disabled={loading || numRequested <= 0 || !hasResolvedCommission || (hasPhysicalMethods && !selectedDispensedMethod)}
+      >
+        {loading && <Loader2 size={16} className="animate-spin" />}
+        Procesar adelanto
+      </button>
+    </>
+  );
+
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Adelanto de Efectivo (Cobro Electrónico)" maxWidth="520px">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={(
+        <span className="regmod-title-stack">
+          <span className="regmod-title-main">Adelanto de efectivo</span>
+          <span className="regmod-title-sub">Retiro físico con cobro electrónico</span>
+        </span>
+      )}
+      icon={<Banknote size={17} />}
+      footer={footer}
+      maxWidth="560px"
+    >
       {successInfo ? (
         <div className="p-4 text-center">
           <CheckCircle2 size={48} className="color-success mb-2 inline-block animate-bounce" />
-          <h4 className="font-bold text-lg mb-2">¡Operación Completada!</h4>
+          <h4 className="font-bold text-lg mb-2">¡Operación completada!</h4>
           <p className="text-muted text-sm">{successInfo}</p>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="cash-advance-form">
-          <div className="card p-3 mb-3 bg-light border flex-between">
-            <span className="text-xs font-bold text-muted uppercase">Disponible en método físico:</span>
-            <span className="font-bold text-lg color-primary">{availableDisplay}</span>
+        <form id="cash-advance-form" onSubmit={handleSubmit} className="regmod-form cash-advance-form">
+          <div className="regmod-availability">
+            <span className="regmod-availability-label">Disponible en método físico</span>
+            <span className="regmod-availability-value">{availableDisplay}</span>
           </div>
 
-          {error && (
-            <div className="alert alert-danger mb-3 flex-align-center gap-2">
-              <AlertCircle size={18} />
+          {error && error !== COMMISSION_UNAVAILABLE_MESSAGE && (
+            <div className="regmod-alert regmod-alert--danger" role="alert">
+              <AlertCircle size={16} />
               <span>{error}</span>
             </div>
           )}
 
           {!hasResolvedCommission && (
-            <div className="alert alert-warning mb-3 text-sm">
-              {COMMISSION_UNAVAILABLE_MESSAGE}
+            <div className="regmod-alert regmod-alert--danger" role="alert">
+              <AlertTriangle size={16} />
+              <span>{COMMISSION_UNAVAILABLE_MESSAGE}</span>
             </div>
           )}
 
           {hasPhysicalMethods && (
-            <div className="form-group mb-3">
-              <label className="form-label font-medium">1. Método Físico que Entrega el Efectivo *</label>
+            <div className="regmod-field">
+              <label className="regmod-field-label" htmlFor="cash-advance-dispensed-method">
+                1. Método físico que entrega el efectivo *
+              </label>
               <select
-                className="form-select"
+                id="cash-advance-dispensed-method"
+                className="regmod-select"
                 value={selectedDispensedMethodId}
                 onChange={(e) => setSelectedDispensedMethodId(e.target.value)}
                 required
               >
                 {physicalMethods.map((method) => (
                   <option key={method.paymentMethodId} value={method.paymentMethodId}>
-                    {method.name} ({method.currencyCode}) — Disponible: {formatPhysicalMethodAmount(method, method.currentBalance)}
+                    {formatPhysicalMethodLabel(method)} — Disponible: {formatPhysicalMethodAmount(method, resolvePhysicalMethodBalance(method))}
                   </option>
                 ))}
               </select>
-              <small className="text-muted text-xs mt-1 block">{projectedDispensedDisplay}</small>
+              {projectedDispensedDisplay && (
+                <small className="regmod-help">{projectedDispensedDisplay}</small>
+              )}
             </div>
           )}
 
-          <div className="form-group mb-3">
-            <label className="form-label font-medium">
-              {hasPhysicalMethods ? '2' : '1'}. Monto Entregado al Cliente (Efectivo en {dispensedCurrencyLabel}{dispensedRequiresInteger ? ' - Solo Enteros' : ''}) *
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="cash-advance-amount">
+              {hasPhysicalMethods ? '2' : '1'}. Monto entregado al cliente *
             </label>
-            <input
-              type="number"
-              step={dispensedRequiresInteger ? '1' : '0.01'}
-              inputMode={dispensedRequiresInteger ? 'numeric' : 'decimal'}
-              min={dispensedRequiresInteger ? '1' : '0.01'}
-              className="form-control form-control-lg font-bold"
-              placeholder="0"
-              value={amountBsS}
-              onChange={(e) => setAmountBsS(e.target.value)}
-              onKeyDown={handleKeyDown}
-              required
-              autoFocus
-            />
-            <small className="text-muted text-xs mt-1 block">
+            <div className="regmod-currency-field">
+              <span className="regmod-currency-prefix" aria-hidden="true">{dispensedSymbol}</span>
+              <input
+                id="cash-advance-amount"
+                type="number"
+                step={dispensedRequiresInteger ? '1' : '0.01'}
+                inputMode={dispensedRequiresInteger ? 'numeric' : 'decimal'}
+                min={dispensedRequiresInteger ? '1' : '0.01'}
+                className="regmod-currency-input"
+                placeholder="0"
+                value={amountBsS}
+                onChange={(e) => setAmountBsS(e.target.value)}
+                onKeyDown={handleKeyDown}
+                required
+                aria-describedby="cash-advance-amount-help"
+              />
+            </div>
+            <small id="cash-advance-amount-help" className="regmod-help">
               {dispensedRequiresInteger
-                ? 'Solo números enteros sin decimales (ej. 10, 50, 100).'
-                : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50).'}
+                ? 'Solo Enteros, sin decimales (ej. 10, 50, 100).'
+                : 'Puede incluir centavos (ej. 10,50).'}
             </small>
           </div>
 
-          <div className="form-group mb-4">
-            <label className="form-label font-medium">{hasPhysicalMethods ? '3' : '2'}. Método de Cobro al Cliente (Solo Electrónico) *</label>
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="cash-advance-charge-method">
+              {hasPhysicalMethods ? '3' : '2'}. Método de cobro al cliente (Solo electrónico) *
+            </label>
             <select
-              className="form-select"
+              id="cash-advance-charge-method"
+              className="regmod-select"
               value={selectedMethodId}
               onChange={(e) => setSelectedMethodId(e.target.value)}
               required
@@ -320,41 +387,30 @@ export default function CashAdvanceModal({
             </select>
           </div>
 
-          {/* Resumen Financiero */}
-          <div className="card p-3 mb-4 bg-surface border-blue">
-            <div className="text-xs font-bold color-primary mb-2 uppercase">Resumen Financiero</div>
-            
-            <div className="flex-between text-sm mb-1">
-              <span className="text-muted">Salida de Efectivo de Caja:</span>
-              <span className="font-bold color-danger">-{formatDispensed(numRequested)}</span>
+          <div className="regmod-summary">
+            <div className="regmod-summary-title">Resumen financiero</div>
+
+            <div className="regmod-summary-row regmod-summary-row--negative">
+              <span>Salida de efectivo de caja:</span>
+              <span>-{formatDispensed(numRequested)}</span>
             </div>
 
-            <div className="flex-between text-sm mb-2">
-              <span className="text-muted">Comisión de Ganancia {hasResolvedCommission ? `(${commissionPercentage}%)` : ''}:</span>
-              <span className="font-bold color-success">{hasResolvedCommission ? `+${formatSecondary(commissionBsS)}` : '—'}</span>
+            <div className="regmod-summary-row regmod-summary-row--positive">
+              <span>{commissionLabel}</span>
+              <span>{hasResolvedCommission ? `+${formatSecondary(commissionBsS)}` : '—'}</span>
             </div>
 
-            <div className="divider my-2"></div>
+            <div className="regmod-summary-divider" />
 
-            <div className="flex-between flex-align-center">
-              <span className="font-bold text-sm">TOTAL A COBRAR AL CLIENTE:</span>
-              <div className="text-right">
-                <div className="font-bold text-lg color-primary">{hasResolvedCommission ? formatSecondary(totalChargedBsS) : '—'}</div>
-                {isDual && (
-                  <div className="text-xs text-muted">{hasResolvedCommission ? `(${formatPrimary(totalChargedUsd)})` : ''}</div>
+            <div className="regmod-summary-total">
+              <span>Total a cobrar al cliente</span>
+              <span className="regmod-summary-total-value">
+                {hasResolvedCommission ? formatSecondary(totalChargedBsS) : '—'}
+                {isDual && hasResolvedCommission && (
+                  <span className="regmod-summary-total-usd">{formatPrimary(totalChargedUsd)}</span>
                 )}
-              </div>
+              </span>
             </div>
-          </div>
-
-          <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-            <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={handleClose} disabled={loading}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn-primary flex-center gap-2 font-bold regmod-btn-180" disabled={loading || numRequested <= 0 || !hasResolvedCommission || (hasPhysicalMethods && !selectedDispensedMethod)}>
-              {loading ? <Loader2 size={16} className="animate-spin" /> : <FastForward size={16} />}
-              Procesar Adelanto
-            </button>
           </div>
         </form>
       )}

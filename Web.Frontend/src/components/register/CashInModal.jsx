@@ -7,10 +7,11 @@ import { createCheckoutKeyHolder } from '../../utils/idempotency';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import './RegisterModals.css';
+import './CashFlowModals.css';
 
 export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, user, onSuccess }) {
   const { profile, mode, secondaryCurrencyCode } = useMonetaryProfile();
-  const { label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
+  const { label: localCurrencyLabel, symbol: localCurrencySymbol } = resolveLocalCurrencyProfile(profile);
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
   const [amountBsS, setAmountBsS] = useState('');
   const [reason, setReason] = useState('');
@@ -88,70 +89,94 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
   };
 
   const charCount = reason.length;
+  const auditUserName = user?.name || user?.fullName || 'Admin';
+  const auditReason = (reason.trim() || 'Ingreso de Caja').slice(0, 40);
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="CASH IN (Ingresar Efectivo a Caja)" maxWidth="480px">
-      <form onSubmit={handleSubmit} className="cash-in-form">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title="Ingreso de efectivo a caja"
+      maxWidth="480px"
+      icon={<ArrowDownLeft size={17} />}
+      iconTone="emerald"
+      headerExtra={<span className="modal-header-pill cf-header-pill">Cash In</span>}
+      footer={(
+        <>
+          <button type="button" className="cf-btn cf-btn--secondary" onClick={handleClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="cash-in-form"
+            className="cf-btn cf-btn--income"
+            disabled={loading}
+            data-testid="cash-in-submit"
+          >
+            {loading && <Loader2 size={15} className="animate-spin" />}
+            Confirmar ingreso
+          </button>
+        </>
+      )}
+    >
+      <form id="cash-in-form" onSubmit={handleSubmit} className="cf-form">
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="cf-error" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="form-group mb-3">
-          <label className="form-label font-medium">
-            1. Monto a Ingresar ({localCurrencyLabel}{requiresIntegerCash ? ' - Solo Enteros' : ''}) *
+        <div className="cf-field">
+          <label className="cf-label" htmlFor="cash-in-amount">
+            Monto a ingresar *
           </label>
-          <input
-            type="number"
-            step={requiresIntegerCash ? '1' : '0.01'}
-            inputMode={requiresIntegerCash ? 'numeric' : 'decimal'}
-            min={requiresIntegerCash ? '1' : '0.01'}
-            className="form-control form-control-lg font-bold"
-            placeholder="0"
-            value={amountBsS}
-            onChange={(e) => setAmountBsS(e.target.value)}
-            onKeyDown={handleKeyDown}
-            required
-            autoFocus
-          />
-          <small className="text-muted text-xs mt-1 block">
+          <div className="cf-amount-wrap">
+            <span className="cf-amount-prefix" aria-hidden="true">{localCurrencySymbol}</span>
+            <input
+              id="cash-in-amount"
+              type="number"
+              step={requiresIntegerCash ? '1' : '0.01'}
+              inputMode={requiresIntegerCash ? 'numeric' : 'decimal'}
+              min={requiresIntegerCash ? '1' : '0.01'}
+              className="cf-amount-input"
+              placeholder="0"
+              value={amountBsS}
+              onChange={(e) => setAmountBsS(e.target.value)}
+              onKeyDown={handleKeyDown}
+              required
+              data-autofocus=""
+            />
+          </div>
+          <p className="cf-hint">
             {requiresIntegerCash
-              ? 'Solo números enteros sin decimales (ej. 10, 50, 100).'
-              : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50).'}
-          </small>
+              ? 'Solo números enteros sin decimales (ej. 10, 50, 100)'
+              : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50)'}
+          </p>
         </div>
 
-        <div className="form-group mb-4">
-          <div className="flex-between mb-1">
-            <label className="form-label font-medium mb-0">2. Concepto / Descripción *</label>
-            <span className={`text-xs ${charCount >= 40 ? 'color-danger font-bold' : 'text-muted'}`}>
-              {charCount}/40 caracteres
+        <div className="cf-field">
+          <div className="cf-label-row">
+            <label className="cf-label" htmlFor="cash-in-reason">
+              Concepto / Descripción *
+            </label>
+            <span className={`cf-counter${charCount >= 40 ? ' cf-counter--limit' : ''}`}>
+              {charCount} / 40
             </span>
           </div>
           <input
+            id="cash-in-reason"
             type="text"
-            className="form-control"
+            className="cf-text-input"
             placeholder="Ej. Reposición de cambio"
             maxLength={40}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             required
           />
-          <small className="text-muted text-xs mt-1 block">
-            Se registrará como: "{ (reason.trim() || 'Ingreso de Caja').slice(0, 40) } - { user?.name || 'Admin' }"
-          </small>
-        </div>
-
-        <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-          <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={handleClose} disabled={loading}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-success flex-center gap-2 font-bold regmod-btn-180" disabled={loading}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowDownLeft size={16} />}
-            Confirmar CASH IN
-          </button>
+          <div className="cf-audit-strip" data-testid="cash-in-audit">
+            Se registrará como: "{auditReason} - {auditUserName}"
+          </div>
         </div>
       </form>
     </Modal>

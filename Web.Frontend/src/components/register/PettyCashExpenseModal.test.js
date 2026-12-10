@@ -42,7 +42,7 @@ describe('PettyCashExpenseModal [T5]', () => {
   it('1. renders currency options, typed categories and the contract fields', () => {
     const html = render();
 
-    assert.match(html, /Registrar Gasto de Caja Chica/);
+    assert.match(html, /Registrar gasto de caja chica/);
     assert.match(html, /Bs\.S \(moneda local\)/);
     assert.match(html, /\$ \(USD\)/);
     assert.match(html, /Insumos y Limpieza/);
@@ -51,12 +51,18 @@ describe('PettyCashExpenseModal [T5]', () => {
     assert.match(html, /Concepto del gasto/);
     assert.match(html, /Beneficiario o proveedor/);
     assert.match(html, /Referencia del comprobante/);
+    assert.match(html, /0\/500/);
+    assert.match(html, /0\/150/);
+    assert.match(html, /0\/100/);
+    assert.match(html, /maxlength="500"/i);
+    assert.match(html, /maxlength="150"/i);
+    assert.match(html, /maxlength="100"/i);
   });
 
   it('2. shows the live dual equivalence at the current rate without fabricating it', () => {
     const html = render({ exchangeRate: 36.5 });
 
-    assert.match(html, /Tasa vigente/);
+    assert.match(html, /Tasa:/);
     assert.match(html, /36,50/);
   });
 

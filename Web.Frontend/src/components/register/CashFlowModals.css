@@ -1,0 +1,489 @@
+/* CashFlowModals.css — scoped styles for the cash opening, cash-in and cash-out modals.
+   Prefix cf- to avoid touching shared modal/button rules (RegisterModals.css stays intact). */
+
+/* This stylesheet can be imported before styles/layers.css (component imports precede the global
+   stylesheet). Declare the canonical order here too so the first @layer components block below
+   cannot silently reorder the global cascade; it matches styles/layers.css exactly. */
+@layer reset, base, layout, components, pages, utilities;
+
+.cf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.cf-grid-1 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.cf-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+@media (max-width: 560px) {
+  .cf-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cf-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #334155;
+}
+
+.cf-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cf-counter {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748B;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cf-counter--limit {
+  color: #B91C1C;
+}
+
+.cf-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #64748B;
+}
+
+/* Informative strip (drawer segregation notice). Sober, not a heavy callout. */
+.cf-info-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 12px;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cf-info-strip svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #64748B;
+}
+
+/* Audit strip (cash in/out description preview). */
+.cf-audit-strip {
+  padding: 8px 10px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+  color: #64748B;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.cf-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 12px;
+}
+
+.cf-summary-value {
+  color: #0F172A;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Composite amount field: prefix + numeric input. */
+.cf-amount-wrap {
+  display: flex;
+  align-items: stretch;
+  height: 42px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cf-amount-wrap:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+.cf-amount-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 1px solid #CBD5E1;
+  background: #F1F5F9;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.cf-amount-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: #0F172A;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.cf-amount-input::-webkit-outer-spin-button,
+.cf-amount-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+
+
+.cf-text-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cf-text-input:focus {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+
+
+/* AtmAmountInput keeps its cent-normalization; only the shell is restyled here.
+   pages.css declares .atm-amount-input inside @layer pages with !important. For important
+   declarations the earlier layer wins, so these overrides live in @layer components (declared
+   before pages in styles/layers.css). */
+.cf-currency-field {
+  --cf-field-bg: #FFFFFF;
+  --cf-field-border: #CBD5E1;
+  --cf-field-text: #0F172A;
+  width: 100%;
+}
+
+[data-theme="dark"] .cf-currency-field {
+  --cf-field-bg: #1E293B;
+  --cf-field-border: #334155;
+  --cf-field-text: #F8FAFC;
+}
+
+@layer components {
+  .cf-currency-field .atm-input-wrapper {
+    width: 100%;
+    max-width: none;
+    height: 42px;
+    border: 1px solid var(--cf-field-border);
+    border-radius: 8px;
+    background: var(--cf-field-bg);
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .cf-currency-field .atm-input-wrapper:focus-within {
+    border-color: #7C3AED;
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+  }
+
+  [data-theme="dark"] .cf-currency-field .atm-input-wrapper:focus-within {
+    border-color: #8B5CF6;
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+  }
+
+  .cf-currency-field .atm-amount-input {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 100% !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: var(--cf-field-bg) !important;
+    box-shadow: none !important;
+    font-family: inherit !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+    color: var(--cf-field-text) !important;
+  }
+
+  .cf-currency-field .atm-amount-input:focus {
+    background-color: var(--cf-field-bg) !important;
+    box-shadow: none !important;
+  }
+
+  .cf-currency-field .atm-prefix {
+    color: #475569;
+    font-weight: 700;
+  }
+
+  [data-theme="dark"] .cf-currency-field .atm-prefix {
+    color: #CBD5E1;
+  }
+
+  /* pages.css forces input::placeholder to #94A3B8 with opacity .55; override it in the
+     earlier layer so placeholders stay readable (>= 4.5:1 on each theme surface). */
+  .cf-currency-field .atm-amount-input::placeholder,
+  .cf-amount-input::placeholder,
+  .cf-text-input::placeholder {
+    color: #64748B !important;
+    opacity: 1 !important;
+  }
+
+  [data-theme="dark"] .cf-currency-field .atm-amount-input::placeholder,
+  [data-theme="dark"] .cf-amount-input::placeholder,
+  [data-theme="dark"] .cf-text-input::placeholder {
+    color: #94A3B8 !important;
+  }
+}
+
+.cf-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.1);
+  color: #B91C1C;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Footer actions: Cancelar + primary CTA, right-grouped by .modal-footer. */
+.cf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cf-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+.cf-btn--secondary {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+  color: #334155;
+}
+
+.cf-btn--secondary:hover:not(:disabled) {
+  background: #F1F5F9;
+  border-color: #94A3B8;
+}
+
+.cf-btn--primary {
+  background: #7C3AED;
+  border-color: #7C3AED;
+  color: #FFFFFF;
+}
+
+.cf-btn--primary:hover:not(:disabled) {
+  background: #6D28D9;
+  border-color: #6D28D9;
+}
+
+.cf-btn--primary:active:not(:disabled) {
+  background: #5B21B6;
+  border-color: #5B21B6;
+}
+
+.cf-btn--income {
+  background: #059669;
+  border-color: #059669;
+  color: #FFFFFF;
+}
+
+.cf-btn--income:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+
+.cf-btn--income:active:not(:disabled) {
+  background: #065F46;
+  border-color: #065F46;
+}
+
+.cf-btn--expense {
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
+}
+
+.cf-btn--expense:hover:not(:disabled) {
+  background: #B91C1C;
+  border-color: #B91C1C;
+}
+
+.cf-btn--expense:active:not(:disabled) {
+  background: #991B1B;
+  border-color: #991B1B;
+}
+
+.cf-btn:disabled {
+  background: #E2E8F0;
+  border-color: #CBD5E1;
+  color: #94A3B8;
+  cursor: not-allowed;
+}
+
+.cf-header-pill {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .cf-label {
+  color: #CBD5E1;
+}
+
+[data-theme="dark"] .cf-counter {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-counter--limit {
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .cf-hint {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-info-strip {
+  border-color: #334155;
+  background: #0F172A;
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-info-strip svg {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-audit-strip {
+  border-color: #334155;
+  background: #0F172A;
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-summary {
+  border-color: #334155;
+  background: #0F172A;
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cf-summary-value {
+  color: #F1F5F9;
+}
+
+[data-theme="dark"] .cf-amount-wrap {
+  border-color: #334155;
+  background: #1E293B;
+}
+
+[data-theme="dark"] .cf-amount-wrap:focus-within {
+  border-color: #8B5CF6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
+[data-theme="dark"] .cf-amount-prefix {
+  border-right-color: #334155;
+  background: #0F172A;
+  color: #CBD5E1;
+}
+
+[data-theme="dark"] .cf-amount-input {
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .cf-text-input {
+  border-color: #334155;
+  background: #1E293B;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .cf-text-input:focus {
+  border-color: #8B5CF6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
+[data-theme="dark"] .cf-error {
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .cf-btn--secondary {
+  background: transparent;
+  border-color: #475569;
+  color: #E2E8F0;
+}
+
+[data-theme="dark"] .cf-btn--secondary:hover:not(:disabled) {
+  background: #334155;
+  border-color: #64748B;
+}
+
+[data-theme="dark"] .cf-btn:disabled {
+  background: #283144;
+  border-color: #334155;
+  color: #64748B;
+}

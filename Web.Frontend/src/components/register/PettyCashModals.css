@@ -1,35 +1,374 @@
 /* T5 (Paso 13 / 8.188): estilos compartidos de los modales de caja chica y cierre de sesión.
    Prefijo pcm- para no tocar las hojas existentes. */
 
-.pcm-equivalence {
-  background-color: var(--bg-hover, #F1F5F9);
-  border: 1px solid var(--border, #CBD5E1);
-  border-radius: var(--radius-sm, 6px);
-  gap: 10px;
+/* ── Formularios ─────────────────────────────────────────────────────────── */
+
+.pcm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.pcm-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .pcm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pcm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.pcm-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pcm-counter {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #64748B;
+  white-space: nowrap;
+}
+
+.pcm-input,
+.pcm-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pcm-select {
+  font-weight: 500;
+}
+
+.pcm-textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pcm-input::placeholder,
+.pcm-textarea::placeholder {
+  color: #64748B;
+}
+
+.pcm-input:focus,
+.pcm-select:focus,
+.pcm-textarea:focus {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+.pcm-input:disabled,
+.pcm-select:disabled,
+.pcm-textarea:disabled {
+  border-color: #E2E8F0;
+  background: #F1F5F9;
+  color: #475569;
+  cursor: not-allowed;
+}
+
+/* AtmAmountInput keeps its cent normalization; only the shell aligns to the 40px control. */
+.pcm-field .atm-input-wrapper {
+  width: 100%;
+}
+
+.pcm-field .atm-field {
+  width: 100%;
+  height: 40px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* pages.css fuerza un shell oscuro translúcido en .atm-amount-input; acá se alinea a .pcm-input. */
+.pcm-field .atm-amount-input {
+  border-color: #CBD5E1 !important;
+  border-radius: 8px !important;
+  background: #FFFFFF !important;
+  box-shadow: none !important;
+  color: #0F172A !important;
+}
+
+.pcm-field .atm-amount-input:focus {
+  border-color: #7C3AED !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16) !important;
+}
+
+.pcm-field .atm-amount-input::placeholder {
+  color: #64748B;
+}
+
+[data-theme="dark"] .pcm-field .atm-amount-input {
+  border-color: #334155 !important;
+  background: #1E293B !important;
+  color: #F8FAFC !important;
+}
+
+[data-theme="dark"] .pcm-field .atm-amount-input:focus {
+  border-color: #A78BFA !important;
+  background: #1E293B !important;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22) !important;
+}
+
+[data-theme="dark"] .pcm-field .atm-amount-input::placeholder {
+  color: #94A3B8;
+}
+
+/* ── Barra de equivalencia dual ──────────────────────────────────────────── */
+
+.pcm-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
+  gap: 6px 16px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  background: #F8FAFC;
 }
 
-.pcm-equivalence-value {
-  color: #B45309;
+.pcm-summary-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pcm-summary-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.pcm-summary-value {
   font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #0F172A;
 }
 
-.pcm-close-summary {
-  background-color: var(--bg-hover, #F1F5F9);
-  border: 1px solid var(--border, #CBD5E1);
-  border-radius: var(--radius-sm, 6px);
+.pcm-summary-value--active {
+  color: #B45309;
+}
+
+.pcm-summary-note {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #64748B;
+  text-align: right;
+}
+
+/* ── Resumen y nota del modal de anulación ───────────────────────────────── */
+
+.pcm-cancel-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  background: #F8FAFC;
 }
 
-.pcm-close-summary-line {
+.pcm-cancel-concept {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.pcm-cancel-meta {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.pcm-cancel-amounts {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #0F172A);
+  font-variant-numeric: tabular-nums;
+  color: #0F172A;
 }
 
-.pcm-close-hint {
-  color: var(--text-muted, #64748B);
-  font-size: 12px;
+.pcm-note-strip {
+  padding: 10px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
+
+/* ── Pie anclado (guía neutral a la izquierda, acciones a la derecha) ────── */
+
+.pcm-footer-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  width: 100%;
+}
+
+.pcm-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* ── CTA destructivo (solo caja chica) ───────────────────────────────────── */
+
+.regmod-btn--danger {
+  border-color: #DC2626;
+  background: #DC2626;
+  color: #FFFFFF;
+}
+
+.regmod-btn--danger:hover:not(:disabled) {
+  border-color: #B91C1C;
+  background: #B91C1C;
+}
+
+.regmod-btn--danger:active:not(:disabled) {
+  border-color: #991B1B;
+  background: #991B1B;
+}
+
+.regmod-btn--danger:focus-visible {
+  outline-color: #DC2626;
+}
+
+.regmod-btn--danger:disabled {
+  border-color: #CBD5E1;
+  background: #E2E8F0;
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .regmod-btn--danger:focus-visible {
+  outline-color: #F87171;
+}
+
+[data-theme="dark"] .regmod-btn--danger:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #64748B;
+}
+
+/* ── Tema oscuro ─────────────────────────────────────────────────────────── */
+
+[data-theme="dark"] .pcm-counter {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .pcm-input,
+[data-theme="dark"] .pcm-select,
+[data-theme="dark"] .pcm-textarea {
+  border-color: #334155;
+  background: #1E293B;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .pcm-input::placeholder,
+[data-theme="dark"] .pcm-textarea::placeholder {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .pcm-input:focus,
+[data-theme="dark"] .pcm-select:focus,
+[data-theme="dark"] .pcm-textarea:focus {
+  border-color: #A78BFA;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22);
+}
+
+[data-theme="dark"] .pcm-input:disabled,
+[data-theme="dark"] .pcm-select:disabled,
+[data-theme="dark"] .pcm-textarea:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .pcm-summary-bar,
+[data-theme="dark"] .pcm-cancel-card,
+[data-theme="dark"] .pcm-note-strip {
+  border-color: #334155;
+  background: #0F172A;
+}
+
+[data-theme="dark"] .pcm-summary-label,
+[data-theme="dark"] .pcm-summary-note {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .pcm-summary-value,
+[data-theme="dark"] .pcm-cancel-concept,
+[data-theme="dark"] .pcm-cancel-amounts {
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .pcm-summary-value--active {
+  color: #FCD34D;
+}
+
+[data-theme="dark"] .pcm-cancel-meta,
+[data-theme="dark"] .pcm-note-strip {
+  color: #CBD5E1;
+}
+
+/* Badge destructivo exacto del brief, acotado al modal de anulación. */
+.pcm-modal--danger .modal-header-badge--danger {
+  border: 1px solid #FECACA;
+  background: #FEF2F2;
+  color: #DC2626;
+}
+
+[data-theme="dark"] .pcm-modal--danger .modal-header-badge--danger {
+  border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.15);
+  color: #F87171;
+}
+
