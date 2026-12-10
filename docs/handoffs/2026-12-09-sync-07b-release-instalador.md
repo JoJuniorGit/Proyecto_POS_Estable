@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-09
 **Sesiones:** 1–2
-**Estado:** instalador compilado; release, firma y fixes de instalador pendientes
+**Estado:** cerrado técnicamente; release interno sin firmar; gate 08 pendiente
 **Alcance:** `scripts/build-release.ps1`, `installer/setup.iss`, scripts de instalación/restore, `Backend.API/wwwroot`, firma. No toca app móvil ni lógica de negocio salvo fixes acotados.
 **Lee primero:** plan maestro, handoffs 07 y 08, ANEXO CXXI.
 
@@ -71,14 +71,27 @@ Cerrar 07 con un artefacto firmado y reproducible, corregir los tres hallazgos d
 
 ## 3. Acceptance criteria
 
-- [ ] `Backend.API/wwwroot` commiteado y alineado con el instalador.
-- [ ] Build release (sin `-Fast`) reproducible; hash registrado.
-- [ ] Firma Authenticode verificada, o excepción documentada por el mantenedor.
-- [ ] Instalación silenciosa de cliente no instala hub.
-- [ ] `client_settings.json` en el perfil correcto en cuentas separadas.
-- [ ] Restore fallido deja el servicio arriba.
-- [ ] `Test-InstallerIdempotency -SkipLive` verde.
-- [ ] Sin push/PR/merge; evidencia en ANEXO.
+- [x] `Backend.API/wwwroot` commiteado y alineado con el instalador (`40a8643e`).
+- [x] Build release (sin `-Fast`) reproducible; hash registrado (`667C712A...`, 156.6 MB).
+- [x] Firma Authenticode verificada, o excepción documentada por el mantenedor.
+  Verificado `NotSigned`; no había certificado ni signtool: excepción documentada (ANEXO CXXI-F2).
+- [x] Instalación silenciosa de cliente no instala hub (`/ROLE=client` probado end-to-end).
+- [ ] `client_settings.json` en el perfil correcto en **cuentas separadas**.
+  Fix `ExecAsOriginalUser` implementado y verificado en el perfil del usuario que inicia;
+  la prueba Admin+operador en cuentas distintas queda para la VM de 08.
+- [x] Restore fallido deja el servicio arriba (prueba en vivo con servicio NSSM temporal).
+- [x] `Test-InstallerIdempotency -SkipLive` verde.
+- [x] Sin push/PR/merge; evidencia en ANEXO (CXXI-F).
+
+## 3b. Resultado del cierre
+
+- Release interno: `dist_installer\POS_System_Setup_v1.0.0.exe`, 164,162,332 bytes,
+  SHA-256 `667C712A56AE910040B12D334FAF74DB32FF4C629D459725DFCB1728205C9997`, `NotSigned`.
+- Commits locales en `V0.20-mobile-remoto`: `40a8643e` (wwwroot), `9ad7c468` (ws 7.5.15),
+  y los commits de fixes/docs de 07-B.
+- Evidencia completa en ANEXO CXXI, sección F.
+- Pendiente para 08: firma con certificado del mantenedor, VM limpia multiusuario/upgrade,
+  restore con PostgreSQL real y RTO, APK firmado y E2E de hardware.
 
 ## 4. Después de 07-B: gate 08
 
@@ -99,7 +112,7 @@ Con T1–T5 cerrados, ejecutar el handoff 08/E2E-15..19:
 
 ## 6. Checklist de cierre
 
-- [ ] Leer 07, 07-B y 08; `git status` limpio (salvo `opencode.json`).
-- [ ] T1–T7 completados con evidencia.
-- [ ] ANEXO CXXI actualizado; commits locales.
-- [ ] Reportar al mantenedor el artefacto, hash, firma y pendientes de 08.
+- [x] Leer 07, 07-B y 08; `git status` limpio (salvo `opencode.json`).
+- [x] T1–T7 completados con evidencia.
+- [x] ANEXO CXXI actualizado; commits locales.
+- [x] Reportar al mantenedor el artefacto, hash, firma y pendientes de 08.

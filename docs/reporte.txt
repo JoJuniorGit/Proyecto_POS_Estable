@@ -20975,3 +20975,63 @@ E6. Compilacion real 2026-12-09: Inno Setup 7.1.1 x64 instalado (ISCC en Program
     SHA256 1164431749C0C16387A8DE16174532FE12D762D84276549E8058323B9C68F872).
     Firma omitida (SIGNTOOL_PATH/CODE_SIGNING_PFX); npm ci reporto 1 high severity en
     Web.Frontend. VM/restore/APK y firma siguen pendientes.
+
+F. CIERRE 07-B - RELEASE DEL INSTALADOR (HANDOFF 07-B) - 2026-12-09
+F1. Bundle web: commit 40a8643e (solo Backend.API/wwwroot; opencode.json queda fuera).
+    67 archivos (index.html + assets con hash); referencias de index.html verificadas
+    (0 faltantes) y `npm run build` posterior reproducible sin diff en wwwroot.
+F2. Release sin -Fast: build-release.ps1 exit 0; Vite 64 assets; publish self-contained
+    con el perfil de release (sin overrides -Fast, analyzers activos); scrub de secretos,
+    pfx y config dev OK. Observacion preexistente: ningun csproj/props define
+    PublishReadyToRun, por lo que R2R no se aplica en ningun modo (el comentario del
+    script que lo asocia a "sin -Fast" no es efectivo); se anota para backlog, no se
+    cambio el perfil en 07-B.
+    ISCC 7.1.1: exit 0 en 15.062 s; Smoke de migracion omitido (sin
+    TEST_POSTGRES_CONNECTION). Artefacto final:
+    dist_installer/POS_System_Setup_v1.0.0.exe, 164,162,332 bytes (156.6 MB),
+    SHA-256 667C712A56AE910040B12D334FAF74DB32FF4C629D459725DFCB1728205C9997.
+    Authenticode: NotSigned. No habia SIGNTOOL_PATH, CODE_SIGNING_PFX/PASSWORD,
+    certificado de firma (CurrentUser/LocalMachine) ni signtool del Windows SDK:
+    NO se invento firma; se documenta la excepcion de artefacto interno sin firmar
+    (riesgo D0 del handoff 07-B). En la estacion, el SDK 10.0.404 vive en
+    C:\Users\<user>\.dotnet: hay que anteponer ese directorio al PATH o el host de
+    C:\Program Files\dotnet (8.0) reporta "No SDKs were found".
+F3. Rol silencioso cliente: setup.iss parsea /ROLE=client (default hub sin parametro)
+    y /HUBURL=...; NextButtonClick no aborta en silencio sin hub; ConfigureClient usa
+    mensajes suprimibles. Prueba END-TO-END con el instalador final:
+    /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ROLE=client /HUBURL=https://127.0.0.1:59999
+    -> exit 0; BackendAPI ausente; DesktopClient presente; servicio PosBackendService
+    ausente; 0 reglas de firewall del hub; uninstaller exit 0; temp y servicio limpios.
+F4. Perfil del operador: ConfigureClientWithPowerShell usa ExecAsOriginalUser y ya no
+    fija -UserConfigDir (el script resuelve el LOCALAPPDATA del usuario que inicio el
+    setup). Test 2c-quater prueba que sin -UserConfigDir la config sigue al LOCALAPPDATA
+    del proceso; la prueba silenciosa escribio en el perfil del operador
+    (C:\Users\<operador>\AppData\Local\ProyectoPOS\client_settings.json). La prueba con
+    DOS cuentas separadas (Admin + operador) queda para la VM de 08; se elimino el
+    workaround anterior. Si el setup se lanza como SYSTEM no hay perfil de operador:
+    documentado.
+F5. Restore: Stop-Service/WaitForStatus movidos dentro del try; el finally comprueba el
+    estado y reinicia solo si quedo detenido (no falla si sigue corriendo). Evidencia:
+    test AST 2d-bis (Stop-Service dentro del try, Start-Service en el finally) y prueba
+    en vivo con servicio NSSM temporal: servicio Running -> restore fallido exit 1 ->
+    log "Servicio ... reiniciado" + ERROR "Restore FALLIDO" -> servicio Running; servicio
+    temporal eliminado. Sin PostgreSQL real (restore con datos queda para 08).
+F6. npm audit: el high era ws 7.5.13 transitivo de @microsoft/signalr. Se actualizo a
+    ws 7.5.15 (patch dentro de ^7.5.10; advisory GHSA-37g9-w4hg-h9qr), sin override de
+    major ni cambios funcionales. `npm audit` 0 vulnerabilidades; lint 0; build web OK;
+    solo cambio Web.Frontend/package-lock.json (commit 9ad7c468). Baseline web:
+    875/877 tests; los 2 fallos (HistoryPage etiqueta con comentarios React y
+    RegisterClosePage esperando closeShift de 2 args) son PREEXISTENTES y ajenos a 07-B.
+F7. Verificacion: Test-InstallerIdempotency.ps1 -SkipLive exit 0 (incluye 2e rol
+    silencioso/ExecAsOriginalUser, 2c-quater LOCALAPPDATA y 2d-bis restore);
+    dotnet build CommandCenter.slnx -c Release 0 advertencias / 0 errores (SDK 10.0.404);
+    dotnet test CommandCenter.Tests: 4816 superados / 67 fallos / 4883 (los 67 son el
+    carril PostgreSQL sin conexion, misma linea base de CXVIII-CXXI).
+F8. Documentacion: docs/INSTALLATION.md (roles, silencioso, perfil del operador),
+    docs/INSTALLATION-advanced.md, installer/README.md e INSTRUCCIONES actualizados;
+    handoff 07-B, pasos completados.txt y mapa de paridad. Commits locales en
+    V0.20-mobile-remoto (sin push/PR/merge).
+F9. Limites vigentes: artefacto interno SIN FIRMAR (no es PASS de release); falta
+    instalacion limpia hub+cliente y prueba multiusuario en VM, upgrade, restore con
+    PostgreSQL real/RTO, APK firmado y E2E de hardware. 08 queda como siguiente gate.
+F10. Risk: item 5 (delivery/installer: setup.iss, restore de datos y build/firma).

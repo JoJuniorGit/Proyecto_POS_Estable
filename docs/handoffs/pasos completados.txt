@@ -220,3 +220,11 @@ Handoff 06-D implementado: cota inferior de occurredAt contra el último cierre.
 - Revisión: retrodatada rechazada, sin cierre permitida, skew/frontera, precedencia fecha>precio>stock; fix último cierre por BusinessDay (un cierre retroactivo insertado después podía reabrir un día más nuevo).
 - Residual: venta legítima fuera del skew queda en outbox sin flujo de regularización; el skew asigna al día cerrado; cuarentena reintentada no revalida 06-D; 07/E2E hardware pendientes.
 Siguiente: 07 instalador; 08 E2E (depende de 06-D y 07).
+
+paso 07-B
+Handoff 07-B cerrado: release sin -Fast, bundle web y fixes del instalador.
+- Commits: 40a8643e (wwwroot), 9ad7c468 (ws 7.5.15), fixes/docs de 07-B; ANEXO CXXI-F.
+- Evidencia: build release exit 0 (ISCC 15.062 s); instalador 156.6 MB SHA-256 667C712A...; Authenticode NotSigned (sin certificado: excepción documentada); Test-InstallerIdempotency -SkipLive exit 0; dotnet build 0/0; dotnet test 4816/4883 (67 PG-lane sin conexión, baseline); npm audit 0.
+- Fixes: /ROLE=client+/HUBURL (silencioso cliente probado end-to-end: sin BackendAPI/servicio/firewall); client_settings vía ExecAsOriginalUser en el perfil del operador; Stop-Service del restore dentro del try con reinicio verificado en vivo; ws 7.5.13→7.5.15.
+- Límites: artefacto interno SIN FIRMAR; faltan VM limpia multiusuario/upgrade, restore con PostgreSQL real/RTO, APK firmado y E2E hardware.
+Siguiente: 08 E2E/gate de release (depende de 07-B).
