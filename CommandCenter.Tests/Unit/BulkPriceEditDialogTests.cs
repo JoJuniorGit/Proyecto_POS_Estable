@@ -297,7 +297,7 @@ public class BulkPriceEditDialogTests
     }
 
     [Fact]
-    public async Task Preview_WithErrorRows_BlocksApplyAndExposesRowState()
+    public async Task Preview_WithErrorRows_AllowsApplyAndExposesRowState()
     {
         SetupPreview(PreviewResult(withErrorRow: true));
 
@@ -308,7 +308,7 @@ public class BulkPriceEditDialogTests
 
         Assert.True(vm.HasPreview);
         Assert.True(vm.HasPreviewErrors);
-        Assert.False(vm.CanApply);
+        Assert.True(vm.CanApply);
         var errorRow = vm.PreviewRows.Single(r => r.IsError);
         Assert.Equal(3, errorRow.ProductId);
         Assert.Contains("negativo", errorRow.SkipReason);
@@ -326,6 +326,53 @@ public class BulkPriceEditDialogTests
 
         Assert.True(vm.HasPreview);
         Assert.False(vm.CanApply);
+    }
+
+    [Fact]
+    public async Task Apply_WithErrorRows_AppliesOnlyValidPreviewedProducts()
+    {
+        BulkPriceUpdateRequestDto? previewRequest = null;
+        BulkPriceUpdateRequestDto? applyRequest = null;
+        SetupPreview(PreviewResult(withErrorRow: true), request => previewRequest = request);
+        SetupApply(capture: request => applyRequest = request);
+        _dialogServiceMock
+            .Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(true);
+
+        var vm = CreateViewModel(ExplicitSelection(1, 2, 3));
+        EnableOperation(vm, BulkPriceField.RetailPrice, BulkPriceMode.IncreasePercent, "10");
+        await vm.PreviewCommand.ExecuteAsync(null);
+        Assert.True(vm.CanApply);
+
+        await vm.ApplyCommand.ExecuteAsync(null);
+
+        Assert.NotNull(previewRequest);
+        Assert.NotNull(applyRequest);
+        Assert.NotSame(previewRequest, applyRequest);
+        Assert.Equal(new[] { 1, 2 }, applyRequest!.ProductIds);
+        Assert.False(applyRequest.SelectAllFiltered);
+        Assert.Null(applyRequest.Filter);
+
+        Assert.Same(previewRequest!.Operations, applyRequest.Operations);
+        Assert.Equal(previewRequest.RetailRoundingRule, applyRequest.RetailRoundingRule);
+        Assert.Equal(previewRequest.WholesaleRoundingRule, applyRequest.WholesaleRoundingRule);
+        Assert.Equal(previewRequest.CashBsRoundingRule, applyRequest.CashBsRoundingRule);
+        Assert.Equal(previewRequest.GlobalUsdRoundingRule, applyRequest.GlobalUsdRoundingRule);
+        Assert.Equal(previewRequest.GlobalCashBsRoundingRule, applyRequest.GlobalCashBsRoundingRule);
+        Assert.Equal(previewRequest.TouchRetailUsdPolicy, applyRequest.TouchRetailUsdPolicy);
+        Assert.Equal(previewRequest.TouchWholesaleUsdPolicy, applyRequest.TouchWholesaleUsdPolicy);
+        Assert.Equal(previewRequest.TouchCashBsPolicy, applyRequest.TouchCashBsPolicy);
+        Assert.Equal(previewRequest.EnforceMinimumMarginFloor, applyRequest.EnforceMinimumMarginFloor);
+        Assert.Equal(previewRequest.RetailMarginFloorPct, applyRequest.RetailMarginFloorPct);
+        Assert.Equal(previewRequest.WholesaleMarginFloorPct, applyRequest.WholesaleMarginFloorPct);
+
+        _dialogServiceMock.Verify(
+            d => d.ShowConfirm(
+                It.IsAny<string>(),
+                It.Is<string>(message => message.Contains("Se omitirán 1 producto(s) con error."))),
+            Times.Once);
+        Assert.True(vm.HasApplied);
+        Assert.Equal(2, vm.AppliedCount);
     }
 
     [Fact]

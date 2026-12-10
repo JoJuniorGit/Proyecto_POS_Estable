@@ -111,6 +111,7 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ExchangeRateSummary))]
+    [NotifyPropertyChangedFor(nameof(ExchangeRateValueText))]
     private decimal _exchangeRate;
 
     [ObservableProperty]
@@ -122,6 +123,20 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
     /// <summary>Spec V0.15: el mensaje inferior se pinta ámbar cuando la vista previa no trae cambios aplicables.</summary>
     [ObservableProperty]
     private bool _statusMessageIsWarning;
+
+    /// <summary>Spec V0.15 rediseño: estado de error del footer para el ícono semántico.</summary>
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    /// <summary>Spec V0.15 rediseño: true cuando hay algún mensaje de footer (error o estado) que mostrar.</summary>
+    public bool HasFooterStatus => HasError || !string.IsNullOrWhiteSpace(StatusMessage);
+
+    partial void OnErrorMessageChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasError));
+        OnPropertyChanged(nameof(HasFooterStatus));
+    }
+
+    partial void OnStatusMessageChanged(string value) => OnPropertyChanged(nameof(HasFooterStatus));
 
     // 8.182-T2 (S6) + Spec V0.15: redondeo USD por canal, capa cash Bs.S y piso de margen por lote
     // (contrato T1). Default ExactMath sin piso = comportamiento 8.181 intacto.
@@ -202,8 +217,11 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
     /// </summary>
     public bool CanPreview => !IsBusy && (HasValidOperationConfiguration || HasRoundingConfiguration);
 
-    /// <summary>Spec V0.15: Aplicar hereda la guarda OR y exige una vista previa vigente con cambios.</summary>
-    public bool CanApply => CanPreview && HasPreview && !HasPreviewErrors && PreviewUpdatedCount > 0;
+    /// <summary>
+    /// Spec V0.15: Aplicar hereda la guarda OR y exige una vista previa vigente con cambios.
+    /// Las filas con error no bloquean: el apply envía solo el subconjunto válido y las omite.
+    /// </summary>
+    public bool CanApply => CanPreview && HasPreview && PreviewUpdatedCount > 0;
 
     /// <summary>8.181-T2 (fix verificación): el cierre (botón/X/Esc) se bloquea con una operación en vuelo.</summary>
     public bool CanClose => !IsBusy;
@@ -219,6 +237,9 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
     public string ExchangeRateSummary => ExchangeRate > 0
         ? $"Tasa BCV aplicada: {CurrencyDisplay.Number(ExchangeRate)}"
         : $"Sin tasa configurada: se conserva el {CurrencyDisplay.LocalCurrencySymbol} previo de cada producto.";
+
+    /// <summary>Spec V0.15 rediseño: cifra de la KPI de tasa BCV; guion cuando no hay tasa configurada.</summary>
+    public string ExchangeRateValueText => ExchangeRate > 0 ? CurrencyDisplay.Number(ExchangeRate) : "—";
 
     public BulkPriceEditDialogViewModel(IProductService productService, IDialogService? dialogService, BulkPriceSelection selection, PricingPoliciesDto? pricingPolicies = null)
     {
@@ -288,10 +309,19 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
         {
             var result = await _productService.PreviewBulkPricesAsync(request);
             ApplyPreviewResult(request, result);
-            StatusMessage = result.UpdatedCount > 0
-                ? "Vista previa lista: revise los cambios antes de aplicar."
-                : "La vista previa no contiene cambios a aplicar.";
-            StatusMessageIsWarning = result.UpdatedCount == 0;
+            var errorCount = PreviewRows.Count(row => row.IsError);
+            if (result.UpdatedCount > 0 && errorCount > 0)
+            {
+                StatusMessage = $"Vista previa lista: {result.UpdatedCount} producto(s) se aplicarán; {errorCount} con error se omitirán.";
+                StatusMessageIsWarning = true;
+            }
+            else
+            {
+                StatusMessage = result.UpdatedCount > 0
+                    ? "Vista previa lista: revise los cambios antes de aplicar."
+                    : "La vista previa no contiene cambios a aplicar.";
+                StatusMessageIsWarning = result.UpdatedCount == 0;
+            }
         }
         catch (Exception ex)
         {
@@ -323,23 +353,61 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        if (HasPreviewErrors)
-        {
-            ErrorMessage = PreviewErrorMessage;
-            return;
-        }
-
         if (PreviewUpdatedCount <= 0)
         {
             ErrorMessage = NoChangesMessage;
             return;
         }
 
+        // El backend rechaza el lote completo si alguna fila trae error; para que el usuario pueda
+        // aplicar, se envía solo el subconjunto válido (sin error y con cambios) y se omiten las
+        // filas con error, avisándolo en la confirmación.
+        var errorCount = PreviewRows.Count(row => row.IsError);
+        var applyRequest = _previewedRequest;
+        if (errorCount > 0)
+        {
+            var validIds = PreviewRows
+                .Where(row => !row.IsError && row.SkipReason is null)
+                .Select(row => row.ProductId)
+                .Distinct()
+                .ToList();
+
+            if (validIds.Count == 0)
+            {
+                ErrorMessage = NoChangesMessage;
+                return;
+            }
+
+            applyRequest = new BulkPriceUpdateRequestDto
+            {
+                ProductIds = validIds,
+                Filter = null,
+                SelectAllFiltered = false,
+                Operations = _previewedRequest.Operations,
+                RetailRoundingRule = _previewedRequest.RetailRoundingRule,
+                WholesaleRoundingRule = _previewedRequest.WholesaleRoundingRule,
+                CashBsRoundingRule = _previewedRequest.CashBsRoundingRule,
+                GlobalUsdRoundingRule = _previewedRequest.GlobalUsdRoundingRule,
+                GlobalCashBsRoundingRule = _previewedRequest.GlobalCashBsRoundingRule,
+                TouchRetailUsdPolicy = _previewedRequest.TouchRetailUsdPolicy,
+                TouchWholesaleUsdPolicy = _previewedRequest.TouchWholesaleUsdPolicy,
+                TouchCashBsPolicy = _previewedRequest.TouchCashBsPolicy,
+                EnforceMinimumMarginFloor = _previewedRequest.EnforceMinimumMarginFloor,
+                RetailMarginFloorPct = _previewedRequest.RetailMarginFloorPct,
+                WholesaleMarginFloorPct = _previewedRequest.WholesaleMarginFloorPct
+            };
+        }
+
+        var confirmMessage =
+            $"¿Aplicar las operaciones configuradas a {PreviewUpdatedCount} producto(s)?\n\n" +
+            "La actualización es atómica (todo o nada) y recalcula el Bs.S con la tasa del día.";
+        if (errorCount > 0)
+        {
+            confirmMessage += $"\n\nSe omitirán {errorCount} producto(s) con error.";
+        }
+
         if (_dialogService is not null &&
-            !_dialogService.ShowConfirm(
-                "Aplicar cambios de precios",
-                $"¿Aplicar las operaciones configuradas a {PreviewUpdatedCount} producto(s)?\n\n" +
-                "La actualización es atómica (todo o nada) y recalcula el Bs.S con la tasa del día."))
+            !_dialogService.ShowConfirm("Aplicar cambios de precios", confirmMessage))
         {
             return;
         }
@@ -347,7 +415,7 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
         IsBusy = true;
         try
         {
-            var result = await _productService.ApplyBulkPricesAsync(_previewedRequest);
+            var result = await _productService.ApplyBulkPricesAsync(applyRequest);
             AppliedCount = result.UpdatedCount;
             HasApplied = true;
             StatusMessage = $"{AppliedCount} producto(s) actualizado(s) correctamente.";
@@ -609,6 +677,12 @@ public sealed record BulkPriceModeOption(BulkPriceMode Mode, string Label);
 /// <summary>8.182-T2 (S6): opción del combo de regla de redondeo de un canal (Detal/Mayor).</summary>
 public sealed record BulkPriceRoundingOption(RoundingRuleType Rule, string Label);
 
+/// <summary>Spec V0.15 rediseño: línea de proyección en moneda local de la vista previa.</summary>
+public sealed record BulkPriceProjectionLine(string FieldLabel, string AmountText, string? DeltaText, bool IsNegativeDelta);
+
+/// <summary>Spec V0.15 rediseño: línea de margen efectivo de la vista previa.</summary>
+public sealed record BulkPriceMarginLine(string FieldLabel, string ValueText);
+
 /// <summary>8.181-T2 (S5): fila de configuración de una operación por campo.</summary>
 public partial class BulkPriceOperationRowViewModel : ObservableObject
 {
@@ -626,6 +700,7 @@ public partial class BulkPriceOperationRowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ValueHint))]
+    [NotifyPropertyChangedFor(nameof(ValueAdornmentSymbol))]
     private BulkPriceMode _selectedMode;
 
     [ObservableProperty]
@@ -640,6 +715,14 @@ public partial class BulkPriceOperationRowViewModel : ObservableObject
             ? "Puntos porcentuales sobre el margen actual"
             : "Porcentaje sobre el valor actual"
         : $"Valor absoluto ({_unitHint})";
+
+    /// <summary>
+    /// Spec V0.15 rediseño: unidad del adornment del input. Los modos porcentuales siempre usan
+    /// porcentaje; el modo fijo usa la unidad del campo (margen % o símbolo de la moneda primaria).
+    /// </summary>
+    public string ValueAdornmentSymbol => SelectedMode != BulkPriceMode.SetFixed || IsMarginField
+        ? "%"
+        : CurrencyDisplay.PrimaryCurrencySymbol;
 
     public BulkPriceOperationRowViewModel(BulkPriceField field, string label, string unitHint, IReadOnlyList<BulkPriceModeOption> modeOptions)
     {
@@ -667,6 +750,9 @@ public sealed class BulkPriceFieldChangeViewModel
 
     /// <summary>Bs.S canónico antes → después; el contrato solo lo informa en cambios del precio al detal.</summary>
     public string? BsSText { get; init; }
+
+    /// <summary>Spec V0.15 rediseño: true cuando el monto realmente cambia (énfasis de la celda de precio).</summary>
+    public bool HasRealChange => BeforeValue != AfterValue;
 
     /// <summary>8.182-T2 (S6): valor matemático previo al redondeo, en la unidad de la regla del canal.</summary>
     public decimal? PreRoundingValue { get; init; }
@@ -916,6 +1002,49 @@ public sealed class BulkPricePreviewRowViewModel
     public string StatusToolTip => string.IsNullOrWhiteSpace(PolicyNote)
         ? StatusText
         : $"{StatusText}{Environment.NewLine}{PolicyNote}";
+
+    // Spec V0.15 rediseño: paleta nueva de la píldora de ESTADO. StatusBadge* se conserva intacta
+    // porque los tests la asertan con los colores del diseño anterior.
+    public string StatusPillBackground => IsError ? "#FEF2F2" : HasSkipReason ? "#F1F5F9" : "#ECFDF5";
+
+    public string StatusPillBorder => IsError ? "#FECACA" : HasSkipReason ? "#CBD5E1" : "#A7F3D0";
+
+    public string StatusPillForeground => IsError ? "#B91C1C" : HasSkipReason ? "#475569" : "#047857";
+
+    /// <summary>Spec V0.15 rediseño: cambios de precio (Detal/Mayor) para la celda "PRECIO USD".</summary>
+    public IReadOnlyList<BulkPriceFieldChangeViewModel> PriceChanges => Changes
+        .Where(change => change.Field is BulkPriceField.RetailPrice or BulkPriceField.WholesalePrice)
+        .ToList();
+
+    /// <summary>Spec V0.15 rediseño: líneas de proyección en moneda local para la celda "PROYECCIÓN".</summary>
+    public IReadOnlyList<BulkPriceProjectionLine> CashProjectionLines => Changes
+        .Where(change => change.CashFriendlyAfterBsS.HasValue && change.CashFriendlyText is not null)
+        .Select(change => new BulkPriceProjectionLine(
+            change.FieldLabel,
+            change.CashFriendlyText!,
+            change.RoundingDelta is { } delta && delta != 0m ? change.RoundingDeltaText : null,
+            change.RoundingDelta < 0m))
+        .ToList();
+
+    /// <summary>Spec V0.15 rediseño: márgenes efectivos por canal con 2 decimales fijos.</summary>
+    public IReadOnlyList<BulkPriceMarginLine> MarginLines
+    {
+        get
+        {
+            var lines = new List<BulkPriceMarginLine>(2);
+            if (EffectiveRetailMarginPct.HasValue)
+            {
+                lines.Add(new BulkPriceMarginLine("Detal", $"{CurrencyDisplay.Number(EffectiveRetailMarginPct.Value)}%"));
+            }
+
+            if (EffectiveWholesaleMarginPct.HasValue)
+            {
+                lines.Add(new BulkPriceMarginLine("Mayor", $"{CurrencyDisplay.Number(EffectiveWholesaleMarginPct.Value)}%"));
+            }
+
+            return lines;
+        }
+    }
 
     private string ShortSkipReason
     {

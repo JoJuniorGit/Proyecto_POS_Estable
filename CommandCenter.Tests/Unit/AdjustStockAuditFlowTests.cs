@@ -57,6 +57,186 @@ public sealed class AdjustStockAuditFlowTests
         Assert.Equal("quantity", result.FocusField);
     }
 
+    [Theory]
+    [InlineData("5.5")]
+    [InlineData("0.5")]
+    public void ValidateAdjustment_UnitProductWithDecimalQuantity_BlocksWithIntegerMessage(string quantity)
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            quantity,
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: false);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("quantity", result.FocusField);
+        Assert.Equal("Este producto solo admite cantidades enteras (unidades).", result.Message);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_UnitProductWithIntegerQuantity_IsValid()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "5",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: false);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData("0.5")]
+    [InlineData("1.234")]
+    [InlineData("1,5")]
+    public void ValidateAdjustment_FractionalProductWithUpToThreeDecimals_IsValid(string quantity)
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            quantity,
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: true);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_FractionalProductWithFourDecimals_BlocksWithDecimalLimit()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "1.2345",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: true);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("quantity", result.FocusField);
+        Assert.Equal("La cantidad admite hasta 3 decimales.", result.Message);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_QuantityAboveBackendRange_BlocksWithMaxMessage()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "1000001",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: true);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("quantity", result.FocusField);
+        Assert.Equal("La cantidad no puede superar 1,000,000.", result.Message);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_QuantityAtBackendMaximum_IsValid()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "1000000",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            isFractional: true);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_DecreaseAboveCurrentStock_BlocksAndPointsToQuantity()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "6",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            currentStock: 5m,
+            isDecrease: true);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("quantity", result.FocusField);
+        Assert.Contains("stock actual", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_DecreaseEqualToCurrentStock_IsValid()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "5",
+            "Merma por empaque roto",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3",
+            currentStock: 5m,
+            isDecrease: true);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_ReasonLongerThan200Characters_BlocksAndPointsToReason()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "5",
+            new string('a', 201),
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3");
+
+        Assert.False(result.IsValid);
+        Assert.Equal("reason", result.FocusField);
+        Assert.Equal("El motivo no puede exceder los 200 caracteres.", result.Message);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_ReasonExactly200Characters_IsValid()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "5",
+            new string('a', 200),
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3");
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ValidateAdjustment_ReasonShorterThanThreeCharacters_BlocksAndPointsToReason()
+    {
+        var result = AdjustStockDialog.ValidateAdjustment(
+            "5",
+            "ab",
+            StockMovementReason.Damage,
+            "Caja aplastada en anaquel 3");
+
+        Assert.False(result.IsValid);
+        Assert.Equal("reason", result.FocusField);
+    }
+
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData("", true, true)]
+    [InlineData(".", true, true)]
+    [InlineData("5.", true, true)]
+    [InlineData("5,5", true, true)]
+    [InlineData("1.234", true, true)]
+    [InlineData("1.2345", true, false)]
+    [InlineData("5.5.5", true, false)]
+    [InlineData("5.5,5", true, false)]
+    [InlineData("5a", true, false)]
+    [InlineData(" 5", true, false)]
+    [InlineData("-5", true, false)]
+    [InlineData("+5", true, false)]
+    [InlineData("5", false, true)]
+    [InlineData("5.5", false, false)]
+    [InlineData("5,5", false, false)]
+    public void IsQuantityTextAllowed_MatchesQuantityInputFormat(string? text, bool isFractional, bool expected)
+    {
+        Assert.Equal(expected, AdjustStockDialog.IsQuantityTextAllowed(text, isFractional));
+    }
+
     [Fact]
     public async Task AdjustStock_WhenDialogRejected_DoesNotCallService()
     {

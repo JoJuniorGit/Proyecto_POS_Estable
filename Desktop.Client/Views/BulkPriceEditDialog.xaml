@@ -12,11 +12,11 @@
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
         Title="Edición masiva de precios"
-        Height="760" Width="1120"
-        MinHeight="620" MinWidth="920"
+        Height="820" Width="1120"
+        MinHeight="680" MinWidth="920"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResize"
         PreviewKeyDown="BulkPriceEditDialog_PreviewKeyDown"
@@ -25,65 +25,208 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisConverter"/>
         <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
 
-        <!-- Headers de la grilla comparativa: alineados a la IZQUIERDA (misma alineación que las
-             celdas) con wrap real (sin truncar con "..."). -->
-        <Style x:Key="BulkPriceLeftHeader" TargetType="DataGridColumnHeader"
-               BasedOn="{StaticResource MaterialDesignDataGridColumnHeader}">
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <!-- ItemTemplate explícito: el template Enterprise de ComboBox no hereda el texto de
+             DisplayMemberPath en la caja de selección; con ItemTemplate la selección y el popup
+             muestran siempre el Label del record. -->
+        <DataTemplate x:Key="BulkPriceModeOptionTemplate">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DataTemplate>
+        <DataTemplate x:Key="BulkPriceRoundingOptionTemplate">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DataTemplate>
+
+        <!-- Spec V0.15 (rediseño Enterprise): cromo compartido de la ventana. Los templates de foco
+             morado, borde redondeado y estado deshabilitado vienen del sistema Enterprise; acá solo
+             se ajustan alturas, tipografía y bordes en reposo de esta spec. -->
+        <Style x:Key="BulkPriceComboStyle" TargetType="ComboBox"
+               BasedOn="{StaticResource EnterpriseComboBoxStyle}">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="8,0,30,0"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <Style x:Key="BulkPriceInputStyle" TargetType="TextBox"
+               BasedOn="{StaticResource EnterpriseInputTextBoxStyle}">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <!-- Etiqueta de fila de operación: activa #0F172A / inactiva #475569. -->
+        <Style x:Key="BulkPriceRowLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                    <Setter Property="Foreground" Value="#475569"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Encabezados: 34px, 11px Bold #475569, fondo #F8FAFC y alineación idéntica a la celda. -->
+        <Style x:Key="BulkPriceHeaderLeft" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource EnterpriseTableColumnHeaderStyle}">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="#F8FAFC"/>
             <Setter Property="Foreground" Value="#475569"/>
-            <Setter Property="Padding" Value="6,5"/>
-            <Setter Property="ContentTemplate">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <Style x:Key="BulkPriceHeaderCenter" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource BulkPriceHeaderLeft}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,0"/>
+        </Style>
+
+        <Style x:Key="BulkPriceHeaderRight" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource BulkPriceHeaderLeft}">
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+            <Setter Property="Padding" Value="12,0"/>
+        </Style>
+
+        <!-- Zebra sutil + hover morado suave; el borde inferior lo aportan las gridlines horizontales. -->
+        <Style x:Key="BulkPriceGridRowStyle" TargetType="DataGridRow">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource Self}}" Value="1">
+                    <Setter Property="Background" Value="#FAFBFD"/>
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#F5F3FF"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#F5F3FF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="BulkPriceGridCellStyle" TargetType="DataGridCell"
+               BasedOn="{StaticResource EnterpriseTableCellStyle}">
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <!-- Botón "Vista previa": tonal de alto contraste, sin sombra. Hover/estados del sistema. -->
+        <Style x:Key="BulkPricePreviewButtonStyle" TargetType="Button"
+               BasedOn="{StaticResource EnterpriseSecondaryButtonStyle}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="Background" Value="#F5F3FF"/>
+            <Setter Property="BorderBrush" Value="#7C3AED"/>
+            <Setter Property="BorderThickness" Value="1.3"/>
+            <Setter Property="Foreground" Value="#5B21B6"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#5B21B6"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- "Cerrar" secundario real; template propio de ~20 líneas para el hover gris exacto. -->
+        <Style x:Key="BulkPriceCloseButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
                 <Setter.Value>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}"
-                                   TextWrapping="Wrap"
-                                   TextAlignment="Left"
-                                   LineHeight="15"
-                                   LineStackingStrategy="BlockLineHeight"/>
-                    </DataTemplate>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CloseBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="CloseBorder" Property="Opacity" Value="0.5"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- Estado visual por fila de operación: input atenuado y borde suave mientras la operación
-             está apagada; el DataTrigger usa el mismo path que el CheckBox de la fila (IsEnabled). -->
-        <Style x:Key="BulkPriceRowCombo" TargetType="ComboBox"
-               BasedOn="{StaticResource MaterialDesignOutlinedComboBox}">
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsEnabled}" Value="False">
-                    <Setter Property="Opacity" Value="0.55"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="BulkPriceRowInput" TargetType="TextBox"
-               BasedOn="{StaticResource MaterialDesignOutlinedTextBox}">
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsEnabled}" Value="False">
-                    <Setter Property="Opacity" Value="0.55"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <!-- Spec V0.15: borde en reposo unificado de la tarjeta 2 (mirror de la sección 1); el morado
-             queda reservado para el focus/dropdown del template Material. -->
-        <Style x:Key="BulkPriceSettingsCombo" TargetType="ComboBox"
-               BasedOn="{StaticResource MaterialDesignOutlinedComboBox}">
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
-        </Style>
-
-        <Style x:Key="BulkPriceSettingsInput" TargetType="TextBox"
-               BasedOn="{StaticResource MaterialDesignOutlinedTextBox}">
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+        <!-- "Aplicar cambios": único CTA primario sólido; deshabilitado neutro sin halo morado. -->
+        <Style x:Key="BulkPriceApplyButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ApplyBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ApplyBorder" Property="Background" Value="#5B21B6"/>
+                                <Setter TargetName="ApplyBorder" Property="BorderBrush" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ApplyBorder" Property="Background" Value="#4C1D95"/>
+                                <Setter TargetName="ApplyBorder" Property="BorderBrush" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ApplyBorder" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ApplyBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="16,12,16,12">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -92,279 +235,388 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- HEADER: subtítulo (selección) en la misma línea del título para ganar altura de grilla. -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Edición masiva de precios"
-                           Style="{DynamicResource MaterialDesignHeadline6TextBlock}"
-                           FontWeight="Bold"
-                           VerticalAlignment="Center"/>
-                <materialDesign:PackIcon Kind="CheckAll" Width="16" Height="16" Foreground="#5E35B1" VerticalAlignment="Center" Margin="14,0,6,0"/>
-                <TextBlock Text="{Binding SelectionSummary}"
-                           FontWeight="SemiBold"
-                           Foreground="#1E293B"
-                           VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="BulkPriceEdit_SelectionSummary"/>
-            </StackPanel>
-            <TextBlock Text="Configure las operaciones y/o el redondeo, genere la vista previa y aplique los cambios (la actualización es atómica: todo o nada)."
-                       Style="{DynamicResource MaterialDesignCaptionTextBlock}"
-                       Foreground="{DynamicResource MaterialDesignBodyLight}"
-                       TextWrapping="Wrap"
-                       Margin="0,4,0,0"/>
-        </StackPanel>
+        <!-- 1. CABECERA FIJA -->
+        <Border Grid.Row="0"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-        <!-- CONFIGURACIÓN EN DOS COLUMNAS: 1. Operaciones (1.3*) | 2. Redondeo y margen (*) -->
-        <Grid Grid.Row="1" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.3*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- COLUMNA 0: operaciones por campo -->
-            <Border Grid.Column="0"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="10"
-                    Background="#F8FAFC">
-                <StackPanel>
-                    <TextBlock Text="1. Operaciones por campo"
-                               FontWeight="SemiBold"
-                               Foreground="#334155"
-                               Margin="0,0,0,8"/>
-
-                    <ItemsControl ItemsSource="{Binding Operations}"
-                                  Grid.IsSharedSizeScope="True">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="28"/>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="BulkOpsLabel"/>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="BulkOpsMode"/>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="BulkOpsValue"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <CheckBox Grid.Column="0"
-                                              IsChecked="{Binding IsEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              VerticalAlignment="Center"
-                                              ToolTip="Activar esta operación"/>
-
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding Label}"
-                                               FontWeight="SemiBold"
-                                               FontSize="12"
-                                               Foreground="#1E293B"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,10,0"/>
-
-                                    <ComboBox Grid.Column="2"
-                                              ItemsSource="{Binding ModeOptions}"
-                                              SelectedValue="{Binding SelectedMode, Mode=TwoWay}"
-                                              SelectedValuePath="Mode"
-                                              DisplayMemberPath="Label"
-                                              Style="{StaticResource BulkPriceRowCombo}"
-                                              Height="32"
-                                              MinWidth="132"
-                                              Padding="8,2"
-                                              Margin="0,0,10,0"
-                                              AutomationProperties.AutomationId="BulkPriceEdit_ModeCombo"/>
-
-                                    <TextBox Grid.Column="3"
-                                             Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             Style="{StaticResource BulkPriceRowInput}"
-                                             materialDesign:HintAssist.Hint="Valor"
-                                             materialDesign:HintAssist.IsFloating="True"
-                                             Height="32"
-                                             MinWidth="120"
-                                             Padding="8,2"
-                                             Margin="0,0,10,0"
-                                             AutomationProperties.AutomationId="BulkPriceEdit_ValueInput"/>
-
-                                    <TextBlock Grid.Column="4"
-                                               Text="{Binding ValueHint}"
-                                               FontSize="11"
-                                               Foreground="#64748B"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="Wrap"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <!-- COLUMNA 1: redondeo por canal y protección del piso de margen -->
-            <Border Grid.Column="1"
-                    Margin="12,0,0,0"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="10"
-                    Background="#F8FAFC">
-                <StackPanel>
-                    <TextBlock Text="2. Redondeo y protección de margen"
-                               FontWeight="SemiBold"
-                               Foreground="#334155"
-                               Margin="0,0,0,8"/>
-
-                    <!-- 8.182-T2 (S6) + Spec V0.15 (compactación): capas separadas — arriba el redondeo
-                         USD por canal con su piso EN LA MISMA FILA (visible solo con psicológico +
-                         protección); abajo la proyección Bs.S de efectivo. Columnas compartidas para
-                         alinear etiquetas entre filas. -->
-                    <Grid Grid.IsSharedSizeScope="True">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="BulkSettingsLabel"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="BulkFloorLabel"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <CheckBox Grid.Row="0" Grid.ColumnSpan="4"
-                                  Content="Proteger piso de margen"
-                                  IsChecked="{Binding EnforceMinimumMarginFloor, Mode=TwoWay}"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,0,8"
-                                  AutomationProperties.AutomationId="BulkPriceEdit_MarginFloorToggle"
-                                  ToolTip="Si el redondeo deja el precio por debajo del piso configurado, se usa el siguiente escalón superior (requiere costo y piso mayores a cero)."/>
-
-                        <TextBlock Grid.Row="1" Grid.Column="0"
-                                   Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Redondeo Detal ({0})'}"
-                                   FontWeight="SemiBold"
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="34" Height="34"
+                            CornerRadius="8"
+                            Background="#F5F3FF"
+                            BorderBrush="#DDD6FE"
+                            BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="TagMultiple"
+                                                 Width="18" Height="18"
+                                                 Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Edición masiva de precios"
+                                   FontSize="16.5"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"/>
+                        <TextBlock Text="Configure los ajustes o el redondeo, genere la vista previa y confirme. Todos los cambios se aplican juntos o ninguno."
                                    FontSize="12"
-                                   Foreground="#1E293B"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,6"/>
-                        <ComboBox Grid.Row="1" Grid.Column="1"
-                                  ItemsSource="{Binding UsdRoundingRuleOptions}"
-                                  SelectedValue="{Binding RetailRoundingRule, Mode=TwoWay}"
-                                  SelectedValuePath="Rule"
-                                  DisplayMemberPath="Label"
-                                  Style="{StaticResource BulkPriceSettingsCombo}"
-                                  Height="32"
-                                  Padding="8,2"
-                                  Margin="0,0,8,6"
-                                  AutomationProperties.AutomationId="BulkPriceEdit_RetailRoundingCombo"/>
-                        <TextBlock Grid.Row="1" Grid.Column="2"
-                                   Text="Piso Detal (%)"
-                                   FontWeight="SemiBold"
-                                   FontSize="12"
-                                   Foreground="#1E293B"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,6"
-                                   Visibility="{Binding ShowRetailFloorInput, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                        <TextBox Grid.Row="1" Grid.Column="3"
-                                 Text="{Binding RetailMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 IsEnabled="{Binding EnforceMinimumMarginFloor}"
-                                 Style="{StaticResource BulkPriceSettingsInput}"
-                                 materialDesign:HintAssist.Hint="Ej. 25"
-                                 materialDesign:HintAssist.IsFloating="True"
-                                 Height="32"
-                                 MinWidth="76"
-                                 Padding="8,2"
-                                 Margin="0,0,0,6"
-                                 Visibility="{Binding ShowRetailFloorInput, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                 AutomationProperties.AutomationId="BulkPriceEdit_RetailMarginFloorInput"/>
-
-                        <TextBlock Grid.Row="2" Grid.Column="0"
-                                   Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Redondeo Mayor ({0})'}"
-                                   FontWeight="SemiBold"
-                                   FontSize="12"
-                                   Foreground="#1E293B"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,6"/>
-                        <ComboBox Grid.Row="2" Grid.Column="1"
-                                  ItemsSource="{Binding UsdRoundingRuleOptions}"
-                                  SelectedValue="{Binding WholesaleRoundingRule, Mode=TwoWay}"
-                                  SelectedValuePath="Rule"
-                                  DisplayMemberPath="Label"
-                                  Style="{StaticResource BulkPriceSettingsCombo}"
-                                  Height="32"
-                                  Padding="8,2"
-                                  Margin="0,0,8,6"
-                                  AutomationProperties.AutomationId="BulkPriceEdit_WholesaleRoundingCombo"/>
-                        <TextBlock Grid.Row="2" Grid.Column="2"
-                                   Text="Piso Mayor (%)"
-                                   FontWeight="SemiBold"
-                                   FontSize="12"
-                                   Foreground="#1E293B"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,6"
-                                   Visibility="{Binding ShowWholesaleFloorInput, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                        <TextBox Grid.Row="2" Grid.Column="3"
-                                 Text="{Binding WholesaleMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 IsEnabled="{Binding EnforceMinimumMarginFloor}"
-                                 Style="{StaticResource BulkPriceSettingsInput}"
-                                 materialDesign:HintAssist.Hint="Ej. 15"
-                                 materialDesign:HintAssist.IsFloating="True"
-                                 Height="32"
-                                 MinWidth="76"
-                                 Padding="8,2"
-                                 Margin="0,0,0,6"
-                                 Visibility="{Binding ShowWholesaleFloorInput, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                 AutomationProperties.AutomationId="BulkPriceEdit_WholesaleMarginFloorInput"/>
-
-                        <!-- Separador sutil entre capas: redondeo USD (arriba) vs proyección Bs.S (abajo). -->
-                        <Rectangle Grid.Row="3" Grid.ColumnSpan="4"
-                                   Height="1"
-                                   Fill="#E2E8F0"
-                                   Margin="0,0,0,8"/>
-
-                        <TextBlock Grid.Row="4" Grid.Column="0"
-                                   Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Redondeo {0} (Proyección)'}"
-                                   FontWeight="SemiBold"
-                                   FontSize="12"
-                                   Foreground="#1E293B"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,6"/>
-                        <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3"
-                                  ItemsSource="{Binding CashBsRoundingRuleOptions}"
-                                  SelectedValue="{Binding CashBsRoundingRule, Mode=TwoWay}"
-                                  SelectedValuePath="Rule"
-                                  DisplayMemberPath="Label"
-                                  Style="{StaticResource BulkPriceSettingsCombo}"
-                                  Height="32"
-                                  Padding="8,2"
-                                  Margin="0,0,0,6"
-                                  AutomationProperties.AutomationId="BulkPriceEdit_CashBsRoundingCombo"/>
-
-                        <TextBlock Grid.Row="5" Grid.ColumnSpan="4"
-                                   Text="Calcula en caliente la columna de efectivo local (PROY.) por techo — no modifica el precio de la moneda principal."
-                                   FontSize="11"
                                    Foreground="#64748B"
                                    TextWrapping="Wrap"
-                                   Margin="0,2,0,0"
-                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                    </Grid>
+                                   Margin="0,2,0,0"/>
+                    </StackPanel>
                 </StackPanel>
-            </Border>
-        </Grid>
 
-        <!-- ACCIONES DE PREVIEW -->
-        <Grid Grid.Row="2" Margin="0,0,0,6">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Grid.Column="1"
+                        Height="28"
+                        CornerRadius="14"
+                        Padding="12,0"
+                        Background="#F5F3FF"
+                        BorderBrush="#DDD6FE"
+                        BorderThickness="1"
+                        VerticalAlignment="Center"
+                        Margin="16,0,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="CheckAll"
+                                                 Width="14" Height="14"
+                                                 Foreground="#6D28D9"
+                                                 VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding SelectionSummary}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#5B21B6"
+                                   Typography.NumeralAlignment="Tabular"
+                                   VerticalAlignment="Center"
+                                   Margin="6,0,0,0"
+                                   AutomationProperties.AutomationId="BulkPriceEdit_SelectionSummary"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 2. PANEL COMPACTO DE REGLAS (2 TARJETAS) -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.22*"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- TARJETA A: operaciones por campo -->
+                <Border Grid.Column="0"
+                        Background="#FFFFFF"
+                        CornerRadius="10"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        Padding="16,12"
+                        Margin="0,0,7,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="1. Operaciones por campo"
+                                       FontSize="13.5"
+                                       FontWeight="Bold"
+                                       Foreground="#0F172A"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="Marque los campos que desea ajustar"
+                                       FontSize="11.5"
+                                       Foreground="#64748B"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,0,0"/>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding Operations}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Height="36"
+                                            Margin="0,0,0,6"
+                                            CornerRadius="8"
+                                            Padding="8,1"
+                                            BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEnabled}" Value="True">
+                                                        <Setter Property="Background" Value="#F5F3FF"/>
+                                                        <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="122"/>
+                                                <ColumnDefinition Width="1.1*"/>
+                                                <ColumnDefinition Width="1*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <CheckBox Grid.Column="0"
+                                                      IsChecked="{Binding IsEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      FocusVisualStyle="{x:Null}"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,8,0"
+                                                      ToolTip="Activar esta operación"/>
+
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Label}"
+                                                       Style="{StaticResource BulkPriceRowLabelStyle}"/>
+
+                                            <ComboBox Grid.Column="2"
+                                                      ItemsSource="{Binding ModeOptions}"
+                                                      SelectedValue="{Binding SelectedMode, Mode=TwoWay}"
+                                                      SelectedValuePath="Mode"
+                                                      ItemTemplate="{StaticResource BulkPriceModeOptionTemplate}"
+                                                      IsEnabled="{Binding IsEnabled}"
+                                                      Style="{StaticResource BulkPriceComboStyle}"
+                                                      Margin="0,0,8,0"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.AutomationId="BulkPriceEdit_ModeCombo"/>
+
+                                            <Grid Grid.Column="3" VerticalAlignment="Center">
+                                                <TextBox Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         IsEnabled="{Binding IsEnabled}"
+                                                         Style="{StaticResource BulkPriceInputStyle}"
+                                                         Padding="10,0,40,0"
+                                                         Foreground="#0F172A"
+                                                         VerticalAlignment="Center"
+                                                         ToolTip="{Binding ValueHint}"
+                                                         Typography.NumeralAlignment="Tabular"
+                                                         AutomationProperties.AutomationId="BulkPriceEdit_ValueInput"/>
+                                                <Border Width="34"
+                                                        Height="32"
+                                                        HorizontalAlignment="Right"
+                                                        Background="#F8FAFC"
+                                                        BorderBrush="#CBD5E1"
+                                                        BorderThickness="1,0,0,0"
+                                                        CornerRadius="0,8,8,0"
+                                                        IsHitTestVisible="False">
+                                                    <TextBlock Text="{Binding ValueAdornmentSymbol}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#475569"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- TARJETA B: redondeo por canal y protección de margen -->
+                <Border Grid.Column="1"
+                        Background="#FFFFFF"
+                        CornerRadius="10"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        Padding="16,12"
+                        Margin="7,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="2. Redondeo y protección de margen"
+                                   FontSize="13.5"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"
+                                   Margin="0,0,0,10"/>
+
+                        <!-- Cápsula de protección: el fondo/borde acompaña el toggle. -->
+                        <Border CornerRadius="8" Padding="10,7" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#F8FAFC"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding EnforceMinimumMarginFloor}" Value="True">
+                                            <Setter Property="Background" Value="#F5F3FF"/>
+                                            <Setter Property="BorderBrush" Value="#C4B5FD"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <CheckBox Content="Proteger piso de margen"
+                                          IsChecked="{Binding EnforceMinimumMarginFloor, Mode=TwoWay}"
+                                          FontSize="12.5"
+                                          FontWeight="SemiBold"
+                                          Foreground="#0F172A"
+                                          FocusVisualStyle="{x:Null}"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.AutomationId="BulkPriceEdit_MarginFloorToggle"
+                                          ToolTip="Si el redondeo deja el precio por debajo del piso configurado, se usa el siguiente escalón superior (requiere costo y piso mayores a cero)."/>
+                                <TextBlock Text="Evita que el ajuste o redondeo baje la ganancia mínima"
+                                           FontSize="11"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Redondeo USD por canal; el piso vive en la misma fila y solo aparece
+                             con psicológico + protección (la visibilidad es cosmética: el valor
+                             tipeado sigue viajando al clamp aunque esté oculto). -->
+                        <Grid Height="34" Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Redondeo Detal (USD)"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#334155"
+                                       VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding UsdRoundingRuleOptions}"
+                                      SelectedValue="{Binding RetailRoundingRule, Mode=TwoWay}"
+                                      SelectedValuePath="Rule"
+                                      ItemTemplate="{StaticResource BulkPriceRoundingOptionTemplate}"
+                                      Style="{StaticResource BulkPriceComboStyle}"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.AutomationId="BulkPriceEdit_RetailRoundingCombo"/>
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center"
+                                        Margin="8,0,0,0"
+                                        Visibility="{Binding ShowRetailFloorInput, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="Piso %"
+                                           FontSize="11.5"
+                                           Foreground="#475569"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                                <TextBox Text="{Binding RetailMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding EnforceMinimumMarginFloor}"
+                                         Style="{StaticResource BulkPriceInputStyle}"
+                                         Width="64"
+                                         Padding="8,0"
+                                         VerticalAlignment="Center"
+                                         ToolTip="Piso de margen al detal (%)"
+                                         AutomationProperties.AutomationId="BulkPriceEdit_RetailMarginFloorInput"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Height="34" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Redondeo Mayor (USD)"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#334155"
+                                       VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding UsdRoundingRuleOptions}"
+                                      SelectedValue="{Binding WholesaleRoundingRule, Mode=TwoWay}"
+                                      SelectedValuePath="Rule"
+                                      ItemTemplate="{StaticResource BulkPriceRoundingOptionTemplate}"
+                                      Style="{StaticResource BulkPriceComboStyle}"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.AutomationId="BulkPriceEdit_WholesaleRoundingCombo"/>
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center"
+                                        Margin="8,0,0,0"
+                                        Visibility="{Binding ShowWholesaleFloorInput, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="Piso %"
+                                           FontSize="11.5"
+                                           Foreground="#475569"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                                <TextBox Text="{Binding WholesaleMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding EnforceMinimumMarginFloor}"
+                                         Style="{StaticResource BulkPriceInputStyle}"
+                                         Width="64"
+                                         Padding="8,0"
+                                         VerticalAlignment="Center"
+                                         ToolTip="Piso de margen al mayor (%)"
+                                         AutomationProperties.AutomationId="BulkPriceEdit_WholesaleMarginFloorInput"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Capa de proyección Bs.S de efectivo: informativa, nunca persistida. -->
+                        <Border Margin="0,10,0,0"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,8"
+                                Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Redondeo efectivo (Bs.S)"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#334155"
+                                               VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1"
+                                              ItemsSource="{Binding CashBsRoundingRuleOptions}"
+                                              SelectedValue="{Binding CashBsRoundingRule, Mode=TwoWay}"
+                                              SelectedValuePath="Rule"
+                                              ItemTemplate="{StaticResource BulkPriceRoundingOptionTemplate}"
+                                              Style="{StaticResource BulkPriceComboStyle}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.AutomationId="BulkPriceEdit_CashBsRoundingCombo"/>
+                                </Grid>
+                                <TextBlock Text="Solo proyecta el monto de referencia en efectivo local; no modifica el precio base en USD."
+                                           FontSize="11"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap"
+                                           Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 3. FRANJA DE ACCIÓN Y TELEMETRÍA -->
+        <Grid Grid.Row="2" Margin="20,2,20,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Command="{Binding PreviewCommand}"
                         IsEnabled="{Binding CanPreview}"
-                        Style="{DynamicResource MaterialDesignRaisedButton}"
-                        Background="#5E35B1"
-                        BorderBrush="#5E35B1"
-                        Foreground="#FFFFFF"
-                        Height="34"
-                        Padding="16,0"
+                        Style="{StaticResource BulkPricePreviewButtonStyle}"
                         AutomationProperties.AutomationId="BulkPriceEdit_PreviewButton"
                         ToolTip="Calcular los cambios sin escribir nada (máx. 1000 productos)">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="EyeOutline" Width="16" Height="16" Margin="0,0,6,0" Foreground="#FFFFFF"/>
-                        <TextBlock Text="Vista previa" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
+                        <materialDesign:PackIcon Kind="EyeOutline"
+                                                 Width="16" Height="16"
+                                                 Margin="0,0,6,0"
+                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                 VerticalAlignment="Center"/>
+                        <TextBlock Text="Vista previa"
+                                   FontWeight="SemiBold"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
@@ -377,24 +629,75 @@
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisConverter}}"/>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <TextBlock Text="{Binding PreviewSummary}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="#475569"
-                           VerticalAlignment="Center"
-                           Margin="0,0,14,0"
-                           Visibility="{Binding PreviewSummary, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding HasPreview, Converter={StaticResource BoolToVisConverter}}">
 
-                <!-- Aviso de tasa ausente como badge ámbar Material 3 (el texto aplicado queda en gris). -->
-                <Border CornerRadius="8"
-                        Padding="10,4"
+                <!-- KPI 1: productos que se actualizarán -->
+                <Border Height="28"
+                        CornerRadius="14"
+                        Padding="12,0"
+                        Background="#ECFDF5"
+                        BorderBrush="#A7F3D0"
                         BorderThickness="1"
-                        VerticalAlignment="Center">
+                        Margin="0,0,8,0">
+                    <TextBlock FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#047857"
+                               Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center">
+                        <Run Text="●" FontSize="9"/><Run Text=" A actualizar: "/><Run Text="{Binding PreviewUpdatedCount, Mode=OneWay}" FontWeight="Bold"/>
+                    </TextBlock>
+                </Border>
+
+                <!-- KPI 2: omitidos; neutro cuando el conteo es cero -->
+                <Border Height="28"
+                        CornerRadius="14"
+                        Padding="12,0"
+                        BorderThickness="1"
+                        Margin="0,0,8,0">
                     <Border.Style>
                         <Style TargetType="Border">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="BorderBrush" Value="Transparent"/>
+                            <Setter Property="Background" Value="#FFFBEB"/>
+                            <Setter Property="BorderBrush" Value="#FDE68A"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding PreviewSkippedCount}" Value="0">
+                                    <Setter Property="Background" Value="#F1F5F9"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock FontSize="12"
+                               FontWeight="SemiBold"
+                               Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="#B45309"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding PreviewSkippedCount}" Value="0">
+                                        <Setter Property="Foreground" Value="#475569"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                        <Run Text="Omitidos: "/><Run Text="{Binding PreviewSkippedCount, Mode=OneWay}" FontWeight="Bold"/>
+                    </TextBlock>
+                </Border>
+
+                <!-- KPI 3: tasa BCV; estado ámbar discreto cuando no hay tasa -->
+                <Border Height="28"
+                        CornerRadius="14"
+                        Padding="12,0"
+                        BorderThickness="1"
+                        ToolTip="{Binding ExchangeRateSummary}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#FFFFFF"/>
+                            <Setter Property="BorderBrush" Value="#CBD5E1"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding ExchangeRate}" Value="0">
                                     <Setter Property="Background" Value="#FFFBEB"/>
@@ -403,12 +706,12 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <StackPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <materialDesign:PackIcon Kind="AlertCircleOutline"
-                                                 Width="15" Height="15"
-                                                 Margin="0,0,6,0"
+                                                 Width="13" Height="13"
                                                  Foreground="#92400E"
-                                                 VerticalAlignment="Center">
+                                                 VerticalAlignment="Center"
+                                                 Margin="0,0,5,0">
                             <materialDesign:PackIcon.Style>
                                 <Style TargetType="materialDesign:PackIcon">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -420,12 +723,29 @@
                                 </Style>
                             </materialDesign:PackIcon.Style>
                         </materialDesign:PackIcon>
-                        <TextBlock Text="{Binding ExchangeRateSummary}"
+                        <TextBlock Text="Tasa BCV: "
                                    FontSize="12"
+                                   FontWeight="SemiBold"
                                    VerticalAlignment="Center">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Foreground" Value="#64748B"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ExchangeRate}" Value="0">
+                                            <Setter Property="Foreground" Value="#92400E"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding ExchangeRateValueText}"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#0F172A"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding ExchangeRate}" Value="0">
                                             <Setter Property="Foreground" Value="#92400E"/>
@@ -439,127 +759,291 @@
             </StackPanel>
         </Grid>
 
-        <!-- GRILLA COMPARATIVA ANTES VS DESPUES -->
+        <!-- 4. TABLA DE VISTA PREVIA (PROTAGONISTA) -->
         <Border Grid.Row="3"
+                Background="#FFFFFF"
+                CornerRadius="10"
                 BorderBrush="#E2E8F0"
                 BorderThickness="1"
-                CornerRadius="8"
-                Background="#FFFFFF">
+                Margin="20,0,20,12"
+                ClipToBounds="True">
             <Grid>
                 <DataGrid ItemsSource="{Binding PreviewRows}"
                           AutoGenerateColumns="False"
                           CanUserAddRows="False"
                           CanUserDeleteRows="False"
+                          CanUserResizeRows="False"
                           IsReadOnly="True"
                           HeadersVisibility="Column"
+                          SelectionMode="Single"
                           GridLinesVisibility="Horizontal"
-                          HorizontalGridLinesBrush="#E2E8F0"
-                          ColumnHeaderHeight="52"
-                          ColumnHeaderStyle="{StaticResource BulkPriceLeftHeader}"
-                          MinRowHeight="44"
+                          HorizontalGridLinesBrush="#F1F5F9"
+                          ColumnHeaderHeight="34"
+                          ColumnHeaderStyle="{StaticResource BulkPriceHeaderLeft}"
+                          RowStyle="{StaticResource BulkPriceGridRowStyle}"
+                          CellStyle="{StaticResource BulkPriceGridCellStyle}"
+                          MinRowHeight="47"
+                          AlternationCount="2"
                           BorderThickness="0"
                           Background="#FFFFFF"
+                          FocusVisualStyle="{x:Null}"
                           VirtualizingStackPanel.IsVirtualizing="True"
                           VirtualizingStackPanel.VirtualizationMode="Recycling"
                           AutomationProperties.AutomationId="BulkPriceEdit_PreviewGrid">
                     <DataGrid.Columns>
-                        <!-- Spec V0.15 (tabla consolidada): PRODUCTO con SKU secundario debajo. -->
-                        <DataGridTemplateColumn Header="PRODUCTO" Width="168">
+                        <DataGridTemplateColumn Header="PRODUCTO" Width="1.55*">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <StackPanel VerticalAlignment="Center" Margin="0,4">
+                                    <StackPanel VerticalAlignment="Center" Margin="12,7">
                                         <TextBlock Text="{Binding Name}"
-                                                   FontWeight="Bold"
-                                                   FontSize="11"
-                                                   Foreground="#1E293B"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#0F172A"
                                                    TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding SKU}"
-                                                   FontSize="10"
+                                                   FontSize="11.5"
                                                    Foreground="#64748B"
-                                                   TextTrimming="CharacterEllipsis"/>
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,1,0,0"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <!-- Spec V0.15: badge compacto en píldora (verde Actualiza / gris Omitido con
-                             motivo corto en UNA línea / rojo Error); el detalle completo va en el tooltip. -->
-                        <DataGridTemplateColumn Header="ESTADO" Width="132">
+
+                        <DataGridTemplateColumn Header="ESTADO" Width="115" HeaderStyle="{StaticResource BulkPriceHeaderCenter}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="10"
-                                            Padding="8,2"
-                                            HorizontalAlignment="Left"
+                                    <Border Height="24"
+                                            CornerRadius="12"
+                                            Padding="10,0"
+                                            HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
-                                            Margin="0,4"
-                                            Background="{Binding StatusBadgeBackground}"
+                                            BorderThickness="1"
+                                            Background="{Binding StatusPillBackground}"
+                                            BorderBrush="{Binding StatusPillBorder}"
                                             ToolTip="{Binding StatusToolTip}">
                                         <TextBlock Text="{Binding StatusBadgeText}"
-                                                   Foreground="{Binding StatusBadgeForeground}"
-                                                   FontSize="11"
+                                                   Foreground="{Binding StatusPillForeground}"
+                                                   FontSize="11.5"
                                                    FontWeight="SemiBold"
-                                                   MaxWidth="108"
-                                                   TextTrimming="CharacterEllipsis"/>
+                                                   MaxWidth="88"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
                                     </Border>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='PRECIO {0} (ANTES → DESPUÉS)'}" Width="*" MinWidth="150">
+
+                        <DataGridTemplateColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='PRECIO {0}'}"
+                                                Width="1.25*"
+                                                HeaderStyle="{StaticResource BulkPriceHeaderRight}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding UsdTransitionText}"
-                                               FontFamily="Consolas, Courier New, monospace"
-                                               FontSize="11"
-                                               Foreground="#1E293B"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Center"
-                                               Margin="0,4"
-                                               AutomationProperties.AutomationId="BulkPriceEdit_UsdTransitionCell"/>
+                                    <Grid Margin="0,7,12,7">
+                                        <ItemsControl ItemsSource="{Binding PriceChanges}"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.AutomationId="BulkPriceEdit_UsdTransitionCell">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,1">
+                                                        <TextBlock Text="{Binding FieldLabel}"
+                                                                   FontSize="11"
+                                                                   Foreground="#64748B"
+                                                                   Width="40"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding BeforeText}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="#64748B"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="→"
+                                                                   FontSize="12"
+                                                                   Foreground="#94A3B8"
+                                                                   Margin="5,0"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding AfterText}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasRealChange}" Value="True">
+                                                                            <Setter Property="Foreground" Value="#6D28D9"/>
+                                                                            <Setter Property="FontWeight" Value="Bold"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="—"
+                                                   FontSize="12.5"
+                                                   Foreground="#94A3B8"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PriceChanges.Count}" Value="0">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- 8.183-T2 (R4) + Spec V0.15: proyección en caliente del Bs.S de efectivo con
-                             el delta de redondeo entre paréntesis y el matemático exacto en ToolTip.
-                             Es informativa y NUNCA se persiste: el PriceBsS guardado sigue siendo el
-                             canónico 8.104. -->
-                        <DataGridTemplateColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='{}{0} EFECTIVO (PROY.)'}"
+                        <DataGridTemplateColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='PROYECCIÓN {0}'}"
                                                 Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                                Width="*" MinWidth="170">
+                                                Width="1.45*"
+                                                HeaderStyle="{StaticResource BulkPriceHeaderRight}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding CashFriendlyText}"
-                                               ToolTip="{Binding CashFriendlyToolTip}"
-                                               FontFamily="Consolas, Courier New, monospace"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="#0F766E"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Center"
-                                               Margin="0,4"
-                                               AutomationProperties.AutomationId="BulkPriceEdit_CashFriendlyCell"/>
+                                    <Grid Margin="0,7,12,7">
+                                        <ItemsControl ItemsSource="{Binding CashProjectionLines}"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip="{Binding CashFriendlyToolTip}"
+                                                      AutomationProperties.AutomationId="BulkPriceEdit_CashFriendlyCell">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,1" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding FieldLabel}"
+                                                                   FontSize="11"
+                                                                   Foreground="#64748B"
+                                                                   Width="40"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding AmountText}"
+                                                                   FontSize="13"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#0F172A"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   VerticalAlignment="Center"/>
+                                                        <Border CornerRadius="6"
+                                                                Padding="6,1"
+                                                                Margin="6,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding DeltaText, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="#ECFDF5"/>
+                                                                    <Setter Property="BorderBrush" Value="#A7F3D0"/>
+                                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsNegativeDelta}" Value="True">
+                                                                            <Setter Property="Background" Value="#FEF2F2"/>
+                                                                            <Setter Property="BorderBrush" Value="#FECACA"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding DeltaText}"
+                                                                       FontSize="10.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Typography.NumeralAlignment="Tabular">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#047857"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsNegativeDelta}" Value="True">
+                                                                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="—"
+                                                   FontSize="12.5"
+                                                   Foreground="#94A3B8"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CashProjectionLines.Count}" Value="0">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- Spec V0.15: márgenes efectivos por canal consolidados en una celda. -->
-                        <DataGridTemplateColumn Header="MARGEN EFECTIVO %" Width="130">
+                        <DataGridTemplateColumn Header="MARGEN EFECTIVO"
+                                                Width="1.05*"
+                                                HeaderStyle="{StaticResource BulkPriceHeaderRight}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding EffectiveMarginsText}"
-                                               FontSize="11"
-                                               Foreground="#1E293B"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Center"
-                                               Margin="0,4"
-                                               AutomationProperties.AutomationId="BulkPriceEdit_EffectiveMarginsCell"/>
+                                    <Grid Margin="0,7,12,7">
+                                        <ItemsControl ItemsSource="{Binding MarginLines}"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.AutomationId="BulkPriceEdit_EffectiveMarginsCell">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,1" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding FieldLabel}"
+                                                                   FontSize="11"
+                                                                   Foreground="#64748B"
+                                                                   Width="40"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding ValueText}"
+                                                                   FontSize="13"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#0F172A"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="—"
+                                                   FontSize="12.5"
+                                                   Foreground="#94A3B8"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding MarginLines.Count}" Value="0">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
 
-                <TextBlock Text="Genere la vista previa para ver la comparación Antes vs Después, la proyección en moneda local, los márgenes efectivos y los omitidos con su motivo (la traza de redondeo va en ToolTip)."
-                           Foreground="#94A3B8"
+                <TextBlock Text="Configure al menos un ajuste y pulse «Vista previa» para revisar el impacto antes de aplicar."
+                           Foreground="#64748B"
                            FontSize="12"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
@@ -570,63 +1054,97 @@
             </Grid>
         </Border>
 
-        <!-- FOOTER -->
-        <Grid Grid.Row="4" Margin="0,8,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+        <!-- 5. FOOTER ANCLADO -->
+        <Border Grid.Row="4"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
-                <TextBlock Text="{Binding ErrorMessage}"
-                           Foreground="#DC2626"
-                           FontWeight="SemiBold"
-                           TextWrapping="Wrap"
-                           Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                <TextBlock Text="{Binding StatusMessage}"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0"
-                           Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="#16A34A"/>
-                            <Style.Triggers>
-                                <!-- Spec V0.15: ámbar cuando la vista previa no trae cambios aplicables. -->
-                                <DataTrigger Binding="{Binding StatusMessageIsWarning}" Value="True">
-                                    <Setter Property="Foreground" Value="#B45309"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </StackPanel>
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="0,0,14,0">
+                    <materialDesign:PackIcon Width="15" Height="15"
+                                             Margin="0,1,8,0"
+                                             VerticalAlignment="Top"
+                                             Visibility="{Binding HasFooterStatus, Converter={StaticResource BoolToVisConverter}}">
+                        <materialDesign:PackIcon.Style>
+                            <Style TargetType="materialDesign:PackIcon">
+                                <Setter Property="Kind" Value="CheckCircle"/>
+                                <Setter Property="Foreground" Value="#059669"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding StatusMessageIsWarning}" Value="True">
+                                        <Setter Property="Kind" Value="AlertCircleOutline"/>
+                                        <Setter Property="Foreground" Value="#D97706"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasError}" Value="True">
+                                        <Setter Property="Kind" Value="AlertCircleOutline"/>
+                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </materialDesign:PackIcon.Style>
+                    </materialDesign:PackIcon>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                <Button Content="Cerrar"
-                        Command="{Binding CloseCommand}"
-                        IsEnabled="{Binding CanClose}"
-                        Style="{DynamicResource MaterialDesignFlatButton}"
-                        Height="36"
-                        Padding="14,0"
-                        Margin="0,0,8,0"
-                        AutomationProperties.AutomationId="BulkPriceEdit_CloseButton"/>
-                <Button Command="{Binding ApplyCommand}"
-                        IsEnabled="{Binding CanApply}"
-                        Style="{DynamicResource MaterialDesignRaisedButton}"
-                        Background="#5E35B1"
-                        BorderBrush="#5E35B1"
-                        Foreground="#FFFFFF"
-                        Height="36"
-                        Padding="18,0"
-                        AutomationProperties.AutomationId="BulkPriceEdit_ApplyButton"
-                        ToolTip="Aplicar los cambios previsualizados con confirmación">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="ContentSave" Width="16" Height="16" Margin="0,0,6,0" Foreground="#FFFFFF"/>
-                        <TextBlock Text="Aplicar cambios" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ErrorMessage}"
+                                   Foreground="#DC2626"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="{Binding StatusMessage}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,0"
+                                   Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#047857"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StatusMessageIsWarning}" Value="True">
+                                            <Setter Property="Foreground" Value="#B45309"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
-                </Button>
-            </StackPanel>
-        </Grid>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Cerrar"
+                            Command="{Binding CloseCommand}"
+                            IsEnabled="{Binding CanClose}"
+                            Style="{StaticResource BulkPriceCloseButtonStyle}"
+                            Margin="0,0,10,0"
+                            AutomationProperties.AutomationId="BulkPriceEdit_CloseButton"/>
+                    <Button Command="{Binding ApplyCommand}"
+                            IsEnabled="{Binding CanApply}"
+                            Style="{StaticResource BulkPriceApplyButtonStyle}"
+                            AutomationProperties.AutomationId="BulkPriceEdit_ApplyButton"
+                            ToolTip="Aplicar los cambios previsualizados con confirmación">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="ContentSave"
+                                                     Width="16" Height="16"
+                                                     Margin="0,0,6,0"
+                                                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                     VerticalAlignment="Center"/>
+                            <TextBlock Text="Aplicar cambios"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
-
