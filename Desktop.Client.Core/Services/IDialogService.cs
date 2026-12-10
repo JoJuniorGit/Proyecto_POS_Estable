@@ -49,6 +49,20 @@ public interface IDialogService
     bool ShowCategoryManagementDialog(ViewModels.CategoryManagementDialogViewModel viewModel) => false;
 
     /// <summary>
+    /// V0.15 (S1): modal dedicado de creación de categorías abierto desde el explorador. Devuelve
+    /// la categoría creada o null si el operador cancela. La implementación headless equivale a
+    /// cancelado.
+    /// </summary>
+    CategoryDto? ShowCreateCategoryDialog(ViewModels.CreateCategoryDialogViewModel viewModel) => null;
+
+    /// <summary>
+    /// V0.15 (S1): modal dedicado de edición de categorías abierto desde el explorador. Devuelve
+    /// la categoría actualizada, el borrado confirmado o null si el operador cancela. La
+    /// implementación headless equivale a cancelado.
+    /// </summary>
+    CategoryEditResult? ShowEditCategoryDialog(ViewModels.EditCategoryDialogViewModel viewModel) => null;
+
+    /// <summary>
     /// WU3: selector modal reutilizable de productos para el alcance Products del conteo. La
     /// implementación headless devuelve false (selección cancelada).
     /// </summary>
@@ -61,13 +75,6 @@ public interface IDialogService
     /// La implementación por defecto sin UI (stubs headless) equivale a "sin cambios".
     /// </summary>
     bool ShowBulkPriceEditDialog(ViewModels.BulkPriceEditDialogViewModel viewModel) => false;
-
-    /// <summary>
-    /// Paso 15 (S6): informe ejecutivo de salud del inventario con acceso al puente de liquidacion
-    /// del Paso 9. Devuelve true cuando se aplico una promocion de precios, para refrescar el
-    /// catalogo. La implementacion headless equivale a "sin cambios".
-    /// </summary>
-    bool ShowInventoryHealthDialog(ViewModels.InventoryHealthViewModel viewModel) => false;
 
     /// <summary>
     /// 8.146-T5 (S4): modal de captura del código de barras universal al crear un producto desde una línea de factura.
@@ -138,6 +145,14 @@ public interface IDialogService
     Task<bool> ShowServerConnectionDialogAsync();
     Task<ProductDto?> ShowVariantSelectionDialogAsync(ProductQuickInfoDto parentProduct);
     Task ShowVariantManagementDialogAsync(ProductDto parentProduct);
+
+    /// <summary>
+    /// Frente 2: editor de producto en modo "creación de variante". La implementación WPF abre el
+    /// diálogo, que persiste de inmediato y devuelve la variante creada; null equivale a cancelado
+    /// o a un fallo inline del editor (stubs headless).
+    /// </summary>
+    Task<ProductDto?> ShowVariantCreationDialogAsync(VariantCreationContext context) =>
+        Task.FromResult<ProductDto?>(null);
 
     /// <summary>Abre el dialogo modal alojado (p. ej. checkout) y devuelve el resultado al cerrarse.</summary>
     Task<object?> ShowModalAsync(object content, string? dialogIdentifier = null);
@@ -222,6 +237,9 @@ public interface IDialogService
         decimal? currentBalanceUsd) =>
         Task.FromResult<CashDrawerCloseResult?>(null);
 }
+
+/// <summary>V0.15 (S1): resultado del modal de edición de categorías.</summary>
+public sealed record CategoryEditResult(CategoryDto? UpdatedCategory, bool WasDeleted);
 
 /// <summary>T4 (Paso 13 / 8.188, S2): conteo capturado en el cierre de la sesión de caja.</summary>
 public sealed record CashDrawerCloseResult(
