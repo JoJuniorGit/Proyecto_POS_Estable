@@ -39,14 +39,28 @@ public partial class LoginViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _serverStatusText = "Conectando...";
 
+    // Desconocido no es lo mismo que conectado: hasta que el probe reporte, el
+    // indicador no debe mostrarse verde.
     [ObservableProperty]
-    private bool _isServerConnected = true;
+    private bool _isServerConnected;
 
     [ObservableProperty]
     private bool _isScanningServer;
 
     [ObservableProperty]
+    private ConnectionStatus _connectionStatus = ConnectionStatus.Connecting;
+
+    [ObservableProperty]
     private string _serverAddressText = "localhost:5001";
+
+    [ObservableProperty]
+    private bool _isKeypadVisible;
+
+    [RelayCommand]
+    private void ToggleKeypad()
+    {
+        IsKeypadVisible = !IsKeypadVisible;
+    }
 
     [RelayCommand]
     private void TogglePasswordVisibility()
@@ -142,6 +156,7 @@ public partial class LoginViewModel : ObservableObject, IDisposable
         {
             IsServerConnected = _connectionManager.Status == ConnectionStatus.Connected;
             IsScanningServer = _connectionManager.Status == ConnectionStatus.Scanning;
+            ConnectionStatus = _connectionManager.Status;
 
             var addr = _connectionManager.CurrentServerAddress;
             if (Uri.TryCreate(addr, UriKind.Absolute, out var uri))

@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
+             xmlns:services="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
              mc:Ignorable="d"
              d:DesignHeight="720" d:DesignWidth="900"
              Background="#F8FAFC">
@@ -21,13 +22,15 @@
         </Style>
 
         <Style x:Key="LoginInputTextBoxStyle" TargetType="TextBox">
-            <Setter Property="Height" Value="44"/>
+            <Setter Property="Height" Value="42"/>
             <Setter Property="Padding" Value="12,0"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="#0F172A"/>
             <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <!-- El borde de 3:1 lo exige el contraste no textual; DESIGN.md trae #94A3B8,
+                 que no alcanza sobre el fondo claro de este formulario. -->
+            <Setter Property="BorderBrush" Value="#64748B"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CaretBrush" Value="#6D28D9"/>
             <Setter Property="SelectionBrush" Value="#DDD6FE"/>
@@ -50,7 +53,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="InputBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="InputBorder" Property="BorderBrush" Value="#475569"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="InputBorder" Property="Background" Value="#FFFFFF"/>
@@ -67,13 +70,13 @@
         </Style>
 
         <Style x:Key="LoginInputPasswordBoxStyle" TargetType="PasswordBox">
-            <Setter Property="Height" Value="44"/>
+            <Setter Property="Height" Value="42"/>
             <Setter Property="Padding" Value="12,0,44,0"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="#0F172A"/>
             <Setter Property="Background" Value="#F8FAFC"/>
-            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderBrush" Value="#64748B"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
@@ -94,7 +97,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="InputBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="InputBorder" Property="BorderBrush" Value="#475569"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="InputBorder" Property="Background" Value="#FFFFFF"/>
@@ -110,6 +113,8 @@
             </Setter>
         </Style>
 
+        <!-- Focusable=False: el teclado es una ayuda táctil; con foco de teclado,
+             Enter re-activaba la última tecla en vez de enviar el formulario. -->
         <Style x:Key="LoginKeypadButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="44"/>
             <Setter Property="Margin" Value="4"/>
@@ -120,6 +125,7 @@
             <Setter Property="FontSize" Value="16"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -142,10 +148,6 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="KeyBorder" Property="Background" Value="#EDE9FE"/>
                                 <Setter Property="Foreground" Value="#6D28D9"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="KeyBorder" Property="BorderBrush" Value="#6D28D9"/>
-                                <Setter TargetName="KeyBorder" Property="BorderThickness" Value="1.5"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="KeyBorder" Property="Opacity" Value="0.5"/>
@@ -175,10 +177,6 @@
                 <Trigger Property="IsPressed" Value="True">
                     <Setter TargetName="KeyBorder" Property="Background" Value="#CBD5E1"/>
                     <Setter Property="Foreground" Value="#334155"/>
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="KeyBorder" Property="BorderBrush" Value="#6D28D9"/>
-                    <Setter TargetName="KeyBorder" Property="BorderThickness" Value="1.5"/>
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -211,10 +209,6 @@
                     <Setter TargetName="KeyBorder" Property="Background" Value="#FECACA"/>
                     <Setter TargetName="KeyBorder" Property="BorderBrush" Value="#FCA5A5"/>
                     <Setter Property="Foreground" Value="#B91C1C"/>
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="KeyBorder" Property="BorderBrush" Value="#DC2626"/>
-                    <Setter TargetName="KeyBorder" Property="BorderThickness" Value="1.5"/>
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -264,45 +258,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="LoginSecondaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#E2E8F0"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="#1E293B"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="SecondaryBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9"/>
-                                <Setter TargetName="SecondaryBorder" Property="BorderBrush" Value="#CBD5E1"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="SecondaryBorder" Property="Background" Value="#E2E8F0"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="SecondaryBorder" Property="BorderBrush" Value="#6D28D9"/>
-                                <Setter TargetName="SecondaryBorder" Property="BorderThickness" Value="1.5"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="LoginGhostButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -337,8 +292,8 @@
         </Style>
 
         <Style x:Key="LoginEyeButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="36"/>
-            <Setter Property="Height" Value="36"/>
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="44"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="#64748B"/>
@@ -374,7 +329,11 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Background="#F8FAFC">
+    <!-- ScrollViewer: red de seguridad para ventanas chicas o escalado 125/150%. -->
+    <ScrollViewer Background="#F8FAFC"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="24">
         <StackPanel HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Width="420">
@@ -383,22 +342,29 @@
                     Background="#FFFFFF"
                     BorderBrush="#E2E8F0"
                     BorderThickness="1"
-                    CornerRadius="16"
+                    CornerRadius="12"
                     Padding="32,28">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="20"
-                                      ShadowDepth="4"
-                                      Opacity="0.06"
+                    <DropShadowEffect BlurRadius="6"
+                                      ShadowDepth="1"
+                                      Opacity="0.05"
                                       Color="#0F172A"/>
                 </Border.Effect>
 
                 <StackPanel>
-                    <!-- Identidad visual -->
+                    <!-- Identidad de producto (paridad con el login web) -->
+                    <TextBlock Text="CommandCenter POS"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#6D28D9"
+                               HorizontalAlignment="Center"
+                               Margin="0,0,0,14"/>
+
                     <Border Width="52" Height="52"
                             HorizontalAlignment="Center"
-                            CornerRadius="14"
+                            CornerRadius="12"
                             Background="#EDE9FE"
-                            Margin="0,0,0,16">
+                            Margin="0,0,0,14">
                         <materialDesign:PackIcon Kind="AccountKey"
                                                  Width="28" Height="28"
                                                  Foreground="#6D28D9"
@@ -411,60 +377,117 @@
                                FontWeight="Bold"
                                Foreground="#0F172A"
                                HorizontalAlignment="Center"/>
-                    <TextBlock Text="Ingrese su Usuario para continuar"
+                    <TextBlock Text="Ingrese cédula o usuario y contraseña"
                                FontSize="13"
                                Foreground="#64748B"
                                HorizontalAlignment="Center"
-                               Margin="0,4,0,20"/>
+                               Margin="0,4,0,18"/>
 
                     <!-- Error -->
-                    <Border Background="#FEF2F2"
+                    <Border x:Name="ErrorBanner"
+                            Background="#FEF2F2"
                             BorderBrush="#FECACA"
                             BorderThickness="1"
                             CornerRadius="8"
                             Padding="12,10"
-                            Margin="0,0,0,16"
+                            Margin="0,0,0,14"
                             Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
-                        <TextBlock AutomationProperties.AutomationId="Login_ErrorMessage"
+                        <TextBlock x:Name="ErrorMessageText"
+                                   AutomationProperties.AutomationId="Login_ErrorMessage"
+                                   AutomationProperties.LiveSetting="Assertive"
                                    Text="{Binding ErrorMessage}"
-                                   Foreground="#DC2626"
+                                   Foreground="#B91C1C"
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    HorizontalAlignment="Left"/>
                     </Border>
 
                     <!-- Usuario -->
-                    <TextBlock Text="Usuario" Style="{StaticResource LoginFieldLabelStyle}"/>
-                    <TextBox Text="{Binding Cedula, UpdateSourceTrigger=PropertyChanged}"
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource LoginGhostButtonStyle}"
+                                Command="{Binding ToggleKeypadCommand}"
+                                AutomationProperties.Name="Mostrar u ocultar teclado numérico"
+                                ToolTip="Mostrar u ocultar teclado numérico"
+                                Height="22"
+                                Padding="6,0"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Dialpad" Width="13" Height="13"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,4,0"
+                                                         Foreground="#6D28D9"/>
+                                <TextBlock Text="Teclado numérico" FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Foreground="#6D28D9"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="Cédula o usuario"
+                                   Style="{StaticResource LoginFieldLabelStyle}"
+                                   Margin="0"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBox x:Name="UsernameInput"
+                             Text="{Binding Cedula, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Login_Username"
+                             AutomationProperties.Name="Cédula o usuario"
                              Style="{StaticResource LoginInputTextBoxStyle}"
-                             MaxLength="50"
-                             Margin="0,0,0,14"
-                             KeyDown="TextBox_KeyDown"/>
+                             MaxLength="50"/>
+                    <TextBlock Text="Ej: admin, cajero o V-12345678"
+                               FontSize="11"
+                               Foreground="#64748B"
+                               Margin="0,6,0,14"/>
+
+                    <!-- Teclado táctil, opcional: solo escribe en el campo de usuario -->
+                    <StackPanel AutomationProperties.AutomationId="Login_Keypad"
+                                Visibility="{Binding IsKeypadVisible, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"
+                                Margin="0,0,0,14">
+                        <TextBlock Text="Teclado de usuario"
+                                   FontSize="11"
+                                   Foreground="#64748B"
+                                   Margin="0,0,0,6"/>
+                        <UniformGrid Rows="4" Columns="3">
+                            <Button Content="1" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="1"/>
+                            <Button Content="2" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="2"/>
+                            <Button Content="3" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="3"/>
+                            <Button Content="4" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="4"/>
+                            <Button Content="5" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="5"/>
+                            <Button Content="6" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="6"/>
+                            <Button Content="7" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="7"/>
+                            <Button Content="8" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="8"/>
+                            <Button Content="9" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="9"/>
+                            <Button Content="C" Style="{StaticResource LoginClearKeyStyle}" Command="{Binding ClearCommand}"
+                                    AutomationProperties.Name="Limpiar campos" ToolTip="Limpiar campos"/>
+                            <Button Content="0" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="0"/>
+                            <Button Content="⌫" Style="{StaticResource LoginFunctionKeyStyle}" Command="{Binding BackspaceCommand}"
+                                    AutomationProperties.Name="Borrar último carácter del usuario" ToolTip="Borrar último carácter del usuario"/>
+                        </UniformGrid>
+                    </StackPanel>
 
                     <!-- Contraseña -->
                     <TextBlock Text="Contraseña" Style="{StaticResource LoginFieldLabelStyle}"/>
-                    <Grid Margin="0,0,0,18">
+                    <Grid Margin="0,0,0,16">
                         <PasswordBox x:Name="PasswordInput"
                                      AutomationProperties.AutomationId="Login_Password"
+                                     AutomationProperties.Name="Contraseña"
                                      Style="{StaticResource LoginInputPasswordBoxStyle}"
                                      Visibility="{Binding IsPasswordVisible, Converter={StaticResource InverseBoolToVis}, FallbackValue=Visible}"
-                                     PasswordChanged="PasswordInput_PasswordChanged"
-                                     KeyDown="PasswordInput_KeyDown"/>
+                                     PasswordChanged="PasswordInput_PasswordChanged"/>
 
                         <TextBox x:Name="PasswordTextInput"
                                  AutomationProperties.AutomationId="Login_PasswordText"
+                                 AutomationProperties.Name="Contraseña"
                                  Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource LoginInputTextBoxStyle}"
                                  Padding="12,0,44,0"
-                                 Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"
-                                 KeyDown="TextBox_KeyDown"/>
+                                 Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
 
                         <Button Style="{StaticResource LoginEyeButtonStyle}"
                                 Command="{Binding TogglePasswordVisibilityCommand}"
+                                AutomationProperties.Name="Mostrar u ocultar contraseña"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
-                                Margin="0,0,6,0"
+                                Margin="0,0,2,0"
                                 ToolTip="Mostrar / Ocultar Contraseña">
                             <materialDesign:PackIcon Width="22" Height="22"
                                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
@@ -482,25 +505,11 @@
                         </Button>
                     </Grid>
 
-                    <!-- Teclado táctil -->
-                    <UniformGrid Rows="4" Columns="3" Margin="0,0,0,16">
-                        <Button Content="1" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="1"/>
-                        <Button Content="2" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="2"/>
-                        <Button Content="3" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="3"/>
-                        <Button Content="4" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="4"/>
-                        <Button Content="5" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="5"/>
-                        <Button Content="6" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="6"/>
-                        <Button Content="7" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="7"/>
-                        <Button Content="8" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="8"/>
-                        <Button Content="9" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="9"/>
-                        <Button Content="C" Style="{StaticResource LoginClearKeyStyle}" Command="{Binding ClearCommand}"/>
-                        <Button Content="0" Style="{StaticResource LoginKeypadButtonStyle}" Command="{Binding AppendDigitCommand}" CommandParameter="0"/>
-                        <Button Content="⌫" Style="{StaticResource LoginFunctionKeyStyle}" Command="{Binding BackspaceCommand}"/>
-                    </UniformGrid>
-
-                    <!-- Acción principal -->
+                    <!-- Acción principal: IsDefault permite Enter desde cualquier campo -->
                     <Button Command="{Binding LoginCommand}"
                             AutomationProperties.AutomationId="Login_SubmitButton"
+                            AutomationProperties.Name="Ingresar al sistema"
+                            IsDefault="True"
                             Style="{StaticResource LoginPrimaryButtonStyle}"
                             materialDesign:ButtonProgressAssist.IsIndeterminate="{Binding IsLoading}">
                         <StackPanel Orientation="Horizontal">
@@ -508,84 +517,82 @@
                             <TextBlock Text="INGRESAR AL SISTEMA" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+
+                    <!-- Estado y configuración del servidor, dentro de la tarjeta -->
+                    <Border BorderBrush="#E2E8F0"
+                            BorderThickness="0,1,0,0"
+                            Margin="0,20,0,0"
+                            Padding="0,12,0,0">
+                        <StackPanel>
+                            <DockPanel HorizontalAlignment="Center">
+                                <Ellipse DockPanel.Dock="Left"
+                                         Width="9" Height="9"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="#F59E0B"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ConnectionStatus}" Value="{x:Static services:ConnectionStatus.Connected}">
+                                                    <Setter Property="Fill" Value="#22C55E"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ConnectionStatus}" Value="{x:Static services:ConnectionStatus.Disconnected}">
+                                                    <Setter Property="Fill" Value="#EF4444"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding ServerStatusText}"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="#334155"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,6,0,0">
+                                <Button Style="{StaticResource LoginGhostButtonStyle}"
+                                        Command="{Binding SearchServerCommand}"
+                                        AutomationProperties.Name="Reintentar conexión con el servidor"
+                                        ToolTip="Reintentar conexión con el servidor"
+                                        Height="30" Padding="8,0" FontSize="11"
+                                        Margin="2,0"
+                                        Visibility="{Binding IsServerConnected, Converter={StaticResource InverseBoolToVis}, FallbackValue=Visible}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="Refresh" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="#6D28D9"/>
+                                        <TextBlock Text="Reintentar" VerticalAlignment="Center" Foreground="#334155"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource LoginGhostButtonStyle}"
+                                        Command="{Binding OpenServerSettingsCommand}"
+                                        AutomationProperties.Name="Configurar servidor"
+                                        ToolTip="Configurar o buscar servidor POS en la red"
+                                        Height="30" Padding="8,0" FontSize="11"
+                                        Margin="2,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="CogOutline" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="#6D28D9"/>
+                                        <TextBlock Text="Servidor" VerticalAlignment="Center" Foreground="#334155"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource LoginGhostButtonStyle}"
+                                        Command="{Binding OpenPairingQrCommand}"
+                                        AutomationProperties.Name="Vincular móvil por código QR"
+                                        ToolTip="Vincular teléfono, tablet o comandera mediante Código QR"
+                                        Height="30" Padding="8,0" FontSize="11"
+                                        Margin="2,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <materialDesign:PackIcon Kind="QrcodeScan" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="#6D28D9"/>
+                                        <TextBlock Text="Vincular móvil" VerticalAlignment="Center" Foreground="#334155"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
-
-            <!-- Estado de conexión -->
-            <Border Width="420"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="14,10"
-                    Margin="0,12,0,0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <Ellipse Width="9" Height="9" VerticalAlignment="Center" Margin="0,0,10,0">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="#22C55E"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsServerConnected}" Value="False">
-                                        <Setter Property="Fill" Value="#EF4444"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsScanningServer}" Value="True">
-                                        <Setter Property="Fill" Value="#F59E0B"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding ServerStatusText}"
-                               FontSize="12"
-                               FontWeight="Medium"
-                               Foreground="#334155"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"/>
-
-                    <Button Grid.Column="2"
-                            Style="{StaticResource LoginGhostButtonStyle}"
-                            Command="{Binding OpenServerSettingsCommand}"
-                            Height="28"
-                            Padding="8,0"
-                            FontSize="11"
-                            ToolTip="Configurar o buscar servidor POS en la red">
-                        <StackPanel Orientation="Horizontal">
-                            <materialDesign:PackIcon Kind="CogOutline" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="#6D28D9"/>
-                            <TextBlock Text="Servidor" VerticalAlignment="Center" Foreground="#6D28D9"/>
-                        </StackPanel>
-                    </Button>
-                </Grid>
-            </Border>
         </StackPanel>
-
-        <!-- Vincular móvil / QR -->
-        <Button Style="{StaticResource LoginSecondaryButtonStyle}"
-                Command="{Binding OpenPairingQrCommand}"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Margin="24"
-                Padding="12,8"
-                ToolTip="Vincular teléfono, tablet o comandera mediante Código QR">
-            <StackPanel Orientation="Horizontal">
-                <materialDesign:PackIcon Kind="QrcodeScan"
-                                         Width="18" Height="18"
-                                         VerticalAlignment="Center"
-                                         Margin="0,0,6,0"
-                                         Foreground="#6D28D9"/>
-                <TextBlock Text="Vincular Móvil / QR"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Foreground="#1E293B"/>
-            </StackPanel>
-        </Button>
-    </Grid>
+    </ScrollViewer>
 </UserControl>
