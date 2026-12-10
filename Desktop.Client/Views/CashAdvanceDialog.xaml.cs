@@ -45,7 +45,7 @@ public partial class CashAdvanceDialog : Window
         }
         else
         {
-            ErrorText.Text = "Please enter a valid amount greater than 0.";
+            ErrorText.Text = "Ingrese un monto válido mayor que 0.";
             ErrorText.Visibility = Visibility.Visible;
         }
     }
