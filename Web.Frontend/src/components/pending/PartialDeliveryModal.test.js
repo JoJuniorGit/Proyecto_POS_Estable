@@ -11,7 +11,9 @@ import PartialDeliveryModal, {
   createDeliveryRows,
   fillAllWithPending,
   fillRowWithPending,
+  formatProgressSummary,
   getInvoiceContextLabel,
+  partitionDeliveryRows,
 } from './PartialDeliveryModal.jsx';
 import { isConfirmEnabled } from '../../utils/deliveryProgress.js';
 import { deliverPartialPickup, getDeliveryNoteBlob } from '../../services/pendingPickupApi.js';
@@ -46,6 +48,8 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.doesNotMatch(html, /Registrar Retiro Parcial/);
     assert.match(html, /Indique las cantidades físicas que se entregan hoy al cliente\./);
     assert.match(html, /Factura N° 000123 · Cliente de prueba/);
+    assert.match(html, /1 pendiente por entregar/);
+    assert.match(html, /class="modal-close-btn ppd-close"/);
     assert.match(html, /Producto en unidades/);
     assert.match(html, /Pendiente: <!-- -->3/);
     assert.match(html, /PRODUCTO/);
@@ -58,6 +62,7 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.doesNotMatch(html, /Fraccionado/);
     assert.match(html, /Cantidad a retirar hoy/);
     assert.match(html, /Notas \(opcional\)/);
+    assert.match(html, /rows="2"/);
     assert.match(html, /0 \/ 300/);
     assert.match(html, /maxLength="300"/);
     assert.match(html, /Ej\. Retira un tercero autorizado, entrega parcial en empaque\.\.\./);
@@ -90,8 +95,8 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.match(quantityInputs[0], /step="any"/);
     assert.match(quantityInputs[0], /aria-invalid="false"/);
     assert.match(html, /Fraccionado/);
-    assert.match(html, /Entregando 2\.375 de 2\.375 unidades · Retiro total/);
-    assert.match(html, /✓ Completo/);
+    assert.match(html, /Entregando 2\.375 unidades en 2 productos/);
+    assert.match(html, /✓ Completa hoy/);
 
     const submitButton = html.match(/<button\b[^>]*>/g)?.find((button) => button.includes('type="submit"'));
     assert.ok(submitButton && !submitButton.includes('disabled'), 'prefilled dispatch is ready to confirm');
@@ -126,12 +131,12 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.deepEqual(calculateRemaining({ pendingQuantity: 3, quantity: 1 }), {
       kind: 'partial',
       remaining: 2,
-      label: 'Quedan 2',
+      label: '2 pend.',
     });
     assert.deepEqual(calculateRemaining({ pendingQuantity: 3, quantity: 3 }), {
       kind: 'complete',
       remaining: 0,
-      label: '✓ Completo',
+      label: '✓ Completa hoy',
     });
   });
 
@@ -148,18 +153,73 @@ describe('PartialDeliveryModal and delivery API', () => {
       { pendingQuantity: 2, quantity: 0 },
     ]);
     assert.equal(partial.kind, 'partial');
-    assert.equal(partial.text, 'Entregando 1 de 5 unidades · Retiro parcial');
+    assert.equal(partial.text, 'Entregando 1 unidad en 1 producto');
 
     const full = calculateDispatchSummary([
       { pendingQuantity: 3, quantity: 3 },
       { pendingQuantity: 2, quantity: 2 },
     ]);
     assert.equal(full.kind, 'full');
-    assert.equal(full.text, 'Entregando 5 de 5 unidades · Retiro total');
+    assert.equal(full.text, 'Entregando 5 unidades en 2 productos');
 
     const single = calculateDispatchSummary([{ pendingQuantity: 1, quantity: 1 }]);
     assert.equal(single.kind, 'full');
-    assert.equal(single.text, 'Entregando 1 de 1 unidad · Retiro total');
+    assert.equal(single.text, 'Entregando 1 unidad en 1 producto');
+  });
+
+  test('partitioning separates pending and completed items and controls accordion default state', () => {
+    const rows = createDeliveryRows([
+      { saleItemId: 1, productName: 'Pendiente A', totalQuantity: 4, deliveredQuantity: 1, pendingQuantity: 3 },
+      { saleItemId: 2, productName: 'Completado B', totalQuantity: 2, deliveredQuantity: 2, pendingQuantity: 0 },
+    ]);
+    const { pendingItems, completedItems } = partitionDeliveryRows(rows);
+    assert.equal(pendingItems.length, 1);
+    assert.equal(completedItems.length, 1);
+
+    assert.equal(formatProgressSummary(2, 4), '4 de 6 entregados · 2 pendientes');
+    assert.equal(formatProgressSummary(1, 1), '1 de 2 entregado · 1 pendiente');
+    assert.equal(formatProgressSummary(2, 0), '2 pendientes por entregar');
+    assert.equal(formatProgressSummary(1, 0), '1 pendiente por entregar');
+
+    const mixedHtml = renderToString(React.createElement(PartialDeliveryModal, {
+      pickup: {
+        saleId: 77,
+        invoiceNumber: 294,
+        customerName: 'DIOni',
+        items: [
+          { saleItemId: 1, productName: 'Pendiente A', totalQuantity: 4, deliveredQuantity: 1, pendingQuantity: 3 },
+          { saleItemId: 2, productName: 'Completado B', totalQuantity: 2, deliveredQuantity: 2, pendingQuantity: 0 },
+        ],
+      },
+      onClose: () => {},
+      onConfirm: async () => {},
+    }));
+
+    assert.match(mixedHtml, /1 de 2 entregado · 1 pendiente/);
+    assert.match(mixedHtml, /Pendientes por entregar \(1\)/);
+    assert.match(mixedHtml, /Ya entregados anteriormente \(1\)/);
+    assert.match(mixedHtml, /aria-expanded="false"/);
+    assert.match(mixedHtml, /Mostrar/);
+    assert.doesNotMatch(mixedHtml, /Entregado anteriormente/);
+
+    const onlyCompletedHtml = renderToString(React.createElement(PartialDeliveryModal, {
+      pickup: {
+        saleId: 78,
+        invoiceNumber: 295,
+        customerName: 'DIOni',
+        items: [
+          { saleItemId: 2, productName: 'Completado B', totalQuantity: 2, deliveredQuantity: 2, pendingQuantity: 0 },
+        ],
+      },
+      onClose: () => {},
+      onConfirm: async () => {},
+    }));
+
+    assert.match(onlyCompletedHtml, /aria-expanded="true"/);
+    assert.match(onlyCompletedHtml, /Ocultar/);
+    assert.match(onlyCompletedHtml, /Entregado anteriormente/);
+    assert.match(onlyCompletedHtml, /2 und\./);
+    assert.equal((onlyCompletedHtml.match(/<input\b/g) || []).length, 0);
   });
 
   test('confirm stays blocked for zero totals or lines above their pending quantity', () => {
