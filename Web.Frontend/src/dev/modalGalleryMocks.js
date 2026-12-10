@@ -180,7 +180,7 @@ export function installModalGalleryMocks() {
     }
 
     if (path.includes('/api/cashdrawer/advance-commission')) {
-      return json({ isTransfer: false, percentage: 0 });
+      return json({ isTransfer: false, percentage: 7 });
     }
 
     if (path.includes('/api/cashdrawer/active-session')) {

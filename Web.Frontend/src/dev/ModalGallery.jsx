@@ -55,6 +55,20 @@ import {
 
 const noop = () => {};
 
+// The shared fixture predates the 8.212 physical-balance DTO. Normalize it here so the cash
+// modals receive the same funded, dispensable shape the real endpoint returns.
+const cashPhysicalMethods = physicalMethods.map((method) => {
+  const isUsd = method.currency === 'USD';
+  return {
+    ...method,
+    currencyCode: isUsd ? 'USD' : 'VES',
+    currencySymbol: isUsd ? '$' : 'Bs.S',
+    currentBalance: isUsd ? method.amountUsd : method.amountBsS,
+    isActive: true,
+    canDispense: true,
+  };
+});
+
 const categories = [
   { id: 1, name: 'Alimentos', parentCategoryId: null, depth: 0, path: 'Alimentos' },
   { id: 2, name: 'Lácteos', parentCategoryId: 1, depth: 1, path: 'Alimentos > Lácteos' },
@@ -199,7 +213,7 @@ function renderModal(slug) {
           exchangeRate={50}
           expectedCashBsS={7500}
           expectedCashUsd={100}
-          physicalMethodBalances={physicalMethods}
+          physicalMethodBalances={cashPhysicalMethods}
           role="Admin"
           onSuccess={noop}
         />
@@ -236,7 +250,7 @@ function renderModal(slug) {
           availableCashBsS={7500}
           exchangeRate={50}
           user={adminUser}
-          physicalMethodBalances={physicalMethods}
+          physicalMethodBalances={cashPhysicalMethods}
           onSuccess={noop}
         />
       );
