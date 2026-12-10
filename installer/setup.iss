@@ -124,14 +124,28 @@ var
   DbPage: TInputQueryWizardPage;
   AdminPage: TInputQueryWizardPage;
   UpdatePage: TInputQueryWizardPage;
+  RequestedClientRole: Boolean;
+  RequestedHubUrl: String;
 
 procedure WriteProtectedSecretsFile(AppDir: String; ConnString, JwtKey, CertPass, SeedPass: String); forward;
 
+// Handoff 07-B: el rol también se puede fijar por línea de comandos para
+// despliegues desatendidos de cajas: /ROLE=client [/HUBURL=https://host:5001/].
+// Sin parámetro, el silencioso conserva el rol Hub (compatibilidad con 07).
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  RequestedClientRole := Lowercase(Trim(ExpandConstant('{param:ROLE|hub}'))) = 'client';
+  RequestedHubUrl := Trim(ExpandConstant('{param:HUBURL|}'));
+end;
+
 // Handoff 07: rol del equipo. 0 = Hub (PC principal), 1 = Cliente desktop.
-// En instalación silenciosa InitializeWizard deja el rol por defecto (Hub).
 function IsClientRole: Boolean;
 begin
-  Result := RolePage.SelectedValueIndex = 1;
+  if Assigned(RolePage) then
+    Result := RolePage.SelectedValueIndex = 1
+  else
+    Result := RequestedClientRole;
 end;
 
 function IsHubRole: Boolean;
@@ -243,6 +257,8 @@ begin
   RolePage.Add('Hub (PC principal)');
   RolePage.Add('Cliente desktop (PC secundaria / caja)');
   RolePage.SelectedValueIndex := 0;
+  if RequestedClientRole then
+    RolePage.SelectedValueIndex := 1;
 
   // Página 0b: solo para Cliente desktop. La dirección se normaliza al
   // HTTPS del hub (5001) en Configure-PosClient.ps1, igual que el desktop.
@@ -252,7 +268,7 @@ begin
     'El vínculo por código se completa luego dentro de la aplicación (Req. Pairing).');
   ClientPage.Add('Dirección del hub (ej: https://192.168.1.10:5001/):', False);
   ClientPage.Add('Nombre de este dispositivo (opcional):', False);
-  ClientPage.Values[0] := '';
+  ClientPage.Values[0] := RequestedHubUrl;
   ClientPage.Values[1] := ExpandConstant('{%COMPUTERNAME}');
 
   // Página 1: Conexión PostgreSQL
@@ -337,7 +353,9 @@ begin
 
   if CurPageID = ClientPage.ID then
   begin
-    if Trim(ClientPage.Values[0]) = '' then
+    // En silencio el hub se configura al arrancar la app: no abortar el despliegue
+    // masivo si /HUBURL no se especificó.
+    if (Trim(ClientPage.Values[0]) = '') and (not WizardSilent) then
     begin
       MsgBox('La dirección del hub es obligatoria (ej: https://192.168.1.10:5001/).', mbError, MB_OK);
       Result := False;
@@ -649,31 +667,41 @@ begin
       ExpandConstant('{app}\BackendAPI\logs\installer.log'), mbInformation, MB_OK);
 end;
 
-// Handoff 07: rol Cliente desktop. Guarda la dirección del hub en
-// %LocalAppData%\ProyectoPOS\client_settings.json y verifica /health sin
-// bloquear la instalación si el hub está offline.
+// Handoff 07-B: rol Cliente desktop. Guarda la dirección del hub en el
+// %LocalAppData%\ProyectoPOS\client_settings.json del USUARIO QUE INICIÓ el setup
+// (no el perfil elevado): el instalador corre como admin y el desktop como operador,
+// por eso la configuración se ejecuta con ExecAsOriginalUser y deja que el script
+// resuelva el LOCALAPPDATA del proceso original.
+// La verificación /health no bloquea la instalación si el hub está offline.
 procedure ConfigureClientWithPowerShell;
 var
   PsScript, PsParams: String;
   Code: Integer;
 begin
+  if Trim(ClientPage.Values[0]) = '' then
+  begin
+    Log('Rol Cliente sin dirección de hub: se configurará dentro de la aplicación.');
+    Exit;
+  end;
+
   PsScript := ExpandConstant('{app}\tools\Configure-PosClient.ps1');
   if not FileExists(PsScript) then
   begin
-    MsgBox('No se encontró tools\Configure-PosClient.ps1; configure la dirección del hub manualmente dentro de la aplicación.',
-      mbError, MB_OK);
+    SuppressibleMsgBox('No se encontró tools\Configure-PosClient.ps1; configure la dirección del hub manualmente dentro de la aplicación.',
+      mbError, MB_OK, IDOK);
     Exit;
   end;
 
   PsParams := '-NoProfile -ExecutionPolicy Bypass -File ' + AddQuotes(PsScript) +
     ' -HubUrl ' + AddQuotes(Trim(ClientPage.Values[0])) +
-    ' -DeviceName ' + AddQuotes(Trim(ClientPage.Values[1])) +
-    ' -UserConfigDir ' + AddQuotes(ExpandConstant('{localappdata}'));
+    ' -DeviceName ' + AddQuotes(Trim(ClientPage.Values[1]));
 
-  Code := RunCmd('powershell.exe', PsParams);
-  if Code <> 0 then
-    MsgBox('No se pudo guardar la configuración del cliente (código ' + IntToStr(Code) + ').' + #13#10 +
-      'Inicie el POS e ingrese la dirección del hub manualmente.', mbError, MB_OK);
+  if not ExecAsOriginalUser('powershell.exe', PsParams, '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    SuppressibleMsgBox('No se pudo iniciar la configuración del cliente (error ' + IntToStr(Code) + ').' + #13#10 +
+      'Inicie el POS e ingrese la dirección del hub manualmente.', mbError, MB_OK, IDOK)
+  else if Code <> 0 then
+    SuppressibleMsgBox('No se pudo guardar la configuración del cliente (código ' + IntToStr(Code) + ').' + #13#10 +
+      'Inicie el POS e ingrese la dirección del hub manualmente.', mbError, MB_OK, IDOK);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

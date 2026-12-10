@@ -15,8 +15,10 @@ según el rol que se elija en el asistente (handoff 07).
 | **Móvil (Android)** | APK firmado (React Native + Expo); se vincula por código | Ver `MOBILE-DISTRIBUTION.md` |
 
 El instalador pregunta el rol en la primera página. **Silencioso (`/SILENT`) instala Hub**
-por defecto. Cambiar de rol exige desinstalar y volver a instalar (los datos del hub viven
-en PostgreSQL y `BackendAPI\secrets.json`, no se borran al desinstalar).
+por defecto; para desplegar cajas sin interacción use `/ROLE=client /HUBURL=https://host:5001/`
+(el instalador de cliente no copia backend, PostgreSQL ni servicio). Cambiar de rol exige
+desinstalar y volver a instalar (los datos del hub viven en PostgreSQL y
+`BackendAPI\secrets.json`, no se borran al desinstalar).
 
 ---
 
@@ -109,19 +111,25 @@ Fusión (orden de precedencia):
    Backend ni servicio; solo el Desktop WPF.
 2. Ingresar la **dirección del hub** (ej. `https://192.168.1.10:5001/`) y un nombre de
    dispositivo opcional (por defecto `%COMPUTERNAME%`).
-3. El instalador escribe `%LocalAppData%\ProyectoPOS\client_settings.json`, normalizando
-   la dirección a HTTPS (HTTP 5000 → HTTPS 5001; sin puerto → 5001) igual que el desktop.
-   En upgrades **preserva** un `SyncDeviceId` existente: no desvincula el equipo.
+3. El instalador escribe `%LocalAppData%\ProyectoPOS\client_settings.json` **en el perfil
+   del usuario que inició el instalador** (se ejecuta como usuario original, no como la
+   cuenta elevada), normalizando la dirección a HTTPS (HTTP 5000 → HTTPS 5001; sin puerto
+   → 5001) igual que el desktop. En upgrades **preserva** un `SyncDeviceId` existente: no
+   desvincula el equipo.
 4. Prueba `/health` de forma informativa. Si el hub no responde, la instalación termina
    igual y el desktop arranca en **modo offline**.
-5. **Vínculo (pairing):** el código de 8 caracteres se genera en el hub (diálogo de
+5. **Despliegue silencioso de cajas:**
+   `POS_System_Setup_v1.0.0.exe /SILENT /ROLE=client /HUBURL=https://192.168.1.10:5001/`.
+   Sin `/ROLE=client` el silencioso instala Hub (compatibilidad). Sin `/HUBURL` la
+   instalación termina y la dirección se configura dentro de la app.
+6. **Vínculo (pairing):** el código de 8 caracteres se genera en el hub (diálogo de
    emparejamiento o `GET /api/pairing/info`) y se ingresa en la app desktop; el flujo
    completo está en `REVERSE_PROXY.md` y en el ANEXO CX. En LAN el hub acepta HTTP para
    desarrollo; fuera de loopback el vínculo remoto exige HTTPS.
 
-> El instalador corre elevado: en escritorios con cuentas separadas, inicie la sesión de
-> Windows del operador que usará el POS **antes** de instalar para que `client_settings.json`
-> quede en su perfil. Alternativa: iniciar el POS y configurar la dirección en la app.
+> El instalador corre elevado pero configura el cliente con la identidad del usuario que
+> lo inició. Si el setup se lanza como SYSTEM (RMM/servicio), no hay perfil de operador:
+> configure la dirección dentro de la app o instale desde la sesión del operador.
 
 ### Verificación del cliente
 

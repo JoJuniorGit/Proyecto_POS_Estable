@@ -109,8 +109,11 @@ la estación de trabajo.
 Notas de rol (handoff 07):
 
 - **Cliente desktop:** el instalador solo escribe `%LocalAppData%\ProyectoPOS\client_settings.json`
-  y preserva `SyncDeviceId`; actualizar el cliente no rompe el vínculo. La versión mínima
+  (en el perfil del operador que inició el setup, vía `ExecAsOriginalUser`) y preserva
+  `SyncDeviceId`; actualizar el cliente no rompe el vínculo. La versión mínima
   compatible la impone el hub con `SystemSettings.MinimumClientVersion` (HTTP 426).
+  Despliegue desatendido: `/SILENT /ROLE=client /HUBURL=https://host:5001/`; sin
+  `/ROLE=client` el silencioso instala Hub.
 - **Móvil:** actualizar el APK no requiere re-vincular; el pairing sobrevive a la
   actualización. Ver `MOBILE-DISTRIBUTION.md`.
 - **Cambio de rol:** desinstalar e instalar de nuevo; `secrets.json` y la base PostgreSQL

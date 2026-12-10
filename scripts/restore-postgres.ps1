@@ -130,15 +130,17 @@ if (-not (Test-Path -LiteralPath $psqlPath)) {
 $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 $serviceWasRunning = ($null -ne $service) -and ($service.Status -eq "Running")
 
-if ($serviceWasRunning -and -not $SkipServiceControl) {
-    Write-Log "Deteniendo el servicio '$ServiceName' para evitar conexiones abiertas..."
-    Stop-Service -Name $ServiceName -Force
-    (Get-Service -Name $ServiceName).WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
-}
-
 $previousPgPassword = $env:PGPASSWORD
 $restoreFailed = $false
 try {
+    # El stop va DENTRO del bloque protegido: si Stop-Service o WaitForStatus
+    # fallan/timeout, el finally reinicia el servicio en vez de dejar el hub abajo.
+    if ($serviceWasRunning -and -not $SkipServiceControl) {
+        Write-Log "Deteniendo el servicio '$ServiceName' para evitar conexiones abiertas..."
+        Stop-Service -Name $ServiceName -Force
+        (Get-Service -Name $ServiceName).WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
+    }
+
     $env:PGPASSWORD = $csPass
 
     # -----------------------------------------------------------------
@@ -183,13 +185,20 @@ try {
 } finally {
     $env:PGPASSWORD = $previousPgPassword
     if ($serviceWasRunning -and -not $SkipServiceControl) {
-        Write-Log "Reiniciando el servicio '$ServiceName'..."
-        try {
-            Start-Service -Name $ServiceName
-            (Get-Service -Name $ServiceName).WaitForStatus("Running", [TimeSpan]::FromSeconds(30))
-            Write-Log "Servicio '$ServiceName' reiniciado." "SUCCESS"
-        } catch {
-            Write-Log "El servicio '$ServiceName' no reinició: $($_.Exception.Message). Inícielo manualmente." "WARN"
+        $current = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if ($null -eq $current) {
+            Write-Log "El servicio '$ServiceName' no existe; no se puede reiniciar." "WARN"
+        } elseif ($current.Status -eq "Running") {
+            Write-Log "El servicio '$ServiceName' sigue en ejecución." "INFO"
+        } else {
+            Write-Log "Reiniciando el servicio '$ServiceName'..."
+            try {
+                Start-Service -Name $ServiceName
+                (Get-Service -Name $ServiceName).WaitForStatus("Running", [TimeSpan]::FromSeconds(30))
+                Write-Log "Servicio '$ServiceName' reiniciado." "SUCCESS"
+            } catch {
+                Write-Log "El servicio '$ServiceName' no reinició: $($_.Exception.Message). Inícielo manualmente." "WARN"
+            }
         }
     }
     if ($restoreFailed) {

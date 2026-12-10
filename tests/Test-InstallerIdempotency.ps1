@@ -64,6 +64,44 @@ foreach ($snippet in $requiredSnippets) {
 Write-Host "OK: setup.iss incluye Configure-PosService.ps1, el rol Hub/Cliente y la configuracion del cliente." -ForegroundColor Green
 
 
+Write-Host "`n=== [TEST 2e] Rol silencioso y perfil del operador en setup.iss ===" -ForegroundColor Cyan
+$setupRoleSnippets = @(
+    # 07-B: rol por linea de comandos para despliegues desatendidos de cajas.
+    "{param:ROLE|hub}",
+    "{param:HUBURL|}",
+    "RequestedClientRole",
+    "RequestedHubUrl",
+    "RolePage.SelectedValueIndex := 1",
+    "ClientPage.Values[0] := RequestedHubUrl",
+    # Un silencioso sin hub no debe abortar (el desktop configura luego).
+    "not WizardSilent",
+    # La config del cliente corre como el usuario que inicio el setup.
+    "ExecAsOriginalUser('powershell.exe'",
+    "SuppressibleMsgBox"
+)
+foreach ($snippet in $setupRoleSnippets) {
+    if ($setupContent -notmatch [regex]::Escape($snippet)) {
+        throw "setup.iss no aplica el fix 07-B; falta: '$snippet'"
+    }
+}
+if ($setupContent -match [regex]::Escape("-UserConfigDir")) {
+    throw "setup.iss sigue fijando el perfil elevado con -UserConfigDir."
+}
+$clientProcStart = $setupContent.IndexOf("procedure ConfigureClientWithPowerShell;")
+$curStepStart = $setupContent.IndexOf("procedure CurStepChanged(")
+if ($clientProcStart -lt 0 -or $curStepStart -lt $clientProcStart) {
+    throw "No se pudo aislar ConfigureClientWithPowerShell en setup.iss."
+}
+$clientProc = $setupContent.Substring($clientProcStart, $curStepStart - $clientProcStart)
+if ($clientProc -match [regex]::Escape("RunCmd(")) {
+    throw "La configuracion del cliente sigue ejecutandose elevada (RunCmd); debe usar ExecAsOriginalUser."
+}
+if ($clientProc -notmatch [regex]::Escape("ExecAsOriginalUser")) {
+    throw "ConfigureClientWithPowerShell no usa ExecAsOriginalUser."
+}
+Write-Host "OK: /ROLE=client, /HUBURL y ExecAsOriginalUser presentes; perfil elevado eliminado." -ForegroundColor Green
+
+
 Write-Host "`n=== [TEST 2b] Sintaxis de los scripts nuevos (handoff 07) ===" -ForegroundColor Cyan
 $newScripts = @(
     (Join-Path $rootDir "installer\Configure-PosClient.ps1"),
@@ -191,6 +229,29 @@ try {
 }
 
 
+Write-Host "`n=== [TEST 2c-quater] Sin -UserConfigDir usa el LOCALAPPDATA del proceso ===" -ForegroundColor Cyan
+$qRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-original-user-" + [Guid]::NewGuid().ToString("N"))
+$previousLocalAppData = $env:LOCALAPPDATA
+try {
+    New-Item -ItemType Directory -Force -Path $qRoot | Out-Null
+    # El fix 07-B ejecuta el script como usuario original y sin -UserConfigDir:
+    # la config debe caer en el LOCALAPPDATA del proceso que invoca (operador).
+    $env:LOCALAPPDATA = $qRoot
+    & $clientScript -HubUrl "https://127.0.0.1:59999" -SkipHealthCheck 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Configure-PosClient.ps1 salio con $LASTEXITCODE sin -UserConfigDir." }
+    $qFile = Join-Path $qRoot "ProyectoPOS\client_settings.json"
+    if (-not (Test-Path -LiteralPath $qFile)) {
+        throw "Sin -UserConfigDir la config no se escribio en el LOCALAPPDATA del proceso."
+    }
+    Write-Host "OK: la config sigue al LOCALAPPDATA del usuario que ejecuta." -ForegroundColor Green
+} finally {
+    $env:LOCALAPPDATA = $previousLocalAppData
+    if (Test-Path -LiteralPath $qRoot) {
+        Remove-Item -LiteralPath $qRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
 Write-Host "`n=== [TEST 2d] Guards destructivos de restore-postgres.ps1 ===" -ForegroundColor Cyan
 $restoreScript = Join-Path $rootDir "scripts\restore-postgres.ps1"
 $missingDump = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-missing-" + [Guid]::NewGuid().ToString("N") + ".dump")
@@ -203,6 +264,54 @@ $threw = $false
 try { & $restoreScript -DumpFile $missingDump -Force 2>$null } catch { $threw = $true }
 if (-not $threw) { throw "restore-postgres.ps1 con un volcado inexistente debio fallar antes de tocar PostgreSQL." }
 Write-Host "OK: restore exige -Force y valida el volcado antes de conectar." -ForegroundColor Green
+
+
+Write-Host "`n=== [TEST 2d-bis] restore: Stop-Service dentro del try y arranque en finally ===" -ForegroundColor Cyan
+$restoreTokens = $null
+$restoreParseErrors = $null
+$restoreAst = [System.Management.Automation.Language.Parser]::ParseFile($restoreScript, [ref]$restoreTokens, [ref]$restoreParseErrors)
+if ($restoreParseErrors.Count -gt 0) {
+    throw "Errores de sintaxis en restore-postgres.ps1:`n$($restoreParseErrors | Out-String)"
+}
+
+$stopCommands = @($restoreAst.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Stop-Service'
+}, $true))
+if ($stopCommands.Count -ne 1) {
+    throw "Se esperaba exactamente un Stop-Service en restore-postgres.ps1; encontrados: $($stopCommands.Count)."
+}
+
+$node = $stopCommands[0]
+$tryStatement = $null
+while ($null -ne $node.Parent) {
+    $node = $node.Parent
+    if ($node -is [System.Management.Automation.Language.TryStatementAst]) {
+        $tryStatement = $node
+        break
+    }
+}
+if ($null -eq $tryStatement) {
+    throw "Stop-Service quedo fuera del bloque try: un timeout del stop dejaria el hub abajo."
+}
+if ($null -eq $tryStatement.Finally) {
+    throw "El try que detiene el servicio no tiene finally de reinicio."
+}
+$startInFinally = @($tryStatement.Finally.FindAll({
+    param($n)
+    $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Start-Service'
+}, $true))
+if ($startInFinally.Count -lt 1) {
+    throw "El finally no reinicia el servicio (Start-Service ausente)."
+}
+$stopInFinally = @($tryStatement.Finally.FindAll({
+    param($n)
+    $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-Service'
+}, $true))
+if ($stopInFinally.Count -ne 0) {
+    throw "Stop-Service no debe estar en el finally."
+}
+Write-Host "OK: Stop-Service dentro del try y Start-Service en el finally." -ForegroundColor Green
 
 
 Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia ===" -ForegroundColor Cyan

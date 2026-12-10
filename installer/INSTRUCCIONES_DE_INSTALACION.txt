@@ -39,6 +39,10 @@ Paso 2b: Rol de este equipo (Hub o Cliente desktop)
   - Cliente desktop (PC secundaria / caja): instala solo la aplicación de escritorio.
     Ingrese la dirección del hub (ej: https://192.168.1.10:5001/) y un nombre para el
     equipo. Luego complete el vínculo con el código de 8 caracteres que muestra el hub.
+  - Despliegue silencioso de una caja (sin ventanas): ejecute el instalador con
+    /SILENT /ROLE=client /HUBURL=https://IP-DEL-HUB:5001/
+    No instala backend ni servicio. La configuración queda en el perfil del operador
+    que inició la instalación; si no se indica /HUBURL, se configura dentro de la app.
 
 Paso 3: Configuración de Conexión a PostgreSQL (solo rol Hub)
   En esta ventana el asistente le solicitará los datos de su base de datos:
