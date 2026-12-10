@@ -8,6 +8,7 @@ import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
+  creditPaymentOriginTotals,
   creditPaymentRemaining,
   formatDateVe,
   isReceivableOpen,
@@ -41,6 +42,29 @@ export function resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate
     todayRate,
     dueUSD
   );
+}
+
+/**
+ * S7.5: equivalencia viva de `Datos del abono`. Se deriva exclusivamente del monto tecleado para
+ * que el indicador no herede el total ya aplicado a pago mixto. Un input en cero devuelve `null`
+ * y la UI oculta el indicador en vez de mostrar una equivalencia fantasma.
+ * @param {string} amountText
+ * @param {string} inputCurrencyCode
+ * @param {number} todayRate
+ * @returns {{ amountUSD: number, amountLocal: number } | null}
+ */
+export function resolveTypedPaymentEquivalent(amountText, inputCurrencyCode, todayRate) {
+  const typed = parseCreditAmount(amountText);
+  if (typed <= 0) return null;
+
+  if (inputCurrencyCode === 'USD') {
+    return { amountUSD: typed, amountLocal: receivableBsSProyeccion(typed, todayRate) };
+  }
+
+  return {
+    amountUSD: creditPaymentAmountToUsd(typed, inputCurrencyCode, todayRate),
+    amountLocal: typed,
+  };
 }
 
 /**
@@ -166,10 +190,22 @@ export default function CreditPaymentModal({
   );
   const isUsdInput = inputCurrencyCode === 'USD';
   const singleAmountUSD = resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD);
+  const typedEquivalent = isDual
+    ? resolveTypedPaymentEquivalent(amountText, inputCurrencyCode, todayRate)
+    : null;
+  const singleLocalAmount = isUsdInput ? 0 : parseCreditAmount(amountText);
+  const singleTotals = creditPaymentOriginTotals(
+    [{ amountUSD: singleAmountUSD, amountLocal: singleLocalAmount }],
+    todayRate,
+    totalOpenUSD
+  );
   const hasMixedLines = mixedLines.length > 0;
-  const mixedTotalUSD = Math.round(mixedLines.reduce((acc, l) => acc + l.amountUSD, 0) * 10000) / 10000;
+  const mixedTotals = creditPaymentOriginTotals(mixedLines, todayRate, totalOpenUSD);
+  const mixedTotalUSD = mixedTotals.totalUSD;
   const mixedRemainingDueUSD = Math.max(0, Math.round((dueUSD - mixedTotalUSD) * 10000) / 10000);
-  const amountUSD = hasMixedLines ? mixedTotalUSD : singleAmountUSD;
+  const amountUSD = hasMixedLines ? mixedTotalUSD : singleTotals.totalUSD;
+  const totalAbonoBsS = hasMixedLines ? mixedTotals.totalBsS : singleTotals.totalBsS;
+  const remainingBsS = hasMixedLines ? mixedTotals.remainingBsS : singleTotals.remainingBsS;
 
   const creditPocket = resolveCreditPocketProfile(customerBalances, monetaryProfile);
   const localPocketCode = creditPocket.localCurrencyCode;
@@ -177,6 +213,8 @@ export default function CreditPaymentModal({
   const localPocketLabel = creditPocket.localCurrencyLabel;
   const primaryPocketCode = creditPocket.primaryCurrencyCode;
   const primaryPocketSymbol = creditPocket.primaryCurrencySymbol;
+  const primaryPocketCodeNorm = normalizeCurrencyCode(primaryPocketCode);
+  const localPocketCodeNorm = normalizeCurrencyCode(localPocketCode);
   const appliedPocketUsd = mixedLines
     .filter((l) => normalizeCurrencyCode(l.customerCreditCurrency) === 'USD')
     .reduce((acc, l) => acc + l.pocketDebit, 0);
@@ -190,6 +228,27 @@ export default function CreditPaymentModal({
     || (creditPocket.showsLocalPocket && Number(customerBalances?.balanceLocal || 0) > 0)
     || hasMixedLines
   );
+
+  // S7.1: la fila aplicada usa los mismos formateadores globales que KPIs y obligaciones.
+  const formatMixedLegAmount = (line) => {
+    const code = normalizeCurrencyCode(line.customerCreditCurrency);
+    if (code && code === primaryPocketCodeNorm) {
+      return formatPrimary(Number(line.amountLocal) > 0 ? line.amountLocal : line.amountUSD);
+    }
+    if (code && code === localPocketCodeNorm) return formatSecondary(line.amountLocal);
+    return Number(line.amountLocal) > 0 ? formatSecondary(line.amountLocal) : formatPrimary(line.amountUSD);
+  };
+
+  const formatMixedLegEquivalent = (line) => {
+    if (!creditPocket.isDual) return null;
+    const code = normalizeCurrencyCode(line.customerCreditCurrency);
+    if (!code) return null;
+    const secondaryAmount = localPocketCodeNorm === 'USD'
+      ? line.amountUSD
+      : receivableBsSProyeccion(line.amountUSD, todayRate);
+    if (code === primaryPocketCodeNorm) return formatSecondary(secondaryAmount);
+    return formatPrimary(primaryPocketCodeNorm === 'USD' ? line.amountUSD : secondaryAmount);
+  };
 
   const inputLabel = isUsdInput ? primaryLabel : localLabel;
   const inputSymbol = isUsdInput ? (primarySymbol || primaryLabel) : (localSymbol || localLabel);
@@ -215,8 +274,8 @@ export default function CreditPaymentModal({
   const isSettled = !exceedsBalance && totalOpenUSD > 0 && remainingUSD <= 0.005 && amountUSD > 0;
 
   const totalOpenLocal = receivableBsSProyeccion(totalOpenUSD, todayRate);
-  const amountLocal = receivableBsSProyeccion(amountUSD, todayRate);
-  const remainingLocal = receivableBsSProyeccion(remainingUSD, todayRate);
+  const amountLocal = totalAbonoBsS;
+  const remainingLocal = remainingBsS;
 
   const toggleInvoice = (receivableId) => {
     setSubmitError(null);
@@ -268,7 +327,6 @@ export default function CreditPaymentModal({
         pocketDebit: debit,
         amountUSD: appliedUsd,
         amountLocal: 0,
-        displayAmount: `${primaryPocketSymbol} ${debit.toFixed(2)}`,
         referenceNumber: null,
       }]);
       setCreditUsdText('');
@@ -295,7 +353,6 @@ export default function CreditPaymentModal({
       pocketDebit: debit,
       amountUSD: appliedUsd,
       amountLocal: debit,
-      displayAmount: `${localPocketSymbol} ${debit.toFixed(2)}`,
       referenceNumber: null,
     }]);
     setCreditLocalText('');
@@ -308,7 +365,7 @@ export default function CreditPaymentModal({
       setSubmitError('El método seleccionado exige número de referencia.');
       return;
     }
-    const lineLocal = isUsdInput ? 0 : parseCreditAmount(amountText);
+    const lineLocal = singleLocalAmount;
     if (singleAmountUSD > mixedRemainingDueUSD + 0.005) {
       setSubmitError('La línea agregada supera el saldo restante.');
       return;
@@ -321,9 +378,6 @@ export default function CreditPaymentModal({
       pocketDebit: 0,
       amountUSD: Math.abs(singleAmountUSD - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : singleAmountUSD,
       amountLocal: lineLocal,
-      displayAmount: isUsdInput
-        ? `${primarySymbol || '$'} ${parseCreditAmount(amountText).toFixed(2)}`
-        : `${localSymbol || localLabel} ${lineLocal.toFixed(2)}`,
       referenceNumber: reference.trim() || null,
     }]);
     setAmountText(formatNumberEs(0));
@@ -362,6 +416,7 @@ export default function CreditPaymentModal({
           : {
               customerId,
               amountUSD,
+              amountLocal: isUsdInput ? 0 : singleLocalAmount,
               paymentMethodId: selectedMethod.id,
               referenceNumber: reference.trim() || null,
               receivableIds: isExplicitAllocation ? selectedIds : [],
@@ -398,6 +453,7 @@ export default function CreditPaymentModal({
       isOpen={isOpen}
       onClose={onClose}
       title="Registrar Abono CxC"
+      ariaLabel="Registrar Abono CxC"
       maxWidth="660px"
       hideHeader
       className="cxc-pay-modal"
@@ -418,22 +474,24 @@ export default function CreditPaymentModal({
             aria-label="Cerrar"
             title="Cerrar (Esc)"
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <p className="cxc-pay-subtitle">
-          <strong>{customerName || 'Cliente'}</strong>
-          {customerDocument ? ` · ${customerDocument}` : ''}
+        <div className="cxc-pay-meta">
+          <span className="cxc-pay-chip cxc-pay-chip--customer">
+            <strong>{customerName || 'Cliente'}</strong>
+            {customerDocument ? ` · ${customerDocument}` : ''}
+          </span>
           {isDual && todayRate > 0 && (
-            <>
-              <span className="cxc-pay-sub-sep" aria-hidden="true">|</span>
-              <span>
-                Tasa del día: 1 {primaryLabel} = {formatNumberEs(todayRate)} {localLabel}
-              </span>
-            </>
+            <span
+              className="cxc-pay-chip cxc-pay-chip--rate"
+              aria-label={`Tasa del día: 1 ${primaryLabel} = ${formatNumberEs(todayRate)} ${localLabel}`}
+            >
+              1 {primaryLabel} = {formatNumberEs(todayRate)} {localLabel}
+            </span>
           )}
-        </p>
+        </div>
       </div>
 
       {/* BANDA 2: CUERPO */}
@@ -454,7 +512,7 @@ export default function CreditPaymentModal({
 
         {isLoading ? (
           <p className="credit-state" role="status">
-            <Loader2 size={18} className="animate-spin" /> Cargando facturas del cliente...
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Cargando facturas del cliente...
           </p>
         ) : (
           <>
@@ -504,7 +562,7 @@ export default function CreditPaymentModal({
             {/* BANDA 2B: IMPUTACIÓN DEL ABONO */}
             <div className="cxc-pay-allocation-row">
               <span className="cxc-pay-allocation-label">Imputación del abono</span>
-              <div className="cxc-pay-segmented" role="radiogroup" aria-label="Modo de imputación">
+              <div className="cxc-pay-segmented" role="group" aria-label="Modo de imputación">
                 <button
                   type="button"
                   className={`cxc-pay-seg-btn${allocationMode === 'fifo' ? ' is-active' : ''}`}
@@ -531,7 +589,7 @@ export default function CreditPaymentModal({
               <div className="adv-banner adv-banner--credit">
                 <div className="adv-banner-head">
                   <span className="adv-banner-title">
-                    <Wallet size={15} /> Saldo a Favor del Cliente (Bolsillos)
+                    <Wallet size={15} aria-hidden="true" /> Saldo a Favor del Cliente (Bolsillos)
                   </span>
                 </div>
                 <div className="adv-pocket-grid">
@@ -539,25 +597,26 @@ export default function CreditPaymentModal({
                     <div className="adv-pocket-box">
                       <div className="adv-pocket-meta">
                         <span className="adv-pocket-label">Bolsillo {primaryPocketCode}</span>
-                        <span className="adv-pocket-val">{primaryPocketSymbol} {formatNumberEs(availablePocketUsd)}</span>
+                        <span className="adv-pocket-val">{formatPrimary(availablePocketUsd)}</span>
                       </div>
                       <div className="adv-pocket-actions">
                         <input
                           type="text"
                           inputMode="decimal"
                           className="adv-mini-input"
-                          placeholder="Máx"
+                          placeholder={availablePocketUsd > 0 ? 'Máx' : '0,00'}
+                          aria-label={`Monto a aplicar del bolsillo ${primaryPocketCode}`}
                           value={creditUsdText}
                           onChange={(e) => setCreditUsdText(e.target.value)}
-                          disabled={isProcessing}
+                          disabled={isProcessing || availablePocketUsd <= 0}
                         />
                         <button
                           type="button"
-                          className="ent-btn ent-btn-primary ent-btn-sm"
+                          className="cxc-pay-pocket-add"
                           disabled={isProcessing || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0}
                           onClick={() => handleAddCreditMixLine('USD')}
                         >
-                          <Plus size={13} /> {primaryPocketSymbol}
+                          <Plus size={13} aria-hidden="true" /> Saldo {primaryPocketSymbol}
                         </button>
                       </div>
                     </div>
@@ -566,25 +625,26 @@ export default function CreditPaymentModal({
                     <div className="adv-pocket-box">
                       <div className="adv-pocket-meta">
                         <span className="adv-pocket-label">Bolsillo {localPocketLabel}</span>
-                        <span className="adv-pocket-val">{localPocketSymbol} {formatNumberEs(availablePocketLocal)}</span>
+                        <span className="adv-pocket-val">{formatSecondary(availablePocketLocal)}</span>
                       </div>
                       <div className="adv-pocket-actions">
                         <input
                           type="text"
                           inputMode="decimal"
                           className="adv-mini-input"
-                          placeholder="Máx"
+                          placeholder={availablePocketLocal > 0 ? 'Máx' : '0,00'}
+                          aria-label={`Monto a aplicar del bolsillo ${localPocketCode}`}
                           value={creditLocalText}
                           onChange={(e) => setCreditLocalText(e.target.value)}
-                          disabled={isProcessing}
+                          disabled={isProcessing || availablePocketLocal <= 0}
                         />
                         <button
                           type="button"
-                          className="ent-btn ent-btn-primary ent-btn-sm"
+                          className="cxc-pay-pocket-add"
                           disabled={isProcessing || availablePocketLocal <= 0 || mixedRemainingDueUSD <= 0}
                           onClick={() => handleAddCreditMixLine(localPocketCode)}
                         >
-                          <Plus size={13} /> {localPocketSymbol}
+                          <Plus size={13} aria-hidden="true" /> Saldo {localPocketSymbol}
                         </button>
                       </div>
                     </div>
@@ -593,21 +653,31 @@ export default function CreditPaymentModal({
 
                 {hasMixedLines && (
                   <div className="adv-mixed-list">
-                    {mixedLines.map((line) => (
-                      <div key={line.uid} className="adv-mixed-row">
-                        <span><strong>{line.methodName}</strong> {line.referenceNumber ? `· ${line.referenceNumber}` : ''}</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          <strong>{line.displayAmount}</strong> ({formatPrimary(line.amountUSD)})
-                          <button
-                            type="button"
-                            className="ent-btn ent-btn-secondary ent-btn-sm"
-                            onClick={() => setMixedLines((prev) => prev.filter((x) => x.uid !== line.uid))}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </span>
-                      </div>
-                    ))}
+                    {mixedLines.map((line) => {
+                      const equivalent = formatMixedLegEquivalent(line);
+                      return (
+                        <div key={line.uid} className="adv-mixed-row">
+                          <span className="cxc-pay-mix-label">
+                            <strong>{line.methodName}</strong>
+                            {line.referenceNumber ? ` · ${line.referenceNumber}` : ''}
+                          </span>
+                          <span className="cxc-pay-mix-amounts">
+                            <strong>{formatMixedLegAmount(line)}</strong>
+                            {equivalent && <span className="cxc-pay-mix-equiv">≈ {equivalent}</span>}
+                            <button
+                              type="button"
+                              className="cxc-pay-mix-remove"
+                              onClick={() => setMixedLines((prev) => prev.filter((x) => x.uid !== line.uid))}
+                              aria-label={`Quitar ${line.methodName}`}
+                              title="Quitar"
+                              disabled={isProcessing}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -620,7 +690,11 @@ export default function CreditPaymentModal({
                 {isDual && (
                   <span className="cxc-pay-live-conv">
                     Equivalente {isUsdInput ? localLabel : primaryLabel}:{' '}
-                    <strong>≈ {isUsdInput ? formatSecondary(amountLocal) : formatPrimary(amountUSD)}</strong>
+                    <strong>
+                      ≈ {isUsdInput
+                        ? formatSecondary(typedEquivalent ? typedEquivalent.amountLocal : 0)
+                        : formatPrimary(typedEquivalent ? typedEquivalent.amountUSD : 0)}
+                    </strong>
                   </span>
                 )}
               </div>
@@ -659,7 +733,7 @@ export default function CreditPaymentModal({
                       type="text"
                       inputMode="decimal"
                       className="cxc-pay-amount-input"
-                      placeholder="0.00"
+                      placeholder="0,00"
                       value={amountText}
                       onChange={(e) => {
                         setAmountText(e.target.value);
@@ -690,14 +764,14 @@ export default function CreditPaymentModal({
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+              <div className="cxc-pay-mix-add-row">
                 <button
                   type="button"
-                  className="ent-btn ent-btn-secondary ent-btn-sm"
+                  className="ent-btn ent-btn-secondary ent-btn-sm cxc-pay-add-method"
                   disabled={isProcessing || !selectedMethod || singleAmountUSD <= 0 || (referenceRequired && !reference.trim())}
                   onClick={handleAddMethodMixLine}
                 >
-                  <Plus size={14} /> Agregar método a pago mixto
+                  <Plus size={14} aria-hidden="true" /> Agregar método a pago mixto
                 </button>
               </div>
             </section>
@@ -757,11 +831,11 @@ export default function CreditPaymentModal({
                               )}
                             </div>
                           </label>
-                          {onViewOrderDetail && (
+                          {_onViewOrderDetail && (
                             <button
                               type="button"
                               className="cxc-pay-detail-toggle"
-                              onClick={() => onViewOrderDetail(invoice)}
+                              onClick={() => _onViewOrderDetail(invoice)}
                               disabled={isProcessing}
                             >
                               <Eye size={13} aria-hidden="true" />
@@ -798,26 +872,32 @@ export default function CreditPaymentModal({
 
       {/* BANDA 3: PIE FIJO */}
       <div className="cxc-pay-footer">
-        <button
-          type="button"
-          className="cxc-pay-btn-cancel"
-          onClick={onClose}
-          disabled={isProcessing}
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          className="cxc-pay-btn-submit"
-          onClick={handleSubmit}
-          disabled={isProcessing || isLoading || Boolean(validationMessage)}
-        >
-          {isProcessing ? (
-            <><Loader2 size={16} className="animate-spin" /> Registrando...</>
-          ) : (
-            <><CheckCircle2 size={16} /> Registrar Abono</>
-          )}
-        </button>
+        <span className="cxc-pay-footer-total">
+          Total a aplicar:{' '}
+          <strong>{isDual ? formatSecondary(totalAbonoBsS) : formatPrimary(amountUSD)}</strong>
+        </span>
+        <div className="cxc-pay-footer-actions">
+          <button
+            type="button"
+            className="cxc-pay-btn-cancel"
+            onClick={onClose}
+            disabled={isProcessing}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="cxc-pay-btn-submit"
+            onClick={handleSubmit}
+            disabled={isProcessing || isLoading || Boolean(validationMessage)}
+          >
+            {isProcessing ? (
+              <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Registrando...</>
+            ) : (
+              <><CheckCircle2 size={16} aria-hidden="true" /> Registrar Abono</>
+            )}
+          </button>
+        </div>
       </div>
     </Modal>
   );

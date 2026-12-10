@@ -228,6 +228,46 @@ describe('creditApi — cierre a crédito, abonos, anulación y devolución', ()
     });
   });
 
+  it('11b. registerCreditPayment sends the exact local leg (amountLocal 550, never the 0.59-derived 553.66)', async () => {
+    await registerCreditPayment(
+      { customerId: 7, amountUSD: 0.5861, amountLocal: 550, paymentMethodId: 2, referenceNumber: null, receivableIds: [] },
+      'idem-550'
+    );
+
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.strictEqual(body.amountUSD, 0.5861);
+    assert.strictEqual(body.amountLocal, 550);
+    assert.notStrictEqual(body.amountLocal, 553.66);
+    assert.strictEqual(body.paymentMethodId, 2);
+  });
+
+  it('11c. registerCreditPayment keeps the local pocket leg exact inside the mixed payments array', async () => {
+    await registerCreditPayment({
+      customerId: 7,
+      amountUSD: 0.5861,
+      paymentMethodId: 0,
+      payments: [{
+        paymentMethodId: null,
+        customerCreditCurrency: 'VES',
+        amountUSD: 0.5861,
+        amountLocal: 550,
+        referenceNumber: null,
+      }],
+      receivableIds: [],
+    }, 'idem-pocket');
+
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.deepStrictEqual(body.payments, [{
+      paymentMethodId: null,
+      customerCreditCurrency: 'VES',
+      amountUSD: 0.5861,
+      amountLocal: 550,
+      referenceNumber: null,
+    }]);
+    assert.ok(!('amountLocal' in body), 'la pierna local del mixto viaja dentro de payments');
+    assert.strictEqual(body.amountUSD, 0.5861);
+  });
+
   it('12. registerCreditPayment keeps explicit invoice allocation order', async () => {
     await registerCreditPayment({
       customerId: 7,

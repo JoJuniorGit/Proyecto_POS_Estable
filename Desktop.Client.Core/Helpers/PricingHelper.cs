@@ -17,5 +17,8 @@ public static class PricingHelper
     public static decimal ToBsSCeiling(decimal amountUsd, decimal rate) => PricingCalculator.ToBsSCeiling(amountUsd, rate);
 
     public static decimal ToUSD(decimal amountBsS, decimal rate) => PricingCalculator.ToUSD(amountBsS, rate);
+
+    /// <summary>Conversión local→USD con la precisión canónica 4dp de la deuda CxC.</summary>
+    public static decimal ToUSD4(decimal amountBsS, decimal rate) => PricingCalculator.ToUSD(amountBsS, rate, decimals: 4);
 }
 

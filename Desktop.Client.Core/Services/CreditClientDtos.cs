@@ -292,6 +292,7 @@ public class CreditPaymentRequestClientDto
 {
     public int CustomerId { get; set; }
     public decimal AmountUSD { get; set; }
+    public decimal AmountLocal { get; set; }
     public int PaymentMethodId { get; set; }
     public string? CustomerCreditCurrency { get; set; }
     public string? ReferenceNumber { get; set; }

@@ -52,12 +52,16 @@ public partial class CreditPaymentDialogViewModel
 
     public bool IsDualCreditMode => CreditBalances?.IsDual ?? IsDual;
 
+    private string LocalCreditCurrencyCode => !string.IsNullOrWhiteSpace(CreditBalances?.LocalCurrencyCode)
+        ? CreditBalances!.LocalCurrencyCode
+        : CurrencyDisplay.LocalCurrencyCode;
+
     public decimal AppliedCreditPocketUsd => MixedPaymentLines
         .Where(l => string.Equals(l.CustomerCreditCurrency, "USD", StringComparison.OrdinalIgnoreCase))
         .Sum(l => l.PocketDebitAmount);
 
     public decimal AppliedCreditPocketLocal => MixedPaymentLines
-        .Where(l => string.Equals(l.CustomerCreditCurrency, "VES", StringComparison.OrdinalIgnoreCase))
+        .Where(l => string.Equals(l.CustomerCreditCurrency, LocalCreditCurrencyCode, StringComparison.OrdinalIgnoreCase))
         .Sum(l => l.PocketDebitAmount);
 
     public decimal AvailableCreditPocketUsd =>
@@ -207,7 +211,7 @@ public partial class CreditPaymentDialogViewModel
 
         decimal appliedUsd = Math.Abs(debitBsS - remainingBsS) <= AmountTolerance
             ? remainingUsd
-            : PricingHelper.ToUSD(debitBsS, TodayRate);
+            : PricingHelper.ToUSD4(debitBsS, TodayRate);
 
         if (appliedUsd > remainingUsd + AmountTolerance)
         {
@@ -217,9 +221,9 @@ public partial class CreditPaymentDialogViewModel
 
         MixedPaymentLines.Add(new CreditMixedPaymentLineItem(
             paymentMethodId: null,
-            customerCreditCurrency: "VES",
-            methodName: "Saldo a Favor (Bs.S)",
-            currencyCode: "Bs.S",
+            customerCreditCurrency: LocalCreditCurrencyCode,
+            methodName: $"Saldo a Favor ({CurrencyDisplay.LocalCurrencySymbol})",
+            currencyCode: CurrencyDisplay.LocalCurrencySymbol,
             pocketDebitAmount: debitBsS,
             amountUsd: appliedUsd,
             amountLocal: debitBsS,
@@ -275,7 +279,7 @@ public partial class CreditPaymentDialogViewModel
             decimal remainingLocal = PricingHelper.ToBsS(remainingUsd, TodayRate);
             lineUsd = remainingUsd > 0m && Math.Abs(typed - remainingLocal) <= AmountTolerance
                 ? remainingUsd
-                : PricingHelper.ToUSD(typed, TodayRate);
+                : PricingHelper.ToUSD4(typed, TodayRate);
             lineLocal = typed;
             displayAmt = $"{CurrencyDisplay.LocalCurrencySymbol} {typed:N2}";
         }

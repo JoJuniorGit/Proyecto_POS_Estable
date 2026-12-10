@@ -381,6 +381,94 @@ public class CreditPaymentTests
     }
 
     [Fact]
+    public async Task RegisterCreditPayment_LocalOriginSingleLeg_PersistsExactBsSAndCashLocal()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var customer = await SeedCustomerAsync(context);
+        await SeedReceivableAsync(context, customer.Id, balanceUsd: 19.50m, historicalRate: 50m, invoiceNumber: 9403);
+        await SeedPaymentMethodsAsync(context);
+        context.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 3,
+            Name = "Efectivo Bs.S",
+            IsCash = true,
+            IsActive = true,
+            DisplayOrder = 3,
+            Currency = "VES"
+        });
+        await context.SaveChangesAsync();
+        var (service, _, _) = CreateHarness(context, bcvRate: 938.41m);
+
+        var result = await service.RegisterCreditPaymentAsync(new CreditPaymentRequest
+        {
+            CustomerId = customer.Id,
+            AmountUSD = 0.5861m,
+            AmountLocal = 550.00m,
+            PaymentMethodId = 3
+        });
+
+        Assert.Equal(0.5861m, result.AmountUSD);
+        Assert.Equal(550.00m, result.AmountBsS);
+
+        var persisted = await context.ReceivablePayments.AsNoTracking().SingleAsync();
+        Assert.Equal(550.00m, persisted.AmountBsS);
+
+        var cash = await context.CashTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal(550.00m, cash.AmountLocal);
+        Assert.Equal("Bs.S", cash.CurrencyCode);
+
+        var receivable = await context.Receivables.AsNoTracking().SingleAsync();
+        Assert.Equal(18.9139m, receivable.BalanceUSD);
+    }
+
+    [Fact]
+    public async Task RegisterCreditPayment_LocalPocketLeg_DebitsExactBsSAndPersistsExactAmountBsS()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var customer = await SeedCustomerAsync(context);
+        await SeedReceivableAsync(context, customer.Id, balanceUsd: 19.50m, historicalRate: 50m, invoiceNumber: 9404);
+        context.CustomerCreditLots.Add(new CustomerCreditLot
+        {
+            ReceiptNumber = "ADV-9404",
+            CustomerId = customer.Id,
+            Currency = "VES",
+            OriginalAmount = 1000m,
+            RemainingAmount = 1000m,
+            ExchangeRateAtCreation = 50m,
+            Status = CustomerCreditLotStatus.Active,
+            CreatedByUserId = 1,
+            CreatedAtUtc = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+
+        var (service, _, _) = CreateHarness(context, bcvRate: 938.41m, withCustomerCreditService: true);
+
+        // 0,59 USD es el derivado 2dp que acepta la tolerancia de 0,01 USD del servidor:
+        // si la pierna local exacta perdiera precedencia, AmountBsS se persistiría como 553,66.
+        var result = await service.RegisterCreditPaymentAsync(new CreditPaymentRequest
+        {
+            CustomerId = customer.Id,
+            AmountUSD = 0.59m,
+            AmountLocal = 550.00m,
+            CustomerCreditCurrency = "VES"
+        });
+
+        Assert.Equal(0.59m, result.AmountUSD);
+        Assert.Equal(550.00m, result.AmountBsS);
+        Assert.NotEqual(553.66m, result.AmountBsS);
+
+        var payment = await context.ReceivablePayments.AsNoTracking().SingleAsync();
+        Assert.Equal(550.00m, payment.AmountBsS);
+        Assert.NotEqual(553.66m, payment.AmountBsS);
+
+        var pocketDebit = await context.CustomerCreditMovements.AsNoTracking()
+            .SingleAsync(movement => movement.MovementType == CustomerCreditMovementType.CxcConsumption);
+        Assert.Equal(-550.00m, pocketDebit.AmountSigned);
+        Assert.Equal("VES", pocketDebit.Currency);
+        Assert.Equal(450.00m, (await context.CustomerCreditLots.AsNoTracking().SingleAsync()).RemainingAmount);
+    }
+
+    [Fact]
     public async Task RegisterCreditPayment_OverpayBeyondDustTolerance_IsRejectedWithoutMovement()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
@@ -880,7 +968,8 @@ public class CreditPaymentTests
         SalesDbContext context,
         decimal bcvRate = 60m,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        bool withCustomerCreditService = false)
     {
         var inventory = new Mock<IInventoryService>();
         inventory
@@ -894,6 +983,10 @@ public class CreditPaymentTests
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
         var settings = new Mock<ISystemSettingsService>();
 
+        ICustomerCreditService? customerCreditService = withCustomerCreditService
+            ? new CustomerCreditService(context, cashDrawer.Object, inventory.Object)
+            : null;
+
         var service = new SalesService(
             context,
             inventory.Object,
@@ -902,7 +995,8 @@ public class CreditPaymentTests
             settings.Object,
             creditService: new CreditService(context),
             monetaryProfileService: monetaryProfileService,
-            currencyRateService: currencyRateService);
+            currencyRateService: currencyRateService,
+            customerCreditService: customerCreditService);
 
         return (service, inventory, cashDrawer);
     }

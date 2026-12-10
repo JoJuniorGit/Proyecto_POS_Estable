@@ -335,7 +335,7 @@ export function creditPaymentAmountToUsd(amount, currencyCode, todayRate, dueUSD
     return due;
   }
 
-  return roundPayment(raw / rate, 2);
+  return roundPayment(raw / rate, 4);
 }
 
 /**
@@ -410,6 +410,46 @@ export function receivableBsSProyeccion(amountUSD, todayRate) {
   const rate = Number(todayRate) || 0;
   if (rate <= 0) return 0;
   return Math.round(amount * rate * 100) / 100;
+}
+
+/**
+ * Totaliza un abono por origen de la pierna: la pierna local es la fuente de verdad y aporta su
+ * monto local exacto más su equivalente USD 4dp; la pierna USD aporta su monto exacto más su
+ * proyección local 2dp. El saldo restante Bs.S sale de los totales locales, nunca de reconstruir
+ * el abono local desde un USD redondeado.
+ * @param {Array<{amountUSD?: number, amountLocal?: number}>} legs
+ * @param {number} todayRate
+ * @param {number|null} totalOpenUSD
+ * @returns {{ totalUSD: number, totalBsS: number, remainingBsS: number|null }}
+ */
+export function creditPaymentOriginTotals(legs, todayRate, totalOpenUSD = null) {
+  const rate = Number(todayRate) || 0;
+  let totalUSD = 0;
+  let totalBsS = 0;
+
+  for (const leg of legs || []) {
+    const local = Number(leg?.amountLocal) || 0;
+    const usd = Number(leg?.amountUSD) || (local > 0 && rate > 0 ? roundPayment(local / rate, 4) : 0);
+
+    if (local > 0) {
+      totalUSD += usd;
+      totalBsS += local;
+    } else {
+      totalUSD += usd;
+      totalBsS += receivableBsSProyeccion(usd, rate);
+    }
+  }
+
+  const open = Number(totalOpenUSD);
+  const roundedBsS = roundPayment(totalBsS, 2);
+
+  return {
+    totalUSD: roundPayment(totalUSD, 4),
+    totalBsS: roundedBsS,
+    remainingBsS: Number.isFinite(open)
+      ? Math.max(0, roundPayment(receivableBsSProyeccion(open, rate) - roundedBsS, 2))
+      : null,
+  };
 }
 
 /** Saldo resultante del cliente tras el abono capturado (USD, solo display). */

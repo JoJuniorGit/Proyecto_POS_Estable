@@ -237,9 +237,8 @@ public partial class SalesService
                         continue;
                     }
 
-                    decimal effectiveBsS = tender.ExplicitLocalAmount.HasValue && remainingUsd == 0m
-                        ? tender.ExplicitLocalAmount.Value
-                        : allocatedBsS;
+                    // La pierna local explícita es la fuente de verdad: nunca se reemplaza por usd*tasa.
+                    decimal effectiveBsS = tender.ExplicitLocalAmount ?? allocatedBsS;
 
                     CashTransaction? cashTransaction = null;
                     IReadOnlyList<int> movementIds = Array.Empty<int>();
@@ -708,9 +707,9 @@ public partial class SalesService
             return request.Payments;
         }
 
-        if (request.AmountUSD <= 0m && string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
+        if (request.AmountUSD <= 0m && request.AmountLocal <= 0m && string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
         {
-            throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
+            throw new ArgumentException("El monto del abono debe ser mayor a cero.");
         }
 
         return new List<CreditPaymentMethodLineRequest>
@@ -720,6 +719,7 @@ public partial class SalesService
                 PaymentMethodId = string.IsNullOrWhiteSpace(request.CustomerCreditCurrency) ? request.PaymentMethodId : null,
                 CustomerCreditCurrency = request.CustomerCreditCurrency,
                 AmountUSD = request.AmountUSD,
+                AmountLocal = request.AmountLocal,
                 ReferenceNumber = request.ReferenceNumber
             }
         };

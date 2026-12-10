@@ -232,6 +232,9 @@ export async function registerCreditPayment(payment, idempotencyKey = null, { cl
     receivableIds,
     idempotencyKey: key,
   };
+  if (Number(payment?.amountLocal) > 0) {
+    body.amountLocal = payment.amountLocal;
+  }
   if (payment?.customerCreditCurrency) {
     body.customerCreditCurrency = payment.customerCreditCurrency;
   }

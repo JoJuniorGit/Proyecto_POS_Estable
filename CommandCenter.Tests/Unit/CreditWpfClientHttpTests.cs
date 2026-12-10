@@ -249,6 +249,30 @@ public class CreditWpfClientHttpTests
     }
 
     [Fact]
+    public async Task RegisterCreditPayment_LocalLeg_SerializesExactAmountLocal()
+    {
+        var (service, handler) = CreateService(_ => Json(HttpStatusCode.OK, """
+            { "paymentId": 56, "customerId": 7, "amountUSD": 0.5861, "amountBsS": 550.00,
+              "paymentRate": 938.41, "fxDifferenceBsS": 0, "allocations": [] }
+            """));
+
+        await service.RegisterCreditPaymentAsync(new CreditPaymentRequestClientDto
+        {
+            CustomerId = 7,
+            AmountUSD = 0.5861m,
+            AmountLocal = 550m,
+            PaymentMethodId = 2,
+            ReferenceNumber = "REF-550",
+            IdempotencyKey = "idem-550"
+        });
+
+        Assert.Equal("/api/sales/credit-payments", handler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Contains("\"amountUSD\":0.5861", handler.LastBody);
+        Assert.Contains("\"amountLocal\":550", handler.LastBody);
+        Assert.DoesNotContain("553.66", handler.LastBody);
+    }
+
+    [Fact]
     public async Task CreditReceipts_ReturnNullOnNotFoundAndBytesOnSuccess()
     {
         var (notFound, _) = CreateService(_ => new HttpResponseMessage(HttpStatusCode.NotFound));

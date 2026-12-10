@@ -21,6 +21,7 @@ import {
   creditPaymentAmountToUsd,
   requiresCreditPaymentReference,
   resolveCreditPaymentInputCurrency,
+  creditPaymentOriginTotals,
   hasOverdueAlert,
   isReceivableOpen,
   isReceivableCancelable,
@@ -390,5 +391,27 @@ describe('creditLogic — moneda de captura del abono CxC', () => {
     assert.strictEqual(creditPaymentAmountToUsd(19.5432, 'USD', 40), 19.5432);
     assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'VES', 40), 780);
     assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'USD', 40), 19.5);
+  });
+});
+
+describe('creditLogic — abono con pierna local exacta (S1/S2/S3)', () => {
+  it('26. totals 550 Bs.S as local truth: USD leg 0.5861 and remaining 17.749,00 (never 553,66)', () => {
+    const totals = creditPaymentOriginTotals(
+      [{ amountUSD: 0.5861, amountLocal: 550 }],
+      938.41,
+      19.5
+    );
+
+    assert.deepStrictEqual(totals, { totalUSD: 0.5861, totalBsS: 550, remainingBsS: 17749 });
+    assert.notStrictEqual(totals.totalBsS, 553.66); // 0,59 × 938,41: reconstrucción prohibida
+  });
+
+  it('27. derives the remaining local balance from local totals, never from rounded USD', () => {
+    const exact = creditPaymentOriginTotals([{ amountUSD: 0.5861, amountLocal: 550 }], 938.41, 19.5);
+    const reconstructed = creditPaymentOriginTotals([{ amountUSD: 0.59, amountLocal: 0 }], 938.41, 19.5);
+
+    assert.strictEqual(exact.remainingBsS, 17749);
+    assert.strictEqual(reconstructed.remainingBsS, 17745.34); // 18.299,00 − 553,66
+    assert.notStrictEqual(reconstructed.remainingBsS, exact.remainingBsS);
   });
 });

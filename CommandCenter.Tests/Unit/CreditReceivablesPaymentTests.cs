@@ -190,6 +190,37 @@ public class CreditReceivablesPaymentTests
     }
 
     [Fact]
+    public async Task LocalOriginPayment_SendsExactLocalLegAndKeepsLocalDisplays()
+    {
+        var sales = new Mock<ISalesService>();
+        var dialog = new Mock<IDialogService>();
+        var vm = Create(sales, dialog, rows: new[] { Row(1, 19.50m) }, rate: 938.41m);
+        vm.SelectedMethod = vm.AvailableMethods.First(m => m.Id == 2);
+        vm.Reference = "REF-550";
+        vm.AmountText = "550.00";
+
+        Assert.Equal(0.5861m, vm.AmountUSD);
+        Assert.Equal(550.00m, vm.AmountBsS);
+        Assert.Equal(17749.00m, vm.RemainingBsS);
+        Assert.Equal(18.9139m, vm.RemainingAfterUSD);
+        Assert.Contains(CurrencyDisplay.Number(550m), vm.PaymentLocalDisplay);
+        Assert.Contains(CurrencyDisplay.Number(17749m), vm.RemainingLocalDisplay);
+        Assert.DoesNotContain(CurrencyDisplay.Number(553.66m), vm.PaymentLocalDisplay);
+
+        CreditPaymentRequestClientDto? request = null;
+        sales.Setup(s => s.RegisterCreditPaymentAsync(It.IsAny<CreditPaymentRequestClientDto>(), It.IsAny<CancellationToken>()))
+            .Callback<CreditPaymentRequestClientDto, CancellationToken>((r, _) => request = r)
+            .ReturnsAsync(new CreditPaymentResultClientDto { PaymentId = 58, CustomerId = 7, AmountUSD = 0.5861m, AmountBsS = 550m });
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+
+        Assert.NotNull(request);
+        Assert.Equal(0.5861m, request!.AmountUSD);
+        Assert.Equal(550.00m, request.AmountLocal);
+        Assert.Null(request.CustomerCreditCurrency);
+    }
+
+    [Fact]
     public void AllocationMode_TogglesBothFlagsAndNotifiesTheInverseProperty()
     {
         var vm = Create(

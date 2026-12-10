@@ -451,4 +451,174 @@ public class CustomerCreditWpfTests
         Assert.Empty(vm.Customers);
         Assert.False(vm.IsCustomerDropdownOpen);
     }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_DualPocketLabels_AreDynamicAndNeverDuplicateSymbol()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            CedulaOrRif = "V-12345678",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 2462.64m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        Assert.Equal(2, vm.CurrencyOptions.Count);
+        Assert.Equal("Bolsillo Local (Bs.S)", vm.CurrencyOptions[0].Label);
+        Assert.Equal("Bolsillo USD ($)", vm.CurrencyOptions[1].Label);
+        Assert.DoesNotContain(vm.CurrencyOptions, option => option.Label.Contains("Bs.S (Bs.S)", StringComparison.Ordinal));
+        Assert.Equal("VES", vm.SelectedCurrency!.Code);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_MultiCurrencyLocalPocket_UsesLocalCodeAndSymbol()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "COP",
+            LocalCurrencySymbol = "$",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 100m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        Assert.Equal("Bolsillo Local ($)", vm.CurrencyOptions[0].Label);
+        Assert.Equal("COP", vm.SelectedCurrency!.Code);
+        Assert.Equal(100m, vm.AvailablePocketBalance);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_LiveRemainingAndAmountPill_TrackParsedAmount()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 2462.64m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(
+            detail,
+            methods: new[] { new PaymentMethodDto { Id = 2, Name = "Efectivo Bs.S", Currency = "VES", IsActive = true, IsCash = true } });
+
+        Assert.Equal(2462.64m, vm.AvailablePocketBalance);
+
+        vm.AmountText = "500";
+        Assert.Equal(1962.64m, vm.RemainingPocketBalance);
+        Assert.Equal("Valid", vm.RemainingPocketState);
+        Assert.Equal("Valid", vm.AmountPillState);
+
+        vm.AmountText = "2.462,64";
+        Assert.Equal(2462.64m, vm.ParsedAmount);
+        Assert.Equal("Valid", vm.AmountPillState);
+
+        vm.AmountText = "3000";
+        Assert.Equal(-537.36m, vm.RemainingPocketBalance);
+        Assert.Equal("Exceeds", vm.AmountPillState);
+        Assert.Equal("Exceeds", vm.RemainingPocketState);
+        Assert.Equal("Error", vm.FooterStatusState);
+        Assert.Contains("supera el saldo disponible", vm.FooterStatusText);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_ReasonHint_TracksTrimmedLengthAndState()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            BalanceLocal = 1000m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        vm.Reason = string.Empty;
+        Assert.Equal("0 / 5 mín.", vm.ReasonLengthHint);
+        Assert.Equal("Empty", vm.ReasonHintState);
+
+        vm.Reason = "abc";
+        Assert.Equal("3 / 5 mín.", vm.ReasonLengthHint);
+        Assert.Equal("BelowMinimum", vm.ReasonHintState);
+
+        vm.Reason = "abcde";
+        Assert.Equal("✓ 5 caracteres", vm.ReasonLengthHint);
+        Assert.Equal("Valid", vm.ReasonHintState);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_FooterStatus_GuidesThenReadyForValidForm()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 1000m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(
+            detail,
+            methods: new[] { new PaymentMethodDto { Id = 2, Name = "Efectivo Bs.S", Currency = "VES", IsActive = true, IsCash = true } });
+
+        vm.Reason = "abcde";
+        Assert.Equal("Guide", vm.FooterStatusState);
+        Assert.Equal("Ingrese un monto mayor a cero y el motivo.", vm.FooterStatusText);
+
+        vm.AmountText = "500";
+        Assert.Equal("Ready", vm.FooterStatusState);
+        Assert.Equal("Listo para confirmar egreso", vm.FooterStatusText);
+
+        vm.Reason = "abcd";
+        Assert.Equal("Guide", vm.FooterStatusState);
+        Assert.Equal("Ingrese un motivo obligatorio (mínimo 5 caracteres).", vm.FooterStatusText);
+    }
+
+    private static async Task<CashRefundAdvanceViewModel> CreateCashRefundVmAsync(
+        CustomerCreditDetailDto detail,
+        string? initialCurrency = null,
+        params PaymentMethodDto[] methods)
+    {
+        var credit = new Mock<ICustomerCreditClientService>();
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetActiveMethodsAsync()).ReturnsAsync(methods);
+        var dialogService = new Mock<IDialogService>();
+        var session = new UserSession();
+        session.SetUser(new UserDto { Id = 1, Role = UserRole.Admin });
+
+        var vm = new CashRefundAdvanceViewModel(
+            credit.Object,
+            payments.Object,
+            dialogService.Object,
+            session,
+            detail,
+            initialCurrency);
+        await vm.InitializeAsync();
+        return vm;
+    }
 }
