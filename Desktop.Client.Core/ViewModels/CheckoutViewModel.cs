@@ -91,9 +91,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     /// 8.185-T5 (S4): total Bs.S a cobrar derivado del precio de venta EFECTIVO del carrito.
     /// Con preview fresco rige el total del servidor (misma derivación por línea que persiste
     /// el checkout, T3 — sin re-decimales canónicos); sin preview vale el total efectivo de la
-    /// última sincronización y, como último recurso, la suma efectiva por línea (custom ⇒ techo
-    /// canónico, regla snapshot; toggle por defecto del lector 8.184) en lugar del techo canónico
-    /// global que reintroduciría montos ajenos al precio publicado.
+    /// última sincronización y, como último recurso, la suma efectiva por línea (custom con
+    /// snapshot ⇒ Bs.S aprobado; custom sin snapshot ⇒ techo canónico; resto ⇒ regla snapshot)
+    /// en lugar del techo canónico global que reintroduciría montos ajenos al precio publicado.
     /// </summary>
     private decimal ResolveEffectiveTotalBsS()
     {
@@ -117,9 +117,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         decimal total = 0m;
         foreach (var item in items)
         {
-            decimal unitPriceBsS = item.IsCustomPrice
-                ? PricingHelper.ToBsSCeiling(item.UnitPrice, rate)
-                : EffectivePriceVesHelper.EffectiveBsS(item.UnitPrice, rate, item.RoundingRuleCashBs, neverRoundDown: true);
+            // Espejo del guard del backend (CheckoutCalculationService): la línea manual conserva
+            // el Bs.S aprobado y solo cae al techo si el snapshot no existe.
+            decimal unitPriceBsS = item.IsCustomPrice && item.UnitPriceBsS > 0m
+                ? PricingHelper.RoundToDigital(item.UnitPriceBsS)
+                : item.IsCustomPrice
+                    ? PricingHelper.ToBsSCeiling(item.UnitPrice, rate)
+                    : EffectivePriceVesHelper.EffectiveBsS(item.UnitPrice, rate, item.RoundingRuleCashBs, neverRoundDown: true);
             total += PricingHelper.RoundToDigital(item.Quantity * unitPriceBsS);
         }
 

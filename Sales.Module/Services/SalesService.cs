@@ -519,7 +519,11 @@ public partial class SalesService : ISalesService
             // cambia precio/cantidad y deja la línea marcada para el bloqueo SEC-09.
             replacedItem.Quantity = quantity;
             replacedItem.UnitPrice = Math.Round(customUnitPriceUsd.Value, 4);
-            replacedItem.UnitPriceBsS = customUnitPriceLocal.HasValue ? Math.Round(customUnitPriceLocal.Value, 4) : 0m;
+            // La pata local aprobada es la fuente de verdad: se persiste con precisión digital
+            // exacta y jamás se re-deriva de UnitPrice * tasa (1.0668 USD reintroduce 999.98).
+            replacedItem.UnitPriceBsS = customUnitPriceLocal.HasValue
+                ? PricingCalculator.RoundToDigital(customUnitPriceLocal.Value)
+                : 0m;
             replacedItem.IsCustomPrice = true;
 
             await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
@@ -675,7 +679,8 @@ public partial class SalesService : ISalesService
     {
         if (customUnitPriceLocal.HasValue)
         {
-            return customUnitPriceLocal.Value;
+            // Pata local aprobada: 2dp digitales exactos; nunca se re-deriva de UnitPrice * tasa.
+            return PricingCalculator.RoundToDigital(customUnitPriceLocal.Value);
         }
 
         if (customUnitPriceUsd.HasValue)
