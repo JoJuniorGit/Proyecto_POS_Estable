@@ -51,9 +51,9 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
         RotationClassOptions = new ObservableCollection<RotationClassFilterOption>
         {
             new(null, "Todas las rotaciones"),
-            new(InventoryRotationClass.High, "Alta rotacion"),
-            new(InventoryRotationClass.Medium, "Media rotacion"),
-            new(InventoryRotationClass.Low, "Baja rotacion"),
+            new(InventoryRotationClass.High, "Alta rotación"),
+            new(InventoryRotationClass.Medium, "Media rotación"),
+            new(InventoryRotationClass.Low, "Baja rotación"),
             new(InventoryRotationClass.DeadStock, "Stock muerto")
         };
         SelectedRotationClassOption = RotationClassOptions[0];
@@ -72,6 +72,21 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
     public Task LoadTask { get; private set; } = Task.CompletedTask;
 
     public bool HasAppliedPriceChanges { get; private set; }
+
+    /// <summary>
+    /// La subseccion embebida consume el flag al volver al catalogo para recargar una sola vez.
+    /// No altera las reglas de aplicacion de la promocion.
+    /// </summary>
+    public bool ConsumeAppliedPriceChanges()
+    {
+        if (!HasAppliedPriceChanges)
+        {
+            return false;
+        }
+
+        HasAppliedPriceChanges = false;
+        return true;
+    }
 
     [ObservableProperty]
     private InventoryRotationSummaryDto _summary = new();
@@ -119,14 +134,14 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
 
     public string PageSummary => TotalCount == 0
         ? "Sin productos para los filtros seleccionados"
-        : $"Pagina {CurrentPage} de {Math.Max(TotalPages, 1)} ({TotalCount} productos)";
+        : $"Página {CurrentPage} de {Math.Max(TotalPages, 1)} ({TotalCount} productos)";
 
     public string GeneratedAtText => Summary.TotalProducts == 0
         ? "Sin datos en el periodo"
         : $"Actualizado {DateTime.Now:dd/MM/yyyy HH:mm}";
 
     public string FilterSummary =>
-        $"Ventana {SalesWindowDays} dias · stock muerto >= {DeadStockDays} dias";
+        $"Ventana {SalesWindowDays} días · Stock muerto ≥ {DeadStockDays} días";
 
     public Task EnsureLoadedAsync()
     {
@@ -158,7 +173,7 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
         {
             _dialogService.ShowWarning(
                 "Permisos insuficientes",
-                "La liquidacion masiva requiere permisos de edicion del catalogo.");
+                "La liquidación masiva requiere permisos de edición del catálogo.");
             return;
         }
 
@@ -169,7 +184,7 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            _dialogService.ShowError("No se pudo preparar la promocion", ex.Message);
+            _dialogService.ShowError("No se pudo preparar la promoción", ex.Message);
             return;
         }
 
@@ -185,8 +200,8 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
         {
             _dialogService.ShowWarning(
                 "Demasiados productos",
-                $"La seleccion incluye {selection.TotalCount} productos y la edicion masiva acepta hasta " +
-                $"{InventoryRotationCalculatorLimit} por operacion. Refine el filtro de categoria o aumente el umbral.");
+                $"La selección incluye {selection.TotalCount} productos y la edición masiva acepta hasta " +
+                $"{InventoryRotationCalculatorLimit} por operación. Refine el filtro de categoría o aumente el umbral.");
             return;
         }
 
@@ -206,7 +221,7 @@ public partial class InventoryHealthViewModel : ObservableObject, IDisposable
         }
 
         HasAppliedPriceChanges = true;
-        _dialogService.ShowSuccessDialog($"Promocion aplicada a {dialogVm.AppliedCount} producto(s).");
+        _dialogService.ShowSuccessDialog($"Promoción aplicada a {dialogVm.AppliedCount} producto(s).");
         await LoadAsync();
     }
 

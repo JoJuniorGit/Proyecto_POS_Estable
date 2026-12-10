@@ -618,6 +618,9 @@ public partial class InventoryViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        InventoryHealth?.Dispose();
+        InventoryHealth = null;
+
         var oldCts = Interlocked.Exchange(ref _cancellationTokenSource, null);
         try
         {
