@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { getAllPaymentMethods } from '../services/paymentApi';
-import { Settings, Power, Loader2 } from 'lucide-react';
+import { Settings, Power, Loader2, CircleDollarSign, CreditCard, Wifi, Settings2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
 import { getAdvanceExpirationDays, setAdvanceExpirationDays } from '../services/customerCreditApi';
@@ -16,6 +16,14 @@ import PaymentMethodFeeRules from '../components/settings/PaymentMethodFeeRules'
 import BackupsSection from '../components/settings/BackupsSection';
 import ManualPriceRolesSection from '../components/settings/ManualPriceRolesSection';
 import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
+
+// Parity with the WPF SettingsView tabs: each section carries its own PackIcon.
+const SECTION_ICONS = {
+  currency: CircleDollarSign,
+  payments: CreditCard,
+  network: Wifi,
+  system: Settings2,
+};
 import { useMediaQuery } from '../utils/useMediaQuery';
 import RoleGuard from '../navigation/RoleGuard';
 import './SettingsPage.css';
@@ -190,7 +198,10 @@ function SettingsPageContent() {
       />
 
       {message && (
-        <div className={`set-alert set-alert--${message.type}`} role="status">
+        <div
+          className={`set-alert set-alert--${message.type}`}
+          role={message.type === 'danger' ? 'alert' : 'status'}
+        >
           {message.text}
         </div>
       )}
@@ -205,6 +216,7 @@ function SettingsPageContent() {
           >
             {SETTINGS_SECTIONS.map((section, index) => {
               const isActive = activeSection === section.id;
+              const Icon = SECTION_ICONS[section.icon];
 
               return (
                 <button
@@ -224,6 +236,9 @@ function SettingsPageContent() {
                   onClick={() => setActiveSection(section.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                 >
+                  <span className="set-tab-icon" aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
                   <span className="set-tab-label">{section.label}</span>
                   <span
                     id={`settings-tab-desc-${section.id}`}
@@ -245,6 +260,7 @@ function SettingsPageContent() {
             hidden={activeSection !== 'currency'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Moneda, Tasas y Formato</h2>
             <SettingsCurrencyFormat
               currencyFormat={currencyFormat}
               handleFormatChange={handleFormatChange}
@@ -260,6 +276,8 @@ function SettingsPageContent() {
             hidden={activeSection !== 'payments'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Métodos de Pago y Caja</h2>
+            <p className="set-section-label">Métodos de Pago</p>
             <SettingsPaymentMethods
               methods={methods}
               setMethods={setMethods}
@@ -269,13 +287,14 @@ function SettingsPageContent() {
             />
             <PaymentMethodFeeRules methods={methods} setMessage={setMessage} />
 
-            <div className="set-card" style={{ marginTop: '16px' }}>
+            <p className="set-section-label">Vigencias y Plazos</p>
+            <div className="set-card">
               <h3 className="set-card-title">Vigencia de Anticipos y Saldo a Favor</h3>
               <p className="set-card-subtitle">
                 Configure los días de validez para nuevos anticipos registrados (0 = sin vencimiento). Los lotes previos conservan su fecha original.
               </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveAdvanceDays} style={{ marginTop: '12px', alignItems: 'end' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
+              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveAdvanceDays}>
+                <div className="set-form-field">
                   <label className="form-label" htmlFor="advance-expiration-days">Vigencia de anticipos (días)</label>
                   <input
                     id="advance-expiration-days"
@@ -294,13 +313,13 @@ function SettingsPageContent() {
               </form>
             </div>
 
-            <div className="set-card" style={{ marginTop: '16px' }}>
+            <div className="set-card">
               <h3 className="set-card-title">Plazo Máximo de Devoluciones (Días)</h3>
               <p className="set-card-subtitle">
                 Ventana en días calendario desde la emisión de cada factura para admitir devoluciones o cambios (0 = sin límite de plazo).
               </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveReturnWindow} style={{ marginTop: '12px', alignItems: 'end' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
+              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveReturnWindow}>
+                <div className="set-form-field">
                   <label className="form-label" htmlFor="return-window-days">Plazo máximo (días)</label>
                   <input
                     id="return-window-days"
@@ -327,6 +346,7 @@ function SettingsPageContent() {
             hidden={activeSection !== 'network'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Conectividad y Red Local</h2>
             <SettingsPairing pairingInfo={pairingInfo} setPairingInfo={setPairingInfo} />
           </section>
 
@@ -337,6 +357,8 @@ function SettingsPageContent() {
             hidden={activeSection !== 'system'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Sistema y Mantenimiento</h2>
+            <p className="set-section-label">Permisos y Respaldos</p>
             <ManualPriceRolesSection isAdmin={isAdmin} />
             <BackupsSection isAdmin={isAdmin} />
             <p className="set-section-label set-section-label--warning">ZONA DE ACCIONES CRÍTICAS</p>

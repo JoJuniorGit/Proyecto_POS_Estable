@@ -1,6 +1,6 @@
 .backup-alert-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 8px 18px;
@@ -17,32 +17,25 @@
 
 .backup-alert-banner__copy {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   font-weight: 600;
 }
 
+/* La alerta de respaldos no se trunca: perder el texto oculta la acción a tomar. */
 .backup-alert-banner__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
-.backup-alert-banner__btn {
+.backup-alert-banner__copy > svg {
   flex-shrink: 0;
-  padding: 5px 12px;
-  border-radius: 6px;
-  border: 0;
-  background: var(--set-accent, #6d28d9);
-  color: #ffffff;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
+  margin-top: 2px;
 }
 
 .backup-section {
-  margin-bottom: 18px;
+  margin-bottom: 0;
 }
 
 .backup-header {

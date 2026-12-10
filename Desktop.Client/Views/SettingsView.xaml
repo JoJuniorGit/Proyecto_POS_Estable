@@ -75,6 +75,7 @@
     <Grid Margin="20,15,20,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -103,7 +104,7 @@
         </Grid>
 
         <!-- Read-only banner -->
-        <Border Grid.Row="0" VerticalAlignment="Bottom" Margin="0,64,0,0"
+        <Border Grid.Row="1" Margin="0,0,0,12"
                 Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
                 CornerRadius="8" Padding="12,10"
                 Visibility="{Binding UserSession.CanMutateSettings, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
@@ -116,7 +117,7 @@
         </Border>
 
         <!-- Sidebar + content -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <TabControl SelectedIndex="{Binding SelectedSettingsSectionIndex, Mode=TwoWay}"
                         TabStripPlacement="Left"
                         ItemContainerStyle="{StaticResource SettingsSectionTabItem}"
@@ -1552,9 +1553,9 @@
 
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.1*"/>
-                                            <ColumnDefinition Width="16"/>
                                             <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
                                         <StackPanel Grid.Column="0">
@@ -1578,7 +1579,7 @@
                                         </StackPanel>
 
                                         <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                                CornerRadius="8" Padding="14,0" Height="42" VerticalAlignment="Bottom">
+                                                CornerRadius="8" Padding="14,0" MinWidth="210" Height="42" VerticalAlignment="Bottom">
                                             <StackPanel VerticalAlignment="Center">
                                                 <TextBlock Text="HORA LOCAL ACTUAL" FontSize="10.5" FontWeight="Bold"
                                                            Foreground="#64748B"/>
@@ -1761,12 +1762,16 @@
                                             Padding="12,8" Margin="0,0,0,12"
                                             AutomationProperties.AutomationId="Settings_BackupAlertBanner"
                                             Visibility="{Binding HasBackupAlert, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Kind="DatabaseAlertOutline" Width="16" Height="16"
-                                                                     Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <TextBlock Text="{Binding BackupAlertBannerText}" Foreground="#92400E"
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <materialDesign:PackIcon Grid.Column="0" Kind="DatabaseAlertOutline" Width="16" Height="16"
+                                                                     Foreground="#B45309" VerticalAlignment="Top" Margin="0,2,8,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding BackupAlertBannerText}" Foreground="#92400E"
                                                        FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                        </StackPanel>
+                                        </Grid>
                                     </Border>
 
                                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
@@ -1962,6 +1967,7 @@
                                     <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10"
                                             Background="#FFFFFF">
                                         <StackPanel>
+                                        <Grid>
                                         <controls:PerformantDataGrid ItemsSource="{Binding BackupHistory}"
                                                                      AutomationProperties.AutomationId="Settings_BackupHistoryGrid"
                                                                      AutoGenerateColumns="False" CanUserAddRows="False"
@@ -2151,6 +2157,17 @@
                                                 </DataGridTemplateColumn>
                                             </controls:PerformantDataGrid.Columns>
                                         </controls:PerformantDataGrid>
+
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    Margin="0,24" IsHitTestVisible="False"
+                                                    Visibility="{Binding BackupHistory.Count, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+                                            <materialDesign:PackIcon Kind="ClockOutline" Width="30" Height="30"
+                                                                     Foreground="#94A3B8" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Sin ejecuciones registradas." FontSize="12"
+                                                       Foreground="#64748B" Margin="0,8,0,0"
+                                                       HorizontalAlignment="Center"/>
+                                        </StackPanel>
+                                        </Grid>
 
                                         <Border Style="{StaticResource EnterprisePaginationFooterStyle}"
                                                 CornerRadius="0,0,10,10" Padding="16,10"

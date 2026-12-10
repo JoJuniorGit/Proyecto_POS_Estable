@@ -208,6 +208,26 @@
   min-width: 0;
 }
 
+/* Paridad con los PackIcon de los tabs WPF: el ícono identifica la sección. */
+.set-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  color: var(--set-subtle);
+}
+
+.set-tab:hover .set-tab-icon {
+  color: var(--set-rail-text);
+}
+
+.set-tab.is-active .set-tab-icon {
+  color: var(--set-accent);
+}
+
 .set-visually-hidden {
   position: absolute;
   width: 1px;
@@ -436,6 +456,22 @@
   accent-color: var(--set-accent);
 }
 
+.set-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.set-check-label--locked {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.set-page .set-inline-error {
+  margin: 12px 0 0;
+}
+
 /* ── Botones heredados de modales y acción crítica ── */
 .set-page .ent-btn {
   font-size: 12.5px;
@@ -633,6 +669,12 @@
 .set-callout--warning {
   border-left-color: var(--set-warning);
   background: var(--set-warning-soft);
+}
+
+.set-callout--danger {
+  border-left-color: var(--set-danger);
+  background: var(--set-danger-pill-soft);
+  color: var(--set-danger-text);
 }
 
 .set-callout-title {
@@ -883,6 +925,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Estado vacío: sin HTTPS no hay payload y el marco no debe quedar en blanco. */
+.set-qr-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 200px;
+  height: 200px;
+  padding: 0 12px;
+  color: var(--set-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
 }
 
 .set-qr-hint {

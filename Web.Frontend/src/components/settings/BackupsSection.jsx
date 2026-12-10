@@ -157,11 +157,11 @@ export default function BackupsSection({ isAdmin }) {
           </div>
         </div>
         <div className="backup-actions">
-          <button type="button" className="btn-primary" onClick={handleRunBackup} disabled={busy}>
+          <button type="button" className="ent-btn ent-btn-primary" onClick={handleRunBackup} disabled={busy}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
             <span>Respaldar Ahora</span>
           </button>
-          <button type="button" className="btn-secondary" onClick={handleVerify} disabled={busy}>
+          <button type="button" className="ent-btn ent-btn-secondary" onClick={handleVerify} disabled={busy}>
             <ShieldCheck size={14} />
             <span>Probar Restauración</span>
           </button>
@@ -261,13 +261,13 @@ export default function BackupsSection({ isAdmin }) {
             required
           />
         </div>
-        <button type="submit" className="btn-primary" disabled={busy}>
+        <button type="submit" className="ent-btn ent-btn-primary" disabled={busy}>
           Guardar
         </button>
       </form>
 
-      {feedback && <p className="backup-feedback">{feedback}</p>}
-      {error && <p className="backup-error">{error}</p>}
+      {feedback && <p className="backup-feedback" role="status">{feedback}</p>}
+      {error && <p className="backup-error" role="alert">{error}</p>}
 
       <div className="backup-table-wrap">
         <table className="backup-table">

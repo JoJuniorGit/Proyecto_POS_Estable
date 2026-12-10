@@ -154,7 +154,14 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
           <div className="set-qr-card">
             <span className="set-panel-kicker">Escaneo Rápido (Cámara Móvil)</span>
             <div className="set-qr-frame">
-              <div ref={qrRef} className="qr-code-container" />
+              {activePayload ? (
+                <div ref={qrRef} className="qr-code-container" />
+              ) : (
+                <div className="set-qr-empty">
+                  <QrCode size={38} aria-hidden="true" />
+                  <span>QR no disponible sin HTTPS</span>
+                </div>
+              )}
             </div>
             <p className="set-qr-hint">
               Apunta con la cámara de tu teléfono o tablet para abrir y sincronizar el Punto de Venta.

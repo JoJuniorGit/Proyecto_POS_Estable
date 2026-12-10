@@ -671,6 +671,11 @@
   background: var(--ent-accent-pressed);
 }
 
+/* Dark theme: white on #A78BFA renders 2.7:1; dark ink reaches 6.6:1 and mirrors the Settings page primary. */
+[data-theme="dark"] .ent-btn-primary {
+  color: #0F172A;
+}
+
 .ent-btn-primary:disabled {
   background: var(--ent-border-soft);
   color: var(--ent-text-faint);

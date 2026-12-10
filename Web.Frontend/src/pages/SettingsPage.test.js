@@ -34,8 +34,7 @@ describe('SettingsPage modular shell', () => {
     assert.match(html, /Moneda<\/th>/);
   });
 
-  it('renders the enterprise hero and the four section descriptions', () => {
-    const html = renderToString(
+  it('renders the enterprise hero and the four section descriptions', () => {    const html = renderToString(
       <AuthProvider>
         <CurrencyFormatProvider>
           <SettingsPage />
@@ -55,5 +54,18 @@ describe('SettingsPage modular shell', () => {
     ]) {
       assert.ok(html.includes(description), `falta la descripción de sección: ${description}`);
     }
+  });
+
+  it('renders one rail icon per settings section, mirroring the WPF tabs', () => {
+    const html = renderToString(
+      <AuthProvider>
+        <CurrencyFormatProvider>
+          <SettingsPage />
+        </CurrencyFormatProvider>
+      </AuthProvider>
+    );
+
+    assert.strictEqual((html.match(/set-tab-icon/g) || []).length, 4);
+    assert.strictEqual((html.match(/set-tab-icon[^>]*aria-hidden="true"/g) || []).length, 4);
   });
 });

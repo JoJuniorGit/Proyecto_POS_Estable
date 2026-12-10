@@ -49,4 +49,12 @@ describe('SettingsPairing TLS thumbprint', () => {
 
     assert.doesNotMatch(html, /Huella TLS SHA-256/);
   });
+
+  it('renders an explicit QR placeholder when HTTPS is unavailable', () => {
+    const html = renderToString(
+      <SettingsPairing pairingInfo={{ isHttpsEnabled: false }} setPairingInfo={() => {}} />
+    );
+
+    assert.match(html, /QR no disponible sin HTTPS/);
+  });
 });

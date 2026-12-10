@@ -61,33 +61,33 @@ export default function ManualPriceRolesSection({ isAdmin }) {
   };
 
   return (
-    <div className="set-card" data-testid="settings-manual-price-roles-section" style={{ marginBottom: '16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-        <div className="set-critical-main">
-          <span className="set-card-icon" aria-hidden="true">
-            <ShieldCheck size={18} />
-          </span>
-          <div>
-            <h3 className="set-card-title">Permisos de Precio Manual</h3>
-            <p className="set-card-subtitle">
-              Define qué roles pueden fijar precio manual directo en POS sin solicitar aprobación.
-            </p>
-          </div>
+    <div className="set-card" data-testid="settings-manual-price-roles-section">
+      <header className="set-card-head">
+        <span className="set-card-icon" aria-hidden="true">
+          <ShieldCheck size={18} />
+        </span>
+        <div className="set-card-heading">
+          <h3 className="set-card-title">Permisos de Precio Manual</h3>
+          <p className="set-card-subtitle">
+            Define qué roles pueden fijar precio manual directo en POS sin solicitar aprobación.
+          </p>
         </div>
         {status && (
-          <span style={{ fontSize: '12px', fontWeight: 600, color: '#15803d' }} data-testid="manual-price-roles-status">
-            {status}
-          </span>
+          <div className="set-card-head-actions">
+            <span className="ent-pill is-success" data-testid="manual-price-roles-status">
+              {status}
+            </span>
+          </div>
         )}
-      </div>
+      </header>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '18px', alignItems: 'center' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', opacity: 0.75 }}>
+      <div className="set-check-row">
+        <label className="set-check-label set-check-label--locked">
           <input type="checkbox" checked disabled readOnly data-testid="manual-price-role-admin" />
           <span>Administrador (siempre activo)</span>
         </label>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+        <label className="set-check-label">
           <input
             type="checkbox"
             checked={managerAllowed}
@@ -102,7 +102,7 @@ export default function ManualPriceRolesSection({ isAdmin }) {
           <span>Supervisor / Gerente</span>
         </label>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+        <label className="set-check-label">
           <input
             type="checkbox"
             checked={cashierAllowed}
@@ -119,7 +119,7 @@ export default function ManualPriceRolesSection({ isAdmin }) {
       </div>
 
       {error && (
-        <p role="alert" style={{ marginTop: '8px', marginBottom: 0, fontSize: '12.5px', color: '#dc2626' }}>
+        <p className="set-callout set-callout--danger set-inline-error" role="alert">
           {error}
         </p>
       )}
