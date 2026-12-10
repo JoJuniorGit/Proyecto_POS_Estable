@@ -262,22 +262,44 @@
                     <Run Text="1. Método físico que entrega el efectivo"/>
                     <Run Text=" *" Foreground="#DC2626"/>
                 </TextBlock>
-                <ComboBox ItemsSource="{Binding PhysicalCashMethods}"
-                          SelectedItem="{Binding SelectedDispensedCashMethod, UpdateSourceTrigger=PropertyChanged}"
-                          Style="{StaticResource EnterpriseComboBoxStyle}"
-                          Height="38"
-                          VerticalContentAlignment="Center"
-                          FocusVisualStyle="{x:Null}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Typography.NumeralAlignment="Tabular">
-                                <Run Text="{Binding Name, Mode=OneWay}"/>
-                                <Run Text=" ("/><Run Text="{Binding CurrencyCode, Mode=OneWay}"/><Run Text=") — Disponible: "/>
-                                <Run Text="{Binding CurrencySymbol, Mode=OneWay}"/><Run Text="{Binding CurrentBalance, StringFormat='{}{0:N2}', Mode=OneWay}"/>
-                            </TextBlock>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <Grid>
+                    <ComboBox ItemsSource="{Binding PhysicalCashMethods}"
+                              SelectedItem="{Binding SelectedDispensedCashMethod, UpdateSourceTrigger=PropertyChanged}"
+                              Style="{StaticResource EnterpriseComboBoxStyle}"
+                              Height="38"
+                              VerticalContentAlignment="Center"
+                              FocusVisualStyle="{x:Null}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Typography.NumeralAlignment="Tabular">
+                                    <Run Text="{Binding Name, Mode=OneWay}"/>
+                                    <Run Text=" ("/><Run Text="{Binding CurrencyCode, Mode=OneWay}"/><Run Text=") — Disponible: "/>
+                                    <Run Text="{Binding CurrencySymbol, Mode=OneWay}"/><Run Text="{Binding CurrentBalance, StringFormat='{}{0:N2}', Mode=OneWay}"/>
+                                </TextBlock>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <!-- Sin métodos físicos o sin selección el combo queda vacío; el placeholder usa el
+                         mismo inset que el contenido del EnterpriseComboBoxStyle (Padding 10,0,32,0). -->
+                    <TextBlock Text="Seleccione método físico..."
+                               Margin="11,0,36,0"
+                               VerticalAlignment="Center"
+                               FontSize="13.5"
+                               Foreground="#94A3B8"
+                               TextTrimming="CharacterEllipsis"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedDispensedCashMethod}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
                 <TextBlock Text="{Binding ProjectedBalanceDisplay}"
                            FontSize="11"
                            Foreground="#64748B"

@@ -31,7 +31,6 @@ public partial class CashDrawerCloseDialog : Window
         UsdCurrencyAdornmentText.Text = CurrencyDisplay.PrimaryCurrencySymbol;
         UsdOptionalNoteText.Text = $"El conteo en {CurrencyDisplay.PrimaryCurrencyCode} es opcional; si se deja vacío, el cierre se registra únicamente con el conteo en moneda local.";
 
-        LocalAmountBox.Text = currentBalanceBsS.ToString("N2", CultureInfo.InvariantCulture);
         Loaded += (_, _) => LocalAmountBox.Focus();
     }
 

@@ -298,14 +298,18 @@
                                      FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
                                      TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"
                                      TabIndex="1"/>
-                            <TextBlock Text="0,00" Margin="0,0,10,0" HorizontalAlignment="Right"
+                            <TextBlock Text="0,00" Margin="11,0,0,0"
                                        VerticalAlignment="Center">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Text, ElementName=LocalAmountBox}" Value="">
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Text, ElementName=LocalAmountBox}" Value=""/>
+                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=LocalAmountBox}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
                                                 <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
+                                            </MultiDataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>
@@ -360,14 +364,18 @@
                                          FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
                                          TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"
                                          TabIndex="2"/>
-                                <TextBlock Text="0,00" Margin="0,0,10,0" HorizontalAlignment="Right"
+                                <TextBlock Text="0,00" Margin="11,0,0,0"
                                            VerticalAlignment="Center">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Text, ElementName=UsdAmountBox}" Value="">
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Text, ElementName=UsdAmountBox}" Value=""/>
+                                                        <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=UsdAmountBox}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
                                                     <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
+                                                </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </TextBlock.Style>
