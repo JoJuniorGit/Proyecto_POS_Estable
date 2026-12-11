@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Core.Entities;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -40,6 +41,13 @@ public partial class CreditStatementDialogViewModel : ObservableObject, IDisposa
 
     public decimal TodayRate => Statement.TodayRate;
 
+    /// <summary>House-formatted rate (es-VE comma decimals) for the header pill.</summary>
+    public string TodayRateDisplay => CurrencyDisplay.Number(TodayRate, 2);
+
+    public bool IsStatusActive => Statement.Profile.IsActive
+        && Statement.Profile.IsCreditEnabled
+        && Statement.Profile.Status == CreditStatus.Active;
+
     public decimal CurrentDebtUSD => Statement.Profile.CurrentDebtUSD;
 
     public decimal CurrentDebtBsS => Statement.CurrentDebtTodayBsS;
@@ -55,6 +63,18 @@ public partial class CreditStatementDialogViewModel : ObservableObject, IDisposa
     public decimal TotalPaymentsUSD => Payments.Sum(payment => payment.AmountUSD);
 
     public decimal TotalFxDifferenceBsS => Payments.Sum(payment => payment.FxDifferenceBsS);
+
+    // DataGridColumn.Header is object-typed: StringFormat is ignored there, so the complete
+    // labels are composed here from the active monetary profile instead of the raw symbol.
+    public string ReceivablesBalanceHeader => $"SALDO {MonetaryProfilePresenter.Instance.PrimaryCurrencyCode}";
+
+    public string ReceivablesBalanceTodayHeader => $"SALDO HOY {MonetaryProfilePresenter.Instance.LocalCurrencySymbol}";
+
+    public string PaymentsAmountPrimaryHeader => $"MONTO {MonetaryProfilePresenter.Instance.PrimaryCurrencyCode}";
+
+    public string PaymentsAmountLocalHeader => $"{MonetaryProfilePresenter.Instance.LocalCurrencySymbol} COBRADOS";
+
+    public string PaymentsFxHeader => $"DIFERENCIAL {MonetaryProfilePresenter.Instance.LocalCurrencySymbol}";
 
     [RelayCommand]
     private void Close()
