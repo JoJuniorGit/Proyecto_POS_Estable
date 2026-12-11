@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Desktop.Client.Views;
@@ -253,6 +254,32 @@ internal sealed class Gallery
                 ExpirationLabel = "Vence en 30 días",
                 StatusLabel = "Activo"
             };
+            ticket.ThermalLines.AddRange(new[]
+            {
+                ticket.BusinessName.ToUpperInvariant(),
+                $"RIF: {ticket.BusinessRif}",
+                ticket.BusinessAddress,
+                $"Tel: {ticket.BusinessPhone}",
+                "----------------------------------------",
+                "COMPROBANTE DE ANTICIPO DE CLIENTE",
+                $"Nro: {ticket.ReceiptNumber}   Estado: {ticket.StatusLabel}",
+                $"Fecha: {ticket.CreatedAtLocalFormatted}",
+                $"Cajero: {ticket.CashierName}",
+                "----------------------------------------",
+                $"Cliente: {ticket.CustomerName}",
+                $"Cédula/RIF: {ticket.CustomerCedulaOrRif}",
+                $"Método: {ticket.PaymentMethodName}",
+                $"Ref: {ticket.PaymentReference}",
+                "----------------------------------------",
+                $"Saldo anterior ({ticket.CurrencySymbol}): {MoneyFormat.Number(ticket.BalanceBefore, MoneyDisplayFormat.Venezuelan)}",
+                $"Anticipo recibido ({ticket.CurrencySymbol}): {MoneyFormat.Number(ticket.AmountReceived, MoneyDisplayFormat.Venezuelan)}",
+                $"Nuevo saldo disp. ({ticket.CurrencySymbol}): {MoneyFormat.Number(ticket.BalanceAfter, MoneyDisplayFormat.Venezuelan)}",
+                $"Vencimiento: {ticket.ExpirationLabel}",
+                "----------------------------------------",
+                "Este documento acredita saldo a favor",
+                "para consumos futuros; no constituye",
+                "factura fiscal."
+            });
             var vm = new CustomerAdvanceTicketViewModel(
                 ticket,
                 _services.GetRequiredService<ICustomerCreditClientService>(),
