@@ -137,11 +137,11 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
     public string CustomerDisplay => CreditContext?.CustomerName ?? string.Empty;
 
     public string CustomPriceUsdDisplay => ManualContext?.CustomUnitPriceUsd is { } customUsd
-        ? $"$ {customUsd.ToString("N2", CultureInfo.InvariantCulture)}"
+        ? CurrencyDisplay.FormatPrimary(customUsd)
         : string.Empty;
 
     public string CustomPriceLocalDisplay => ManualContext?.CustomUnitPriceLocal is { } customLocal
-        ? $"Bs.S {customLocal.ToString("N2", CultureInfo.InvariantCulture)}"
+        ? CurrencyDisplay.FormatSecondary(customLocal)
         : string.Empty;
 
     public string FinancedAmountDisplay => CreditContext is { } credit

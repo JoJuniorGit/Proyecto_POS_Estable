@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Core.Common;
+using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -14,6 +16,7 @@ namespace CommandCenter.Tests.Unit;
 /// 8.150 (T9): maquina de estados del dialogo de espera del cajero. Determinista: sin timers
 /// reales (IAuthorizationCountdownTimer fake) y sin red (hub mockeado).
 /// </summary>
+[Xunit.Collection(CommandCenter.Tests.CurrencyDisplayStateCollection.Name)]
 public class AuthorizationWaitViewModelTests
 {
     private const int DefaultRequestId = 42;
@@ -518,14 +521,34 @@ public class AuthorizationWaitViewModelTests
     [Fact]
     public void OperationSummary_IncludesProductSaleAndQuantity()
     {
-        var h = new Harness();
+        var previousFormat = CurrencyDisplay.Current;
+        CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
+        CurrencyDisplay.SetMonetaryProfile(new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Dual,
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            SecondaryCurrencyCode = "VES",
+            SecondaryCurrencySymbol = "Bs.S",
+            IsConfigured = true
+        });
 
-        Assert.Contains("Café 1kg", h.Vm.OperationSummary);
-        Assert.Contains("#77", h.Vm.OperationSummary);
-        Assert.Equal("#77", h.Vm.SaleNumberDisplay);
-        Assert.Equal("Café 1kg × 2", h.Vm.ProductDisplay);
-        Assert.Equal("$ 3.50", h.Vm.CustomPriceUsdDisplay);
-        Assert.Equal("Bs.S 35.00", h.Vm.CustomPriceLocalDisplay);
+        try
+        {
+            var h = new Harness();
+
+            Assert.Contains("Café 1kg", h.Vm.OperationSummary);
+            Assert.Contains("#77", h.Vm.OperationSummary);
+            Assert.Equal("#77", h.Vm.SaleNumberDisplay);
+            Assert.Equal("Café 1kg × 2", h.Vm.ProductDisplay);
+            Assert.Equal("$ 3,50", h.Vm.CustomPriceUsdDisplay);
+            Assert.Equal("Bs.S 35,00", h.Vm.CustomPriceLocalDisplay);
+        }
+        finally
+        {
+            CurrencyDisplay.Current = previousFormat;
+            CurrencyDisplay.SetMonetaryProfile(null);
+        }
     }
 
     [Fact]
