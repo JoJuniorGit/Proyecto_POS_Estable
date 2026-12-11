@@ -158,7 +158,7 @@ public class PartialDeliveryDialogViewModelTests
         viewModel.ClearAllCommand.Execute(null);
 
         Assert.All(viewModel.Items, line => Assert.Equal(0m, line.InputQuantity));
-        Assert.Equal("Ingresa al menos una cantidad para entregar", viewModel.SummaryText);
+        Assert.Equal("Indique al menos una cantidad para entregar", viewModel.SummaryText);
         Assert.Equal("#B45309", viewModel.SummaryColor);
         Assert.False(viewModel.CanConfirm);
     }
@@ -211,7 +211,7 @@ public class PartialDeliveryDialogViewModelTests
         Assert.Equal("#15803D", viewModel.SummaryColor);
 
         viewModel.ClearAllCommand.Execute(null);
-        Assert.Equal("Ingresa al menos una cantidad para entregar", viewModel.SummaryText);
+        Assert.Equal("Indique al menos una cantidad para entregar", viewModel.SummaryText);
         Assert.Equal("#B45309", viewModel.SummaryColor);
 
         lines[0].InputQuantity = 4m;

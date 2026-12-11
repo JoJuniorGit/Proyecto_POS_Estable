@@ -713,6 +713,25 @@
                                                  FontSize="16" FontWeight="Bold"
                                                  HorizontalContentAlignment="Right"
                                                  Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="0,00"
+                                                   IsHitTestVisible="False"
+                                                   VerticalAlignment="Center"
+                                                   Margin="11,0,0,0"
+                                                   FontSize="16"
+                                                   Foreground="#94A3B8"
+                                                   Typography.NumeralAlignment="Tabular">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding AmountText}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </Grid>
                                 </Border>
                             </Grid>
