@@ -730,7 +730,7 @@ function PendingPickupsPageContent() {
             onClick={loadPickups}
             disabled={loading}
           >
-            <RefreshCw size={14} aria-hidden="true" /> Refrescar
+            <RefreshCw size={14} aria-hidden="true" /> Actualizar
           </button>
         )}
       </div>
@@ -745,6 +745,7 @@ function PendingPickupsPageContent() {
       onPageChange={handlePageChange}
       loading={loading}
       itemLabel="retiros"
+      itemLabelSingular="retiro"
       pageSize={PAGE_SIZE}
     />
   );
@@ -804,7 +805,7 @@ function PendingPickupsPageContent() {
       </select>
 
       <span className="ent-chip is-accent ppk-results-chip">
-        Resultados: {totalCount} {totalCount === 1 ? 'Pedido' : 'Pedidos'}
+        Resultados: {totalCount} {totalCount === 1 ? 'pedido' : 'pedidos'}
       </span>
     </>
   );
@@ -876,8 +877,11 @@ function PendingPickupsPageContent() {
 
                       <td>
                         <div className="ppk-pending-cell">
-                          <span className={`ppk-pending-ratio${isPartial ? ' is-partial' : ''}`}>
-                            {formatQuantity(metrics.pending)} / {formatQuantity(metrics.total)} uds.
+                          <span
+                            className={`ppk-pending-ratio${isPartial ? ' is-partial' : ''}`}
+                            title={`${formatQuantity(metrics.delivered)} de ${formatQuantity(metrics.total)} entregadas`}
+                          >
+                            {formatQuantity(metrics.pending)} de {formatQuantity(metrics.total)} pend.
                           </span>
                           <span
                             className="ppk-progress-track"
@@ -951,7 +955,7 @@ function PendingPickupsPageContent() {
         disabled={loading}
       >
         <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
-        Refrescar
+        Actualizar
       </button>
     ),
   }), [loadPickups, loading]);
@@ -993,12 +997,14 @@ function PendingPickupsPageContent() {
           <div className="ent-kpi-body">
             <span className="ent-kpi-label">Retiros parciales</span>
             <span className="ent-kpi-value is-sm">
-              {partialPickupsCount === 0 ? '0 parciales' : partialPickupsCount}
+              {partialPickupsCount} {partialPickupsCount === 1 ? 'parcial' : 'parciales'}
             </span>
             <span className="ent-kpi-sub">
               {partialPickupsCount === 0
                 ? 'Sin entregas parciales registradas'
-                : 'Facturas con retiro parcial en curso'}
+                : partialPickupsCount === 1
+                  ? 'Factura con retiro parcial en curso'
+                  : 'Facturas con retiro parcial en curso'}
             </span>
           </div>
         </div>

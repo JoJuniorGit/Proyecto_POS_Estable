@@ -39,7 +39,7 @@ describe('Operational lists — server pagination wiring', () => {
     assert.match(pickupsSource, /offset: \(currentPage - 1\) \* PAGE_SIZE/);
     assert.match(pickupsSource, /search: appliedSearch/);
     assert.match(pickupsSource, /itemLabel="retiros"/);
-    assert.match(pickupsSource, /\{totalCount\} \{totalCount === 1 \? 'Pedido' : 'Pedidos'\}/);
+    assert.match(pickupsSource, /\{totalCount\} \{totalCount === 1 \? 'pedido' : 'pedidos'\}/);
     assert.doesNotMatch(pickupsSource, /loadMore|hasMore|pageOffset|filteredPickups/);
   });
 

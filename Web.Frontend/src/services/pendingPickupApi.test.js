@@ -85,4 +85,36 @@ describe('pendingPickupApi — server pagination', () => {
     assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/sales/pending-pickups');
     assert.deepStrictEqual(result, [{ saleId: 3 }]);
   });
+
+  it('4. derives total and partial counts from the items when headers are missing', async () => {
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return metaResponse([{ saleId: 2013, totalUnits: 3, deliveredUnits: 1 }]);
+    };
+
+    const result = await getPendingPickupsPage();
+
+    assert.deepStrictEqual(result, {
+      items: [{ saleId: 2013, totalUnits: 3, deliveredUnits: 1 }],
+      totalCount: 1,
+      notPickedCount: 0,
+      partialCount: 1
+    });
+  });
+
+  it('5. derives the not-picked count from rows without deliveries', async () => {
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return metaResponse([
+        { saleId: 2013, totalUnits: 3, deliveredUnits: 1 },
+        { saleId: 2014, totalUnits: 2, deliveredUnits: 0 }
+      ]);
+    };
+
+    const result = await getPendingPickupsPage();
+
+    assert.strictEqual(result.totalCount, 2);
+    assert.strictEqual(result.notPickedCount, 1);
+    assert.strictEqual(result.partialCount, 1);
+  });
 });
