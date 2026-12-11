@@ -112,7 +112,7 @@ public partial class CheckoutViewModel
         }
 
         var method = AvailableMethods.FirstOrDefault(m => m.Id == item.Dto.PaymentMethodId);
-        string editedAmount = (IsUsdMethod(method) ? item.AmountUsd : item.AmountBsS).ToString("N2", CultureInfo.InvariantCulture);
+        string editedAmount = CurrencyDisplay.Number(IsUsdMethod(method) ? item.AmountUsd : item.AmountBsS, 2);
 
         SelectedMethod = method;
         CurrentReference = item.Dto.ReferenceNumber ?? string.Empty;
@@ -131,7 +131,7 @@ public partial class CheckoutViewModel
             decimal balanceUsd = RemainingBalanceLocal > 0m && rate > 0m
                 ? PricingHelper.ToUSD(RemainingBalanceLocal, rate)
                 : RemainingBalanceUsd;
-            AmountBsSText = PricingHelper.RoundToDigital(balanceUsd).ToString("N2", CultureInfo.InvariantCulture);
+            AmountBsSText = CurrencyDisplay.Number(PricingHelper.RoundToDigital(balanceUsd), 2);
             return;
         }
 
@@ -141,7 +141,8 @@ public partial class CheckoutViewModel
             balance = PricingHelper.RoundToCash(balance);
         }
         
-        AmountBsSText = balance.ToString("N2", CultureInfo.InvariantCulture);
+        // 44-checkout: el monto sugerido sigue el formato monetario activo (coma decimal).
+        AmountBsSText = CurrencyDisplay.Number(balance, 2);
     }
 
     public static decimal ParseAmount(string text)
@@ -149,7 +150,15 @@ public partial class CheckoutViewModel
         if (string.IsNullOrWhiteSpace(text)) return 0m;
         string clean = text.Trim();
 
-        if (clean.Contains(',') && !clean.Contains('.'))
+        // 44-checkout: acepta ambos formatos monetarios (1.234,56 y 1,234.56) además de la
+        // coma decimal simple, para que el monto sugerido formateado no rompa al agregarse.
+        if (clean.Contains(',') && clean.Contains('.'))
+        {
+            clean = clean.LastIndexOf(',') > clean.LastIndexOf('.')
+                ? clean.Replace(".", string.Empty).Replace(',', '.')
+                : clean.Replace(",", string.Empty);
+        }
+        else if (clean.Contains(','))
         {
             clean = clean.Replace(',', '.');
         }

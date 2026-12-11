@@ -97,9 +97,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     /// </summary>
     private decimal ResolveEffectiveTotalBsS()
     {
-        if (IsPreviewFresh && _preview!.TotalBsS > 0m)
+        if (HasUsablePreviewTotal)
         {
-            return _preview.TotalBsS;
+            return _preview!.TotalBsS;
         }
 
         if (_sale.TotalBsS > 0m)
@@ -137,17 +137,25 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     
     public decimal PaidAmountLocal => Payments.Sum(p => p.AmountBsS);
 
+    /// <summary>
+    /// 44-checkout: el preview solo rige el display cuando aporta un total Bs.S válido. Un
+    /// preview fresco con total cero (venta sin líneas del lado servidor) no puede fijar el
+    /// saldo: el TOTAL cae al snapshot local y el RESTANTE debe caer con él para no mostrar
+    /// "Cubierto Bs.S 0,00" con pagos en cero.
+    /// </summary>
+    private bool HasUsablePreviewTotal => IsPreviewFresh && _preview!.TotalBsS > 0m;
+
     // 8.156 (CLEAN-05): con preview fresco el saldo mostrado es el del servidor; sin preview
     // se conserva el cálculo local SOLO como respaldo de presentación (el gate ya está cerrado).
     public decimal RemainingBalanceLocal => IsExchangeMode
         ? ComputeExchangeRemainingLocal()
-        : IsPreviewFresh
+        : HasUsablePreviewTotal
             ? _preview!.RemainingBalanceBsS
             : System.Math.Max(0, TotalAmountLocal - PaidAmountLocal);
 
     public decimal RemainingBalanceUsd => IsExchangeMode
         ? ComputeExchangeRemainingUsd()
-        : IsPreviewFresh
+        : HasUsablePreviewTotal
             ? _preview!.RemainingBalanceUSD
             : System.Math.Max(0, TotalUSD - PaidAmountUsd);
 
@@ -166,7 +174,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     public bool HasChange => IsExchangeMode
         ? ComputeExchangeHasChange()
         : IsPreviewFresh && _preview is { ChangeDueBsS: > 0m };
-    public bool IsRemainingCovered => !HasChange && RemainingBalanceLocal <= 0.005m;
+    // 44-checkout: el estado verde exige una venta con total real y saldo cubierto; con
+    // total cero (o preview sin total utilizable) nunca se muestra "Cubierto".
+    public bool IsRemainingCovered => TotalAmountLocal > 0m && !HasChange && RemainingBalanceLocal <= 0.005m;
     public decimal ChangeDueLocal => IsExchangeMode
         ? ComputeExchangeChangeLocal()
         : (IsPreviewFresh ? _preview!.ChangeDueBsS : 0m);
