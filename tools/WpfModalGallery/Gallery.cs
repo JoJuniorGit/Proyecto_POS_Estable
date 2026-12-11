@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -357,9 +358,11 @@ internal sealed class Gallery
                 InterfaceType = "Wi-Fi",
                 IsPrimary = true
             });
-            vm.SelectedInterface = vm.AvailableInterfaces[0];
-            var dialog = new PairingQrDialog(vm);
             Wait(vm.InitializeAsync(), 1500);
+            var dialog = new PairingQrDialog(vm);
+            // La selección va después de inicializar y de crear el diálogo: así la IP capturada es la
+            // del adaptador elegido y el QR se re-renderiza con la URL final.
+            vm.SelectedInterface = vm.AvailableInterfaces[0];
             return dialog;
         });
 
@@ -432,6 +435,26 @@ internal sealed class Gallery
                 _services.GetRequiredService<IDialogService>(),
                 _services.GetRequiredService<UserSession>());
             Wait(vm.InitializeAsync(), 2000);
+
+            // El mock E2E no cubre /returnable y devuelve un DTO vacío; el sample garantiza
+            // cliente, filas y columnas reales en la captura.
+            if (string.IsNullOrWhiteSpace(vm.ReturnableSale?.CustomerName))
+            {
+                var sample = SampleReturnableSale();
+                vm.ReturnableSale = sample;
+                foreach (var item in sample.Items)
+                {
+                    vm.Lines.Add(new ReturnLineEntryViewModel(item, () => { }));
+                }
+
+                if (vm.Lines.Count > 0)
+                {
+                    vm.Lines[0].GoodConditionQtyText = "1";
+                }
+
+                vm.Notes = "Devolución parcial de mercancía.";
+            }
+
             return new RegisterReturnDialog(vm);
         });
 
@@ -475,10 +498,12 @@ internal sealed class Gallery
 
         WindowCapture("seleccion-variante", "Selección de variante", () =>
         {
+            var parent = SampleQuickProduct();
+            parent.Name = "Jabón Asepxia";
             var vm = new VariantSelectionViewModel(
                 _services.GetRequiredService<IProductService>(),
                 _services.GetRequiredService<IExchangeRateService>(),
-                SampleQuickProduct());
+                parent);
             Wait(vm.LoadVariantsAsync(), 1500);
             vm.Variants.Clear();
             vm.Variants.Add(SampleVariant(101, "Jabón Asepxia 2x110g", 25m, 1.5m));
@@ -529,8 +554,9 @@ internal sealed class Gallery
                 dialogService: _services.GetRequiredService<IDialogService>(),
                 customerCreditService: _services.GetRequiredService<ICustomerCreditClientService>(),
                 salesReturnService: _services.GetRequiredService<ISalesReturnClientService>());
+            // El monto sugerido lo deriva el VM del saldo real (formato monetario activo:
+            // "215,00"); fijarlo aquí ocultaba tanto el saldo como el separador decimal.
             vm.SelectedMethod = methods[0];
-            vm.AmountBsSText = "215.00";
             return new CheckoutDialog { DataContext = vm };
         });
 
@@ -552,11 +578,21 @@ internal sealed class Gallery
 
         ControlCapture("devolucion-credito", "Devolución de crédito", () =>
         {
+            // La captura muestra el split real: una línea entera y otra fraccionaria.
+            var sale = SampleSale();
+            var fractionalLine = sale.Items[1];
+            fractionalLine.ProductName = "Arroz Primor (granel)";
+            fractionalLine.Quantity = 1.5m;
+            fractionalLine.IsFractional = true;
+            fractionalLine.UnitOfMeasure = UnitOfMeasureType.Kg;
+            fractionalLine.Subtotal = 1.95m;
+            fractionalLine.SubtotalBsS = 97.5m;
+
             var vm = new CreditReturnDialogViewModel(
                 _services.GetRequiredService<ISalesService>(),
                 _services.GetRequiredService<IDialogService>(),
                 SampleReceivable(),
-                SampleSale());
+                sale);
             return new CreditReturnDialog { DataContext = vm };
         });
 
@@ -771,7 +807,9 @@ internal sealed class Gallery
             root.Arrange(new Rect(0, 0, width, finalHeight));
             root.UpdateLayout();
 
-            SaveVisual(root, path);
+            // The arrange rect includes the root Margin while ActualWidth/Height do not; rendering at
+            // Actual* would crop the right/bottom frame of Margin="16" roots (14, 17, 21, 27).
+            SaveVisual(root, path, width, finalHeight);
             _index.Add((Path.GetFileName(path), title));
             Console.WriteLine($"OK   {slug}");
         }
@@ -804,6 +842,11 @@ internal sealed class Gallery
             element.Arrange(new Rect(0, 0, Math.Max(designWidth, desired.Width), desired.Height));
             element.UpdateLayout();
 
+            // Detached captures have no presentation source, so WPF's queued layout work (notably
+            // DataGrid star-column sizing) never runs. Flush it and re-layout before rendering.
+            FlushDeferredLayout(element, designWidth);
+            ValidateDeferredLayout(element);
+
             SaveVisual(element, path);
             _index.Add((Path.GetFileName(path), title));
             Console.WriteLine($"OK   {slug}");
@@ -812,6 +855,65 @@ internal sealed class Gallery
         {
             _failures.Add($"{slug}: {ex.GetType().Name}: {ex.Message}");
             Console.WriteLine($"FAIL {slug}: {ex}");
+        }
+    }
+
+    private static void FlushDeferredLayout(FrameworkElement element, double designWidth)
+    {
+        // DispatcherPriority.Background drains every normal layout/render/data priority item that a
+        // detached visual queues after Measure/Arrange, then we repeat the layout with the result.
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+
+        element.Measure(new Size(designWidth, double.PositiveInfinity));
+        var desired = element.DesiredSize;
+        element.Arrange(new Rect(0, 0, Math.Max(designWidth, desired.Width), desired.Height));
+        element.UpdateLayout();
+    }
+
+    private static void ValidateDeferredLayout(FrameworkElement root)
+    {
+        foreach (var grid in FindVisualChildren<DataGrid>(root))
+        {
+            var automationId = AutomationProperties.GetAutomationId(grid);
+            if (!automationId.StartsWith("CreditStatement_", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var viewer = FindVisualChildren<ScrollViewer>(grid).FirstOrDefault();
+            if (viewer is null || viewer.ViewportWidth <= 0)
+            {
+                continue;
+            }
+
+            var columnsWidth = grid.Columns
+                .Where(column => column.Visibility == Visibility.Visible)
+                .Sum(column => column.ActualWidth);
+            if (Math.Abs(columnsWidth - viewer.ViewportWidth) > 1.5)
+            {
+                throw new InvalidOperationException(
+                    $"{automationId}: las columnas ({columnsWidth:0.#}) no llenan el viewport ({viewer.ViewportWidth:0.#}) tras el flush de layout diferido.");
+            }
+        }
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match)
+        {
+            yield return match;
+        }
+
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            foreach (var child in FindVisualChildren<T>(VisualTreeHelper.GetChild(root, index)))
+            {
+                yield return child;
+            }
         }
     }
 
@@ -909,7 +1011,7 @@ internal sealed class Gallery
         return Path.Combine(_output, $"{_sequence:D2}-{safe}.png");
     }
 
-    private static void SaveVisual(FrameworkElement visual, string path)
+    private static void SaveVisual(FrameworkElement visual, string path, double? surfaceWidth = null, double? surfaceHeight = null)
     {
         if (visual is null)
         {
@@ -927,8 +1029,10 @@ internal sealed class Gallery
             bounds = Rect.Empty;
         }
 
-        var width = Math.Max(Math.Max(visual.ActualWidth, visual.DesiredSize.Width), bounds.Right);
-        var height = Math.Max(Math.Max(visual.ActualHeight, visual.DesiredSize.Height), bounds.Bottom);
+        // SurfaceWidth/Height come from the arrange rect, which is the only size that includes the
+        // root Margin: ActualWidth/Height exclude it and bounds are relative to the content origin.
+        var width = Math.Max(Math.Max(surfaceWidth ?? 0, visual.ActualWidth), Math.Max(visual.DesiredSize.Width, bounds.Right));
+        var height = Math.Max(Math.Max(surfaceHeight ?? 0, visual.ActualHeight), Math.Max(visual.DesiredSize.Height, bounds.Bottom));
         if (width <= 1 || height <= 1)
         {
             throw new InvalidOperationException($"El modal midió {width:0.#}x{height:0.#}.");
@@ -1229,6 +1333,48 @@ internal sealed class Gallery
         CreatedByUserId = 1,
         CreatedAtUtc = DateTime.UtcNow.AddHours(-2),
         Status = PettyCashStatusClient.Active
+    };
+
+    private static ReturnableSaleDto SampleReturnableSale() => new()
+    {
+        SaleId = 1,
+        InvoiceNumber = 42,
+        IssuedAtUtc = DateTime.UtcNow.AddDays(-1),
+        CustomerId = 1,
+        CustomerName = "María Rodríguez",
+        CustomerCedula = "V-12.345.678",
+        OriginalExchangeRate = 50m,
+        IsDual = true,
+        ReturnWindowDays = 7,
+        IsWithinReturnWindow = true,
+        IsEligible = true,
+        Items = new List<ReturnableSaleItemDto>
+        {
+            new()
+            {
+                OriginalOrderItemId = 1,
+                ProductId = 1,
+                ProductName = "Harina PAN 1kg",
+                OriginalQuantity = 2m,
+                DeliveredQuantity = 2m,
+                AvailableDeliveredQuantity = 2m,
+                TotalAvailableToReturnQuantity = 2m,
+                OriginalUnitPriceBsS = 75m,
+                OriginalUnitPriceUsd = 1.50m
+            },
+            new()
+            {
+                OriginalOrderItemId = 2,
+                ProductId = 2,
+                ProductName = "Arroz Primor 1kg",
+                OriginalQuantity = 1m,
+                DeliveredQuantity = 1m,
+                AvailableDeliveredQuantity = 1m,
+                TotalAvailableToReturnQuantity = 1m,
+                OriginalUnitPriceBsS = 65m,
+                OriginalUnitPriceUsd = 1.30m
+            }
+        }
     };
 
     private static SalesReturnTicketDto SampleReturnTicket() => new()
