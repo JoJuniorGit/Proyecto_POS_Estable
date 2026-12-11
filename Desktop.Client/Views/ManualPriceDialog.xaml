@@ -104,10 +104,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="10" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.16"/>
-        </Border.Effect>
+    <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" SnapsToDevicePixels="True">
 
         <Grid>
             <Grid.RowDefinitions>
@@ -213,6 +210,16 @@
 
                     <!-- Primary Currency (USD) -->
                     <StackPanel Grid.Column="0">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Grid.ColumnSpan" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDualMode}" Value="False">
+                                        <Setter Property="Grid.ColumnSpan" Value="3"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
                         <TextBlock Text="{Binding PrimaryCurrencySymbol, StringFormat='Precio unitario ({0})'}"
                                    FontSize="12.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,6"/>
                         <Border Style="{StaticResource EnterpriseInputBorderStyle}" Height="44">
