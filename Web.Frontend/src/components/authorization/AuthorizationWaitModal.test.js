@@ -208,7 +208,7 @@ describe('AuthorizationWaitModal — profile-aware context labels (8.211-T4b2b2b
 
     assert.match(html, /Precio USD/);
     assert.match(html, /Precio COP/);
-    assert.match(html, /\$ 1\.50/);
+    assert.match(html, /\$ 1,50/);
     assert.match(html, /COP 6000\.00/);
     assert.match(html, /Monto COP/);
     assert.match(html, /COP 1825\.00/);
@@ -221,7 +221,7 @@ describe('AuthorizationWaitModal — profile-aware context labels (8.211-T4b2b2b
     const html = render({ context: CONTEXT_WITH_CURRENCIES });
 
     assert.match(html, /Precio COP/);
-    assert.match(html, /COP 1\.50/);
+    assert.match(html, /COP 1,50/);
     assert.match(html, /Monto COP/);
     assert.match(html, /COP 1825\.00/);
     assert.doesNotMatch(html, /Precio USD/);

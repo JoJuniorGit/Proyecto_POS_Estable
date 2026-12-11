@@ -6,6 +6,7 @@ import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { AUTHORIZATION_PHASES, AUTHORIZATION_STRINGS } from '../../services/authorizationFlow.js';
 import { getPettyCashCategoryLabel } from '../../services/pettyCashApi.js';
+import { formatNumberEs } from '../../utils/formatters';
 import './AuthorizationWaitModal.css';
 
 function formatCountdown(totalSeconds) {
@@ -144,7 +145,7 @@ export default function AuthorizationWaitModal({
             {context.customUnitPriceUsd != null && (
               <div className="awm-context-row">
                 <span className="awm-context-label">Precio {primaryLabel}</span>
-                <span className="awm-context-value">{`${primaryCurrencySymbol} ${Number(context.customUnitPriceUsd).toFixed(2)}`}</span>
+                <span className="awm-context-value">{`${primaryCurrencySymbol} ${formatNumberEs(Number(context.customUnitPriceUsd), 2, 'Venezuelan')}`}</span>
               </div>
             )}
             {local.isDual && context.customUnitPriceLocal != null && (

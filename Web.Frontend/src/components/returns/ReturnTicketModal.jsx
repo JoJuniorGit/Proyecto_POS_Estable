@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Download, Loader2, ReceiptText } from 'lucide-react';
+import { Download, Loader2, ReceiptText, X } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { getReturnReceiptPdf } from '../../services/salesReturnApi';
 import { saveReceiptBlob } from '../credit/receipts';
-import { formatNumberEs } from '../../utils/formatters';
+import { formatDate, formatNumberEs, formatTime } from '../../utils/formatters';
 import '../register/RegisterModals.css';
 import '../credit/credit-advances.css';
 import './salesReturns.css';
@@ -19,7 +19,7 @@ export function formatReturnTicketLines(ticket) {
     ticket.originalInvoiceNumber
       ? `Factura origen N° ${String(ticket.originalInvoiceNumber).padStart(6, '0')}`
       : `Venta origen #${ticket.originalOrderId}`,
-    ticket.createdAtUtc ? `Fecha: ${new Date(ticket.createdAtUtc).toLocaleString()}` : null,
+    ticket.createdAtUtc ? `Fecha: ${formatDate(ticket.createdAtUtc)}, ${formatTime(ticket.createdAtUtc)}` : null,
     `Cliente: ${ticket.customerName || 'CLIENTE GENERAL'} (${ticket.customerCedula || 'V-00000000'})`,
     `Operador: ${ticket.cashierName || 'Sistema'}`,
     ticket.authorizerName ? `Autorizado por: ${ticket.authorizerName}` : null,
@@ -80,14 +80,10 @@ export default function ReturnTicketModal({ isOpen, onClose, ticket }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Comprobante de devolución"
       maxWidth="470px"
       className="rt-modal-shell"
-      icon={<ReceiptText size={17} />}
-      iconTone="primary"
-      headerExtra={ticket?.returnNumber ? (
-        <span className="modal-header-pill">{ticket.returnNumber}</span>
-      ) : null}
+      hideHeader
+      ariaLabel="Comprobante de devolución"
       footer={(
         <>
           <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose}>
@@ -105,12 +101,36 @@ export default function ReturnTicketModal({ isOpen, onClose, ticket }) {
         </>
       )}
     >
-      {ticket && (
-        <div>
-          <pre className="adv-thermal-box">{formatReturnTicketLines(ticket)}</pre>
-          {downloadError && <div className="alert alert-danger mt-2">{downloadError}</div>}
+      <div className="rt-header">
+        <div className="rt-header-left">
+          <span className="rt-badge-icon" aria-hidden="true">
+            <ReceiptText size={20} />
+          </span>
+          <div className="rt-title-row">
+            <h2 className="rt-title">Comprobante de devolución</h2>
+            {ticket?.returnNumber && (
+              <span className="modal-header-pill">{ticket.returnNumber}</span>
+            )}
+          </div>
         </div>
-      )}
+        <button
+          type="button"
+          className="rt-close-btn"
+          onClick={onClose}
+          aria-label="Cerrar"
+          title="Cerrar (Esc)"
+        >
+          <X size={17} />
+        </button>
+      </div>
+      <div className="rt-body">
+        {ticket && (
+          <div>
+            <pre className="adv-thermal-box">{formatReturnTicketLines(ticket)}</pre>
+            {downloadError && <div className="alert alert-danger mt-2">{downloadError}</div>}
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

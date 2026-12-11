@@ -135,4 +135,30 @@ describe('ProductPickerModal — WU3 product scope', () => {
     assert.match(css, /\.pp-btn-primary:disabled\s*\{[\s\S]*?background:\s*#E2E8F0/);
     assert.doesNotMatch(css, /background:\s*var\(--bg-card/);
   });
+
+  it('6. aligns toolbar and content on the same column grid and horizontal gap', () => {
+    const cssPath = join(dirname(fileURLToPath(import.meta.url)), 'ProductPickerModal.css');
+    const css = readFileSync(cssPath, 'utf8');
+
+    const blockOf = (selector) => css.match(new RegExp(`${selector}\\s*\\{([\\s\\S]*?)\\}`))?.[1] || '';
+    const declaredValue = (block, property) =>
+      block.match(new RegExp(`${property}:\\s*([^;]+);`))?.[1].trim() || null;
+
+    const toolbar = blockOf('\\.pp-toolbar');
+    const content = blockOf('\\.pp-content');
+
+    assert.ok(toolbar, '.pp-toolbar block must exist');
+    assert.ok(content, '.pp-content block must exist');
+    assert.strictEqual(
+      declaredValue(toolbar, 'grid-template-columns'),
+      declaredValue(content, 'grid-template-columns'),
+      'filter and panel columns must share the same track template'
+    );
+    assert.strictEqual(
+      declaredValue(toolbar, 'column-gap'),
+      declaredValue(content, 'column-gap'),
+      'filter and panel columns must share the same horizontal gap'
+    );
+    assert.strictEqual(declaredValue(toolbar, 'column-gap'), '12px');
+  });
 });
