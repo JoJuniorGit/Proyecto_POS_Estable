@@ -156,7 +156,10 @@ public static class AuthorizationContextCanonicalizer
             productName = boundedName,
             quantity = context.Quantity,
             customUnitPriceUsd = context.CustomUnitPriceUsd,
-            customUnitPriceLocal = context.CustomUnitPriceLocal
+            customUnitPriceLocal = context.CustomUnitPriceLocal,
+            // Precio base resuelto en servidor: solo presentacion, jamas entra al hash canonico.
+            basePriceUsd = context.BasePriceUsd,
+            basePriceLocal = context.BasePriceLocal
         });
     }
 
@@ -321,6 +324,15 @@ public sealed record ManualPriceOverrideContext
     public decimal? CustomUnitPriceUsd { get; init; }
 
     public decimal? CustomUnitPriceLocal { get; init; }
+
+    /// <summary>
+    /// Precio base USD resuelto por el servidor. Display-only: viaja en ContextJson para que el
+    /// supervisor compare, pero no forma parte del hash canonico (no invalida tokens emitidos).
+    /// </summary>
+    public decimal BasePriceUsd { get; init; }
+
+    /// <summary>Precio base en moneda local resuelto por el servidor. Display-only, no hasheado.</summary>
+    public decimal BasePriceLocal { get; init; }
 }
 
 /// <summary>

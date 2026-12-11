@@ -111,14 +111,6 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             return new CreateAuthorizationResult(CreateAuthorizationOutcome.UnknownAction, Message: AuthorizationMessages.UnknownAction);
         }
 
-        var operation = new ManualPriceOverrideContext
-        {
-            ProductId = request.ProductId ?? 0,
-            Quantity = request.Quantity,
-            CustomUnitPriceUsd = request.CustomUnitPriceUsd,
-            CustomUnitPriceLocal = request.CustomUnitPriceLocal
-        };
-
         // Lote 10 (S6): cantidad exacta y nombre resuelto en servidor. La validacion corre antes
         // de emitir el token para que nunca se apruebe 0.5/0.001 sobre un producto no fraccionario
         // ni un nombre de presentacion elegido por el cliente.
@@ -163,6 +155,19 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
         }
 
         string resolvedProductName = product.Name;
+
+        // Precio base del catalogo resuelto en servidor: viaja solo en el ContextJson de
+        // presentacion (el hash canonico no lo incluye) para que el supervisor compare contra el
+        // precio manual solicitado. Un valor 0 se emite igual: es dato del servidor, la UI decide.
+        var operation = new ManualPriceOverrideContext
+        {
+            ProductId = request.ProductId ?? 0,
+            Quantity = request.Quantity,
+            CustomUnitPriceUsd = request.CustomUnitPriceUsd,
+            CustomUnitPriceLocal = request.CustomUnitPriceLocal,
+            BasePriceUsd = product.PriceUSD,
+            BasePriceLocal = product.PriceBsS
+        };
 
         var payload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(operation, resolvedProductName);
 

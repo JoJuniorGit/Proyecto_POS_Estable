@@ -388,6 +388,66 @@ public class AuthorizationCoordinatorTests
     }
 
     [Fact]
+    public async Task CreateAsync_ManualPriceOverride_EmitsServerBasePricesInDisplayContextOnly()
+    {
+        var service = new Mock<IAuthorizationService>();
+        var notifier = new Mock<IAuthorizationNotifier>();
+        var inventory = new Mock<IInventoryService>();
+        using var db = TestDatabaseFactory.CreateSalesDbContext();
+
+        inventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+            {
+                Id = id,
+                Name = "Cafe molido",
+                IsActive = true,
+                IsFractional = true,
+                PriceUSD = 5.25m,
+                PriceBsS = 525.75m
+            });
+
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: inventory.Object);
+
+        CreateAuthorizationRequestDto? captured = null;
+        service.Setup(s => s.CreateAsync(It.IsAny<CreateAuthorizationRequestDto>(), It.IsAny<CancellationToken>()))
+            .Callback<CreateAuthorizationRequestDto, CancellationToken>((dto, _) => captured = dto)
+            .ReturnsAsync(new CreateAuthorizationResult(CreateAuthorizationOutcome.Created, SampleRequest()));
+
+        var result = await coordinator.CreateAsync(Contract(), 70, "Cajero 70", UserRole.Cashier);
+
+        Assert.Equal(CreateAuthorizationOutcome.Created, result.Outcome);
+        Assert.NotNull(captured);
+        // El precio base lo resuelve el servidor y solo viaja en el ContextJson de presentacion.
+        Assert.Contains("\"basePriceUsd\":5.25", captured!.ContextJson);
+        Assert.Contains("\"basePriceLocal\":525.75", captured.ContextJson);
+        // El hash canonico no incluye los precios base: el token sigue ligado al mismo payload.
+        Assert.Equal(
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation()),
+            captured.ContextHash);
+    }
+
+    [Fact]
+    public void BuildPayload_BasePricesAreDisplayOnlyAndDoNotAffectHash()
+    {
+        var zero = Operation();
+        var withBasePrices = Operation() with { BasePriceUsd = 5.25m, BasePriceLocal = 525.75m };
+
+        Assert.Equal(
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(zero),
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(withBasePrices));
+
+        var payload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(withBasePrices, "Cafe molido");
+        Assert.Contains("\"basePriceUsd\":5.25", payload.ContextJson);
+        Assert.Contains("\"basePriceLocal\":525.75", payload.ContextJson);
+
+        // Un precio base 0 se emite igual: es dato del servidor y la UI decide si lo oculta.
+        var zeroPayload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(zero, "Cafe molido");
+        Assert.Contains("\"basePriceUsd\":0", zeroPayload.ContextJson);
+        Assert.Contains("\"basePriceLocal\":0", zeroPayload.ContextJson);
+    }
+
+    [Fact]
     public async Task CreateAsync_Deduplicated_ReturnsExistingWithoutNotifying()
     {
         var service = new Mock<IAuthorizationService>();
