@@ -376,12 +376,6 @@
   text-align: center;
 }
 
-.ppd-table-body {
-  max-height: 280px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .ppd-row {
   min-height: 58px;
   padding: 10px 16px;
@@ -944,11 +938,6 @@
 
   .ppd-table-head {
     display: none;
-  }
-
-  .ppd-table-body {
-    max-height: none;
-    overflow: visible;
   }
 
   .ppd-row {
