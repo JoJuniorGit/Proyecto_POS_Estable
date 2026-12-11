@@ -31,11 +31,6 @@
         <converters:PrimaryAmountConverter x:Key="PrimaryAmountConverter"/>
         <converters:DualOnlyVisibilityConverter x:Key="DualOnlyVisibilityConverter"/>
 
-        <DropShadowEffect x:Key="EditCardShadow" Color="#0F172A" BlurRadius="26"
-                          Opacity="0.16" ShadowDepth="2" Direction="270"/>
-        <DropShadowEffect x:Key="EditPopupShadow" Color="#0F172A" BlurRadius="18"
-                          Opacity="0.12" ShadowDepth="2" Direction="270"/>
-
         <Style x:Key="EditCloseButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="34"/>
             <Setter Property="Height" Value="34"/>
@@ -321,7 +316,7 @@
     </Window.Resources>
 
     <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
-            CornerRadius="16" Effect="{StaticResource EditCardShadow}">
+            CornerRadius="16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -388,7 +383,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Agregar producto al pedido" FontSize="13" FontWeight="Bold"
                                Foreground="#1E293B" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="Escanea código de barras o escribe nombre/SKU"
+                    <TextBlock Grid.Column="1" Text="Escanee código de barras o escriba nombre/SKU"
                                FontSize="12" Foreground="#475569" VerticalAlignment="Center"/>
                 </Grid>
 
@@ -449,7 +444,7 @@
                        PlacementTarget="{Binding ElementName=SearchFrame}" Placement="Bottom"
                        AllowsTransparency="True" PopupAnimation="Fade">
                     <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1.2"
-                            CornerRadius="10" Effect="{StaticResource EditPopupShadow}"
+                            CornerRadius="10"
                             Width="{Binding ElementName=SearchFrame, Path=ActualWidth}"
                             MaxHeight="260">
                         <ListBox x:Name="LstSuggestions"
@@ -670,7 +665,7 @@
                                                              FontSize="13.5" FontWeight="Bold"
                                                              Foreground="#0F172A"
                                                              BorderThickness="0" Background="Transparent"
-                                                             Padding="0" VerticalContentAlignment="Center"
+                                                             Padding="0" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
                                                              Typography.NumeralAlignment="Tabular"
                                                              behaviors:QuantityInputBehavior.IsEnabled="True"
                                                              behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
