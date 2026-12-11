@@ -21182,3 +21182,52 @@ C4. Dispose puede descartar la key tras un timeout incierto.
 C5. pos_health_recovered no tiene productor (online es live).
 C6. Carril PostgreSQL no ejecutado.
 C7. Sin commit: el arbol de trabajo queda para revision.
+ANEXO CXXVI: PRECIO BASE EN AUTORIZACIONES DE PRECIO MANUAL (2026-12-11)
+
+A. ALCANCE
+A1. S1: el backend expone basePriceUsd/basePriceLocal display-only en el ContextJson de
+    ManualPriceOverride, resueltos desde SaleProductInfoDto; el hash canonico y el payload
+    del cliente no cambian.
+A2. S2: el contexto web de precio manual transporta producto, cantidad, SKU, precio base y
+    precio nuevo en USD/local, deriva la moneda faltante con la tasa aplicada y nunca emite
+    NaN/undefined.
+A3. S3: el modal web 09-authorization-wait y la notificacion web del supervisor renderizan
+    la tarjeta comparativa PRECIO BASE -> PRECIO NUEVO, con Single/Dual, tabular-nums, coma
+    decimal y fallback clave-valor para solicitudes historicas.
+A4. S4: el dialogo WPF AuthorizationWaitDialog (incluido el estado Expirada) y la
+    notificacion WPF AuthorizationNotificationDialog muestran el mismo comparativo,
+    reutilizando el patron visual de ManualPriceDialog.
+A5. S5: fixtures de las galerias web/WPF actualizados con base 1,50 / 75,00 y nuevo
+    3,50 / 175,00 (tasa 50,00).
+A6. S6: integrados en el mismo cierre el fix de socket SignalR por cambio de sesion y las
+    galerias de captura de vistas web/WPF que ya estaban en el arbol.
+
+B. GATE
+B1. dotnet build CommandCenter.slnx -c Release -> 0 warnings, 0 errors.
+B2. Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker -> 5717 pass / 13 fail.
+    Los 13 fallos son CustomDialogWindowUiTests (afinidad Application.MainWindow) y se
+    reprodujeron identicos en un worktree limpio de HEAD 508b348 (5706/13): no son regresion
+    de este cambio.
+B3. npm --prefix Web.Frontend test -> 1267/1267; lint -> 0 warnings / 0 errors; build -> OK;
+    Backend.API/wwwroot/index.html con 0 bytes CR.
+B4. Focalizados: AuthorizationCoordinatorTests 38/38, Lote10AuthorizationHardeningUnitTests
+    8/8, ProtectedActionAuthorizationTests 10/10, AuthorizationWaitViewModelTests 34/34,
+    AuthorizationNotificationViewModelTests 48/48, AuthorizationHubServiceTests 43/43,
+    PosViewModelAuthorizationTests 7/7.
+B5. Capturas WPF regeneradas en artifacts/wpf-modales-4 (49 PNG); el modal de espera y la
+    notificacion muestran la comparativa.
+
+C. RESIDUAL
+C1. Solicitudes historicas sin basePrice* conservan las filas planas anteriores.
+C2. La lane NoDocker sigue roja por el defecto preexistente de aislamiento WPF.
+C3. Carril PostgreSQL no ejecutado.
+C4. Sin verificacion visual del estado Expirada en captura; el panel es independiente de la
+    fase y los tests cubren el fallback.
+
+D. COMMITS
+D1. 053f917 fix(web-auth): reopen SignalR socket on session change
+D2. 34ff62a feat(capture): add section view galleries for web and WPF
+D3. aaea714 feat(auth-api): expose catalog base price in manual price authorizations
+D4. 93dec95 feat(web-auth): compare base and requested price in manual price modals
+D5. 1eb5c7f feat(wpf-auth): compare base and requested price in authorization dialogs
+D6. 8168dc2 build(wwwroot): republish web bundle
