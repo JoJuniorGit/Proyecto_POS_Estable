@@ -1130,7 +1130,8 @@
                                            Foreground="#0F172A"
                                            HorizontalAlignment="Center"
                                            Margin="0,12,0,4"/>
-                                <TextBlock Text="Agrega presentaciones o sabores nuevos en lote, o vincula productos existentes del catálogo."
+                                <TextBlock x:Name="EmptyStateDescriptionText"
+                                           Text="Agregue presentaciones o sabores nuevos en lote, o vincule productos existentes del catálogo."
                                            FontSize="12.5"
                                            Foreground="#64748B"
                                            TextWrapping="Wrap"

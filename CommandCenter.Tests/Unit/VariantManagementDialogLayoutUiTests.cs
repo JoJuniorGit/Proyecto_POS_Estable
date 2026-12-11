@@ -127,7 +127,36 @@ public class VariantManagementDialogLayoutUiTests
         });
     }
 
-    private static VariantManagementViewModel CreateViewModel(bool hasIndependentPricing, bool isStockShared)
+    [Fact]
+    public void EmptyState_UsesFormalTreatmentCopy()
+    {
+        RunOnSta(() =>
+        {
+            var vm = CreateViewModel(hasIndependentPricing: false, isStockShared: false, includeVariant: false);
+            var dialog = new VariantManagementDialog(vm);
+            try
+            {
+                var root = DetachContent(dialog, vm);
+                Layout(root);
+
+                var description = FindByName<TextBlock>(root, "EmptyStateDescriptionText");
+                Assert.NotNull(description);
+                Assert.Equal(
+                    "Agregue presentaciones o sabores nuevos en lote, o vincule productos existentes del catálogo.",
+                    description!.Text);
+                Assert.DoesNotContain("Agrega presentaciones", description.Text);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    private static VariantManagementViewModel CreateViewModel(
+        bool hasIndependentPricing,
+        bool isStockShared,
+        bool includeVariant = true)
     {
         var parent = new ProductDto
         {
@@ -155,7 +184,7 @@ public class VariantManagementDialogLayoutUiTests
 
         var productService = new Mock<IProductService>();
         productService.Setup(s => s.GetVariantsAsync(parent.Id))
-            .ReturnsAsync(new List<ProductDto> { variant });
+            .ReturnsAsync(includeVariant ? new List<ProductDto> { variant } : new List<ProductDto>());
         var exchangeRate = new Mock<IExchangeRateService>();
         exchangeRate.SetupGet(s => s.CurrentRate).Returns(36.50m);
 

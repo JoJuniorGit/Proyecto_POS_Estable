@@ -4,132 +4,483 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:converters="clr-namespace:Desktop.Client.Converters"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
         mc:Ignorable="d"
-        Title="Seleccionar Variante / Sabor" 
-        Height="460" Width="600"
+        Title="Seleccionar Variante / Sabor"
+        Width="640"
+        MaxHeight="580"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Auto"
         KeyDown="Window_KeyDown">
 
-    <Border CornerRadius="14" 
-            Background="{DynamicResource MaterialDesignPaper}" 
-            BorderBrush="{DynamicResource PrimaryHueMidBrush}" 
-            BorderThickness="1.5"
-            Effect="{DynamicResource MaterialDesignShadowDepth4}">
+    <Window.Resources>
+        <converters:StockHealthConverter x:Key="StockHealthConverter"/>
+
+        <Style x:Key="DialogPrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="PrimaryBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#5B21B6"/>
+                                <Setter TargetName="PrimaryBorder" Property="BorderBrush" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#4C1D95"/>
+                                <Setter TargetName="PrimaryBorder" Property="BorderBrush" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="PrimaryBorder" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="PrimaryBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogSecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="SecondaryBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="SecondaryBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="SecondaryBorder" Property="Opacity" Value="0.5"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DialogGhostCloseButton" TargetType="Button">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CloseBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#F1F5F9"/>
+                                <Setter Property="Foreground" Value="#0F172A"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="VariantRowActionButton" TargetType="Button">
+            <Setter Property="Background" Value="#F5F3FF"/>
+            <Setter Property="Foreground" Value="#5B21B6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="TonalBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TonalBorder" Property="Background" Value="#EDE9FE"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="TonalBorder" Property="Background" Value="#DDD6FE"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Tarjeta de variante: el estado de selección lo dibuja el contenedor, de modo que
+             las flechas ↑/↓ del ListBox mueven la selección con el mismo borde violeta. -->
+        <Style x:Key="VariantCardItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="CardBorder"
+                                Background="#FFFFFF"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14,10"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBorder" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#A78BFA"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="CardBorder" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="CardBorder" Property="BorderThickness" Value="1.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="VariantStockPillBorder" TargetType="Border">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="#ECFDF5"/>
+            <Setter Property="BorderBrush" Value="#A7F3D0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="low">
+                    <Setter Property="Background" Value="#FFFBEB"/>
+                    <Setter Property="BorderBrush" Value="#FDE68A"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StockQuantity}" Value="0">
+                    <Setter Property="Background" Value="#FEF2F2"/>
+                    <Setter Property="BorderBrush" Value="#FECACA"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="VariantStockPillText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#047857"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType={x:Type Border}}}" Value="low">
+                    <Setter Property="Foreground" Value="#B45309"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StockQuantity}" Value="0">
+                    <Setter Property="Foreground" Value="#B91C1C"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#FFFFFF"
+            BorderBrush="#E2E8F0"
+            BorderThickness="1"
+            CornerRadius="12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header -->
-            <Border Grid.Row="0" Background="{DynamicResource PrimaryHueMidBrush}" CornerRadius="12,12,0,0" Padding="18,12">
+            <!-- 1. Cabecera blanca enterprise -->
+            <Border x:Name="DialogHeader"
+                    Grid.Row="0"
+                    Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="12,12,0,0"
+                    Padding="20,14">
                 <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <materialDesign:PackIcon Kind="FormatListBulletedType" Width="24" Height="24" Foreground="White" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <StackPanel>
-                            <TextBlock Text="{Binding ParentProduct.Name}" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                            <StackPanel Orientation="Horizontal" Opacity="0.9">
-                                <TextBlock Text="Precio:" FontSize="12" Foreground="White" Opacity="0.9"/>
-                                <TextBlock Text="{Binding BasePriceUSD, Mode=OneWay, Converter={StaticResource PrimaryAmountConverter}}" FontSize="12" Foreground="White" Opacity="0.9" Margin="4,0,0,0"/>
-                                <TextBlock Text="{Binding BasePriceBsS, Mode=OneWay, Converter={StaticResource LocalAmountConverter}}" FontSize="12" Foreground="White" Opacity="0.9" Margin="10,0,0,0"
-                                           Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            </StackPanel>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="0,0,12,0">
+                        <Border x:Name="HeaderBadge"
+                                Width="36" Height="36"
+                                CornerRadius="9"
+                                Background="#F5F3FF"
+                                BorderBrush="#DDD6FE"
+                                BorderThickness="1"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center">
+                            <materialDesign:PackIcon x:Name="HeaderBadgeIcon"
+                                                     Kind="PackageVariantClosed"
+                                                     Width="20" Height="20"
+                                                     Foreground="#6D28D9"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="ParentProductNameText"
+                                       Text="{Binding ParentProduct.Name}"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="470"/>
+                            <TextBlock x:Name="HeaderSubtitleText"
+                                       Text="Seleccione la variante para agregar a la venta."
+                                       FontSize="12"
+                                       Foreground="#64748B"
+                                       Margin="0,2,0,0"/>
                         </StackPanel>
                     </StackPanel>
-                    <Button HorizontalAlignment="Right" Style="{StaticResource MaterialDesignFlatButton}" 
-                            Foreground="White" Width="36" Height="36" Padding="0" Click="Cancel_Click">
-                        <materialDesign:PackIcon Kind="Close" Width="20" Height="20"/>
+
+                    <Button x:Name="HeaderCloseButton"
+                            Grid.Column="1"
+                            Style="{StaticResource DialogGhostCloseButton}"
+                            Click="Cancel_Click"
+                            ToolTip="Cerrar"
+                            AutomationProperties.Name="Cerrar"
+                            Focusable="False"
+                            IsTabStop="False">
+                        <materialDesign:PackIcon Kind="Close" Width="16" Height="16"/>
                     </Button>
                 </Grid>
             </Border>
 
-            <!-- Content Body -->
-            <Grid Grid.Row="1" Margin="20,16,20,10">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+            <!-- 2. Lienzo de variantes en tarjetas -->
+            <Border x:Name="VariantsBodyCanvas"
+                    Grid.Row="1"
+                    Background="#F1F5F9"
+                    Padding="20,14">
+                <Grid>
+                    <ProgressBar IsIndeterminate="True"
+                                 Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 Width="80" Height="8"/>
 
-                <TextBlock Grid.Row="0" Text="Seleccione el sabor o presentación deseada (Use Flechas ↑ ↓ y Enter):" 
-                           FontSize="13" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,0,0,10"/>
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               Foreground="#B91C1C"
+                               FontSize="13"
+                               TextWrapping="Wrap"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
 
-                <!-- Loading Indicator -->
-                <ProgressBar Grid.Row="1" IsIndeterminate="True" 
-                             Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" Width="80" Height="8"/>
-
-                <!-- Error Message -->
-                <TextBlock Grid.Row="1" Text="{Binding ErrorMessage}" Foreground="Red" FontSize="13" TextWrapping="Wrap"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-
-                <!-- List of Variants -->
-                <ListBox x:Name="VariantsListBox" Grid.Row="1"
-                         ItemsSource="{Binding Variants}"
-                         SelectedItem="{Binding CurrentSelectedVariant, Mode=TwoWay}"
-                         MouseDoubleClick="ListBox_MouseDoubleClick"
-                         HorizontalContentAlignment="Stretch"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Padding="12,8" Margin="0,2" CornerRadius="8" Background="{DynamicResource MaterialDesignCard}">
+                    <ListBox x:Name="VariantsListBox"
+                             ItemsSource="{Binding Variants}"
+                             SelectedItem="{Binding CurrentSelectedVariant, Mode=TwoWay}"
+                             MouseDoubleClick="ListBox_MouseDoubleClick"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             MaxHeight="380"
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             FocusVisualStyle="{x:Null}"
+                             ItemContainerStyle="{StaticResource VariantCardItemStyle}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource MaterialDesignBody}"/>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding SKU, StringFormat='SKU: {0}'}" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                            <TextBlock Text="{Binding ConversionFactor, StringFormat='  •  x{0:G29} base'}" FontSize="11" FontWeight="SemiBold" Foreground="#0284C7"
-                                                       Visibility="{Binding IsStockShared, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock x:Name="VariantNameText"
+                                                   Text="{Binding Name}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#0F172A"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="VariantSkuText"
+                                                   Text="{Binding SKU, StringFormat='SKU: {0}'}"
+                                                   FontSize="11.5"
+                                                   Foreground="#64748B"
+                                                   Margin="0,2,0,0"
+                                                   Typography.NumeralAlignment="Tabular"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                HorizontalAlignment="Right"
+                                                Margin="0,0,14,0">
+                                        <!-- Dual: moneda local como cifra principal. Single: la
+                                             moneda primaria es la única cifra operativa. -->
+                                        <TextBlock x:Name="PriceLocalText"
+                                                   Text="{Binding PriceBsS, Converter={StaticResource LocalAmountConverter}}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#5B21B6"
+                                                   HorizontalAlignment="Right"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                        <TextBlock x:Name="PricePrimaryText"
+                                                   Text="{Binding PriceRetailUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#5B21B6"
+                                                   HorizontalAlignment="Right"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <StackPanel x:Name="UsdReferencePanel"
+                                                    Orientation="Horizontal"
+                                                    HorizontalAlignment="Right"
+                                                    Margin="0,2,0,0"
+                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                                            <TextBlock Text="Ref: "
+                                                       FontSize="11.5"
+                                                       Foreground="#64748B"/>
+                                            <TextBlock x:Name="UsdReferenceText"
+                                                       Text="{Binding PriceRetailUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                                       FontSize="11.5"
+                                                       Foreground="#64748B"
+                                                       Typography.NumeralAlignment="Tabular"/>
                                         </StackPanel>
                                     </StackPanel>
 
-                                    <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                        <TextBlock Text="{Binding PriceRetailUSD, Converter={StaticResource PrimaryAmountConverter}}" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource PrimaryHueMidBrush}" HorizontalAlignment="Right"/>
-                                        <Border Padding="6,2" CornerRadius="4" Background="#E8F5E9" HorizontalAlignment="Right" Margin="0,2,0,0">
-                                            <TextBlock Text="{Binding StockQuantity, StringFormat='{}{0:G29} disp.'}" 
-                                                       FontWeight="SemiBold" FontSize="11" Foreground="#2E7D32"/>
-                                        </Border>
-                                    </StackPanel>
+                                    <Border x:Name="StockPill"
+                                            Grid.Column="2"
+                                            Style="{StaticResource VariantStockPillBorder}"
+                                            Margin="0,0,12,0">
+                                        <Border.Tag>
+                                            <MultiBinding Converter="{StaticResource StockHealthConverter}">
+                                                <Binding Path="StockQuantity"/>
+                                                <Binding Path="LowStockThreshold"/>
+                                            </MultiBinding>
+                                        </Border.Tag>
+                                        <TextBlock x:Name="StockPillText"
+                                                   Text="{Binding StockQuantity, StringFormat='{}{0:G29} disponibles'}"
+                                                   Style="{StaticResource VariantStockPillText}"/>
+                                    </Border>
 
-                                    <Button Grid.Column="2" Style="{StaticResource MaterialDesignRaisedButton}"
-                                            Height="32" Padding="10,0" VerticalAlignment="Center"
+                                    <Button x:Name="RowSelectButton"
+                                            Grid.Column="3"
+                                            Style="{StaticResource VariantRowActionButton}"
+                                            Content="Seleccionar →"
                                             Command="{Binding DataContext.SelectVariantCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            CommandParameter="{Binding}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <materialDesign:PackIcon Kind="Check" Width="16" Height="16" Margin="0,0,4,0"/>
-                                            <TextBlock Text="Elegir"/>
-                                        </StackPanel>
-                                    </Button>
+                                            CommandParameter="{Binding}"
+                                            VerticalAlignment="Center"
+                                            Focusable="False"
+                                            IsTabStop="False"/>
                                 </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
 
-            <!-- Footer -->
-            <Border Grid.Row="2" Padding="20,12" Background="{DynamicResource MaterialDesignCard}" CornerRadius="0,0,12,12">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource MaterialDesignFlatButton}" Margin="0,0,10,0"
-                            Content="Cancelar (Esc)" Click="Cancel_Click"/>
-                    <Button Style="{StaticResource MaterialDesignRaisedButton}"
-                            Content="Seleccionar (Enter)" Click="Confirm_Click"
-                            IsEnabled="{Binding HasSelectedVariant}"/>
-                </StackPanel>
+            <!-- 3. Pie anclado -->
+            <Border x:Name="DialogFooter"
+                    Grid.Row="2"
+                    Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,12,12"
+                    Padding="20,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="FooterHintText"
+                               Grid.Column="0"
+                               Text="↑ ↓ navegar · Enter seleccionar · Esc cancelar"
+                               FontSize="11.5"
+                               Foreground="#64748B"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="CancelButton"
+                                Style="{StaticResource DialogSecondaryButton}"
+                                Content="Cancelar"
+                                Height="34"
+                                Margin="0,0,10,0"
+                                Click="Cancel_Click"/>
+                        <Button x:Name="ConfirmButton"
+                                Style="{StaticResource DialogPrimaryButton}"
+                                Content="Seleccionar"
+                                Height="34"
+                                Click="Confirm_Click"
+                                IsEnabled="{Binding HasSelectedVariant}"/>
+                    </StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </Border>
 </Window>
-
