@@ -14,6 +14,7 @@ import { THEME_STORAGE_KEY } from '../src/utils/crossTabStateSync';
  * Variables:
  *   VIEWS_OUTPUT  carpeta de salida (default artifacts/vistas-web)
  *   VIEWS_FILTER  filtra slugs por substring separados por coma
+ *   VIEWS_THEME   tema a capturar: light (default) o dark
  *   VIEWS_KEEP=1  no limpia la carpeta de salida
  */
 
@@ -22,6 +23,7 @@ const repoRoot = path.resolve(__dirname, '..', '..');
 const outputDir = process.env.VIEWS_OUTPUT
   ? path.resolve(process.env.VIEWS_OUTPUT)
   : path.join(repoRoot, 'artifacts', 'vistas-web');
+const captureTheme = (process.env.VIEWS_THEME || 'light').toLowerCase() === 'dark' ? 'dark' : 'light';
 
 /**
  * Una entrada por superficie visible. `tab` selecciona la subsección ARIA antes de capturar.
@@ -157,7 +159,7 @@ test('captura todas las secciones web', async ({ page }) => {
 
   await page.addInitScript(([key, value]) => {
     localStorage.setItem(key, value);
-  }, [THEME_STORAGE_KEY, 'light']);
+  }, [THEME_STORAGE_KEY, captureTheme]);
 
   const consoleErrors = [];
   // El mock dev no expone hubs SignalR; el fallo de negociación es esperado y no afecta la vista.
@@ -227,7 +229,7 @@ test('captura todas las secciones web', async ({ page }) => {
   const lines = [
     '# Vistas web — React POS',
     '',
-    'Capturas full-page de todas las secciones y subsecciones del cliente web, con fixtures dev (`/?mock-api=1`), tema claro y viewport 1440×900.',
+    `Capturas full-page de todas las secciones y subsecciones del cliente web, con fixtures dev (\`/?mock-api=1\`), tema ${captureTheme} y viewport 1440×900.`,
     '',
     '| # | Archivo | Sección |',
     '| --- | --- | --- |',

@@ -186,6 +186,76 @@ export const receivable = {
   isOverdue: false,
 };
 
+export const paidReceivable = {
+  obligationId: 10,
+  invoiceNumber: 42,
+  saleId: 1,
+  customerName: 'María Rodríguez',
+  customerDocument: 'V-12.345.678',
+  issuedAt: new Date(Date.now() - 20 * 86400000).toISOString(),
+  dueDate: new Date(Date.now() + 10 * 86400000).toISOString(),
+  paidAt: new Date(Date.now() - 10 * 86400000).toISOString(),
+  daysToSettle: 10,
+  settledOnTime: true,
+  originalAmountUsd: 100,
+  totalPaidUsd: 100,
+  totalPaidLocalHistorical: 5000,
+  paymentsCount: 1,
+  paymentMethodsSummary: 'Pago Móvil',
+};
+
+export const paidReceivablePayment = {
+  paymentId: 1,
+  paidAt: paidReceivable.paidAt,
+  cashierName: 'Administrador',
+  customerName: 'María Rodríguez',
+  customerDocument: 'V-12.345.678',
+  paymentMethodName: 'Pago Móvil',
+  paymentCurrency: 'VES',
+  amountPaidInCurrency: 5000,
+  exchangeRateApplied: 50,
+  amountCreditedUsd: 100,
+  reference: '123456789',
+  imputationMode: 'Por factura',
+  status: 'Activo',
+  allocations: [
+    { obligationId: 10, invoiceNumber: 42, amountUsd: 100, amountBsS: 5000 },
+  ],
+  invoiceSummary: 'F00042',
+};
+
+export const paidTimeline = {
+  obligationId: 10,
+  invoiceNumber: 42,
+  saleId: 1,
+  customerName: 'María Rodríguez',
+  customerDocument: 'V-12.345.678',
+  status: 'Pagada',
+  originalAmountUsd: 100,
+  totalPaidUsd: 100,
+  balanceUsd: 0,
+  issuedAt: paidReceivable.issuedAt,
+  dueDate: paidReceivable.dueDate,
+  payments: [
+    {
+      paymentId: 1,
+      sequenceNumber: 1,
+      paidAt: paidReceivable.paidAt,
+      paymentMethodName: 'Pago Móvil',
+      paymentCurrency: 'VES',
+      amountPaidInCurrency: 5000,
+      exchangeRateApplied: 50,
+      amountCreditedUsd: 100,
+      reference: '123456789',
+      imputationMode: 'Por factura',
+      cashierName: 'Administrador',
+      runningBalanceAfterUsd: 0,
+      status: 'Activo',
+      notes: null,
+    },
+  ],
+};
+
 export const creditStatement = {
   profile: {
     customerId: 1,

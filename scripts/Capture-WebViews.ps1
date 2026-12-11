@@ -15,11 +15,16 @@
 
 .EXAMPLE
     pwsh scripts/Capture-WebViews.ps1 -Output artifacts/vistas-web-v2 -KeepOutput
+
+.EXAMPLE
+    pwsh scripts/Capture-WebViews.ps1 -Theme dark -Output artifacts/vistas-web/dark -KeepOutput
 #>
 [CmdletBinding()]
 param(
     [string]$Output = "artifacts/vistas-web",
     [string]$Filter = "",
+    [ValidateSet('light', 'dark')]
+    [string]$Theme = "light",
     [switch]$KeepOutput
 )
 
@@ -43,6 +48,7 @@ $outputPath = if ([System.IO.Path]::IsPathRooted($Output)) {
 $env:CAPTURE_WEB_VIEWS = '1'
 $env:VIEWS_OUTPUT = $outputPath
 $env:VIEWS_FILTER = $Filter
+$env:VIEWS_THEME = $Theme
 if ($KeepOutput) {
     $env:VIEWS_KEEP = '1'
 } else {

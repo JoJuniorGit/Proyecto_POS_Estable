@@ -9,6 +9,9 @@ import {
   sale,
   returnableSale,
   receivable,
+  paidReceivable,
+  paidReceivablePayment,
+  paidTimeline,
   creditStatement,
   creditDetail,
   pickup,
@@ -17,10 +20,10 @@ import {
   returnTicket,
 } from './modalGalleryFixtures';
 
-const json = (data, status = 200) =>
+const json = (data, status = 200, extraHeaders = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
 
 const categories = [
@@ -36,6 +39,14 @@ const activeSession = {
   openingBalanceLocal: 5000,
   openingExchangeRate: 50,
   transactions: [],
+};
+
+const paidSummary = {
+  paidDebtsCount: 1,
+  totalCollectedUsd: 100,
+  totalCollectedLocalHistorical: 5000,
+  totalPaymentsCount: 1,
+  averageDaysToSettle: 10,
 };
 
 const checkoutPreview = {
@@ -90,6 +101,10 @@ export function installModalGalleryMocks() {
       return json(monetaryProfile);
     }
 
+    if (path.endsWith('/api/settings/company-name')) {
+      return json({ name: 'CommandCenter POS' });
+    }
+
     if (path.endsWith('/api/settings/currency-format')) {
       return json({ format: 'Venezuelan' });
     }
@@ -103,7 +118,8 @@ export function installModalGalleryMocks() {
     }
 
     if (path.endsWith('/api/sales/pending')) {
-      return json([sale]);
+      // Sin X-Total-Count la página cae al fallback y pinta 0 aunque haya filas.
+      return json([sale], 200, { 'X-Total-Count': '1' });
     }
 
     if (path.endsWith('/api/sales/pending-pickups')) {
@@ -122,6 +138,33 @@ export function installModalGalleryMocks() {
         pageSize: 20,
         hasMore: false,
       });
+    }
+
+    // Rutas específicas de pagadas antes de cualquier patrón genérico de receivables.
+    if (path.endsWith('/api/receivables/paid/payments')) {
+      return json({
+        items: [paidReceivablePayment],
+        summary: paidSummary,
+        totalCount: 1,
+        page: 1,
+        pageSize: 25,
+        hasMore: false,
+      });
+    }
+
+    if (path.endsWith('/api/receivables/paid')) {
+      return json({
+        items: [paidReceivable],
+        summary: paidSummary,
+        totalCount: 1,
+        page: 1,
+        pageSize: 25,
+        hasMore: false,
+      });
+    }
+
+    if (/\/api\/receivables\/\d+\/payments$/.test(path)) {
+      return json(paidTimeline);
     }
 
     if (/\/api\/sales\/customers\/\d+\/credit-statement$/.test(path)) {
@@ -159,8 +202,13 @@ export function installModalGalleryMocks() {
             customerId: 1,
             customerName: 'María Rodríguez',
             cedulaOrRif: 'V-12.345.678',
+            phone: '0414-1234567',
             balanceLocal: 1250,
             balanceUsd: 25,
+            activeLotCount: 1,
+            statusLabel: 'Con saldo',
+            hasExpiringSoon: false,
+            nextExpirationAtUtc: null,
           },
         ],
         totalCount: 1,
