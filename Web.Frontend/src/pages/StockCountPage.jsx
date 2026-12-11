@@ -64,7 +64,7 @@ const STATUS_NAME_TO_CODE = Object.freeze({
 });
 
 const STATUS_FILTERS = Object.freeze([
-  { value: '', label: 'Todas' },
+  { value: '', label: 'Todos los estados' },
   { value: 'Open', label: 'Abiertas' },
   { value: 'Closed', label: 'Cerradas' },
   { value: 'Applied', label: 'Aplicadas' },
@@ -96,6 +96,12 @@ export function buildStatusMeta(session) {
 export function canManageStockCount(role) {
   const normalized = normalizeRole(role);
   return normalized === 'Admin' || normalized === 'Manager';
+}
+
+/** Plural exacto de la lista: `1 sesión`, `0 sesiones`, `{n} sesiones`. */
+export function formatSessionsCount(count) {
+  const total = Number(count) || 0;
+  return total === 1 ? '1 sesión' : `${total} sesiones`;
 }
 
 export function formatSignedQuantity(value) {
@@ -798,7 +804,7 @@ function StockCountPageContent() {
               <div>
                 <h3>Sesiones de conteo</h3>
               </div>
-              <span className="ent-pill sc-count-pill">{visibleSessions.length} sesiones</span>
+              <span className="ent-pill sc-count-pill">{formatSessionsCount(visibleSessions.length)}</span>
             </div>
 
             {sessionsLoading && sessions.length === 0 ? (
@@ -816,8 +822,8 @@ function StockCountPageContent() {
                 </p>
                 <p className="ent-empty-subtitle">
                   {statusFilter
-                    ? 'Cambia el filtro de estado o crea una nueva sesión para iniciar el conteo.'
-                    : 'Crea una nueva sesión para iniciar el conteo ciego por escáner.'}
+                    ? 'Cambie el filtro de estado o cree una nueva sesión para iniciar el conteo.'
+                    : 'Cree una nueva sesión para iniciar el conteo ciego por escáner.'}
                 </p>
               </div>
             ) : visibleSessions.length === 0 && !sessionsError ? (
@@ -826,7 +832,7 @@ function StockCountPageContent() {
                   <Search size={26} />
                 </span>
                 <p className="ent-empty-title">Sin coincidencias</p>
-                <p className="ent-empty-subtitle">Prueba con otro nombre o limpia la búsqueda.</p>
+                <p className="ent-empty-subtitle">Pruebe con otro nombre o limpie la búsqueda.</p>
                 <div className="ent-empty-actions">
                   <button
                     type="button"
@@ -912,7 +918,7 @@ function StockCountPageContent() {
             <div className="ent-pagination sc-table-footer">
               <div className="ent-pagination-info">
                 <span className="ent-pagination-count">
-                  Mostrando <strong>{visibleSessions.length}</strong> sesiones
+                  Mostrando {formatSessionsCount(visibleSessions.length)}
                 </span>
               </div>
             </div>
@@ -982,7 +988,7 @@ function StockCountPageContent() {
                     ref={manualInputRef}
                     type="text"
                     className="ent-input sc-scan-input"
-                    placeholder="Escanea o escribe el SKU / código de barras y presiona Enter"
+                    placeholder="Escanee o escriba el SKU / código de barras y presione Enter"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
                     aria-label="Código de producto a contar"
@@ -1010,7 +1016,7 @@ function StockCountPageContent() {
                       <ScanLine size={26} />
                     </span>
                     <p className="ent-empty-title">Aún no hay ítems contados</p>
-                    <p className="ent-empty-subtitle">Escanea o escribe un código para comenzar el conteo.</p>
+                    <p className="ent-empty-subtitle">Escanee o escriba un código para comenzar el conteo.</p>
                   </div>
                 ) : (
                   <div className="ent-table-scroll">
