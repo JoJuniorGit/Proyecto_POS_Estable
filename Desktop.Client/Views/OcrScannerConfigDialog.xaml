@@ -10,7 +10,7 @@
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#F8FAFC"
         FontFamily="{DynamicResource MaterialDesignFont}"
         Title="Configurar escáner OCR y plantilla del proveedor"
         Height="820" Width="1220"
@@ -19,513 +19,1022 @@
         ResizeMode="CanResize">
 
     <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ManagementEditorStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+            <!-- Field chrome: the border and the focus ring live on the frame, never on the control. -->
+            <Style x:Key="OcrFieldLabelStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="#475569" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+
+            <Style x:Key="OcrHelperTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="#64748B" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Margin" Value="2,3,0,0" />
+            </Style>
+
+            <Style x:Key="OcrFieldFrameStyle" TargetType="Border">
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderBrush" Value="#94A3B8" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="SnapsToDevicePixels" Value="True" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="#6D28D9" />
+                        <Setter Property="BorderThickness" Value="2" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Background" Value="#F1F5F9" />
+                        <Setter Property="BorderBrush" Value="#CBD5E1" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="OcrTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource ModalTextBoxStyle}">
+                <Setter Property="Height" Value="Auto" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="#0F172A" />
+                <Setter Property="CaretBrush" Value="#6D28D9" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            </Style>
+
+            <Style x:Key="OcrComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource ModalComboBoxStyle}">
+                <Setter Property="Height" Value="Auto" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="#0F172A" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            </Style>
+
+            <!-- Footer actions -->
+            <Style x:Key="OcrPrimaryButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#6D28D9" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="#FFFFFF" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="PrimaryBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#5B21B6" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#4C1D95" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="PrimaryBorder" Property="Background" Value="#E2E8F0" />
+                                    <Setter TargetName="PrimaryBorder" Property="BorderBrush" Value="#CBD5E1" />
+                                    <Setter TargetName="PrimaryBorder" Property="BorderThickness" Value="1" />
+                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="OcrSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderBrush" Value="#CBD5E1" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#334155" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="SecondaryBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#E2E8F0" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="SecondaryBorder" Property="Background" Value="#F1F5F9" />
+                                    <Setter TargetName="SecondaryBorder" Property="BorderBrush" Value="#CBD5E1" />
+                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="OcrTonalButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#F5F3FF" />
+                <Setter Property="BorderBrush" Value="#7C3AED" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#5B21B6" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="TonalBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="TonalBorder" Property="Background" Value="#EDE9FE" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="TonalBorder" Property="Background" Value="#DDD6FE" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="TonalBorder" Property="Background" Value="#F1F5F9" />
+                                    <Setter TargetName="TonalBorder" Property="BorderBrush" Value="#CBD5E1" />
+                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="OcrGhostButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="#475569" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="GhostBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="GhostBorder" Property="Background" Value="#F1F5F9" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="GhostBorder" Property="Background" Value="#E2E8F0" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Right panel cards & tabs -->
+            <Style x:Key="OcrCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="14,12" />
+                <Setter Property="Margin" Value="0,0,0,10" />
+                <Setter Property="SnapsToDevicePixels" Value="True" />
+            </Style>
+
+            <Style x:Key="OcrCardTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="Foreground" Value="#0F172A" />
+                <Setter Property="Margin" Value="0,0,0,8" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <Style x:Key="OcrGridHeaderStyle" TargetType="DataGridColumnHeader">
+                <Setter Property="Background" Value="#F8FAFC" />
+                <Setter Property="Foreground" Value="#64748B" />
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Padding" Value="7,0" />
+                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="0,0,1,1" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
+
+            <Style x:Key="OcrGridCellStyle" TargetType="DataGridCell">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="7,0" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            </Style>
+
+            <Style x:Key="OcrGridTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="#0F172A" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="18">
+    <Grid Background="#F8FAFC">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- HEADER -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0">
-                <TextBlock Text="Configuración avanzada del escáner OCR (Plantilla por proveedor)"
-                           Style="{DynamicResource MaterialDesignHeadline6TextBlock}"
-                           FontWeight="Bold" />
-                <TextBlock Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,2,0,0">
-                    <Run Text="Proveedor seleccionado: " />
-                    <Run Text="{Binding SupplierName, Mode=OneWay}" FontWeight="SemiBold" />
-                    <Run Text=" — ajuste recorte, imagen, anclas, columnas y reglas matemáticas sin tocar código." />
-                </TextBlock>
-            </StackPanel>
-            <ProgressBar Grid.Column="1"
-                         IsIndeterminate="{Binding IsBusy}"
-                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
-                         Width="140" Height="8"
-                         VerticalAlignment="Center" />
-        </Grid>
+        <!-- FIXED HEADER -->
+        <Border Grid.Row="0"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-        <!-- MAIN SPLIT CONTENT -->
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="36" Height="36"
+                            Background="#F5F3FF"
+                            BorderBrush="#DDD6FE"
+                            BorderThickness="1"
+                            CornerRadius="9"
+                            Margin="0,0,12,0">
+                        <materialDesign:PackIcon Kind="Scan"
+                                                 Width="20" Height="20"
+                                                 Foreground="#6D28D9"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Configuración avanzada del escáner OCR"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="Ajuste recorte, imagen, anclas, columnas y reglas matemáticas sin tocar código."
+                                   FontSize="12"
+                                   Foreground="#64748B"
+                                   Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ProgressBar IsIndeterminate="{Binding IsBusy}"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
+                                 Width="90" Height="6"
+                                 Margin="0,0,12,0"
+                                 VerticalAlignment="Center" />
+                    <Border Height="28"
+                            MaxWidth="420"
+                            Background="#F5F3FF"
+                            BorderBrush="#DDD6FE"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="12,0"
+                            VerticalAlignment="Center">
+                        <TextBlock FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#5B21B6"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis">
+                            <Run Text="Proveedor: " /><Run Text="{Binding SupplierName, Mode=OneWay}" />
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MAIN CONTENT -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.05*" MinWidth="400" />
-                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="1.05*" MinWidth="430" />
                 <ColumnDefinition Width="1.25*" MinWidth="480" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT PANEL: INTERACTIVE IMAGE PREVIEW + ROI SELECTOR + SANDBOX RESULTS -->
-            <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="1.15*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="0.95*" />
-                </Grid.RowDefinitions>
+            <!-- LEFT PANEL: IMAGE PREVIEW + ROI + SANDBOX RESULTS -->
+            <Border Grid.Column="0" Background="#FFFFFF" Padding="20,16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="1.15*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="0.95*" />
+                    </Grid.RowDefinitions>
 
-                <!-- Image Toolbar -->
-                <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                    <Button Command="{Binding LoadSampleFileCommand}"
-                            Style="{StaticResource MaterialDesignOutlinedButton}"
-                            Margin="0,0,8,4">
-                        <StackPanel Orientation="Horizontal">
-                            <materialDesign:PackIcon Kind="FileImageOutline" VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <TextBlock Text="Cargar factura de muestra" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{Binding ResetRoiCommand}"
-                            Style="{StaticResource MaterialDesignFlatButton}"
-                            Margin="0,0,8,4"
-                            ToolTip="Restablecer el recorte al 100% de la página">
-                        <StackPanel Orientation="Horizontal">
-                            <materialDesign:PackIcon Kind="CropFree" VerticalAlignment="Center" Margin="0,0,4,0" />
-                            <TextBlock Text="Restablecer zona (100%)" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <CheckBox Content="Ver vista preprocesada (B/N)"
-                              IsChecked="{Binding ShowPreprocessedPreview, Mode=TwoWay}"
-                              IsEnabled="{Binding HasPreprocessedPreview}"
-                              VerticalAlignment="Center"
-                              Margin="4,0,0,4" />
-                </WrapPanel>
-
-                <!-- Interactive Image Canvas with ROI Drag Box -->
-                <Border Grid.Row="1"
-                        Background="#0F172A"
-                        BorderBrush="{DynamicResource MaterialDesignDivider}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        ClipToBounds="True">
-                    <Grid x:Name="PreviewContainerGrid"
-                          SizeChanged="PreviewContainerGrid_SizeChanged">
-                        <Image x:Name="SamplePreviewImage"
-                               Stretch="Uniform"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-                        <Canvas x:Name="RoiOverlayCanvas"
-                                Background="Transparent"
-                                Cursor="Cross"
-                                MouseLeftButtonDown="RoiOverlayCanvas_MouseLeftButtonDown"
-                                MouseMove="RoiOverlayCanvas_MouseMove"
-                                MouseLeftButtonUp="RoiOverlayCanvas_MouseLeftButtonUp">
-                            <Rectangle x:Name="RoiSelectionRect"
-                                       Stroke="#22C55E"
-                                       StrokeThickness="2"
-                                       StrokeDashArray="4 2"
-                                       Fill="#2622C55E"
-                                       Visibility="Collapsed" />
-                        </Canvas>
-                        <TextBlock x:Name="EmptyPreviewPlaceholder"
-                                   Text="Cargue una imagen o PDF de muestra y arrastre con el mouse para delimitar la zona de la tabla de productos (ROI)."
-                                   Foreground="#94A3B8"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Width="320"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   IsHitTestVisible="False" />
-                    </Grid>
-                </Border>
-
-                <!-- ROI & Hints Summary Bar -->
-                <Border Grid.Row="2"
-                        Background="{DynamicResource MaterialDesignCardBackground}"
-                        BorderBrush="{DynamicResource MaterialDesignDivider}"
-                        BorderThickness="1"
-                        CornerRadius="4"
-                        Padding="8,5"
-                        Margin="0,6,0,6">
-                    <StackPanel>
-                        <TextBlock Text="{Binding RoiSummaryText}"
-                                   FontSize="11.5"
-                                   FontWeight="SemiBold" />
-                        <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,0,12,0">
-                                <Run Text="RIF detectado: " />
-                                <Run Text="{Binding DetectedRif, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
-                            </TextBlock>
-                            <TextBlock FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="0,0,12,0">
-                                <Run Text="Factura: " />
-                                <Run Text="{Binding DetectedInvoiceNumber, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
-                            </TextBlock>
-                            <TextBlock FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}">
-                                <Run Text="Tasa detectada: " />
-                                <Run Text="{Binding DetectedExchangeRate, StringFormat=N2, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
-                            </TextBlock>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-
-                <!-- Sandbox Output: Extracted Table & Raw OCR Text -->
-                <TabControl Grid.Row="3"
-                            Style="{StaticResource MaterialDesignFilledTabControl}">
-                    <TabItem Header="Tabla extraída (Prueba)">
-                        <DataGrid ItemsSource="{Binding SandboxLines}"
-                                  AutoGenerateColumns="False"
-                                  CanUserAddRows="False"
-                                  CanUserDeleteRows="False"
-                                  IsReadOnly="True"
-                                  HeadersVisibility="Column"
-                                  FontSize="12">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Código" Binding="{Binding SupplierCode}" Width="85" />
-                                <DataGridTextColumn Header="Descripción" Binding="{Binding Name}" Width="*" />
-                                <DataGridTextColumn Header="Cant." Binding="{Binding Quantity, StringFormat=N2}" Width="65" />
-                                <DataGridTextColumn Header="Costo Unit." Binding="{Binding UnitCost, StringFormat=N4}" Width="85" />
-                                <DataGridTextColumn Header="Factor" Binding="{Binding ExtractedConversionFactor, StringFormat=N0, TargetNullValue='1'}" Width="60" />
-                                <DataGridTextColumn Header="Conf. %" Binding="{Binding NameConfidence, StringFormat=N0}" Width="65" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </TabItem>
-                    <TabItem Header="Texto crudo detectado (Consola)">
-                        <TextBox Text="{Binding RawExtractedText, Mode=OneWay}"
-                                 IsReadOnly="True"
-                                 AcceptsReturn="True"
-                                 TextWrapping="NoWrap"
-                                 VerticalScrollBarVisibility="Auto"
-                                 HorizontalScrollBarVisibility="Auto"
-                                 FontFamily="Consolas"
-                                 FontSize="11.5"
-                                 Padding="8" />
-                    </TabItem>
-                </TabControl>
-            </Grid>
-
-            <!-- RIGHT PANEL: 6 CONFIGURATION BLOCKS -->
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                <StackPanel>
-                    <!-- Bloque 2: Preprocesamiento Visual -->
-                    <materialDesign:Card Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="1. Preprocesamiento visual y orientación"
-                                       FontWeight="Bold" Margin="0,0,0,8" />
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Command="{Binding RotateLeftCommand}"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        Margin="0,0,8,4">
-                                    <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="RotateLeft" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                        <TextBlock Text="Rotar -90°" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Command="{Binding RotateRightCommand}"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        Margin="0,0,8,4">
-                                    <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="RotateRight" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                        <TextBlock Text="Rotar +90°" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Command="{Binding ResetVisualAdjustmentsCommand}"
-                                        Content="Restablecer imagen"
-                                        Style="{StaticResource MaterialDesignFlatButton}"
-                                        Margin="0,0,0,4" />
-                            </WrapPanel>
-
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock FontSize="12">
-                                        <Run Text="Contraste: " />
-                                        <Run Text="{Binding ContrastFactor, StringFormat=N2, Mode=OneWay}" FontWeight="SemiBold" />
-                                    </TextBlock>
-                                    <Slider Minimum="0.5" Maximum="3.0" TickFrequency="0.1" IsSnapToTickEnabled="True"
-                                            Value="{Binding ContrastFactor, Mode=TwoWay}" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock FontSize="12">
-                                        <Run Text="Brillo: " />
-                                        <Run Text="{Binding BrightnessDelta, StringFormat=N0, Mode=OneWay}" FontWeight="SemiBold" />
-                                    </TextBlock>
-                                    <Slider Minimum="-100" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
-                                            Value="{Binding BrightnessDelta, Mode=TwoWay}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <CheckBox Grid.Column="0"
-                                          Content="Umbral binario manual (B/N):"
-                                          IsChecked="{Binding UseCustomBinarizationThreshold, Mode=TwoWay}"
-                                          VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="2"
-                                            IsEnabled="{Binding UseCustomBinarizationThreshold}"
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center">
-                                    <Slider Minimum="30" Maximum="235" Width="180"
-                                            Value="{Binding BinarizationThreshold, Mode=TwoWay}"
-                                            VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding BinarizationThreshold}"
-                                               FontWeight="SemiBold"
-                                               Margin="8,0,0,0"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
-                    </materialDesign:Card>
-
-                    <!-- Bloque 3: Anclas de Inicio y Fin de Tabla -->
-                    <materialDesign:Card Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="2. Anclas de inicio y fin de tabla"
-                                       FontWeight="Bold" Margin="0,0,0,4" />
-                            <TextBlock Text="Palabras clave separadas por coma para detectar dónde empieza y dónde termina la lista de productos."
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,0,0,8" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0"
-                                         Text="{Binding HeaderAnchorKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                         materialDesign:HintAssist.Hint="Anclas de encabezado (ej. DESCRIPCION, CANT)"
-                                         materialDesign:HintAssist.IsFloating="True" />
-                                <TextBox Grid.Column="2"
-                                         Text="{Binding FooterAnchorKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                         materialDesign:HintAssist.Hint="Anclas de cierre (ej. SUB-TOTAL, TOTAL, NOTA)"
-                                         materialDesign:HintAssist.IsFloating="True" />
-                            </Grid>
-                        </StackPanel>
-                    </materialDesign:Card>
-
-                    <!-- Bloque 4: Orden y Mapeo de Columnas -->
-                    <materialDesign:Card Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="3. Orden horizontal de columnas (de izquierda a derecha)"
-                                       FontWeight="Bold" Margin="0,0,0,4" />
-                            <TextBlock Text="Si la factura del proveedor no tiene encabezados estándar o usa otro orden, indique qué número de columna ocupa cada dato."
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource MaterialDesignBodyLight}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,0,0,8" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="8" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <ComboBox Grid.Row="0" Grid.Column="0"
-                                          ItemsSource="{Binding ColumnPositionOptions}"
-                                          SelectedValuePath="Position"
-                                          SelectedValue="{Binding ProductColumnPosition, Mode=TwoWay}"
-                                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                          materialDesign:HintAssist.Hint="Columna de Producto / Descripción"
-                                          materialDesign:HintAssist.IsFloating="True" />
-
-                                <ComboBox Grid.Row="0" Grid.Column="2"
-                                          ItemsSource="{Binding ColumnPositionOptions}"
-                                          SelectedValuePath="Position"
-                                          SelectedValue="{Binding QuantityColumnPosition, Mode=TwoWay}"
-                                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                          materialDesign:HintAssist.Hint="Columna de Cantidad"
-                                          materialDesign:HintAssist.IsFloating="True" />
-
-                                <ComboBox Grid.Row="2" Grid.Column="0"
-                                          ItemsSource="{Binding ColumnPositionOptions}"
-                                          SelectedValuePath="Position"
-                                          SelectedValue="{Binding UnitCostColumnPosition, Mode=TwoWay}"
-                                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                          materialDesign:HintAssist.Hint="Columna de Precio / Costo"
-                                          materialDesign:HintAssist.IsFloating="True" />
-
-                                <ComboBox Grid.Row="2" Grid.Column="2"
-                                          ItemsSource="{Binding ColumnPositionOptions}"
-                                          SelectedValuePath="Position"
-                                          SelectedValue="{Binding SupplierCodeColumnPosition, Mode=TwoWay}"
-                                          Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                          materialDesign:HintAssist.Hint="Columna de Código (opcional)"
-                                          materialDesign:HintAssist.IsFloating="True" />
-                            </Grid>
-                        </StackPanel>
-                    </materialDesign:Card>
-
-                    <!-- Bloque 5: Reglas Numéricas y Matemáticas -->
-                    <materialDesign:Card Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="4. Reglas numéricas y cálculo de costo"
-                                       FontWeight="Bold" Margin="0,0,0,6" />
-                            <TextBlock Text="Separador decimal en los montos del proveedor:"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4" />
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <RadioButton GroupName="DecSepGroup"
-                                             Content="Automático"
-                                             IsChecked="{Binding IsDecimalAuto, Mode=TwoWay}"
-                                             Margin="0,0,16,0" />
-                                <RadioButton GroupName="DecSepGroup"
-                                             Content="Coma decimal (1.250,50)"
-                                             IsChecked="{Binding IsDecimalComma, Mode=TwoWay}"
-                                             Margin="0,0,16,0" />
-                                <RadioButton GroupName="DecSepGroup"
-                                             Content="Punto decimal (1,250.50)"
-                                             IsChecked="{Binding IsDecimalDot, Mode=TwoWay}" />
-                            </WrapPanel>
-
-                            <TextBlock Text="Interpretación de la columna de monto:"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4" />
-                            <StackPanel>
-                                <RadioButton GroupName="CostRuleGroup"
-                                             Content="El monto leído ya es el Costo Unitario del ítem"
-                                             IsChecked="{Binding IsCostRuleUnitCost, Mode=TwoWay}"
-                                             Margin="0,0,0,4" />
-                                <RadioButton GroupName="CostRuleGroup"
-                                             Content="El monto leído es el Total de la línea (calcular Costo Unitario = Total ÷ Cantidad)"
-                                             IsChecked="{Binding IsCostRuleLineTotal, Mode=TwoWay}" />
+                    <!-- Image Toolbar -->
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Command="{Binding LoadSampleFileCommand}"
+                                Style="{StaticResource OcrSecondaryButtonStyle}"
+                                Margin="0,0,8,4">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="FileImageOutline" Width="16" Height="16"
+                                                         VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Cargar factura de muestra" VerticalAlignment="Center" />
                             </StackPanel>
-                        </StackPanel>
-                    </materialDesign:Card>
+                        </Button>
+                        <Button Command="{Binding ResetRoiCommand}"
+                                Style="{StaticResource OcrGhostButtonStyle}"
+                                Margin="0,0,8,4"
+                                ToolTip="Restablecer el recorte al 100% de la página">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="CropFree" Width="16" Height="16"
+                                                         VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBlock Text="Restablecer zona (100%)" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <CheckBox Content="Ver vista preprocesada (B/N)"
+                                  IsChecked="{Binding ShowPreprocessedPreview, Mode=TwoWay}"
+                                  IsEnabled="{Binding HasPreprocessedPreview}"
+                                  FontSize="12"
+                                  Foreground="#334155"
+                                  FocusVisualStyle="{x:Null}"
+                                  VerticalAlignment="Center"
+                                  Margin="4,0,0,4" />
+                    </WrapPanel>
 
-                    <!-- Bloque 6: Limpieza de Texto y Factor de Empaque -->
-                    <materialDesign:Card Padding="14" Margin="0,0,0,4">
+                    <!-- Interactive Image Canvas with ROI Drag Box -->
+                    <Border Grid.Row="1"
+                            Background="#0F172A"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            ClipToBounds="True">
+                        <Grid x:Name="PreviewContainerGrid"
+                              SizeChanged="PreviewContainerGrid_SizeChanged">
+                            <Image x:Name="SamplePreviewImage"
+                                   Stretch="Uniform"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                            <Canvas x:Name="RoiOverlayCanvas"
+                                    Background="Transparent"
+                                    Cursor="Cross"
+                                    MouseLeftButtonDown="RoiOverlayCanvas_MouseLeftButtonDown"
+                                    MouseMove="RoiOverlayCanvas_MouseMove"
+                                    MouseLeftButtonUp="RoiOverlayCanvas_MouseLeftButtonUp">
+                                <Rectangle x:Name="RoiSelectionRect"
+                                           Stroke="#22C55E"
+                                           StrokeThickness="2"
+                                           StrokeDashArray="4 2"
+                                           Fill="#2622C55E"
+                                           Visibility="Collapsed" />
+                            </Canvas>
+                            <TextBlock x:Name="EmptyPreviewPlaceholder"
+                                       Text="Cargue una imagen o PDF de muestra y arrastre con el mouse para delimitar la zona de la tabla de productos (ROI)."
+                                       Foreground="#94A3B8"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Width="320"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+
+                    <!-- ROI & Hints Summary Bar -->
+                    <Border Grid.Row="2"
+                            Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7"
+                            Margin="0,8,0,8">
                         <StackPanel>
-                            <TextBlock Text="5. Limpieza de texto y extracción de factor (unidades por bulto/caja)"
-                                       FontWeight="Bold" Margin="0,0,0,6" />
-
-                            <ComboBox ItemsSource="{Binding FactorPatternOptions}"
-                                      SelectedValuePath="Key"
-                                      SelectedValue="{Binding SelectedFactorPatternKey, Mode=TwoWay}"
-                                      Style="{StaticResource MaterialDesignOutlinedComboBox}"
-                                      materialDesign:HintAssist.Hint="Detección automática de factor en la descripción"
-                                      materialDesign:HintAssist.IsFloating="True"
-                                      Margin="0,0,0,8" />
-
-                            <TextBox Text="{Binding CustomFactorRegex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     Visibility="{Binding IsCustomFactorPattern, Converter={StaticResource BoolToVis}}"
-                                     Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                     materialDesign:HintAssist.Hint="Expresión regular con grupo de captura, ej. X\s*(\d+)"
-                                     materialDesign:HintAssist.IsFloating="True"
-                                     Margin="0,0,0,8" />
-
-                            <TextBlock Text="Reemplazos de caracteres frecuentes en nombres de productos:"
-                                       FontSize="12" FontWeight="SemiBold" Margin="0,4,0,6" />
-                            <Grid Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0"
-                                         Text="{Binding NewReplacementFrom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                         materialDesign:HintAssist.Hint="Texto erróneo (ej. 1X4O)"
-                                         materialDesign:HintAssist.IsFloating="True" />
-                                <TextBox Grid.Column="2"
-                                         Text="{Binding NewReplacementTo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                                         materialDesign:HintAssist.Hint="Reemplazar por (ej. 1X40)"
-                                         materialDesign:HintAssist.IsFloating="True" />
-                                <Button Grid.Column="4"
-                                        Command="{Binding AddReplacementRuleCommand}"
-                                        Content="Agregar"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        VerticalAlignment="Center" />
-                            </Grid>
-
-                            <ItemsControl ItemsSource="{Binding CharacterReplacements}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource MaterialDesignCardBackground}"
-                                                BorderBrush="{DynamicResource MaterialDesignDivider}"
-                                                BorderThickness="1"
-                                                CornerRadius="4"
-                                                Padding="8,4"
-                                                Margin="0,0,0,4">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12">
-                                                    <Run Text="'" /><Run Text="{Binding From, Mode=OneWay}" FontWeight="Bold" /><Run Text="'  →  '" /><Run Text="{Binding To, Mode=OneWay}" FontWeight="Bold" /><Run Text="'" />
-                                                </TextBlock>
-                                                <Button Grid.Column="1"
-                                                        Command="{Binding DataContext.RemoveReplacementRuleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="Quitar"
-                                                        Style="{StaticResource MaterialDesignFlatButton}"
-                                                        Height="26" Padding="8,0" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <TextBlock Text="{Binding RoiSummaryText}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#334155"
+                                       TextWrapping="Wrap"
+                                       Typography.NumeralAlignment="Tabular" />
+                            <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock FontSize="11" Foreground="#64748B" Margin="0,0,12,0">
+                                    <Run Text="RIF detectado: " />
+                                    <Run Text="{Binding DetectedRif, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
+                                </TextBlock>
+                                <TextBlock FontSize="11" Foreground="#64748B" Margin="0,0,12,0">
+                                    <Run Text="Factura: " />
+                                    <Run Text="{Binding DetectedInvoiceNumber, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
+                                </TextBlock>
+                                <TextBlock FontSize="11"
+                                           Foreground="#64748B"
+                                           Typography.NumeralAlignment="Tabular">
+                                    <Run Text="Tasa detectada: " />
+                                    <Run Text="{Binding DetectedExchangeRate, StringFormat=N2, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
+                                </TextBlock>
+                            </WrapPanel>
                         </StackPanel>
-                    </materialDesign:Card>
-                </StackPanel>
-            </ScrollViewer>
+                    </Border>
+
+                    <!-- Sandbox Output: Extracted Table & Raw OCR Text -->
+                    <TabControl Grid.Row="3"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FocusVisualStyle="{x:Null}">
+                        <TabControl.Template>
+                            <ControlTemplate TargetType="TabControl">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Border Background="#F8FAFC"
+                                            BorderBrush="#E2E8F0"
+                                            BorderThickness="0,0,0,1"
+                                            Padding="10,6">
+                                        <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                                    </Border>
+                                    <Border Grid.Row="1"
+                                            Background="#FFFFFF"
+                                            BorderBrush="#E2E8F0"
+                                            BorderThickness="1,0,1,1">
+                                        <ContentPresenter ContentSource="SelectedContent"
+                                                          SnapsToDevicePixels="True" />
+                                    </Border>
+                                </Grid>
+                            </ControlTemplate>
+                        </TabControl.Template>
+                        <TabControl.ItemContainerStyle>
+                            <Style TargetType="TabItem">
+                                <Setter Property="FontSize" Value="12" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="Foreground" Value="#475569" />
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="TabItem">
+                                            <Border x:Name="TabSurface"
+                                                    Background="Transparent"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1"
+                                                    CornerRadius="7"
+                                                    Padding="12,4"
+                                                    Margin="0,0,6,0"
+                                                    SnapsToDevicePixels="True">
+                                                <ContentPresenter ContentSource="Header"
+                                                                  HorizontalAlignment="Center"
+                                                                  VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="TabSurface" Property="Background" Value="#F1F5F9" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="TabSurface" Property="Background" Value="#FFFFFF" />
+                                                    <Setter TargetName="TabSurface" Property="BorderBrush" Value="#CBD5E1" />
+                                                    <Setter Property="Foreground" Value="#5B21B6" />
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="TabSurface" Property="BorderBrush" Value="#6D28D9" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </TabControl.ItemContainerStyle>
+
+                        <TabItem Header="Tabla extraída (Prueba)">
+                            <DataGrid ItemsSource="{Binding SandboxLines}"
+                                      AutoGenerateColumns="False"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      IsReadOnly="True"
+                                      HeadersVisibility="Column"
+                                      Background="#FFFFFF"
+                                      BorderThickness="0"
+                                      FontSize="12"
+                                      RowHeight="30"
+                                      GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="#E2E8F0"
+                                      ColumnHeaderStyle="{StaticResource OcrGridHeaderStyle}"
+                                      CellStyle="{StaticResource OcrGridCellStyle}"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto"
+                                      FocusVisualStyle="{x:Null}"
+                                      Typography.NumeralAlignment="Tabular"
+                                      VirtualizingStackPanel.IsVirtualizing="True"
+                                      VirtualizingStackPanel.VirtualizationMode="Recycling">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Código" Binding="{Binding SupplierCode}" Width="Auto" MinWidth="78" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Descripción" Binding="{Binding Name}" Width="*" MinWidth="130" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Cant." Binding="{Binding Quantity, StringFormat=N2}" Width="Auto" MinWidth="62" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Costo Unit." Binding="{Binding UnitCost, StringFormat=N4}" Width="Auto" MinWidth="90" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Factor" Binding="{Binding ExtractedConversionFactor, StringFormat=N0, TargetNullValue='1'}" Width="Auto" MinWidth="62" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Conf. %" Binding="{Binding NameConfidence, StringFormat=N0}" Width="Auto" MinWidth="66" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                        <TabItem Header="Texto crudo detectado (Consola)">
+                            <TextBox Text="{Binding RawExtractedText, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas"
+                                     FontSize="11.5"
+                                     Padding="8"
+                                     Background="#FFFFFF"
+                                     Foreground="#0F172A"
+                                     BorderThickness="0"
+                                     FocusVisualStyle="{x:Null}" />
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT PANEL: CONFIGURATION CARDS -->
+            <Border Grid.Column="1"
+                    Background="#F1F5F9"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1,0,0,0"
+                    Padding="14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <StackPanel>
+                        <!-- Card 1: Visual preprocessing -->
+                        <Border Style="{StaticResource OcrCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="1. Preprocesamiento visual y orientación"
+                                           Style="{StaticResource OcrCardTitleStyle}" />
+
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Button Command="{Binding RotateLeftCommand}"
+                                            Style="{StaticResource OcrSecondaryButtonStyle}"
+                                            Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="RotateLeft" Width="16" Height="16"
+                                                                     VerticalAlignment="Center" Margin="0,0,4,0" />
+                                            <TextBlock Text="Rotar -90°" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding RotateRightCommand}"
+                                            Style="{StaticResource OcrSecondaryButtonStyle}"
+                                            Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="RotateRight" Width="16" Height="16"
+                                                                     VerticalAlignment="Center" Margin="0,0,4,0" />
+                                            <TextBlock Text="Rotar +90°" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding ResetVisualAdjustmentsCommand}"
+                                            Content="Restablecer imagen"
+                                            Style="{StaticResource OcrGhostButtonStyle}" />
+                                </WrapPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#334155"
+                                                   Typography.NumeralAlignment="Tabular">
+                                            <Run Text="Contraste: " />
+                                            <Run Text="{Binding ContrastFactor, StringFormat=N2, Mode=OneWay}" FontWeight="Bold" />
+                                        </TextBlock>
+                                        <Slider Minimum="0.5" Maximum="3.0" TickFrequency="0.1" IsSnapToTickEnabled="True"
+                                                FocusVisualStyle="{x:Null}"
+                                                Value="{Binding ContrastFactor, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#334155"
+                                                   Typography.NumeralAlignment="Tabular">
+                                            <Run Text="Brillo: " />
+                                            <Run Text="{Binding BrightnessDelta, StringFormat=N0, Mode=OneWay}" FontWeight="Bold" />
+                                        </TextBlock>
+                                        <Slider Minimum="-100" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                                FocusVisualStyle="{x:Null}"
+                                                Value="{Binding BrightnessDelta, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Grid.Column="0"
+                                              Content="Umbral binario manual (B/N):"
+                                              IsChecked="{Binding UseCustomBinarizationThreshold, Mode=TwoWay}"
+                                              FontSize="12"
+                                              Foreground="#334155"
+                                              FocusVisualStyle="{x:Null}"
+                                              VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="2"
+                                                IsEnabled="{Binding UseCustomBinarizationThreshold}"
+                                                Orientation="Horizontal"
+                                                VerticalAlignment="Center">
+                                        <Slider Minimum="30" Maximum="235" Width="170"
+                                                FocusVisualStyle="{x:Null}"
+                                                Value="{Binding BinarizationThreshold, Mode=TwoWay}"
+                                                VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding BinarizationThreshold}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#0F172A"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Margin="8,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 2: Start/end anchors -->
+                        <Border Style="{StaticResource OcrCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="2. Anclas de inicio y fin de tabla"
+                                           Style="{StaticResource OcrCardTitleStyle}" />
+                                <TextBlock Text="Palabras clave separadas por coma para detectar dónde empieza y dónde termina la lista de productos."
+                                           FontSize="11.5"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Anclas de encabezado" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <TextBox Text="{Binding HeaderAnchorKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource OcrTextBoxStyle}" />
+                                        </Border>
+                                        <TextBlock Text="Ej. DESCRIPCION, CANT" Style="{StaticResource OcrHelperTextStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Anclas de cierre" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <TextBox Text="{Binding FooterAnchorKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource OcrTextBoxStyle}" />
+                                        </Border>
+                                        <TextBlock Text="Ej. SUB-TOTAL, TOTAL, NOTA" Style="{StaticResource OcrHelperTextStyle}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 3: Column order (single 2x2 grid with explicit labels) -->
+                        <Border Style="{StaticResource OcrCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="3. Orden horizontal de columnas (de izquierda a derecha)"
+                                           Style="{StaticResource OcrCardTitleStyle}" />
+                                <TextBlock Text="Si la factura del proveedor no tiene encabezados estándar o usa otro orden, indique qué número de columna ocupa cada dato."
+                                           FontSize="11.5"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="10" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="0">
+                                        <TextBlock Text="Columna Descripción" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <ComboBox ItemsSource="{Binding ColumnPositionOptions}"
+                                                      SelectedValuePath="Position"
+                                                      SelectedValue="{Binding ProductColumnPosition, Mode=TwoWay}"
+                                                      Style="{StaticResource OcrComboBoxStyle}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="2">
+                                        <TextBlock Text="Columna Cantidad" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <ComboBox ItemsSource="{Binding ColumnPositionOptions}"
+                                                      SelectedValuePath="Position"
+                                                      SelectedValue="{Binding QuantityColumnPosition, Mode=TwoWay}"
+                                                      Style="{StaticResource OcrComboBoxStyle}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="0">
+                                        <TextBlock Text="Columna Costo / Monto" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <ComboBox ItemsSource="{Binding ColumnPositionOptions}"
+                                                      SelectedValuePath="Position"
+                                                      SelectedValue="{Binding UnitCostColumnPosition, Mode=TwoWay}"
+                                                      Style="{StaticResource OcrComboBoxStyle}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="2">
+                                        <TextBlock Text="Columna Código / Factor" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <ComboBox ItemsSource="{Binding ColumnPositionOptions}"
+                                                      SelectedValuePath="Position"
+                                                      SelectedValue="{Binding SupplierCodeColumnPosition, Mode=TwoWay}"
+                                                      Style="{StaticResource OcrComboBoxStyle}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 4: Numeric rules -->
+                        <Border Style="{StaticResource OcrCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="4. Reglas numéricas y cálculo de costo"
+                                           Style="{StaticResource OcrCardTitleStyle}" />
+                                <TextBlock Text="Separador decimal en los montos del proveedor:"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,6" />
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <RadioButton GroupName="DecSepGroup"
+                                                 Content="Automático"
+                                                 IsChecked="{Binding IsDecimalAuto, Mode=TwoWay}"
+                                                 FontSize="12"
+                                                 Foreground="#334155"
+                                                 FocusVisualStyle="{x:Null}"
+                                                 Margin="0,0,16,4" />
+                                    <RadioButton GroupName="DecSepGroup"
+                                                 Content="Coma decimal (1.250,50)"
+                                                 IsChecked="{Binding IsDecimalComma, Mode=TwoWay}"
+                                                 FontSize="12"
+                                                 Foreground="#334155"
+                                                 FocusVisualStyle="{x:Null}"
+                                                 Margin="0,0,16,4" />
+                                    <RadioButton GroupName="DecSepGroup"
+                                                 Content="Punto decimal (1,250.50)"
+                                                 IsChecked="{Binding IsDecimalDot, Mode=TwoWay}"
+                                                 FontSize="12"
+                                                 Foreground="#334155"
+                                                 FocusVisualStyle="{x:Null}"
+                                                 Margin="0,0,0,4" />
+                                </WrapPanel>
+
+                                <TextBlock Text="Interpretación de la columna de monto:"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,6" />
+                                <StackPanel>
+                                    <RadioButton GroupName="CostRuleGroup"
+                                                 Content="El monto leído ya es el Costo Unitario del ítem"
+                                                 IsChecked="{Binding IsCostRuleUnitCost, Mode=TwoWay}"
+                                                 FontSize="12"
+                                                 Foreground="#334155"
+                                                 FocusVisualStyle="{x:Null}"
+                                                 Margin="0,0,0,4" />
+                                    <RadioButton GroupName="CostRuleGroup"
+                                                 IsChecked="{Binding IsCostRuleLineTotal, Mode=TwoWay}"
+                                                 FontSize="12"
+                                                 Foreground="#334155"
+                                                 FocusVisualStyle="{x:Null}">
+                                        <TextBlock Text="El monto leído es el Total de la línea (calcular Costo Unitario = Total ÷ Cantidad)"
+                                                   TextWrapping="Wrap" />
+                                    </RadioButton>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 5: Text cleanup & packaging factor -->
+                        <Border Style="{StaticResource OcrCardStyle}" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="5. Limpieza de texto y extracción de factor (unidades por bulto/caja)"
+                                           Style="{StaticResource OcrCardTitleStyle}" />
+
+                                <TextBlock Text="Detección automática de factor en la descripción"
+                                           Style="{StaticResource OcrFieldLabelStyle}" />
+                                <Border Style="{StaticResource OcrFieldFrameStyle}" Margin="0,0,0,10">
+                                    <ComboBox ItemsSource="{Binding FactorPatternOptions}"
+                                              SelectedValuePath="Key"
+                                              SelectedValue="{Binding SelectedFactorPatternKey, Mode=TwoWay}"
+                                              Style="{StaticResource OcrComboBoxStyle}" />
+                                </Border>
+
+                                <StackPanel Visibility="{Binding IsCustomFactorPattern, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,0,0,10">
+                                    <TextBlock Text="Expresión regular personalizada" Style="{StaticResource OcrFieldLabelStyle}" />
+                                    <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                        <TextBox Text="{Binding CustomFactorRegex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource OcrTextBoxStyle}" />
+                                    </Border>
+                                    <TextBlock Text="Use un grupo de captura, ej. X\s*(\d+)" Style="{StaticResource OcrHelperTextStyle}" />
+                                </StackPanel>
+
+                                <TextBlock Text="Reemplazos de caracteres frecuentes en nombres de productos:"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
+                                        <TextBlock Text="Texto erróneo" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <TextBox Text="{Binding NewReplacementFrom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource OcrTextBoxStyle}" />
+                                        </Border>
+                                        <TextBlock Text="Ej. 1X4O" Style="{StaticResource OcrHelperTextStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                        <TextBlock Text="Reemplazar por" Style="{StaticResource OcrFieldLabelStyle}" />
+                                        <Border Style="{StaticResource OcrFieldFrameStyle}">
+                                            <TextBox Text="{Binding NewReplacementTo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource OcrTextBoxStyle}" />
+                                        </Border>
+                                        <TextBlock Text="Ej. 1X40" Style="{StaticResource OcrHelperTextStyle}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="4"
+                                            Command="{Binding AddReplacementRuleCommand}"
+                                            Content="Agregar"
+                                            Style="{StaticResource OcrSecondaryButtonStyle}"
+                                            VerticalAlignment="Top"
+                                            Margin="0,19,0,0" />
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding CharacterReplacements}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#F8FAFC"
+                                                    BorderBrush="#E2E8F0"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    Padding="8,4"
+                                                    Margin="0,0,0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               VerticalAlignment="Center"
+                                                               FontSize="12"
+                                                               Foreground="#334155">
+                                                        <Run Text="'" /><Run Text="{Binding From, Mode=OneWay}" FontWeight="Bold" /><Run Text="'  →  '" /><Run Text="{Binding To, Mode=OneWay}" FontWeight="Bold" /><Run Text="'" />
+                                                    </TextBlock>
+                                                    <Button Grid.Column="1"
+                                                            Command="{Binding DataContext.RemoveReplacementRuleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="Quitar"
+                                                            Style="{StaticResource OcrGhostButtonStyle}"
+                                                            Height="26"
+                                                            Padding="8,0" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
         </Grid>
 
-        <!-- FOOTER: STATUS & SANDBOX/SAVE ACTIONS -->
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0"
-                       Text="{Binding StatusMessage}"
-                       VerticalAlignment="Center"
-                       TextWrapping="Wrap"
-                       Margin="0,0,12,0" />
-            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Command="{Binding TestExtractionCommand}"
-                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                        IsEnabled="{Binding CanTestExtraction}"
-                        Margin="0,0,8,0">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="PlayOutline" VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBlock Text="Probar extracción en vivo" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <Button Command="{Binding SaveTemplateCommand}"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
-                        IsEnabled="{Binding CanSaveTemplate}"
-                        Margin="0,0,8,0">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="ContentSaveOutline" VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBlock Text="Guardar plantilla del proveedor" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="ApplyToInvoiceButton"
-                        Click="ApplyToInvoiceButton_Click"
-                        Style="{StaticResource MaterialDesignRaisedButton}"
-                        IsEnabled="{Binding CanApplyToInvoice}"
-                        Margin="0,0,8,0">
-                    <StackPanel Orientation="Horizontal">
-                        <materialDesign:PackIcon Kind="CheckAll" VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBlock Text="Guardar y llevar a revisión" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <Button Content="Cerrar"
-                        Click="CloseButton_Click"
-                        Style="{StaticResource MaterialDesignFlatButton}" />
-            </WrapPanel>
-        </Grid>
+        <!-- FIXED FOOTER -->
+        <Border Grid.Row="2"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           ToolTip="{Binding StatusMessage}"
+                           FontSize="12"
+                           Foreground="#64748B"
+                           TextTrimming="CharacterEllipsis"
+                           TextWrapping="NoWrap"
+                           VerticalAlignment="Center"
+                           Margin="0,0,16,0" />
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Height="36"
+                            VerticalAlignment="Center">
+                    <Button Content="Cerrar"
+                            Click="CloseButton_Click"
+                            Style="{StaticResource OcrSecondaryButtonStyle}"
+                            BorderBrush="#94A3B8"
+                            Height="36"
+                            Padding="12,0"
+                            Margin="0,0,8,0" />
+                    <Button Command="{Binding TestExtractionCommand}"
+                            IsEnabled="{Binding CanTestExtraction}"
+                            Style="{StaticResource OcrSecondaryButtonStyle}"
+                            Height="36"
+                            Padding="12,0"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="PlayOutline" Width="16" Height="16"
+                                                     VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="Probar extracción" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding SaveTemplateCommand}"
+                            IsEnabled="{Binding CanSaveTemplate}"
+                            Style="{StaticResource OcrTonalButtonStyle}"
+                            Height="36"
+                            Padding="12,0"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="ContentSaveOutline" Width="16" Height="16"
+                                                     VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="Guardar plantilla" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ApplyToInvoiceButton"
+                            Click="ApplyToInvoiceButton_Click"
+                            IsEnabled="{Binding CanApplyToInvoice}"
+                            Style="{StaticResource OcrPrimaryButtonStyle}"
+                            Height="36"
+                            Padding="12,0">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="CheckAll" Width="16" Height="16"
+                                                     VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="Guardar y revisar" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
