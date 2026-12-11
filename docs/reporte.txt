@@ -21231,3 +21231,94 @@ D3. aaea714 feat(auth-api): expose catalog base price in manual price authorizat
 D4. 93dec95 feat(web-auth): compare base and requested price in manual price modals
 D5. 1eb5c7f feat(wpf-auth): compare base and requested price in authorization dialogs
 D6. 8168dc2 build(wwwroot): republish web bundle
+ANEXO CXXVII: BLOQUE 1 DE VISTAS WEB - SHELL, LOGIN, POS Y PEDIDOS GUARDADOS (2026-12-11)
+
+A. ALCANCE
+A1. Shell: el sidebar muestra el nombre comercial (/api/settings/company-name) o el fallback
+    CommandCenter, con subtitulo Sistema POS; el pie no duplica "Administrador (Administrador)".
+A2. Topbar: pill de tasa con formato "Bs.S 50,00 / USD" (simbolo dinamico, tabular-nums, oculto
+    en Single).
+A3. Login: labels visibles y asociados para Usuario/Contrasena, tarjeta plana (shadow none) y
+    CTA #7C3AED con hover #6D28D9.
+A4. POS: Guardar (F4) con amber-50/amber-400/amber-900 en claro y amber-500/15 + amber-200 en
+    oscuro; Eliminar deshabilitado neutro y legible; CTAs "Cobrar (F1)"/"Guardar (F4)"; barra
+    de cliente al borde izquierdo; fila Precio manual (F6) + Eliminar h-10; stepper de cantidad
+    como una sola capsula con divisores.
+A5. Pedidos guardados: contador nunca en 0 con filas visibles; pluralizacion 1 pedido/{n}
+    pedidos; USD emerald-700/emerald-400; fecha es-VE dd/MM/yyyy - HH:mm a. m.; separador entre
+    monedas en el pill; USD oculto en Single.
+
+B. CAUSA RAIZ DEL CONTADOR
+B1. modalGalleryMocks respondia /api/sales/pending sin X-Total-Count; api.getWithMeta convierte
+    el header ausente en 0 y la pagina mostraba 0 aunque hubiera filas.
+B2. Se agrega X-Total-Count al fixture y un fallback offset + items.length en
+    getPendingSalesPage, reforzado por resolvePendingCount en la pagina.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/components/layout/{Sidebar.jsx,TopBar.jsx,Sidebar.brand.test.js,
+    TopBar.test.js} y src/styles/layout.css.
+C2. Web.Frontend/src/pages/{LoginPage.jsx,LoginPage.css,LoginPage.labels.test.js,PosPage.jsx,
+    PosPage.css,PendingOrdersPage.jsx,PendingOrdersPage.css,PendingOrdersPage.count.test.js}.
+C3. Web.Frontend/src/components/pos/{SummaryPanel.jsx,DualSecondaryCurrencyWebPresentation.test.js},
+    src/components/pending/{PendingOrderDesktopRow.jsx,PendingOrderMobileCard.jsx} y
+    src/components/ui/enterprise/{EnterprisePagination.jsx,EnterprisePagination.plural.test.js}.
+C4. Web.Frontend/src/services/{settingsApi.js,salesApi.js,salesApi.pendingPagination.test.js},
+    src/dev/modalGalleryMocks.js y src/styles/components.css.
+C5. Web.Frontend/e2e/views.capture.spec.js, scripts/Capture-WebViews.ps1 y
+    odd/tasks/vistas-web-bloque1.md.
+
+D. GATE
+D1. npm --prefix Web.Frontend run test:focused (10 archivos del bloque) -> 36/36.
+D2. npm --prefix Web.Frontend run lint -> 0 warnings / 0 errors.
+D3. npm --prefix Web.Frontend run build -> OK; Backend.API/wwwroot regenerado; archivos del
+    bloque con 0 bytes CR.
+D4. dotnet build CommandCenter.slnx -c Release -> 0 warnings / 0 errores.
+D5. npm --prefix Web.Frontend test completo -> 1293/1293. Durante la ventana de edicion del
+    Bloque 2 hubo fallos transitorios ajenos (PendingPickupsPage, CreditReceivablesPage,
+    CatalogPage); al estabilizarse el arbol la suite cerro verde.
+D6. Capturas 00/01/02 regeneradas en claro (artifacts/vistas-web) y oscuro
+    (artifacts/vistas-web/dark).
+
+E. RESIDUAL
+E1. El nombre comercial se consulta solo para Admin/Manager (endpoint protegido); Cashier usa
+    el fallback local.
+E2. Arbol compartido con el Bloque 2: no se commitearon cambios.
+ANEXO CXXVIII: BLOQUES 2 Y 3 DE VISTAS WEB - RETIROS/CXC, ANTICIPOS, CATALOGO Y CONTEO (2026-12-11)
+
+A. ALCANCE
+A1. 03 retiros: conteos derivados de los items cuando faltan X-Total-Count/X-Not-Picked-Count/
+    X-Partial-Count, Refrescar->Actualizar, plurales exactos y columna PENDIENTE aclarada.
+A2. 04/05 CxC: KPIs apilados de 3 lineas, toolbar en 2 filas con chips de periodo, fechas sin
+    doble icono, plural 1 deuda/{n} deudas y equivalentes ocultos en Single.
+A3. 06 anticipos: Lotes Activos/Estado tolerantes al DTO real, 1 lote/2 lotes, pills WCAG
+    Activo/Por vencer/Sin saldo, paridad 04/05, pie 1 registro y modo Single.
+A4. 07 catalogo: encabezado unico con Actualizar en el Topbar, toolbar Enterprise, buscador
+    completo, SKU discreto, pill de stock WCAG y tarjeta unica con paginador anclado.
+A5. 08 conteo fisico: copy formal, filtro Todos los estados y plural 1 sesion/0 sesiones.
+
+B. CAUSA RAIZ
+B1. 03: api.getWithMeta convierte cabeceras ausentes en 0 y la pagina las usaba como verdad
+    aun con filas cargadas; se agrega fallback sobre los items presentes.
+B2. 06: el fixture dev devolvia /api/customer-credit sin activeLotCount ni statusLabel y la
+    seccion pintaba undefined; ademas EnterprisePagination recibia props inexistentes
+    (page/nounSingular/nounPlural). Se agrega mapeo tolerante y props correctas.
+
+C. ARCHIVOS
+C1. 03: PendingPickupsPage.jsx, pendingPickupApi.js y sus tests.
+C2. 04/05: CreditReceivablesPaidSection.jsx, credit-paid.css, credit.css y tests.
+C3. 06: CreditReceivablesAdvancesSection.jsx, credit-advances.css, CreditReceivablesPage.jsx,
+    fixture dev y tests de helpers.
+C4. 07: CatalogPage.jsx, CatalogPage.css y tests.
+C5. 08: StockCountPage.jsx y tests.
+C6. Soporte: EnterprisePagination.jsx, modalGalleryFixtures.js, modalGalleryMocks.js,
+    views.capture.spec.js, Capture-WebViews.ps1 y odd/tasks/*.md.
+
+D. GATE
+D1. npm --prefix Web.Frontend test -> 1311/1311 tests, 0 fallos.
+D2. npm --prefix Web.Frontend run lint -> 0 warnings / 0 errores.
+D3. npm --prefix Web.Frontend run build -> OK; Backend.API/wwwroot regenerado.
+D4. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D5. Archivos del Bloque 3 con 0 bytes CR.
+D6. Capturas full-page claras (artifacts/vistas-web) y oscuras (artifacts/vistas-web-dark)
+    para 06/07/08, verificadas: celdas pobladas, encabezado unico, buscador completo,
+    paginador anclado, filtro Todos los estados y copy formal.
