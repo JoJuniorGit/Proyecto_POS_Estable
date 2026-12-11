@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import React from 'react';
+import { renderToString } from 'react-dom/server';
 import {
   RETURN_RESOLUTION_TYPES,
   SALES_RETURN_ACTION,
@@ -17,7 +19,7 @@ import {
   buildAuthorizationRequestPayload,
 } from './authorizationHub.js';
 import { buildAuthorizationNotificationMessage } from '../components/authorization/AuthorizationNotifications.jsx';
-import { formatReturnTicketLines } from '../components/returns/ReturnTicketModal.jsx';
+import ReturnTicketModal, { formatReturnTicketLines } from '../components/returns/ReturnTicketModal.jsx';
 import { buildHistoryDetailModel } from '../pages/HistoryPage.jsx';
 import { computeCheckoutExchangeState } from '../components/checkout/CheckoutModal.jsx';
 
@@ -337,6 +339,7 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
         returnNumber: 'DEV-2026-000042',
         originalOrderId: 500,
         originalInvoiceNumber: 123,
+        createdAtUtc: '2026-12-11T05:30:57Z',
         createdByUserName: 'Maria',
         authorizedByUserName: 'Admin',
         reasonLabel: 'Producto defectuoso',
@@ -353,11 +356,29 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
     const text = formatReturnTicketLines(ticket);
     assert.match(text, /DEV-2026-000042/);
     assert.match(text, /Factura origen N° 000123/);
+    assert.match(text, /Fecha: \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/);
+    assert.doesNotMatch(text, /\b(AM|PM)\b/);
     assert.match(text, /Abonado a deuda CxC: \$ 2,50/);
     assert.match(text, /Nota de Crédito VES: Bs\.S 300,00/);
     assert.match(text, /Recibo Billetera: NC-DEV-2026-000042/);
     assert.match(text, /Cambio Factura: N° 000124/);
     assert.match(text, /Política: Cero reembolso en efectivo\./);
+  });
+
+  it('6b. ReturnTicketModal keeps the DEV pill in the wrapping title row', () => {
+    const html = renderToString(React.createElement(ReturnTicketModal, {
+      isOpen: true,
+      onClose: () => {},
+      ticket: {
+        returnId: 5,
+        returnNumber: 'DEV-000005',
+        createdAtUtc: '2026-12-11T05:30:57Z',
+        items: [],
+      },
+    })).replace(/<!--[\s\S]*?-->/g, '');
+
+    assert.match(html, /class="rt-title-row"/);
+    assert.match(html, /rt-title-row[\s\S]*?Comprobante de devolución[\s\S]*?DEV-000005[\s\S]*?<\/div>/);
   });
 
   it('7. buildHistoryDetailModel incluye returnBadgeLabel y lista de devoluciones', () => {

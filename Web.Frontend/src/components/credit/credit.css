@@ -1548,7 +1548,7 @@
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #64748B;
+  color: #475569;
 }
 
 :root[data-theme="dark"] .cxc-pay-kpi-secondary {
@@ -2100,6 +2100,9 @@
 
 .cxc-pay-amount-input {
   border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
   background: transparent;
   width: 100%;
   text-align: right;
@@ -2109,8 +2112,14 @@
   color: inherit;
 }
 
-.cxc-pay-amount-input:focus {
+/* The focus ring belongs to .cxc-pay-amount-wrap:focus-within; the nested input must not
+   inherit the global `input:focus` box-shadow (higher specificity covers dark theme too). */
+.cxc-pay-amount-wrap .cxc-pay-amount-input:focus,
+.cxc-pay-amount-wrap .cxc-pay-amount-input:focus-visible {
+  border: 0;
   outline: none;
+  box-shadow: none;
+  background: transparent;
 }
 
 .cxc-pay-invoice-list {

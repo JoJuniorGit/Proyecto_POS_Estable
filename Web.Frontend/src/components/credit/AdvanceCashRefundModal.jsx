@@ -162,15 +162,19 @@ export default function AdvanceCashRefundModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Devolución en efectivo de anticipo"
+      title={(
+        <span className="adv-title-row">
+          <span>Devolución en efectivo de anticipo</span>
+          {detail?.customerName ? (
+            <span className="modal-header-pill adv-client-chip" title={detail.customerName}>
+              {detail.customerName}
+            </span>
+          ) : null}
+        </span>
+      )}
       maxWidth="520px"
       icon={<Banknote size={17} />}
       iconTone="amber"
-      headerExtra={detail?.customerName ? (
-        <span className="modal-header-pill adv-client-chip" title={detail.customerName}>
-          {detail.customerName}
-        </span>
-      ) : null}
       footer={(
         <div className="adv-footer-content">
           <span className="adv-footer-hint">{footerHint}</span>

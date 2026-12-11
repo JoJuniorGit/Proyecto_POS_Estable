@@ -88,7 +88,7 @@ describe('crédito CxC — montaje real de componentes', () => {
     assert.match(statementHtml, /csm-modal/);
     assert.match(statementHtml, /modal-footer/);
     assert.match(visibleText(statementHtml), /Ana Pérez/);
-    assert.match(returnHtml, /Devolución de Venta a Crédito/);
+    assert.match(returnHtml, /Devolución de venta a crédito/);
   });
 
   it('5. mounts CustomerModal (with the credit panel wired) inside the auth provider', () => {

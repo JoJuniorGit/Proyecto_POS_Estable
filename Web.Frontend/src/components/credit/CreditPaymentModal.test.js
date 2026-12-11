@@ -2,6 +2,9 @@
 // al USD del contrato con el mismo helper puro que usa el modal.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CreditPaymentModal, { resolveSinglePaymentUsd, resolveTypedPaymentEquivalent } from './CreditPaymentModal.jsx';
@@ -86,5 +89,46 @@ describe('CreditPaymentModal amount path [14B/S1]', () => {
     assert.match(html, /≈ \$ 0,00/);
     assert.doesNotMatch(html, /0,59/);
     assert.doesNotMatch(html, /553,66/);
+  });
+
+  it('9. leaves the inner amount input clean and anchors the violet focus ring to the wrapper', () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const css = fs.readFileSync(path.resolve(__dirname, 'credit.css'), 'utf-8');
+
+    const inputRule = css.match(/\.cxc-pay-amount-input \{([^}]*)\}/);
+    assert.ok(inputRule, 'the inner amount input rule must exist');
+    for (const declaration of [
+      'border: 0',
+      'border-radius: 0',
+      'outline: none',
+      'box-shadow: none',
+      'background: transparent',
+    ]) {
+      assert.ok(inputRule[1].includes(declaration), `inner input must include "${declaration}"`);
+    }
+
+    const focusRule = css.match(/\.cxc-pay-amount-wrap \.cxc-pay-amount-input:focus,[\s\S]*?\{([^}]*)\}/);
+    assert.ok(focusRule, 'the nested input focus override must exist');
+    assert.match(focusRule[1], /border: 0/);
+    assert.match(focusRule[1], /outline: none/);
+    assert.match(focusRule[1], /box-shadow: none/);
+
+    const wrapFocusRule = css.match(/\.cxc-pay-amount-wrap:focus-within[^}]*\{([^}]*)\}/);
+    assert.ok(wrapFocusRule, 'the wrapper focus ring rule must exist');
+    assert.match(wrapFocusRule[1], /border-color: #6D28D9/);
+    assert.match(wrapFocusRule[1], /box-shadow: 0 0 0 3px rgba\(109, 40, 217, 0\.16\)/);
+  });
+
+  it('10. keeps the CxC KPI secondary text at AA contrast in light and dark', () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const css = fs.readFileSync(path.resolve(__dirname, 'credit.css'), 'utf-8');
+
+    const lightRule = css.match(/\.cxc-pay-kpi-secondary \{([^}]*)\}/);
+    assert.ok(lightRule, 'the light KPI secondary rule must exist');
+    assert.match(lightRule[1], /color: #475569/);
+
+    const darkRule = css.match(/:root\[data-theme="dark"\] \.cxc-pay-kpi-secondary \{([^}]*)\}/);
+    assert.ok(darkRule, 'the dark KPI secondary rule must exist');
+    assert.match(darkRule[1], /color: #94A3B8/);
   });
 });

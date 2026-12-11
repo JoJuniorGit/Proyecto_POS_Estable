@@ -1,15 +1,31 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getSale } from '../../services/salesApi';
 import { registerCreditReturn } from '../../services/creditApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isClaimConflictError } from '../../utils/resourceLock';
-import { parseCreditAmount } from './creditLogic';
-import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { AlertCircle, Loader2, Undo2 } from 'lucide-react';
+import { AlertCircle, Loader2, Undo2, X } from 'lucide-react';
+import {
+  buildCreditReturnItems,
+  clampCreditReturnQty,
+  computeCreditReturnSummary,
+  formatCreditReturnInputValue,
+  formatCreditReturnQty,
+  formatCreditReturnUnits,
+  isCreditReturnFractional,
+  parseCreditReturnQty,
+  sanitizeCreditReturnQty,
+  stepCreditReturnQty,
+} from './creditReturnLogic';
+import './CreditReturnModal.css';
+
+const EMPTY_LINES = Object.freeze([]);
+const BLOCKED_KEYS_DECIMAL = ['e', 'E', '-', '+'];
+const BLOCKED_KEYS_INTEGER = ['.', ',', ...BLOCKED_KEYS_DECIMAL];
+const NEUTRAL_FOOTER_MESSAGE = 'Indique al menos 1 unidad para devolver.';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para la devolución a crédito.
@@ -42,6 +58,7 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
   const [submitError, setSubmitError] = useState(null);
   const attemptHolderRef = useRef(null);
   const submitLockRef = useRef(false);
+  const firstQtyRef = useRef(null);
   if (!attemptHolderRef.current) {
     attemptHolderRef.current = createIdempotentAttemptHolder();
   }
@@ -74,32 +91,83 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
     if (row?.saleId) loadSale(row.saleId);
   }, [isOpen, row?.saleId, loadSale]);
 
-  const lines = sale?.items || [];
+  // El autofocus compartido corre a los 50ms; si la venta aún no llegó, no hay input que
+  // enfocar. Este efecto repite el foco cuando las líneas ya están renderizadas.
+  useEffect(() => {
+    if (!isOpen || !sale) return;
+    firstQtyRef.current?.focus();
+  }, [isOpen, sale]);
 
-  const requestedUSD = lines.reduce((acc, item) => {
-    const qty = parseCreditAmount(quantities[item.id]);
-    return acc + (qty > 0 ? qty * Number(item.unitPrice || 0) : 0);
-  }, 0);
+  const lines = sale?.items || EMPTY_LINES;
+  const summary = useMemo(() => computeCreditReturnSummary(lines, quantities), [lines, quantities]);
+  const { totalQuantity, estimatedPrimary, canSubmit } = summary;
 
-  const validate = () => {
-    const requested = lines
-      .map((item) => ({ item, quantity: parseCreditAmount(quantities[item.id]) }))
-      .filter((entry) => entry.quantity > 0);
+  const setQtyValue = (item, nextValue) => {
+    const fractional = isCreditReturnFractional(item);
+    setQuantities((prev) => ({
+      ...prev,
+      [item.id]: formatCreditReturnInputValue(nextValue, fractional),
+    }));
+    setSubmitError(null);
+  };
 
-    if (requested.length === 0) {
-      return 'Seleccione al menos una línea y su cantidad a devolver.';
+  const setQtyFromInput = (item, rawValue) => {
+    const fractional = isCreditReturnFractional(item);
+    setQuantities((prev) => ({
+      ...prev,
+      [item.id]: sanitizeCreditReturnQty(rawValue, fractional),
+    }));
+    setSubmitError(null);
+  };
+
+  const handleQtyKeyDown = (item, event) => {
+    const fractional = isCreditReturnFractional(item);
+    const blocked = fractional ? BLOCKED_KEYS_DECIMAL : BLOCKED_KEYS_INTEGER;
+    if (blocked.includes(event.key)) event.preventDefault();
+  };
+
+  const handleQtyPaste = (item, event) => {
+    event.preventDefault();
+    setQtyFromInput(item, event.clipboardData?.getData('text') ?? '');
+  };
+
+  const handleQtyBlur = (item) => {
+    const fractional = isCreditReturnFractional(item);
+    const clamped = clampCreditReturnQty(
+      parseCreditReturnQty(quantities[item.id], fractional),
+      item.quantity,
+      fractional
+    );
+    setQtyValue(item, clamped);
+  };
+
+  const stepQty = (item, direction) => {
+    const fractional = isCreditReturnFractional(item);
+    const next = clampCreditReturnQty(
+      parseCreditReturnQty(quantities[item.id], fractional) + direction * stepCreditReturnQty(fractional),
+      item.quantity,
+      fractional
+    );
+    setQtyValue(item, next);
+  };
+
+  const fillLineMax = (item) => {
+    const fractional = isCreditReturnFractional(item);
+    setQtyValue(item, clampCreditReturnQty(item.quantity, item.quantity, fractional));
+  };
+
+  const fillAllMax = () => {
+    if (isLoading || isProcessing || lines.length === 0) return;
+    const next = {};
+    for (const item of lines) {
+      const fractional = isCreditReturnFractional(item);
+      next[item.id] = formatCreditReturnInputValue(
+        clampCreditReturnQty(item.quantity, item.quantity, fractional),
+        fractional
+      );
     }
-
-    const invalid = requested.find((entry) => entry.quantity > Number(entry.item.quantity));
-    if (invalid) {
-      return `La cantidad a devolver de '${invalid.item.productName}' excede la cantidad vendida (${invalid.item.quantity}).`;
-    }
-
-    if (reason.trim().length > 500) {
-      return 'El motivo de la devolución no puede exceder 500 caracteres.';
-    }
-
-    return null;
+    setQuantities(next);
+    setSubmitError(null);
   };
 
   const handleSubmit = async () => {
@@ -109,15 +177,27 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
     try {
       if (isProcessing) return;
 
-      const validation = validate();
-      if (validation) {
-        setSubmitError(validation);
+      const items = buildCreditReturnItems(lines, quantities);
+      if (items.length === 0) {
+        setSubmitError(NEUTRAL_FOOTER_MESSAGE);
         return;
       }
 
-      const items = lines
-        .map((item) => ({ saleItemId: item.id, quantity: parseCreditAmount(quantities[item.id]) }))
-        .filter((entry) => entry.quantity > 0);
+      const overflow = lines.find((item) => (
+        parseCreditReturnQty(quantities[item.id], isCreditReturnFractional(item)) > Number(item.quantity)
+      ));
+      if (overflow) {
+        setSubmitError(
+          `La cantidad a devolver de '${overflow.productName}' excede la cantidad vendida (${formatCreditReturnQty(overflow.quantity, isCreditReturnFractional(overflow))}).`
+        );
+        return;
+      }
+
+      if (reason.trim().length > 500) {
+        setSubmitError('El motivo de la devolución no puede exceder 500 caracteres.');
+        return;
+      }
+
       const reasonValue = reason.trim() || null;
 
       setIsProcessing(true);
@@ -149,122 +229,246 @@ export default function CreditReturnModal({ isOpen, onClose, row, claimToken = n
     }
   };
 
+  const footerError = submitError || loadError;
+  const footerStatus = footerError
+    ? { tone: 'error', message: footerError }
+    : totalQuantity > 0
+      ? { tone: 'ok', message: `${formatCreditReturnUnits(totalQuantity)} · ${formatPrimary(estimatedPrimary)}` }
+      : { tone: 'neutral', message: NEUTRAL_FOOTER_MESSAGE };
+  const submitDisabled = !sale || Boolean(loadError) || isLoading || isProcessing || !canSubmit;
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Devolución de Venta a Crédito" maxWidth="680px">
-      {loadError ? (
-        <div className="alert alert-danger credit-modal-message" role="alert">
-          <AlertCircle size={16} /> {loadError}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      hideHeader
+      ariaLabel="Devolución de venta a crédito"
+      maxWidth="720px"
+      className="crm-modal"
+    >
+      <header className="crm-header">
+        <div className="crm-header-lead">
+          <span className="crm-icon-badge" aria-hidden="true">
+            <Undo2 size={18} />
+          </span>
+          <div className="crm-header-text">
+            <h2 className="crm-title">Devolución de venta a crédito</h2>
+            <div className="crm-chips">
+              <span className="crm-chip">Factura {row?.invoiceDisplay || `V${row?.saleId}`}</span>
+              <span className="crm-chip crm-chip--customer" title={row?.customerName || 'Cliente'}>
+                <span className="crm-chip-text">{row?.customerName || 'Cliente'}</span>
+              </span>
+              <span className="crm-chip crm-chip--balance">
+                Saldo vigente: {formatPrimary(row?.balanceUSD || 0)}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="crm-header-actions">
           <button
             type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => row?.saleId && loadSale(row.saleId)}
+            className="crm-ghost-btn"
+            onClick={fillAllMax}
+            disabled={isLoading || isProcessing || lines.length === 0}
           >
-            Reintentar
+            Devolver todo
+          </button>
+          <button
+            type="button"
+            className="crm-close-btn"
+            onClick={onClose}
+            aria-label="Cerrar"
+          >
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
-      ) : isLoading ? (
-        <p className="credit-state" role="status">
-          <Loader2 size={18} className="animate-spin" /> Cargando venta...
-        </p>
-      ) : sale ? (
-        <>
-          <div className="credit-modal-section">
-            <p className="text-muted">
-              Factura: <strong>{row?.invoiceDisplay || `V${row?.saleId}`}</strong> · Cliente:{' '}
-              <strong>{row?.customerName || 'Cliente'}</strong> · Saldo vigente: <strong>{formatPrimary(row?.balanceUSD || 0)}</strong>
-            </p>
-          </div>
+      </header>
 
-          <div className="credit-modal-section">
-            <h4>Líneas a devolver</h4>
-            <div className="credit-table-wrap">
-              <table className="credit-table credit-table--compact">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th className="text-right">Vendido</th>
-                    <th className="text-right">Precio {primaryLabel}</th>
-                    <th>Cantidad a devolver</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.productName}</td>
-                      <td className="text-right credit-amount">{formatNumberEs(item.quantity, item.isFractional ? 3 : 0)}</td>
-                      <td className="text-right credit-amount">{formatPrimary(item.unitPrice)}</td>
-                      <td>
-                        <input
-                          id={`${uid}-qty-${item.id}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="form-control credit-return-line-qty"
-                          placeholder="0"
-                          aria-label={`Cantidad a devolver de ${item.productName}`}
-                          value={quantities[item.id] ?? ''}
-                          onChange={(e) => {
-                            setQuantities((prev) => ({ ...prev, [item.id]: e.target.value }));
-                            setSubmitError(null);
-                          }}
-                          disabled={isProcessing}
-                        />
-                      </td>
+      <div className="crm-main">
+        {loadError ? (
+          <div className="crm-alert" role="alert">
+            <AlertCircle size={16} aria-hidden="true" /> {loadError}
+            <button
+              type="button"
+              className="crm-retry-btn"
+              onClick={() => row?.saleId && loadSale(row.saleId)}
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : isLoading ? (
+          <p className="crm-state" role="status">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Cargando venta...
+          </p>
+        ) : sale ? (
+          <>
+            <section className="crm-section" aria-label="Líneas a devolver">
+              <h3 className="crm-section-title">Líneas a devolver</h3>
+              <div className="crm-table-wrap">
+                <table className="crm-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Producto</th>
+                      <th scope="col" className="crm-col-center">Vendido</th>
+                      <th scope="col" className="crm-col-right">Precio {primaryLabel}</th>
+                      <th scope="col" className="crm-col-center">Cantidad a devolver</th>
+                      <th scope="col" className="crm-col-right">Subtotal</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="credit-modal-section">
-            <div className="credit-amount-preview">
-              <div className="credit-amount-preview-row">
-                <span>Valor estimado a devolver ({primaryLabel}):</span>
-                <strong>{formatPrimary(requestedUSD)}</strong>
+                  </thead>
+                  <tbody>
+                    {lines.map((item, index) => {
+                      const fractional = isCreditReturnFractional(item);
+                      const rawQty = quantities[item.id] ?? '';
+                      const qty = parseCreditReturnQty(rawQty, fractional);
+                      const active = qty > 0;
+                      return (
+                        <tr key={item.id} className={`crm-row${active ? ' crm-row--active' : ''}`}>
+                          <td>
+                            <span className="crm-product-name" title={item.productName}>
+                              {item.productName}
+                            </span>
+                          </td>
+                          <td className="crm-col-center crm-qty-display">
+                            {formatCreditReturnQty(item.quantity, fractional)}
+                          </td>
+                          <td className="crm-col-right crm-money crm-price">
+                            {formatPrimary(item.unitPrice)}
+                          </td>
+                          <td className="crm-col-center">
+                            <div className="crm-qty-control">
+                              <button
+                                type="button"
+                                className="crm-step-btn"
+                                onClick={() => stepQty(item, -1)}
+                                disabled={isProcessing}
+                                aria-label={`Disminuir cantidad de ${item.productName}`}
+                              >
+                                −
+                              </button>
+                              <input
+                                id={`${uid}-qty-${item.id}`}
+                                ref={index === 0 ? firstQtyRef : undefined}
+                                data-autofocus={index === 0 ? '' : undefined}
+                                data-testid={`credit-return-qty-${item.id}`}
+                                type="text"
+                                inputMode={fractional ? 'decimal' : 'numeric'}
+                                step={fractional ? 'any' : '1'}
+                                className="crm-qty-input"
+                                placeholder="0"
+                                aria-label={`Cantidad a devolver de ${item.productName}`}
+                                value={formatCreditReturnInputValue(rawQty, fractional)}
+                                onChange={(event) => setQtyFromInput(item, event.target.value)}
+                                onKeyDown={(event) => handleQtyKeyDown(item, event)}
+                                onPaste={(event) => handleQtyPaste(item, event)}
+                                onBlur={() => handleQtyBlur(item)}
+                                disabled={isProcessing}
+                                autoComplete="off"
+                              />
+                              <button
+                                type="button"
+                                className="crm-step-btn"
+                                onClick={() => stepQty(item, 1)}
+                                disabled={isProcessing}
+                                aria-label={`Aumentar cantidad de ${item.productName}`}
+                              >
+                                +
+                              </button>
+                              <button
+                                type="button"
+                                className="crm-max-btn"
+                                onClick={() => fillLineMax(item)}
+                                disabled={isProcessing}
+                              >
+                                Máx
+                              </button>
+                            </div>
+                          </td>
+                          <td className="crm-col-right crm-money">
+                            {qty > 0 ? formatPrimary(qty * (Number(item.unitPrice) || 0)) : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <div className="credit-amount-preview-row text-muted">
-                <span>El valor exacto y el reembolso del excedente los calcula el servidor sobre la base efectiva; stock y cupo se restituyen en la misma operación.</span>
+            </section>
+
+            <section className="crm-summary" aria-label="Resumen de la devolución">
+              <div className="crm-summary-row">
+                <span className="crm-summary-label">Valor estimado a devolver</span>
+                <strong
+                  className={`crm-summary-value${totalQuantity > 0 ? ' is-active' : ''}`}
+                  data-testid="credit-return-estimated"
+                >
+                  {formatPrimary(estimatedPrimary)}
+                </strong>
               </div>
+              <p className="crm-summary-note">
+                El valor exacto y el reembolso del excedente los calcula el servidor sobre la base efectiva; stock y cupo se restituyen en la misma operación.
+              </p>
+            </section>
+
+            <div className="crm-field">
+              <div className="crm-field-head">
+                <span className="crm-field-label-wrap">
+                  <label className="crm-field-label" htmlFor={`${uid}-reason`}>Motivo de la devolución</label>
+                  <span className="crm-optional-pill">Opcional</span>
+                </span>
+                <span className="crm-counter">{reason.length} / 500</span>
+              </div>
+              <textarea
+                id={`${uid}-reason`}
+                data-testid="credit-return-reason"
+                className="crm-textarea"
+                rows={2}
+                maxLength={500}
+                placeholder="Detalle opcional para auditoría..."
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setSubmitError(null);
+                }}
+                disabled={isProcessing}
+              />
             </div>
-          </div>
+          </>
+        ) : null}
+      </div>
 
-          <div className="credit-modal-section form-group">
-            <label htmlFor={`${uid}-reason`}>Motivo de la devolución</label>
-            <textarea
-              id={`${uid}-reason`}
-              className="form-control"
-              maxLength={500}
-              rows={2}
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                setSubmitError(null);
-              }}
-              disabled={isProcessing}
-            />
-            <small className="form-text text-muted">{reason.length} / 500</small>
-          </div>
-
-          {submitError && (
-            <div className="alert alert-danger credit-modal-message" role="alert">
-              <AlertCircle size={16} /> {submitError}
-            </div>
-          )}
-
-          <div className="credit-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose} disabled={isProcessing}>
-              Cancelar
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleSubmit} disabled={isProcessing}>
-              {isProcessing ? (
-                <><Loader2 size={16} className="animate-spin" /> Registrando...</>
-              ) : (
-                <><Undo2 size={16} /> Registrar Devolución</>
-              )}
-            </button>
-          </div>
-        </>
-      ) : null}
+      <footer className="crm-footer">
+        <p
+          className={`crm-status crm-status--${footerStatus.tone}`}
+          role={footerStatus.tone === 'error' ? 'alert' : 'status'}
+          title={footerStatus.message}
+        >
+          <span className="crm-status-dot" aria-hidden="true" />
+          <span className="crm-status-text">{footerStatus.message}</span>
+        </p>
+        <div className="crm-footer-actions">
+          <button
+            type="button"
+            className="crm-btn crm-btn--secondary"
+            onClick={onClose}
+            disabled={isProcessing}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="crm-btn crm-btn--primary"
+            onClick={handleSubmit}
+            disabled={submitDisabled}
+            data-testid="credit-return-submit"
+          >
+            {isProcessing ? (
+              <>
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" /> Registrando...
+              </>
+            ) : 'Registrar devolución'}
+          </button>
+        </div>
+      </footer>
     </Modal>
   );
 }

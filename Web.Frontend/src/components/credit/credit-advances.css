@@ -731,6 +731,17 @@
   }
 }
 
+/* S6 (20): title text and client pill share one wrapping row (parity with 21 and 28). */
+
+.adv-title-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Chip de cliente en la cabecera */
 
 .modal-header-pill.adv-client-chip {
