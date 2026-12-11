@@ -707,8 +707,9 @@
                                         Background="#F1F5F9" VerticalAlignment="Center"
                                         HorizontalAlignment="Left" Margin="8,0,0,0"
                                         Visibility="{Binding IsVariantMode, Converter={StaticResource InverseBoolToVisConverter}}">
-                                    <TextBlock Text="{Binding SelectedCategoriesCount, StringFormat={}{0} seleccionadas}"
+                                    <TextBlock Text="{Binding SelectedCategoriesLabel}"
                                                FontSize="11" FontWeight="SemiBold" Foreground="#475569"
+                                               Typography.NumeralAlignment="Tabular"
                                                VerticalAlignment="Center"/>
                                 </Border>
 

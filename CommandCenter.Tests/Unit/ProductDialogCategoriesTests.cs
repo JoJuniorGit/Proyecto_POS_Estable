@@ -105,6 +105,19 @@ public class ProductDialogCategoriesTests
         fixture.Categories.Verify(s => s.GetCategoriesAsync(It.IsAny<CancellationToken>()), Times.AtLeast(2));
     }
 
+    [Theory]
+    [InlineData(0, "0 seleccionadas")]
+    [InlineData(1, "1 seleccionada")]
+    [InlineData(2, "2 seleccionadas")]
+    public async Task SelectedCategoriesLabel_UsesSingularOnlyForOneCategory(int selectedCount, string expected)
+    {
+        var fixture = CreateFixture();
+        var vm = CreateViewModel(fixture, CreateProductWithCategories(Enumerable.Range(1, selectedCount).ToArray()));
+        await vm.CategoriesLoadTask;
+
+        Assert.Equal(expected, vm.SelectedCategoriesLabel);
+    }
+
     [Fact]
     public async Task LoadCategories_WhenServerFails_KeepsUpdatePayloadUntouched()
     {

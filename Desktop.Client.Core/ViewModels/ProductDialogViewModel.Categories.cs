@@ -81,6 +81,10 @@ public partial class ProductDialogViewModel
 
     public int SelectedCategoriesCount => CategoryOptions.Count(o => o.IsSelected);
 
+    public string SelectedCategoriesLabel => SelectedCategoriesCount == 1
+        ? "1 seleccionada"
+        : $"{SelectedCategoriesCount} seleccionadas";
+
     /// <summary>RBAC: los roles de consulta no pueden alterar la asignación de categorías.</summary>
     public bool CanEditCategories => !IsVariantMode && (UserSession?.CanMutateCatalog ?? true);
 
@@ -207,7 +211,11 @@ public partial class ProductDialogViewModel
         SyncResultCategoryIds();
     }
 
-    private void NotifySelectedCategoriesCount() => OnPropertyChanged(nameof(SelectedCategoriesCount));
+    private void NotifySelectedCategoriesCount()
+    {
+        OnPropertyChanged(nameof(SelectedCategoriesCount));
+        OnPropertyChanged(nameof(SelectedCategoriesLabel));
+    }
 
     private void SyncResultCategoryIds()
     {
