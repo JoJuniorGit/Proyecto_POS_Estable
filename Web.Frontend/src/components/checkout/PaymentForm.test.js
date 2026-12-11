@@ -3,6 +3,9 @@
 // efectivo con el backend: Dual USD/VES exige enteros; Single y Dual no-VES aceptan centavos.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import PaymentForm, { resolveCashAmountRules, validatePaymentAmountText } from './PaymentForm.jsx';
@@ -97,6 +100,18 @@ describe('PaymentForm monetary profile labels [8.211-T4b2b1]', () => {
 
     assert.match(html, /Monto \(Bs\.S\)/);
     assert.match(html, /Equivalente USD/);
+  });
+
+  it('4. autofocuses the main amount input and uses the comma cash hint', () => {
+    setProfile(dualUsdVes);
+    const html = renderPaymentForm();
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const source = fs.readFileSync(path.resolve(__dirname, 'PaymentForm.jsx'), 'utf-8');
+
+    assert.match(html, /id="pf-amount"[^>]*data-autofocus/);
+    assert.strictEqual((html.match(/data-autofocus/g) || []).length, 1);
+    assert.ok(source.includes("'Efectivo: solo enteros (ej: 10 o 10,00).'"));
+    assert.ok(!source.includes("'Efectivo: solo enteros (ej: 10 o 10.00).'"));
   });
 });
 

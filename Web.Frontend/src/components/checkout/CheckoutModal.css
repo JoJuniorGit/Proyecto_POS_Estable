@@ -39,8 +39,6 @@
 }
 
 :root .chk-pickup-checkbox {
-  width: 18px;
-  height: 18px;
   cursor: pointer;
 }
 
@@ -191,6 +189,10 @@
 
 .chk-seg-btn.is-active {
   background: #7C3AED;
+  color: #FFFFFF;
+}
+
+:root[data-theme="dark"] .chk-seg-btn.is-active {
   color: #FFFFFF;
 }
 
@@ -458,9 +460,14 @@
 :root .chk-pickup-checkbox {
   appearance: none;
   -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  box-sizing: border-box;
   margin: 0;
   border-radius: 5px;
   border: 1.5px solid #94A3B8;

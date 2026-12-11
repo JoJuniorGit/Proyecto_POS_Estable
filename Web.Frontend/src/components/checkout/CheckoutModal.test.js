@@ -230,3 +230,51 @@ describe('CheckoutModal Contado / Crédito / Custodia SSR controls', () => {
     assert.match(html, /chk-pickup-checkbox/);
   });
 });
+
+describe('CheckoutModal 01 micro-details', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+  beforeEach(() => {
+    clearProfile();
+    cachedSale = null;
+  });
+
+  it('autofocuses only the main amount input, never the pocket Máx input', () => {
+    const html = renderCheckout();
+    const source = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.jsx'), 'utf-8');
+
+    assert.strictEqual((html.match(/data-autofocus/g) || []).length, 1);
+    assert.match(html, /id="pf-amount"[^>]*data-autofocus/);
+    assert.doesNotMatch(source, /chk-pocket-input[\s\S]{0,200}data-autofocus/);
+  });
+
+  it('keeps the custody checkbox a fixed 16x16 square', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.css'), 'utf-8');
+    const rule = css.match(/:root \.chk-pickup-checkbox \{([^}]*appearance[^}]*)\}/);
+
+    assert.ok(rule, 'the custody checkbox geometry rule must exist');
+    for (const declaration of [
+      'width: 16px',
+      'height: 16px',
+      'min-width: 16px',
+      'min-height: 16px',
+      'flex: 0 0 16px',
+      'aspect-ratio: 1 / 1',
+      'padding: 0',
+      'box-sizing: border-box',
+    ]) {
+      assert.ok(rule[1].includes(declaration), `checkbox rule must include "${declaration}"`);
+    }
+  });
+
+  it('keeps the active segmented button white in dark mode', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.css'), 'utf-8');
+    const lightActive = css.match(/\.chk-seg-btn\.is-active \{([^}]*)\}/);
+    const darkActive = css.match(/:root\[data-theme="dark"\] \.chk-seg-btn\.is-active \{([^}]*)\}/);
+
+    assert.ok(lightActive, 'the light active segmented rule must exist');
+    assert.match(lightActive[1], /color: #FFFFFF/);
+    assert.ok(darkActive, 'the dark active segmented override must exist');
+    assert.match(darkActive[1], /color: #FFFFFF/);
+  });
+});

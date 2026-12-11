@@ -262,6 +262,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
               ref={inputRef}
               type="text"
               inputMode="decimal"
+              data-autofocus=""
               className="pf-input"
               placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
               value={amountText}
@@ -291,7 +292,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
           {hasDecimalError
             ? 'El pago en efectivo solo acepta números enteros (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
             : requiresIntegerInput
-              ? 'Efectivo: solo enteros (ej: 10 o 10.00).'
+              ? 'Efectivo: solo enteros (ej: 10 o 10,00).'
               : 'Efectivo: acepta centavos (ej: 15.01).'}
         </small>
       )}
