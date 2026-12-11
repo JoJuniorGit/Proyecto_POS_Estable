@@ -1,6 +1,8 @@
 // 8.150 (T7, design D7): maquina de estados pura del flujo de espera web.
 // Sin dependencias de React ni del DOM para que `node --test` la ejercite directo.
 
+import { bsToUsd } from '../utils/money.js';
+
 export const AUTHORIZATION_PHASES = Object.freeze({
   IDLE: 'idle',
   WAITING: 'waiting',
@@ -153,6 +155,101 @@ export function getAuthorizationSettlement(state, trigger) {
 // el formulario de autorizacion local es una sub-vista de waiting (mismo requestId vivo).
 export function isAuthorizationPending(state) {
   return Boolean(state) && state.phase === AUTHORIZATION_PHASES.WAITING && state.requestId != null;
+}
+
+function isPositiveMoney(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+// Mismo techo comercial que manualPriceLogic.ceilToTwoDecimals: el epsilon evita que un valor
+// exacto como 2 × 40,005 suba un centavo por representación binaria.
+function ceilToTwoDecimals(value) {
+  return Math.ceil((value - 1e-12) * 100) / 100;
+}
+
+function isManualPriceAuthorizationContext(context) {
+  if (!context || typeof context !== 'object') return false;
+  const action = context.actionType;
+  if (action === 'ManualPriceOverride' || Number(action) === 1) return true;
+  return action == null && (
+    context.customUnitPriceUsd != null
+    || context.customUnitPriceLocal != null
+    || context.newPriceUsd != null
+    || context.newPriceLocal != null
+  );
+}
+
+/**
+ * Normaliza el precio base y el precio solicitado del override manual a las dos monedas.
+ * La moneda faltante se deriva con la tasa vigente y la misma precision del flujo de precio
+ * manual (USD 4 decimales contables, Bs.S techo comercial a 2). Sin dato valido el campo queda
+ * en null: el modal nunca recibe NaN, undefined ni un 0,00 inventado.
+ */
+export function deriveManualPriceAuthorizationPrices({
+  basePriceUsd = null,
+  basePriceLocal = null,
+  newPriceUsd = null,
+  newPriceLocal = null,
+  customUnitPriceUsd = null,
+  customUnitPriceLocal = null,
+  exchangeRate = null,
+} = {}) {
+  const rate = isPositiveMoney(exchangeRate);
+  let baseUsd = isPositiveMoney(basePriceUsd);
+  let baseLocal = isPositiveMoney(basePriceLocal);
+  const explicitNewUsd = isPositiveMoney(newPriceUsd);
+  const explicitNewLocal = isPositiveMoney(newPriceLocal);
+  // Un precio nuevo explícito manda sobre el legacy: si solo llega un lado, el otro se deriva
+  // de la tasa y no se reutiliza el customUnitPriceLocal/Usd que pueda estar desalineado.
+  const hasExplicitNewPrice = explicitNewUsd != null || explicitNewLocal != null;
+  let nextUsd = hasExplicitNewPrice ? explicitNewUsd : isPositiveMoney(customUnitPriceUsd);
+  let nextLocal = hasExplicitNewPrice ? explicitNewLocal : isPositiveMoney(customUnitPriceLocal);
+
+  if (rate != null) {
+    if (baseUsd != null && baseLocal == null) baseLocal = ceilToTwoDecimals(baseUsd * rate);
+    else if (baseLocal != null && baseUsd == null) baseUsd = bsToUsd(baseLocal, rate);
+    if (nextUsd != null && nextLocal == null) nextLocal = ceilToTwoDecimals(nextUsd * rate);
+    else if (nextLocal != null && nextUsd == null) nextUsd = bsToUsd(nextLocal, rate);
+  }
+
+  return {
+    basePriceUsd: baseUsd,
+    basePriceLocal: baseLocal,
+    newPriceUsd: nextUsd,
+    newPriceLocal: nextLocal,
+    exchangeRate: rate,
+  };
+}
+
+/**
+ * Amplia (sin reemplazar) el contexto del override manual con la comparativa opcional.
+ * `details` permite al modal aportar el producto y los precios ya calculados; el provider lo
+ * llama sin detalles para normalizar cualquier llamador. Las acciones no manuales se devuelven
+ * intactas para no alterar caja chica, credito, devoluciones ni sus contratos.
+ */
+export function normalizeManualPriceAuthorizationContext(context, details = {}) {
+  if (!isManualPriceAuthorizationContext(context)) return context;
+
+  const product = details?.product && typeof details.product === 'object' ? details.product : null;
+  const productName = context.productName || product?.name || null;
+  const sku = (typeof product?.sku === 'string' && product.sku.trim())
+    ? product.sku.trim()
+    : (typeof context.sku === 'string' && context.sku.trim() ? context.sku.trim() : null);
+  const prices = deriveManualPriceAuthorizationPrices({
+    basePriceUsd: details.basePriceUsd ?? context.basePriceUsd,
+    basePriceLocal: details.basePriceLocal ?? context.basePriceLocal,
+    newPriceUsd: details.newPriceUsd ?? context.newPriceUsd,
+    newPriceLocal: details.newPriceLocal ?? context.newPriceLocal,
+    customUnitPriceUsd: context.customUnitPriceUsd,
+    customUnitPriceLocal: context.customUnitPriceLocal,
+    exchangeRate: details.exchangeRate ?? context.exchangeRate,
+  });
+
+  const normalized = { ...context, ...prices };
+  if (productName != null) normalized.productName = productName;
+  if (sku != null) normalized.sku = sku;
+  return normalized;
 }
 
 export function getRemainingSeconds(expiresAt, now = Date.now()) {

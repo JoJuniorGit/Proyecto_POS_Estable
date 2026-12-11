@@ -229,3 +229,90 @@ describe('AuthorizationWaitModal — profile-aware context labels (8.211-T4b2b2b
     assert.doesNotMatch(html, /\$ /);
   });
 });
+
+// Frente 2: el modal del cajero muestra el mismo bloque comparativo base vs. nuevo que la
+// notificación del supervisor. El fallback retrocompatible (solicitudes históricas) conserva
+// las filas clave-valor intactas.
+describe('AuthorizationWaitModal — manual price comparison block (Frente 2)', () => {
+  beforeEach(() => storage.clear());
+
+  const MANUAL_PRICE_CONTEXT = {
+    actionType: 'ManualPriceOverride',
+    saleId: 445,
+    productName: 'Harina PAN 1kg',
+    quantity: 2,
+    sku: 'PAN-1',
+    basePriceUsd: 1.5,
+    basePriceLocal: 75,
+    newPriceUsd: 3.5,
+    newPriceLocal: 175,
+    exchangeRate: 50,
+    customUnitPriceUsd: 3.5,
+    customUnitPriceLocal: 175,
+  };
+
+  it('10. renders product, SKU, quantity, base price, new price and variation', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({ context: MANUAL_PRICE_CONTEXT });
+
+    assert.match(html, /Harina PAN 1kg/);
+    assert.match(html, /SKU: PAN-1/);
+    assert.match(html, /× 2/);
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /PRECIO NUEVO/);
+    assert.match(html, /\$ 1,50/);
+    assert.match(html, /COP 75,00/);
+    assert.match(html, /\$ 3,50/);
+    assert.match(html, /COP 175,00/);
+    assert.match(html, /\+133%/);
+    assert.doesNotMatch(html, /NaN|undefined/);
+  });
+
+  it('11. shows only the active currency in Single mode even when both prices arrive', () => {
+    useProfile(SINGLE_COP);
+    const html = render({ context: MANUAL_PRICE_CONTEXT });
+
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /PRECIO NUEVO/);
+    assert.match(html, /COP 1,50/);
+    assert.match(html, /COP 3,50/);
+    assert.doesNotMatch(html, /Precio USD|Precio COP/);
+    assert.doesNotMatch(html, /COP 75|COP 175|COP 75,00|COP 175,00/);
+  });
+
+  it('12. keeps the key-value rendering clean for historical requests without base price', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({
+      context: {
+        actionType: 'ManualPriceOverride',
+        saleId: 445,
+        productName: 'Café molido',
+        quantity: 1,
+        customUnitPriceUsd: 1.5,
+        customUnitPriceLocal: 75,
+      },
+    });
+
+    assert.match(html, /Café molido/);
+    assert.doesNotMatch(html, /PRECIO BASE|PRECIO NUEVO|authorization-price-comparison/);
+    assert.match(html, /Precio USD/);
+    assert.doesNotMatch(html, /NaN|undefined|0,00/);
+  });
+
+  it('13. leaves non-manual authorization contexts on the key-value layout', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({
+      context: {
+        actionType: 4,
+        pettyCashSessionId: 42,
+        pettyCashCategory: 2,
+        pettyCashAmountBsS: 1825,
+        pettyCashAmountUsd: 50,
+      },
+    });
+
+    assert.doesNotMatch(html, /PRECIO BASE|PRECIO NUEVO|authorization-price-comparison/);
+    assert.match(html, /Sesión/);
+    assert.match(html, /#42/);
+  });
+});

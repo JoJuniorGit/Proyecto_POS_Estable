@@ -4,7 +4,15 @@ import { registerOpenModal } from '../../utils/modalRegistry';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { AUTHORIZATION_PHASES, AUTHORIZATION_STRINGS } from '../../services/authorizationFlow.js';
+import {
+  AUTHORIZATION_PHASES,
+  AUTHORIZATION_STRINGS,
+  deriveManualPriceAuthorizationPrices,
+} from '../../services/authorizationFlow.js';
+import {
+  ManualPriceComparisonCard,
+  buildManualPriceComparisonModel,
+} from './AuthorizationNotifications.jsx';
 import { getPettyCashCategoryLabel } from '../../services/pettyCashApi.js';
 import { formatNumberEs } from '../../utils/formatters';
 import './AuthorizationWaitModal.css';
@@ -44,6 +52,14 @@ export default function AuthorizationWaitModal({
   const primaryLabel = displayCurrencyCode(monetaryProfile.primaryCurrencyCode) || 'USD';
   const localLabel = local.label || 'Bs.S';
   const localSymbol = local.symbol || localLabel;
+  // Superficie bimonetaria ya derivada (base/nuevo) para la tarjeta comparativa. Aquí solo se
+  // evita renderizar NaN/undefined cuando el contexto llega incompleto o con datos inválidos.
+  const manualPrice = deriveManualPriceAuthorizationPrices(context ?? {});
+  const comparison = buildManualPriceComparisonModel(context ?? {}, {
+    isDual: local.isDual,
+    primarySymbol: primaryCurrencySymbol,
+    localSymbol,
+  });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
@@ -134,25 +150,31 @@ export default function AuthorizationWaitModal({
                 <span className="awm-context-value">{`#${context.saleId}`}</span>
               </div>
             )}
-            {context.productName && (
-              <div className="awm-context-row">
-                <span className="awm-context-label">Producto</span>
-                <span className="awm-context-value">
-                  {context.quantity != null ? `${context.productName} × ${context.quantity}` : context.productName}
-                </span>
-              </div>
-            )}
-            {context.customUnitPriceUsd != null && (
-              <div className="awm-context-row">
-                <span className="awm-context-label">Precio {primaryLabel}</span>
-                <span className="awm-context-value">{`${primaryCurrencySymbol} ${formatNumberEs(Number(context.customUnitPriceUsd), 2, 'Venezuelan')}`}</span>
-              </div>
-            )}
-            {local.isDual && context.customUnitPriceLocal != null && (
-              <div className="awm-context-row">
-                <span className="awm-context-label">Precio {localLabel}</span>
-                <span className="awm-context-value">{`${localSymbol} ${Number(context.customUnitPriceLocal).toFixed(2)}`}</span>
-              </div>
+            {comparison ? (
+              <ManualPriceComparisonCard comparison={comparison} />
+            ) : (
+              <>
+                {context.productName && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Producto</span>
+                    <span className="awm-context-value">
+                      {context.quantity != null ? `${context.productName} × ${context.quantity}` : context.productName}
+                    </span>
+                  </div>
+                )}
+                {manualPrice.newPriceUsd != null && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Precio {primaryLabel}</span>
+                    <span className="awm-context-value">{`${primaryCurrencySymbol} ${formatNumberEs(manualPrice.newPriceUsd, 2, 'Venezuelan')}`}</span>
+                  </div>
+                )}
+                {local.isDual && manualPrice.newPriceLocal != null && (
+                  <div className="awm-context-row">
+                    <span className="awm-context-label">Precio {localLabel}</span>
+                    <span className="awm-context-value">{`${localSymbol} ${manualPrice.newPriceLocal.toFixed(2)}`}</span>
+                  </div>
+                )}
+              </>
             )}
             {context.pettyCashSessionId != null && (
               <div className="awm-context-row">

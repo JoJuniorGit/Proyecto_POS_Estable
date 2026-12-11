@@ -6,6 +6,7 @@ import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../uti
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
+import { normalizeManualPriceAuthorizationContext } from '../../services/authorizationFlow.js';
 import {
   coerceQuantityTextForProduct,
   computeManualPriceComparison,
@@ -171,6 +172,22 @@ export default function ManualPriceModal({
 
   if (!isOpen) return null;
 
+  // El contexto nace en manualPriceLogic; este wrapper agrega el catálogo (SKU, precio base)
+  // y la comparativa ya calculada para que el modal de espera muestre base vs. solicitado.
+  const startWaitWithManualPriceDetails = typeof startWait === 'function'
+    ? ({ context, retry }) => startWait({
+        context: normalizeManualPriceAuthorizationContext(context, {
+          product: selectedProduct,
+          basePriceUsd: comparison.baseUsd,
+          basePriceLocal: comparison.baseLocal,
+          newPriceUsd: derived.ok ? derived.unitPriceUsd : null,
+          newPriceLocal: derived.ok ? derived.unitPriceLocal : null,
+          exchangeRate: effectiveRate,
+        }),
+        retry,
+      })
+    : undefined;
+
   const variation = formatVariationBadge(comparison, primarySymbol);
 
   const handleUsdChange = (e) => {
@@ -244,7 +261,7 @@ export default function ManualPriceModal({
         exchangeRate: effectiveRate,
         idempotencyHolder: idempotencyHolderRef.current,
         addItemFn: addItemToSale,
-        startWait,
+        startWait: startWaitWithManualPriceDetails,
       });
 
       if (outcome.status === 'succeeded' && outcome.sale) {

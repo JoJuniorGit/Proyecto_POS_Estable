@@ -15,7 +15,10 @@ import {
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { AUTHORIZATION_EVENT_NAMES, authorizationHub } from '../../services/authorizationHub.js';
-import { getRemainingSeconds } from '../../services/authorizationFlow.js';
+import {
+  deriveManualPriceAuthorizationPrices,
+  getRemainingSeconds,
+} from '../../services/authorizationFlow.js';
 import { getPettyCashCategoryLabel } from '../../services/pettyCashApi.js';
 import './AuthorizationNotifications.css';
 
@@ -183,6 +186,171 @@ export function resolveAuthorizationCurrencyLabels(profile) {
   };
 }
 
+/**
+ * Frente 2: modelo de presentación compartido por la notificación del supervisor y el modal de
+ * espera del cajero. `basePrice*` es display-only del contexto; el precio solicitado cae a los
+ * campos legacy `customUnitPrice*` solo cuando no hay `newPrice*`. Sin base válida devuelve null
+ * para conservar el render clave-valor histórico (caja chica, crédito, devoluciones intactos).
+ * @param {object} context
+ * @param {{ isDual: boolean, primarySymbol: string, localSymbol: string }} labels
+ */
+export function buildManualPriceComparisonModel(context, labels) {
+  const prices = deriveManualPriceAuthorizationPrices(context ?? {});
+  const primarySymbol = labels?.primarySymbol || '$';
+  const localSymbol = labels?.localSymbol || labels?.localLabel || 'Bs.S';
+  const isDual = Boolean(labels?.isDual);
+  const money = (symbol, value) => (
+    value == null ? null : `${symbol} ${formatAuthAmount(value)}`
+  );
+
+  const baseUsd = money(primarySymbol, prices.basePriceUsd);
+  const baseLocal = isDual ? money(localSymbol, prices.basePriceLocal) : null;
+  const newUsd = money(primarySymbol, prices.newPriceUsd);
+  const newLocal = isDual ? money(localSymbol, prices.newPriceLocal) : null;
+  if ((baseUsd == null && baseLocal == null) || (newUsd == null && newLocal == null)) {
+    return null;
+  }
+
+  // Variación solo con USD: la moneda local arrastra el ruido de la tasa. Un 0% redondeado no
+  // se muestra para no sugerir un cambio que no existe.
+  let variation = null;
+  let variationTone = 'neutral';
+  if (prices.basePriceUsd != null && prices.newPriceUsd != null) {
+    const deltaPct = Math.round(
+      ((prices.newPriceUsd - prices.basePriceUsd) / prices.basePriceUsd) * 100
+    );
+    if (deltaPct !== 0) {
+      variation = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
+      variationTone = deltaPct > 0 ? 'higher' : 'lower';
+    }
+  }
+
+  const qty = Number(context?.quantity);
+  const quantityBadge = Number.isFinite(qty) && qty > 0 ? `× ${formatQtyEs(qty)}` : null;
+  const sku = typeof context?.sku === 'string' && context.sku.trim()
+    ? context.sku.trim()
+    : null;
+
+  return {
+    productName: context?.productName || 'Producto sin especificar',
+    sku,
+    quantityBadge,
+    baseUsd,
+    baseLocal,
+    newUsd,
+    newLocal,
+    variation,
+    variationTone,
+  };
+}
+
+function ComparisonBoxIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m21 8-9-5-9 5 9 5 9-5z" />
+      <path d="M3 8v8l9 5 9-5V8" />
+      <path d="M12 13v8" />
+    </svg>
+  );
+}
+
+function ComparisonArrowIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+/**
+ * Tarjeta comparativa compacta base -> nuevo. Vive en este módulo para que la notificación admin
+ * y el modal de espera rendericen exactamente el mismo bloque (sin duplicar markup).
+ */
+export function ManualPriceComparisonCard({ comparison }) {
+  if (!comparison) return null;
+
+  return (
+    <div className="mpc-card" data-testid="authorization-price-comparison">
+      <div className="mpc-head">
+        <div className="mpc-product">
+          <span className="mpc-badge" aria-hidden="true">
+            <ComparisonBoxIcon />
+          </span>
+          <div className="mpc-product-text">
+            <span className="mpc-product-name" title={comparison.productName}>
+              {comparison.productName}
+            </span>
+            {comparison.sku && (
+              <span className="mpc-product-sku">{`SKU: ${comparison.sku}`}</span>
+            )}
+          </div>
+        </div>
+        {comparison.quantityBadge && (
+          <span className="mpc-qty">{comparison.quantityBadge}</span>
+        )}
+      </div>
+
+      <div className="mpc-body">
+        <div className="mpc-panel mpc-panel-base">
+          <span className="mpc-label">PRECIO BASE</span>
+          {comparison.baseUsd && (
+            <span
+              className="mpc-base-usd"
+              data-testid="authorization-price-base-usd"
+            >
+              {comparison.baseUsd}
+            </span>
+          )}
+          {comparison.baseLocal && (
+            <span
+              className="mpc-base-local"
+              data-testid="authorization-price-base-local"
+            >
+              {comparison.baseLocal}
+            </span>
+          )}
+        </div>
+
+        <div className="mpc-connector">
+          <span className="mpc-arrow" aria-hidden="true">
+            <ComparisonArrowIcon />
+          </span>
+          {comparison.variation && (
+            <span
+              className={`mpc-variation mpc-variation-${comparison.variationTone}`}
+              data-testid="authorization-price-variation"
+            >
+              <span className="mpc-sr-only">Variación </span>
+              {comparison.variation}
+            </span>
+          )}
+        </div>
+
+        <div className="mpc-panel mpc-panel-new">
+          <span className="mpc-label mpc-label-new">PRECIO NUEVO</span>
+          {comparison.newUsd && (
+            <span
+              className="mpc-new-usd"
+              data-testid="authorization-price-new-usd"
+            >
+              {comparison.newUsd}
+            </span>
+          )}
+          {comparison.newLocal && (
+            <span
+              className="mpc-new-local"
+              data-testid="authorization-price-new-local"
+            >
+              {comparison.newLocal}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function buildAuthorizationCardModel(notification, monetaryProfile) {
   const actionType = notification?.actionType ?? null;
   const ctx = notification?.context && typeof notification.context === 'object'
@@ -267,6 +435,9 @@ export function buildAuthorizationCardModel(notification, monetaryProfile) {
         quantityBadge: validQty != null ? `× ${formatQtyEs(validQty)}` : null,
         metrics,
         lineTotal,
+        // Frente 2: la comparativa reemplaza el recuadro plano solo cuando el backend (o el
+        // flujo de espera) aportó un precio base válido; sin base se conserva el render legacy.
+        comparison: buildManualPriceComparisonModel(ctx, labels),
       };
     } else if (isCreditOverLimit) {
       const metrics = [];
@@ -651,6 +822,10 @@ function AuthorizationDetailCard({ detail }) {
   if (!detail) return null;
 
   if (detail.kind === 'ManualPriceOverride') {
+    if (detail.comparison) {
+      return <ManualPriceComparisonCard comparison={detail.comparison} />;
+    }
+
     return (
       <div className="an-detail-card">
         <div className="an-detail-top">

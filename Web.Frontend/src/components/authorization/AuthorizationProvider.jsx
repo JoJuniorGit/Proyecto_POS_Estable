@@ -16,6 +16,7 @@ import {
   getAuthorizationSettlement,
   getRemainingSeconds,
   isAuthorizationPending,
+  normalizeManualPriceAuthorizationContext,
   retryAuthorizationWait,
   startAuthorizationWait,
 } from '../../services/authorizationFlow.js';
@@ -299,10 +300,14 @@ export function AuthorizationProvider({ children }) {
       throw new Error('Ya existe una espera de autorización en curso.');
     }
 
+    // El contrato del hub no cambia: la comparativa base/nuevo solo amplía el contexto que
+    // ven el modal del cajero y el reintento con token.
+    const normalizedContext = normalizeManualPriceAuthorizationContext(context);
+
     pendingRef.current = { pending: true };
     let request;
     try {
-      request = await authorizationHub.requestAuthorization(buildAuthorizationRequestPayload(context));
+      request = await authorizationHub.requestAuthorization(buildAuthorizationRequestPayload(normalizedContext));
     } catch (err) {
       pendingRef.current = null;
       throw err;
@@ -316,7 +321,7 @@ export function AuthorizationProvider({ children }) {
     commitFlow(startAuthorizationWait(createAuthorizationFlowState(), {
       requestId: request.requestId,
       expiresAt: request.expiresAt,
-      context,
+      context: normalizedContext,
       deduplicated: request.deduplicated,
     }));
     setLocalError(null);
@@ -325,7 +330,7 @@ export function AuthorizationProvider({ children }) {
     setRemainingSeconds(getRemainingSeconds(request.expiresAt));
 
     return new Promise((resolve) => {
-      pendingRef.current = { resolve, context, retry, settled: false };
+      pendingRef.current = { resolve, context: normalizedContext, retry, settled: false };
       // Recuperacion inmediata: si la resolucion se emitio antes de registrar el requestId,
       // el GET de estado cierra la ventana de push perdido sin esperar al reconnect.
       recoverStatus();

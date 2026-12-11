@@ -738,6 +738,138 @@ describe('AuthorizationNotifications — structured card model, formatting and s
   });
 });
 
+describe('AuthorizationNotifications — manual price base vs. new comparison (Frente 2)', () => {
+  const COMPARISON_CONTEXT = {
+    productName: 'Harina PAN 1kg',
+    sku: 'HAR-001',
+    quantity: 2,
+    basePriceUsd: 1.5,
+    basePriceLocal: 75,
+    customUnitPriceUsd: 3.5,
+    customUnitPriceLocal: 175,
+    exchangeRate: 50,
+  };
+
+  function renderManualPrice(context, monetaryProfile = null) {
+    return renderToString(React.createElement(AuthorizationNotificationModal, {
+      notification: {
+        requestId: 40,
+        actionType: 'ManualPriceOverride',
+        saleId: 445,
+        requestedByName: 'Cajero 01',
+        terminal: 'Caja-01',
+        context,
+      },
+      queuedCount: 1,
+      remainingSeconds: 0,
+      monetaryProfile,
+      onApprove: () => {},
+      onReject: () => {},
+    }));
+  }
+
+  it('25. builds the base/new comparison model with signed USD variation', () => {
+    const card = buildAuthorizationCardModel({
+      requestId: 40,
+      actionType: 'ManualPriceOverride',
+      saleId: 445,
+      requestedByName: 'Cajero 01',
+      terminal: 'Caja-01',
+      context: COMPARISON_CONTEXT,
+    });
+
+    assert.strictEqual(card.detail.kind, 'ManualPriceOverride');
+    assert.strictEqual(card.detail.productName, 'Harina PAN 1kg');
+    assert.strictEqual(card.detail.quantityBadge, '× 2');
+    assert.deepStrictEqual(card.detail.comparison, {
+      productName: 'Harina PAN 1kg',
+      sku: 'HAR-001',
+      quantityBadge: '× 2',
+      baseUsd: '$ 1,50',
+      baseLocal: 'Bs.S 75,00',
+      newUsd: '$ 3,50',
+      newLocal: 'Bs.S 175,00',
+      variation: '+133%',
+      variationTone: 'higher',
+    });
+  });
+
+  it('26. renders the product header, crossed base price and highlighted new price', () => {
+    const html = renderManualPrice(COMPARISON_CONTEXT);
+
+    assert.match(html, /data-testid="authorization-price-comparison"/);
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /PRECIO NUEVO/);
+    assert.match(html, /class="mpc-base-usd" data-testid="authorization-price-base-usd"/);
+    assert.match(html, /\$ 1,50/);
+    assert.match(html, /Bs\.S 75,00/);
+    assert.match(html, /\$ 3,50/);
+    assert.match(html, /Bs\.S 175,00/);
+    assert.match(html, /\+133%/);
+    assert.match(html, /SKU: HAR-001/);
+    assert.match(html, /× 2/);
+  });
+
+  it('27. keeps the legacy key-value rows for historical requests without base price', () => {
+    const legacyContext = {
+      productName: 'Café molido',
+      quantity: 2,
+      customUnitPriceUsd: 1.5,
+      customUnitPriceLocal: 55.5,
+    };
+    const card = buildAuthorizationCardModel({
+      requestId: 41,
+      actionType: 'ManualPriceOverride',
+      context: legacyContext,
+    });
+
+    assert.strictEqual(card.detail.comparison, null);
+    const html = renderManualPrice(legacyContext);
+    assert.match(html, /PRECIO USD/);
+    assert.match(html, /PRECIO BS\.S/);
+    assert.doesNotMatch(html, /PRECIO BASE|PRECIO NUEVO|authorization-price-comparison/);
+  });
+
+  it('28. shows only the active currency in Single mode', () => {
+    const card = buildAuthorizationCardModel({
+      requestId: 42,
+      actionType: 'ManualPriceOverride',
+      context: COMPARISON_CONTEXT,
+    }, SINGLE_COP);
+
+    assert.strictEqual(card.detail.comparison.baseUsd, 'COP 1,50');
+    assert.strictEqual(card.detail.comparison.newUsd, 'COP 3,50');
+    assert.strictEqual(card.detail.comparison.baseLocal, null);
+    assert.strictEqual(card.detail.comparison.newLocal, null);
+
+    const html = renderManualPrice(COMPARISON_CONTEXT, SINGLE_COP);
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /COP 1,50/);
+    assert.match(html, /COP 3,50/);
+    assert.doesNotMatch(html, /Bs\.S|PRECIO BS\.S/);
+  });
+
+  it('29. suppresses the variation pill when the requested price equals the base', () => {
+    const card = buildAuthorizationCardModel({
+      requestId: 43,
+      actionType: 'ManualPriceOverride',
+      context: {
+        ...COMPARISON_CONTEXT,
+        customUnitPriceUsd: 1.5,
+        customUnitPriceLocal: 75,
+      },
+    });
+
+    assert.strictEqual(card.detail.comparison.variation, null);
+    const html = renderManualPrice({
+      ...COMPARISON_CONTEXT,
+      customUnitPriceUsd: 1.5,
+      customUnitPriceLocal: 75,
+    });
+    assert.doesNotMatch(html, /mpc-variation/);
+  });
+});
+
 describe('AuthorizationNotifications — WPF-parity header, structured cards and web footer', () => {
   it('22. renders the five action types with title, metadata, card metrics and no duplicated Bs.S prefix', () => {
     const cases = [

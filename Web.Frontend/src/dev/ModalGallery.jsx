@@ -141,7 +141,21 @@ function renderModal(slug) {
         <AuthorizationWaitModal
           isOpen
           phase={AUTHORIZATION_PHASES.WAITING}
-          context={{ productName: 'Harina PAN 1kg', quantity: 2, customUnitPriceUsd: 3.5, terminal: 'Caja-01' }}
+          context={{
+            actionType: 'ManualPriceOverride',
+            saleId: 101,
+            productName: 'Harina PAN 1kg',
+            quantity: 2,
+            sku: 'HAR-001',
+            basePriceUsd: 1.5,
+            basePriceLocal: 75,
+            newPriceUsd: 3.5,
+            newPriceLocal: 175,
+            exchangeRate: 50,
+            customUnitPriceUsd: 3.5,
+            customUnitPriceLocal: 175,
+            terminal: 'Caja-01',
+          }}
           remainingSeconds={78}
           onCancel={noop}
           onRetry={noop}
