@@ -35,6 +35,20 @@ También se puede ejecutar el proyecto directamente:
 dotnet run --project tools/WpfModalGallery -c Release -- artifacts/wpf-modales
 ```
 
+## Vistas de sección (modo `--views`)
+
+El mismo harness renderiza las vistas completas de `Desktop.Client` (secciones y tabs) con
+`--views`. Cada vista se mide a 1366 DIP de ancho y alto automático, así que el PNG incluye todo
+el contenido sin depender de la ventana ni de la resolución de pantalla.
+
+```powershell
+pwsh scripts/Capture-WpfViews.ps1
+pwsh scripts/Capture-WpfViews.ps1 -Filter configuracion
+```
+
+Salida por defecto: `artifacts/vistas-wpf/`. La lista de secciones vive en `Gallery.RunViews()`;
+si se agrega una sección nueva al shell, sumar su `ViewCapture` ahí.
+
 ## Cómo agregar un modal nuevo
 
 1. Abrir `tools/WpfModalGallery/Gallery.cs`.

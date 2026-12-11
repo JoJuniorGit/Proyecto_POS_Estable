@@ -16,6 +16,7 @@ internal static class Program
             : ResolveDefaultOutput();
         var filter = args.Length > 1 ? args[1] : null;
         var maxCaptures = args.Length > 2 && int.TryParse(args[2], out var parsedMax) ? parsedMax : int.MaxValue;
+        var viewsOnly = Array.Exists(args, argument => argument.Equals("--views", StringComparison.OrdinalIgnoreCase));
         Directory.CreateDirectory(output);
 
         Environment.SetEnvironmentVariable("Logging__LogLevel__Default", "Warning");
@@ -36,7 +37,7 @@ internal static class Program
         app.InitializeComponent();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var host = app.CreateAndStartHost(new[] { "--e2e" });
-        var gallery = new Gallery(host.Services, output, filter, maxCaptures);
+        var gallery = new Gallery(host.Services, output, filter, maxCaptures, viewsOnly);
         gallery.Run();
 
         var exitThread = new Thread(() =>

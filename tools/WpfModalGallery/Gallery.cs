@@ -37,18 +37,20 @@ internal sealed class Gallery
     private readonly string _output;
     private readonly string _filter;
     private readonly int _maxCaptures;
+    private readonly bool _viewsOnly;
     private readonly List<(string File, string Title)> _index = new();
     private readonly List<string> _failures = new();
     private int _sequence;
     private Window _keeperWindow;
     private DispatcherTimer _watchdog;
 
-    public Gallery(IServiceProvider services, string output, string filter = null, int maxCaptures = int.MaxValue)
+    public Gallery(IServiceProvider services, string output, string filter = null, int maxCaptures = int.MaxValue, bool viewsOnly = false)
     {
         _services = services;
         _output = output;
         _filter = filter;
         _maxCaptures = maxCaptures;
+        _viewsOnly = viewsOnly;
     }
 
     public void Run()
@@ -80,6 +82,14 @@ internal sealed class Gallery
             _keeperWindow.Show();
             Application.Current.MainWindow = _keeperWindow;
             Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        }
+
+        if (_viewsOnly)
+        {
+            RunViews();
+            WriteIndex();
+            StopWatchdog();
+            return;
         }
 
         WindowCapture("ajuste-stock", "Ajuste de stock", () => new AdjustStockDialog(SampleProduct(1, "Harina PAN 1kg", 75m)));
@@ -693,6 +703,181 @@ internal sealed class Gallery
         StopWatchdog();
     }
 
+    /// <summary>
+    /// Captura las vistas de sección completas con sus ViewModels reales (modo --views).
+    /// Se miden con ancho fijo de escritorio y alto infinito: el PNG incluye todo el contenido
+    /// sin depender de la ventana, el drawer ni la resolución de pantalla.
+    /// </summary>
+    private void RunViews()
+    {
+        const double viewWidth = 1366;
+
+        var login = _services.GetRequiredService<LoginViewModel>();
+        ViewCapture("vista-inicio-sesion", "Inicio de sesión", () => new LoginView { DataContext = login }, viewWidth);
+
+        var pos = _services.GetRequiredService<PosViewModel>();
+        Wait(pos.InitializeForSessionAsync(), 4000);
+        ViewCapture("vista-punto-de-venta", "Punto de Venta", () => new PosView { DataContext = pos }, viewWidth);
+
+        var cash = _services.GetRequiredService<CashDrawerViewModel>();
+        Wait(cash.LoadSessionAsync(), 4000);
+        ViewCapture("vista-caja", "Caja / Registro de Caja — Movimientos", () => new CashDrawerView { DataContext = cash }, viewWidth);
+        cash.TogglePettyCashPanelCommand.Execute(null);
+        Wait(cash.TogglePettyCashPanelCommand.ExecutionTask, 4000);
+        if (cash.IsPettyCashPanelOpen)
+        {
+            ViewCapture("vista-caja-chica", "Caja / Registro de Caja — Caja Chica", () => new CashDrawerView { DataContext = cash }, viewWidth);
+        }
+
+        var history = _services.GetRequiredService<SalesHistoryViewModel>();
+        Wait(history.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-historial-ventas", "Historial de Ventas", () => new SalesHistoryView { DataContext = history }, viewWidth);
+
+        var pending = _services.GetRequiredService<PendingOrdersViewModel>();
+        Wait(pending.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-pedidos-guardados", "Pedidos Guardados", () => new PendingOrdersView { DataContext = pending }, viewWidth);
+
+        var pickups = _services.GetRequiredService<PendingPickupsViewModel>();
+        Wait(pickups.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-retiros-pendientes", "Retiros Pendientes", () => new PendingPickupsView { DataContext = pickups }, viewWidth);
+
+        var credit = _services.GetRequiredService<CreditReceivablesViewModel>();
+        Wait(credit.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-cuentas-por-cobrar-pendientes", "Cuentas por Cobrar — Deudas Pendientes", () => new CreditReceivablesView { DataContext = credit }, viewWidth);
+        credit.SelectPaidCommand.Execute(null);
+        Wait(credit.SelectPaidCommand.ExecutionTask, 4000);
+        ViewCapture("vista-cuentas-por-cobrar-pagadas", "Cuentas por Cobrar — Deudas Pagadas", () => new CreditReceivablesView { DataContext = credit }, viewWidth);
+        credit.SelectAdvancesCommand.Execute(null);
+        Wait(credit.SelectAdvancesCommand.ExecutionTask, 4000);
+        ViewCapture("vista-cuentas-por-cobrar-anticipos", "Cuentas por Cobrar — Anticipos / Saldo", () => new CreditReceivablesView { DataContext = credit }, viewWidth);
+
+        var closing = _services.GetRequiredService<DailyClosureViewModel>();
+        Wait(closing.LoadExpectedTotalsAsync(), 4000);
+        ViewCapture("vista-cierre-diario", "Cierre Diario y Arqueo de Caja", () => new DailyClosureView { DataContext = closing }, viewWidth);
+
+        var inventory = _services.GetRequiredService<InventoryViewModel>();
+        Wait(inventory.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-catalogo", "Catálogo / Inventario", () => new InventoryView { DataContext = inventory }, viewWidth);
+
+        var stockCount = _services.GetRequiredService<StockCountViewModel>();
+        Wait(stockCount.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-conteo-fisico", "Conteo Físico", () => new StockCountView { DataContext = stockCount }, viewWidth);
+
+        var kardex = _services.GetRequiredService<StockKardexViewModel>();
+        Wait(kardex.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-kardex", "Kardex / Auditoría de Inventario", () => new StockKardexView { DataContext = kardex }, viewWidth);
+
+        var import = _services.GetRequiredService<ImportProductsViewModel>();
+        ViewCapture("vista-importacion-productos", "Importación y Exportación de Productos", () => new ImportProductsView { DataContext = import }, viewWidth);
+
+        var supplier = _services.GetRequiredService<SupplierInvoiceViewModel>();
+        ViewCapture("vista-facturas-proveedores", "Facturas de Proveedores", () => new SupplierInvoiceView { DataContext = supplier }, viewWidth);
+
+        var users = _services.GetRequiredService<UsersManagementViewModel>();
+        Wait(users.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-gestion-usuarios", "Gestión de Usuarios", () => new UsersManagementView { DataContext = users }, viewWidth);
+
+        var profitability = _services.GetRequiredService<ProfitabilityViewModel>();
+        Wait(profitability.EnsureLoadedAsync(), 4000);
+        ViewCapture("vista-rentabilidad", "Rentabilidad", () => new ProfitabilityView { DataContext = profitability }, viewWidth);
+
+        var settings = _services.GetRequiredService<SettingsViewModel>();
+        Wait(settings.EnsureLoadedAsync(), 4000);
+        var settingsSections = new[]
+        {
+            ("moneda", "Moneda, Tasas y Formato"),
+            ("pagos", "Métodos de Pago y Caja"),
+            ("inventario", "Inventario y Reglas de Venta"),
+            ("red", "Conectividad y Red Local"),
+            ("sistema", "Sistema y Mantenimiento")
+        };
+        for (var index = 0; index < settingsSections.Length; index++)
+        {
+            settings.SelectedSettingsSectionIndex = index;
+            var section = settingsSections[index];
+            ViewCapture(
+                $"vista-configuracion-{section.Item1}",
+                $"Configuración — {section.Item2}",
+                () => new SettingsView { DataContext = settings },
+                viewWidth);
+        }
+
+        // En WPF la salud de inventario es una subsección embebida de Catálogo, no un servicio DI:
+        // se abre con el comando real para construir su ViewModel con las dependencias correctas.
+        inventory.OpenInventoryHealthCommand.Execute(null);
+        Wait(inventory.OpenInventoryHealthCommand.ExecutionTask, 4000);
+        var health = inventory.InventoryHealth;
+        if (health == null)
+        {
+            _failures.Add("vista-salud-inventario: InventoryHealth no quedó disponible.");
+            Console.WriteLine("FAIL vista-salud-inventario: InventoryHealth no quedó disponible.");
+        }
+        else
+        {
+            ViewCapture("vista-salud-inventario-productos", "Salud de Inventario — Productos", () => new InventoryHealthView { DataContext = health }, viewWidth);
+            ViewCapture(
+                "vista-salud-inventario-categorias",
+                "Salud de Inventario — Categorías",
+                () => new InventoryHealthView { DataContext = health },
+                viewWidth,
+                root => SetTabIndexByAutomationId(root, "InventoryHealth_Tabs", 1));
+        }
+
+        var exchange = _services.GetRequiredService<ExchangeRateViewModel>();
+        exchange.LoadAllCommand.ExecuteAsync(null);
+        Wait(exchange.LoadAllCommand.ExecutionTask, 4000);
+        ViewCapture("vista-tasa-cambio", "Tasa de Cambio", () => new ExchangeRateView { DataContext = exchange }, viewWidth);
+    }
+
+    private void ViewCapture(
+        string slug,
+        string title,
+        Func<FrameworkElement> factory,
+        double width,
+        Action<FrameworkElement> beforeRender = null)
+    {
+        if (!ShouldRun(slug))
+        {
+            return;
+        }
+
+        var path = NextPath(slug);
+        try
+        {
+            var element = factory();
+            element.Width = width;
+            element.MaxWidth = double.PositiveInfinity;
+            RelaxWidthConstraints(element);
+
+            element.Measure(new Size(width, double.PositiveInfinity));
+            element.Arrange(new Rect(0, 0, width, Math.Max(1, element.DesiredSize.Height)));
+            element.UpdateLayout();
+
+            beforeRender?.Invoke(element);
+            Pump(100);
+            FlushDeferredLayout(element, width);
+
+            SaveVisual(element, path);
+            _index.Add((Path.GetFileName(path), title));
+            Console.WriteLine($"OK   {slug}");
+        }
+        catch (Exception ex)
+        {
+            _failures.Add($"{slug}: {ex.GetType().Name}: {ex.Message}");
+            Console.WriteLine($"FAIL {slug}: {ex}");
+        }
+    }
+
+    private static void SetTabIndexByAutomationId(DependencyObject root, string automationId, int index)
+    {
+        var tabControl = FindVisualChildren<TabControl>(root)
+            .FirstOrDefault(candidate => AutomationProperties.GetAutomationId(candidate) == automationId);
+        if (tabControl != null)
+        {
+            tabControl.SelectedIndex = index;
+        }
+    }
+
     private void StartWatchdog()
     {
         _watchdog = new DispatcherTimer(DispatcherPriority.Send)
@@ -1098,13 +1283,15 @@ internal sealed class Gallery
     {
         var lines = new List<string>
         {
-            "# Modales y submodales — WPF",
+            _viewsOnly ? "# Vistas de sección — WPF" : "# Modales y submodales — WPF",
             string.Empty,
             $"Capturas renderizadas desde los controles reales de `Desktop.Client` con datos de ejemplo (perfil Dual USD/VES, tema claro, {Dpi} DPI).",
             string.Empty,
-            "Los modales que dependen de datos reales del backend (devoluciones, variantes, cartera) muestran el estado vacío del modo mock `--e2e`.",
+            _viewsOnly
+                ? "Cada vista se mide a 1366 DIP de ancho y alto automático: el PNG incluye el contenido completo sin depender de la resolución de pantalla. Los datos provienen del mock `--e2e`."
+                : "Los modales que dependen de datos reales del backend (devoluciones, variantes, cartera) muestran el estado vacío del modo mock `--e2e`.",
             string.Empty,
-            "| # | Archivo | Modal |",
+            _viewsOnly ? "| # | Archivo | Sección |" : "| # | Archivo | Modal |",
             "| --- | --- | --- |"
         };
 

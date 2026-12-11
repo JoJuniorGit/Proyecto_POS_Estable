@@ -187,6 +187,10 @@ export function installModalGalleryMocks() {
       return json(activeSession);
     }
 
+    if (path.includes('/api/cashdrawer/history')) {
+      return json([]);
+    }
+
     if (path.includes('/api/cashdrawer/current-balance')) {
       return json(7500);
     }
