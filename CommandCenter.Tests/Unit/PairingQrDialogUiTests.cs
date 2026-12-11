@@ -57,6 +57,24 @@ public sealed class PairingQrDialogUiTests
     }
 
     [Fact]
+    public void GalleryCapture_InitializesNetworkBeforeSelectingTheAdapter()
+    {
+        var source = File.ReadAllText(Path.Combine(ResolveRepositoryRoot(), "tools", "WpfModalGallery", "Gallery.cs"));
+        var start = source.IndexOf("WindowCapture(\"vinculacion-qr\"", StringComparison.Ordinal);
+        var end = source.IndexOf("WindowCapture(\"entrega-parcial\"", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "No se encontró el bloque de captura de vinculación QR.");
+
+        var block = source[start..end];
+        var initialize = block.IndexOf("Wait(vm.InitializeAsync(), 1500);", StringComparison.Ordinal);
+        var dialog = block.IndexOf("new PairingQrDialog(vm)", StringComparison.Ordinal);
+        var selection = block.IndexOf("vm.SelectedInterface = vm.AvailableInterfaces[0];", StringComparison.Ordinal);
+
+        Assert.True(initialize >= 0, "La captura debe esperar la inicialización de red.");
+        Assert.True(dialog > initialize, "El diálogo debe crearse después de InitializeAsync para suscribirse a los cambios.");
+        Assert.True(selection > dialog, "El adaptador debe seleccionarse después de crear el diálogo para que el QR use la IP final.");
+    }
+
+    [Fact]
     public void QrAndManualData_UseTheCrispEnterprisePresentation()
     {
         var source = File.ReadAllText(ResolveFile("PairingQrDialog.xaml"));
