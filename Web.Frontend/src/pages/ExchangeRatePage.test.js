@@ -1,5 +1,8 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import ExchangeRatePage, {
@@ -12,6 +15,9 @@ import ExchangeRatePage, {
 } from './ExchangeRatePage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PAGE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'ExchangeRatePage.jsx'), 'utf-8');
 
 const storage = new Map();
 const localStorageMock = {
@@ -154,13 +160,17 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     sessionRole = 'Admin';
   });
 
-  test('3. Dual USD/COP uses canonical labels, Modo Híbrido and no legacy copy', () => {
+  test('3. Dual USD/COP uses canonical labels, Topbar metadata and no legacy copy', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage();
 
-    assert.match(html, /Tasa de Cambio/);
-    assert.match(html, /Modo Híbrido/);
-    assert.ok(html.includes(
+    assert.doesNotMatch(PAGE_SOURCE, /<h1/);
+    assert.match(PAGE_SOURCE, /title: 'Tasa de Cambio'/);
+    assert.match(PAGE_SOURCE, /useTopbarConfig/);
+    assert.match(PAGE_SOURCE, /Modo Híbrido/);
+    assert.match(PAGE_SOURCE, /Actualizar/);
+    assert.doesNotMatch(PAGE_SOURCE, /Volver al POS/);
+    assert.ok(PAGE_SOURCE.includes(
       'Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente.'
     ));
     assert.match(html, /TASA VIGENTE/);
@@ -171,7 +181,7 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     assert.ok(html.includes(
       'Tasa desactualizada: no se ha registrado una actualización en más de 24 horas. Sincronice con el BCV o ingrese la tasa oficial del día.'
     ));
-    assert.ok(html.includes('1 USD = 0,0000 COP'));
+    assert.match(html, /aria-label="1 USD = 0,0000 COP"/);
     assert.match(html, /COP/);
 
     assert.doesNotMatch(html, /Tasa Actual del Sistema/);
@@ -187,7 +197,7 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     const html = renderPage();
 
     assert.match(html, /Nueva tasa del día/);
-    assert.ok(html.includes('1 USD = 0,0000 Bs.S'));
+    assert.match(html, /aria-label="1 USD = 0,0000 Bs.S"/);
     assert.match(html, /Bs\.S/);
     assert.match(html, /USD/);
   });
@@ -196,7 +206,6 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     useProfile(SINGLE_COP);
     const html = renderPage();
 
-    assert.match(html, /Tasa de Cambio/);
     assert.ok(html.includes(
       'El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en COP. No hay sincronización BCV ni carga manual disponibles.'
     ));
@@ -207,6 +216,7 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     assert.doesNotMatch(html, /Historial de Tasas/);
     assert.doesNotMatch(html, /Modo Híbrido/);
     assert.doesNotMatch(html, /USD/);
+    assert.doesNotMatch(html, /Bs\.S/);
   });
 
   test('6. Manager sees the read-only banner, current rate and history without mutation controls', () => {

@@ -1,21 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { normalizeRole } from '../navigation/roleViews';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
-import { formatNumberEs } from '../utils/formatters';
+import { formatNumberEs, parseAmount } from '../utils/formatters';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
-import { RefreshCw, Save, Loader2, History, DollarSign, ArrowLeft, AlertTriangle, Lock } from 'lucide-react';
+import { RefreshCw, Save, Loader2, History, DollarSign, AlertTriangle, Lock } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
+import { useTopbarConfig } from '../context/TopbarContext';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import './ExchangeRatePage.css';
 
 export const HISTORY_LIMIT = 90;
 export const HISTORY_PAGE_SIZE = 25;
 export const EXCHANGE_RATE_HISTORY_ENDPOINT = `/api/exchange-rate/history?limit=${HISTORY_LIMIT}`;
+export const MAX_RATE_DECIMALS = 4;
 
 const OUTDATED_NOTICE = 'Tasa desactualizada: no se ha registrado una actualización en más de 24 horas. Sincronice con el BCV o ingrese la tasa oficial del día.';
 const READ_ONLY_NOTICE = 'Modo Solo Lectura: Su cuenta tiene permisos de consulta. Los cambios e importaciones están bloqueados.';
@@ -85,6 +86,36 @@ function toFiniteNumber(value) {
 }
 
 /**
+ * Presenta la tasa vigente con hasta 4 decimales en formato es-VE, sin truncarla a 2.
+ */
+export function formatExchangeRateInput(value) {
+  const numeric = toFiniteNumber(value);
+  if (numeric === null || numeric <= 0) return '';
+  return formatNumberEs(numeric, MAX_RATE_DECIMALS);
+}
+
+/**
+ * Valida el borrador manual: positivo, hasta 4 decimales y distinto de la tasa vigente.
+ */
+export function evaluateExchangeRateDraft(rawText, currentRate) {
+  const text = String(rawText ?? '').trim();
+  if (!text) return { valid: false, dirty: false, value: 0 };
+
+  const decimalMatch = /[.,](\d+)$/.exec(text);
+  if (decimalMatch && decimalMatch[1].length > MAX_RATE_DECIMALS) {
+    return { valid: false, dirty: false, value: 0 };
+  }
+
+  const value = parseAmount(text);
+  if (!Number.isFinite(value) || value <= 0) {
+    return { valid: false, dirty: false, value: 0 };
+  }
+
+  const current = toFiniteNumber(currentRate) ?? 0;
+  return { valid: true, dirty: Math.abs(value - current) > 1e-9, value };
+}
+
+/**
  * Mapea el contrato `date`/`rate`/`updatedAtLocal` a filas presentacionales del historial.
  * Ordena descendente por fecha (defensivo), limita a 90 filas y calcula la variación contra la
  * fila inmediatamente anterior (más antigua). La primera fila es la tasa `Vigente`.
@@ -150,7 +181,9 @@ export function ExchangeRateHistory({
           <h3>Historial de Tasas</h3>
           <p>Registro de tasas oficiales sincronizadas o ingresadas manualmente.</p>
         </div>
-        <span className="ent-pagination-count xr-history-count">{rows.length} registros</span>
+        <span className="ent-pagination-count xr-history-count">
+          {rows.length} {rows.length === 1 ? 'registro' : 'registros'}
+        </span>
       </div>
 
       {loading ? (
@@ -210,6 +243,7 @@ export function ExchangeRateHistory({
           onPageChange={onPageChange}
           loading={loading}
           itemLabel="registros"
+          itemLabelSingular="registro"
           pageSize={pageSize}
         />
       )}
@@ -242,15 +276,16 @@ function ExchangeRatePageContent() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [message, setMessage] = useState(null);
 
   useEffect(() => {
     if (exchangeRate > 0) {
-      setNewRateText(exchangeRate.toFixed(2));
+      setNewRateText(formatExchangeRateInput(exchangeRate));
     }
   }, [exchangeRate]);
 
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
     try {
       const data = await api.get(EXCHANGE_RATE_HISTORY_ENDPOINT);
@@ -261,22 +296,64 @@ function ExchangeRatePageContent() {
     } finally {
       setLoadingHistory(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (isDual) loadHistory();
-  }, [isDual]);
+  }, [isDual, loadHistory]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const data = await api.get('/api/exchange-rate/today');
+      if (data?.value) {
+        setExchangeRate(data.value);
+        setLastUpdated(data.updatedAt || data.UpdatedAt || new Date().toISOString());
+      }
+      if (isDual) await loadHistory();
+    } catch (err) {
+      console.error('[ExchangeRatePage] Error al actualizar la tasa:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [isDual, loadHistory, setExchangeRate, setLastUpdated]);
+
+  useTopbarConfig(() => ({
+    icon: DollarSign,
+    title: 'Tasa de Cambio',
+    subtitle: isDual
+      ? 'Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente.'
+      : 'Información del régimen monetario activo.',
+    actions: isDual ? (
+      <>
+        <span className="ent-pill is-accent xr-mode-pill">Modo Híbrido</span>
+        <button
+          type="button"
+          className="ent-btn ent-btn-secondary ent-btn-sm"
+          onClick={handleRefresh}
+          disabled={isRefreshing || loadingHistory}
+          title="Actualizar tasa e historial"
+        >
+          <RefreshCw size={15} className={isRefreshing || loadingHistory ? 'spin' : ''} aria-hidden="true" />
+          Actualizar
+        </button>
+      </>
+    ) : null,
+  }), [isDual, isRefreshing, loadingHistory, handleRefresh]);
+
+  const rateDraft = evaluateExchangeRateDraft(newRateText, exchangeRate);
+  const canSaveRate = !isSaving && rateDraft.valid && rateDraft.dirty;
 
   const handleSaveManual = async (e) => {
     e.preventDefault();
-    const val = parseFloat(newRateText);
-    if (!val || val <= 0) return;
+    const draft = evaluateExchangeRateDraft(newRateText, exchangeRate);
+    if (!draft.valid || !draft.dirty) return;
 
     setIsSaving(true);
     setMessage(null);
     try {
       const today = new Date().toISOString().split('T')[0];
-      const res = await api.post('/api/exchange-rate', { value: val, date: today });
+      const res = await api.post('/api/exchange-rate', { value: draft.value, date: today });
       if (res?.value) {
         setExchangeRate(res.value);
         setLastUpdated(res.updatedAt || res.UpdatedAt || new Date().toISOString());
@@ -298,7 +375,7 @@ function ExchangeRatePageContent() {
       const res = await api.post('/api/exchange-rate/sync-bcv');
       if (res?.value) {
         setExchangeRate(res.value);
-        setNewRateText(res.value.toFixed(2));
+        setNewRateText(formatExchangeRateInput(res.value));
         setLastUpdated(res.updatedAt || res.UpdatedAt || new Date().toISOString());
         setMessage({
           type: 'success',
@@ -323,11 +400,6 @@ function ExchangeRatePageContent() {
   if (!isDual) {
     return (
       <div className="ent-page xr-container">
-        <EnterprisePageHeader
-          icon={DollarSign}
-          title="Tasa de Cambio"
-          subtitle="Información del régimen monetario activo."
-        />
         <div className="ent-card xr-single-notice" role="status">
           <AlertTriangle size={20} aria-hidden="true" />
           <p>
@@ -340,23 +412,6 @@ function ExchangeRatePageContent() {
 
   return (
     <div className="ent-page xr-container">
-      <EnterprisePageHeader
-        icon={DollarSign}
-        title="Tasa de Cambio"
-        subtitle="Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente."
-        titleAdornment={<span className="ent-pill is-accent xr-mode-pill">Modo Híbrido</span>}
-        actions={(
-          <button
-            type="button"
-            className="ent-btn ent-btn-secondary"
-            onClick={() => { window.location.hash = 'pos'; }}
-            title="Volver al Punto de Venta"
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-            Volver al POS
-          </button>
-        )}
-      />
 
       {isRateOutdated && (
         <div className="alert alert-warning xr-banner is-warning" role="alert">
@@ -398,9 +453,9 @@ function ExchangeRatePageContent() {
             className="xr-rate-equation"
             aria-label={`1 ${primaryLabel} = ${formatNumberEs(exchangeRate || 0, 4)} ${localLabel}`}
           >
-            <span className="xr-eq-unit" aria-hidden="true">1 {primaryLabel} ={' '}</span>
+            <span className="xr-eq-unit" aria-hidden="true">1 {primaryLabel} =</span>
             <span className="xr-eq-value" aria-hidden="true">{formatNumberEs(exchangeRate || 0, 4)}</span>
-            <span className="xr-eq-unit" aria-hidden="true">{' '}{localLabel}</span>
+            <span className="xr-eq-unit" aria-hidden="true">{localLabel}</span>
           </div>
           <div className="xr-updated-at">
             <span
@@ -421,17 +476,17 @@ function ExchangeRatePageContent() {
                 <span className="xr-frame-affix">1 {primaryLabel} =</span>
                 <input
                   id="xr-new-rate"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
                   className="xr-rate-input"
                   value={newRateText}
                   onChange={(e) => setNewRateText(e.target.value)}
+                  aria-describedby="xr-rate-helper"
                   required
                 />
                 <span className="xr-frame-affix">{localLabel}</span>
               </div>
-              <button type="submit" className="ent-btn ent-btn-primary" disabled={isSaving}>
+              <button type="submit" className="ent-btn ent-btn-primary" disabled={!canSaveRate}>
                 {isSaving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
                 Guardar
               </button>
@@ -440,7 +495,9 @@ function ExchangeRatePageContent() {
                 Sincronizar BCV
               </button>
             </div>
-            <p className="ent-helper xr-rate-helper">Ingrese la tasa oficial del día, por ejemplo 924,36.</p>
+            <p id="xr-rate-helper" className="ent-helper xr-rate-helper">
+              Ingrese la tasa oficial del día con hasta 4 decimales, por ejemplo 924,3600.
+            </p>
           </form>
         )}
       </div>
