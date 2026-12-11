@@ -21322,3 +21322,148 @@ D5. Archivos del Bloque 3 con 0 bytes CR.
 D6. Capturas full-page claras (artifacts/vistas-web) y oscuras (artifacts/vistas-web-dark)
     para 06/07/08, verificadas: celdas pobladas, encabezado unico, buscador completo,
     paginador anclado, filtro Todos los estados y copy formal.
+
+ANEXO CXXIX: BLOQUE 4 DE VISTAS WEB - HISTORIAL, CAJA Y CAJA CHICA (2026-12-11)
+
+A. ALCANCE
+A1. 09 historial: copy formal en el vacio por periodo y por filtro, etiquetas Fecha inicio/Fecha
+    fin, pie de tabla siempre visible (0 ventas / Pagina 1 de 1) con plural 1 venta / {n} ventas
+    y separador, anclado al pie de la tarjeta.
+A2. 10 caja: Actualizar y pestanas Movimientos de caja/Caja chica {n} en el Topbar; titulo y tasa
+    duplicados retirados; pill Sesion activa #1 emerald WCAG claro/oscuro; acciones Ingreso de
+    caja, Retiro de caja, Adelanto de efectivo y Cerrar caja en sentence case; resumen por moneda
+    en tarjetas planas con acento de 3px, simbolo antes del monto y tabular-nums; Single sin USD;
+    pill 0 de max. 7; filtros Todos los tipos/Todos los origenes a la derecha y contador 0 de 0.
+A3. 11 caja chica: sin borde naranja, recarga ni cierre; cabecera Caja chica del turno con
+    1 activo / Bs.S 350,00 / $ 7,00; CTA Registrar gasto #7C3AED; KPIs en superficie unica;
+    liquidez Bs.S 7.500,00 / $ 150,00; montos nowrap/tabular/sans-serif; pills Activo/Anulado
+    WCAG; Single sin columna USD.
+
+B. CAUSA RAIZ
+B1. 09: el pie estaba gateado por totalCount > 0 y no recibia itemLabelSingular, por eso
+    desaparecia con 0 resultados y no pluralizaba 1 venta.
+B2. 10/11: la pagina conservaba un h2 y una linea de tasa que duplicaban el Topbar, los tabs
+    vivian en una subnav interna, y las etiquetas CASH IN/CASH OUT/CAJA CHICA/REGISTRAR GASTO
+    seguian en mayusculas e ingles. Las tarjetas usaban fondos pastel y marco morado.
+C3. Capturas: los targets caja/caja-chica buscaban role=button; al mover los tabs al Topbar
+    pasaron a role=tab.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/pages/{HistoryPage.jsx,RegisterPage.jsx,RegisterPage.css,
+    HistoryPage.block4.test.js,RegisterPage.block4.test.js,RegisterPage.test.js,
+    RegisterPage.pettyCash.test.js} y src/components/ui/enterprise/EnterprisePagination.jsx.
+C2. Web.Frontend/src/components/register/{PettyCashPanel.jsx,PettyCashPanel.css,
+    PettyCashPanel.test.js,PettyCashPanel.block4.test.js,
+    DualSecondaryCurrencyRegisterWeb.test.js}.
+C3. Web.Frontend/src/constants/{cashTransactionSource.js,cashTransactionSource.test.js}.
+C4. Web.Frontend/e2e/views.capture.spec.js y odd/tasks/bloque-4-vistas-web-09-10-11.md.
+
+D. GATE
+D1. Focalizado del bloque -> 41/41 tests, 0 fallos.
+D2. npm --prefix Web.Frontend test -> 1372/1372 tests, 0 fallos.
+D3. npm --prefix Web.Frontend run lint -> 0 warnings / 0 errores.
+D4. npm --prefix Web.Frontend run build -> OK (2253 modulos); Backend.API/wwwroot regenerado.
+D5. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D6. 0 bytes CR en los 16 archivos JS/CSS del bloque.
+D7. Capturas full-page claras y oscuras en artifacts/vistas-web-bloque4-light|dark (09/10/11),
+    verificadas: 09 copy formal y pie 0 ventas / Pagina 1 de 1; 10 tabs, pill de sesion, acciones
+    sin ingles, tarjetas planas con simbolo primero y filtros/contador; 11 cabecera 1 activo,
+    liquidez, pills y montos sin partir, sin x/recarga.
+
+E. RESIDUAL
+E1. Worktree compartido con los bloques 5/6 en curso: no se hicieron commits ni se registro el
+    bundle wwwroot para no mezclar cambios ajenos. El mantenedor decide el commit.
+E2. El build regenero Backend.API/wwwroot con el arbol compartido; no se commiteo.
+ANEXO CXXX: BLOQUE 5 DE VISTAS WEB - CIERRE DIARIO, RENTABILIDAD Y SALUD DE INVENTARIO (2026-12-11)
+
+A. ALCANCE
+A1. 12 cierre diario: inputs compuestos sin desborde, copy Cierre ciego de caja, arqueo USD
+    independiente rotulado, Single sin USD/tasa, tarjetas planas, CTA Procesar cierre #7C3AED.
+A2. 13 rentabilidad: encabezado unico con Actualizar en Topbar, CSV/Excel/PDF, Cobros sin
+    comision, contraste WCAG, toggle #7C3AED, 4+4+3 sin hueco, Single sin DIFERENCIA FX.
+A3. 14 salud de inventario (productos): tildes, leyenda unica en FILTROS DEL REPORTE, CTA
+    deshabilitado neutro con 0 elegibles y #7C3AED con >=1, sin sombras, paginador anclado.
+
+B. DECISION
+B1. Las dos filas "Efectivo USD" no son el mismo contrato: payloadAmounts alimenta el rollover
+    de gaveta y actualClosingBalanceUsd el arqueo fisico USD. Se mantuvieron ambos y el bloque
+    se rotulo "Arqueo fisico USD (conteo independiente)".
+B2. El input gris en tema claro se corrigio moviendo el reset de .atm-amount-input a
+    @layer components (las declaraciones !important de @layer pages ganaban en cascada).
+
+C. ARCHIVOS
+C1. Web.Frontend/src/pages/{RegisterClosePage.jsx,RegisterClosePage.css,RegisterClosePage.test.js,
+    RegisterClosePage.usd-count.test.js,RegisterClosePage.block5.test.js}.
+C2. Web.Frontend/src/pages/{ProfitabilityPage.jsx,ProfitabilityPage.css,ProfitabilityPage.test.js,
+    ProfitabilityPage.block5.test.js}.
+C3. Web.Frontend/src/pages/{InventoryHealthPage.jsx,InventoryHealthPage.css,
+    InventoryHealthPage.test.js,InventoryHealthPage.promotionModal.test.js,
+    InventoryHealthPage.block5.test.js}.
+C4. odd/tasks/bloque-5-vistas-web-12-13-14.md.
+
+D. GATE
+D1. Focalizados 12/13/14 -> 63/63 tests, 0 fallos.
+D2. Suite web combinada final -> 1372/1372 tests, 0 fallos (incluye el caso antes ajeno
+    DualSecondaryCurrencyRegisterWeb, hoy 14/14).
+D3. npm run lint -> 0 warnings / 0 errores. npm run build -> OK (2253 modulos).
+D4. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D5. 0 bytes CR en los archivos del bloque.
+D6. Capturas claras/oscuras en artifacts/vistas-web-bloque5-light|dark (12/13/14),
+    verificadas visualmente.
+
+E. RESIDUAL
+E1. Worktree compartido con los bloques 4/6: sin commits ni bundle wwwroot.
+
+ANEXO CXXXI: BLOQUE 6 DE VISTAS WEB - SALUD DE INVENTARIO CATEGORIAS, MONEDA Y PAGOS (2026-12-11)
+
+A. ALCANCE
+A1. 15 salud de inventario (categorias): Categorias -> Categorias con tilde, vacios exactos,
+    pie plural 0 categorias / 1 categoria / {n} categorias; Actualizar en Topbar; leyenda unica
+    "Ventana: 90 dias / Stock muerto >= 60 dias"; CTA Aplicar promocion / descuento deshabilitado
+    neutro con 0 y #7C3AED con >=1; "Agregado del universo filtrado" una sola vez; paginador y
+    barra de categorias anclados con border-top dentro de la tarjeta; superficies planas y KPI AA.
+A2. 16 moneda: vista previa sans-serif bold tabular-nums, Autoguardado, tarjetas planas, Single
+    oculta Divisa y Redondeo divisa (Detal/Mayor).
+A3. 17 pagos: formulario con Nombre del metodo * + Es efectivo (fisico) + Requiere referencia,
+    comision opcional debajo y + Agregar a la derecha; CTA neutro deshabilitado con nombre vacio
+    o error numerico y #7C3AED solo valido; placeholders 0,75/0,00; copy "Nunca se suma al
+    cliente ni al cobro"; Cerrar formulario/Nueva Regla secundarios; Guardar comisiones neutro
+    sin cambios; checkboxes #7C3AED; pills EFECTIVO/Activo emerald AA; selectores de divisa
+    secundaria ocultos en Single; plural 1 metodo/{n} metodos y 1 regla/{n} reglas.
+
+B. CAUSA RAIZ
+B1. 15: el pie de categorias era una segunda tarjeta ent-pagination fuera de la tabla, el
+    encabezado duplicaba el Topbar y el conteo no pluralizaba. El worktree traia ademas los
+    tests del bloque 5 para la vista 14 sin implementar; se absorbio esa paridad (Topbar,
+    leyenda unica, paginador integrado, simbolo dinamico, tildes/trato formal/contraste).
+B2. 16/17: preview en --font-mono, Auto-guardado, tarjetas con sombra, formulario con la
+    comision antes del nombre, CTA siempre primario y selectores de moneda visibles en Single.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/pages/{InventoryHealthPage.jsx,InventoryHealthPage.css,
+    InventoryHealthPage.test.js,InventoryHealthPage.block5.test.js,
+    InventoryHealthPage.promotionModal.test.js}.
+C2. Web.Frontend/src/pages/{SettingsCurrencyFormat.jsx,SettingsCurrencyFormat.test.js,
+    SettingsPaymentMethods.jsx,SettingsPaymentMethods.test.js,SettingsPage.css}.
+C3. Web.Frontend/src/components/settings/{SettingsPricingPolicies.jsx,
+    SettingsPricingPolicies.test.js,PaymentMethodFeeRules.jsx,PaymentMethodFeeRules.css,
+    PaymentMethodFeeRules.test.js,SettingsCashAdvanceCommission.jsx,
+    SettingsCashAdvanceCommission.test.js}.
+C4. Web.Frontend/e2e/views.capture.spec.js, Web.Frontend/src/dev/modalGalleryMocks.js,
+    odd/tasks/bloque-6-vistas-web-15-16-17.md.
+
+D. GATE
+D1. Suite web -> 1372/1372 tests, 0 fallos (3/3 lotes).
+D2. npm run lint -> 0 warnings / 0 errores (395 archivos).
+D3. npm run build -> OK (2253 modulos, 1.43 s). dotnet build -> 0 advertencias / 0 errores.
+D4. 0 bytes CR en los 20 archivos del bloque.
+D5. Capturas claras/oscuras en artifacts/vistas-web y artifacts/vistas-web-dark (15/16/17),
+    verificadas: 15 pie 0 categorias y sin duplicado; 16 preview sans/tabular/Autoguardado;
+    17 nombre arriba, + Agregar neutro, checkboxes y sin exceso de morados.
+D6. Verificacion en navegador: + Agregar vacio y con 150% -> deshabilitado neutro; valido ->
+    habilitado #7C3AED.
+
+E. RESIDUAL
+E1. Worktree compartido con los bloques 4/5: sin commits ni bundle wwwroot.
+E2. DESIGN.md conserva la tabla success anterior; el codigo usa emerald #065F46/#D1FAE5 en
+    claro y #6EE7B7 en oscuro para AA.
