@@ -614,7 +614,7 @@
                                 <Style TargetType="ScrollBar" BasedOn="{StaticResource EditThinScrollBarStyle}"/>
                             </DataGrid.Resources>
                             <DataGrid.Columns>
-                                <DataGridTemplateColumn Header="PRODUCTO" Width="*" MinWidth="240">
+                                <DataGridTemplateColumn Header="PRODUCTO" Width="4*" MinWidth="240">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="16,0" VerticalAlignment="Center">
@@ -653,7 +653,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="CANT." Width="148"
+                                <DataGridTemplateColumn Header="CANT." Width="1.6*" MinWidth="140"
                                                         HeaderStyle="{StaticResource EditCenterHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -684,7 +684,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="P. UNIT." Width="155"
+                                <DataGridTemplateColumn Header="P. UNIT." Width="1.2*" MinWidth="120"
                                                         HeaderStyle="{StaticResource EditRightHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -698,7 +698,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="SUBTOTAL" Width="165"
+                                <DataGridTemplateColumn Header="SUBTOTAL" Width="1.4*" MinWidth="130"
                                                         HeaderStyle="{StaticResource EditRightHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -718,7 +718,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <DataGridTemplateColumn Header="ACCIÓN" Width="76"
+                                <DataGridTemplateColumn Header="ACCIÓN" Width="0.8*" MinWidth="76"
                                                         HeaderStyle="{StaticResource EditCenterHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
