@@ -490,6 +490,38 @@
   accent-color: #7C3AED;
 }
 
+/* Enterprise checkbox: native input kept for accessibility, chrome drawn on the control. */
+.set-page .set-enterprise-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  border: 1.5px solid var(--set-border-strong);
+  border-radius: 4px;
+  background-color: var(--set-surface);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .set-page .set-enterprise-checkbox {
+  background-color: var(--set-soft);
+}
+
+.set-page .set-enterprise-checkbox:checked {
+  border-color: #7C3AED;
+  background-color: #7C3AED;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+}
+
+.set-page .set-enterprise-checkbox:disabled {
+  cursor: not-allowed;
+}
+
 .set-check-row {
   display: flex;
   flex-wrap: wrap;
@@ -1189,20 +1221,32 @@
   gap: 7px;
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--set-warning-border-strong);
+  border: 1px solid #FBBF24;
   border-radius: 8px;
-  background: var(--set-warning-soft);
-  color: var(--set-warning);
+  background: #FFFBEB;
+  color: #78350F;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
+  box-shadow: none;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+[data-theme="dark"] .set-btn-warning {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.15);
+  color: #FDE68A;
+}
+
 .set-btn-warning:hover:not(:disabled) {
-  border-color: var(--set-warning-border-strong);
-  background: var(--set-warning-surface);
+  border-color: #F59E0B;
+  background: #FEF3C7;
+}
+
+[data-theme="dark"] .set-btn-warning:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.25);
 }
 
 .set-btn-warning:disabled {

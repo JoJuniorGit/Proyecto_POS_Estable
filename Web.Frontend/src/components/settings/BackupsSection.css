@@ -112,9 +112,24 @@
   padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--set-border, var(--border));
-  background: var(--set-surface, var(--bg-surface));
+  background-color: var(--set-surface, var(--bg-surface));
   color: var(--set-text, var(--text-primary));
   font-size: 0.82rem;
+}
+
+/* Enterprise chevron: no native black arrows in either theme. */
+.backup-field select {
+  padding-right: 32px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .backup-field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 .backup-feedback {
@@ -150,7 +165,9 @@
 }
 
 .backup-table th {
-  font-size: 0.72rem;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--set-muted, var(--text-muted));
   background: var(--set-soft, var(--bg-hover));
   font-weight: 600;

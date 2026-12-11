@@ -13,7 +13,6 @@ export default function ManualPriceRolesSection({ isAdmin }) {
   const [managerAllowed, setManagerAllowed] = useState(true);
   const [cashierAllowed, setCashierAllowed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
   const loadPolicy = useCallback(async (signal) => {
@@ -41,7 +40,6 @@ export default function ManualPriceRolesSection({ isAdmin }) {
   const saveRoles = async (nextManager, nextCashier) => {
     setBusy(true);
     setError('');
-    setStatus('');
     const allowedRoles = buildManualPriceRolesPayload({
       managerAllowed: nextManager,
       cashierAllowed: nextCashier,
@@ -51,7 +49,6 @@ export default function ManualPriceRolesSection({ isAdmin }) {
       const roles = Array.isArray(updated?.allowedRoles) ? updated.allowedRoles : allowedRoles;
       setManagerAllowed(roles.some((r) => String(r).toLowerCase() === 'manager'));
       setCashierAllowed(roles.some((r) => String(r).toLowerCase() === 'cashier'));
-      setStatus('Guardado');
     } catch (err) {
       setError(err?.message || 'No se pudo guardar la política de precio manual.');
       await loadPolicy();
@@ -72,24 +69,30 @@ export default function ManualPriceRolesSection({ isAdmin }) {
             Define qué roles pueden fijar precio manual directo en POS sin solicitar aprobación.
           </p>
         </div>
-        {status && (
-          <div className="set-card-head-actions">
-            <span className="ent-pill is-success" data-testid="manual-price-roles-status">
-              {status}
-            </span>
-          </div>
-        )}
+        <div className="set-card-head-actions">
+          <span className="ent-pill" data-testid="manual-price-roles-status">
+            Autoguardado
+          </span>
+        </div>
       </header>
 
       <div className="set-check-row">
         <label className="set-check-label set-check-label--locked">
-          <input type="checkbox" checked disabled readOnly data-testid="manual-price-role-admin" />
+          <input
+            type="checkbox"
+            className="set-enterprise-checkbox"
+            checked
+            disabled
+            readOnly
+            data-testid="manual-price-role-admin"
+          />
           <span>Administrador (siempre activo)</span>
         </label>
 
         <label className="set-check-label">
           <input
             type="checkbox"
+            className="set-enterprise-checkbox"
             checked={managerAllowed}
             disabled={busy}
             data-testid="manual-price-role-manager"
@@ -105,6 +108,7 @@ export default function ManualPriceRolesSection({ isAdmin }) {
         <label className="set-check-label">
           <input
             type="checkbox"
+            className="set-enterprise-checkbox"
             checked={cashierAllowed}
             disabled={busy}
             data-testid="manual-price-role-cashier"

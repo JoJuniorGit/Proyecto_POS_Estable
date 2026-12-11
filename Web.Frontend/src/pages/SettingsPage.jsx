@@ -277,7 +277,7 @@ function SettingsPageContent() {
                 </span>
                 <div className="set-critical-copy">
                   <div className="set-critical-title-row">
-                    <h3 className="set-card-title">Reiniciar Sistema</h3>
+                    <h3 className="set-card-title">Reiniciar sistema</h3>
                     <span className="ent-pill is-warning">Acción crítica</span>
                   </div>
                   <p className="set-card-subtitle">
@@ -296,7 +296,7 @@ function SettingsPageContent() {
                   aria-label="Reiniciar el servicio del sistema POS"
                 >
                   {restarting ? <Loader2 size={16} className="animate-spin" /> : <Power size={16} />}
-                  <span>{restarting ? 'Reiniciando...' : 'Reiniciar Sistema'}</span>
+                  <span>{restarting ? 'Reiniciando...' : 'Reiniciar sistema'}</span>
                 </button>
               </div>
             </div>
@@ -310,7 +310,7 @@ function SettingsPageContent() {
         onConfirm={handleRestartSystem}
         title="¿Reiniciar el sistema POS?"
         message="El servicio se reiniciará durante unos segundos. Ninguna venta ni configuración se perderá, pero las operaciones en curso se interrumpirán brevemente."
-        confirmText="Reiniciar Sistema"
+        confirmText="Reiniciar sistema"
         cancelText="Cancelar"
         variant="primary"
         icon={<Power size={20} />}

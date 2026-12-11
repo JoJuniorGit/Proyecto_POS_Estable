@@ -15,6 +15,45 @@ import {
 
 const INTERVAL_OPTIONS = [6, 12, 24];
 
+const DEFAULT_FORM = {
+  enabled: true,
+  directory: 'C:\\ProgramData\\CommandCenterPOS\\Backups',
+  intervalHours: 24,
+  preferredLocalTime: '23:30',
+  retentionDays: 90,
+  weeklyVerifyDayOfWeek: 'Sunday',
+  weeklyVerifyLocalTime: '03:00',
+};
+
+const TIME_VALUE_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function isBackupScheduleValid(form) {
+  if (!form) return false;
+  const retention = Number(form.retentionDays);
+  return String(form.directory || '').trim().length > 0
+    && INTERVAL_OPTIONS.includes(Number(form.intervalHours))
+    && TIME_VALUE_PATTERN.test(String(form.preferredLocalTime || ''))
+    && Number.isInteger(retention)
+    && retention >= 7
+    && retention <= 3650
+    && VERIFY_DAY_OPTIONS.some((day) => day.value === form.weeklyVerifyDayOfWeek)
+    && TIME_VALUE_PATTERN.test(String(form.weeklyVerifyLocalTime || ''));
+}
+
+export function hasBackupFormChanges(form, savedForm) {
+  if (!form || !savedForm) return false;
+  return Object.keys(DEFAULT_FORM).some(
+    (key) => String(form[key]) !== String(savedForm[key]),
+  );
+}
+
+export function hasBackupToVerify(overview) {
+  if (!overview) return false;
+  if (overview.lastSuccessfulBackupUtc) return true;
+  const history = Array.isArray(overview.history) ? overview.history : [];
+  return history.some((row) => Boolean(row?.canDownload));
+}
+
 function formatDate(utcStr) {
   if (!utcStr) return '—';
   const d = new Date(utcStr);
@@ -24,15 +63,8 @@ function formatDate(utcStr) {
 
 export default function BackupsSection({ isAdmin }) {
   const [overview, setOverview] = useState(null);
-  const [form, setForm] = useState({
-    enabled: true,
-    directory: 'C:\\ProgramData\\CommandCenterPOS\\Backups',
-    intervalHours: 24,
-    preferredLocalTime: '23:30',
-    retentionDays: 90,
-    weeklyVerifyDayOfWeek: 'Sunday',
-    weeklyVerifyLocalTime: '03:00',
-  });
+  const [form, setForm] = useState(DEFAULT_FORM);
+  const [savedForm, setSavedForm] = useState(DEFAULT_FORM);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -42,7 +74,7 @@ export default function BackupsSection({ isAdmin }) {
     try {
       const data = await backupsApi.getOverview({ page: 1, pageSize: 12 }, signal);
       setOverview(data);
-      setForm({
+      const nextForm = {
         enabled: Boolean(data.enabled),
         directory: data.backupDirectory || '',
         intervalHours: Number(data.intervalHours || 24),
@@ -50,7 +82,9 @@ export default function BackupsSection({ isAdmin }) {
         retentionDays: Number(data.retentionDays || 90),
         weeklyVerifyDayOfWeek: data.weeklyVerifyDayOfWeek || 'Sunday',
         weeklyVerifyLocalTime: data.weeklyVerifyLocalTime || '03:00',
-      });
+      };
+      setForm(nextForm);
+      setSavedForm(nextForm);
     } catch (err) {
       if (err?.name !== 'AbortError' && !suppressError) {
         setError(err?.message || 'No se pudo cargar el estado de respaldos.');
@@ -68,6 +102,7 @@ export default function BackupsSection({ isAdmin }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (!isBackupScheduleValid(form) || !hasBackupFormChanges(form, savedForm)) return;
     setBusy(true);
     setError('');
     setFeedback('');
@@ -103,6 +138,7 @@ export default function BackupsSection({ isAdmin }) {
   };
 
   const handleVerify = async () => {
+    if (!hasBackupToVerify(overview)) return;
     setBusy(true);
     setError('');
     setFeedback('');
@@ -145,6 +181,8 @@ export default function BackupsSection({ isAdmin }) {
 
   const history = Array.isArray(overview?.history) ? overview.history : [];
   const alertSummary = buildBackupAlertSummary(overview);
+  const canSave = !busy && isBackupScheduleValid(form) && hasBackupFormChanges(form, savedForm);
+  const canVerify = !busy && hasBackupToVerify(overview);
 
   return (
     <div className="set-card backup-section" data-testid="settings-backups-section">
@@ -156,18 +194,26 @@ export default function BackupsSection({ isAdmin }) {
           <div>
             <h3 className="set-card-title">Respaldos de Base de Datos</h3>
             <p className="set-card-subtitle">
-              Respaldo programado con pg_dump y prueba semanal automatizada de restauración.
+              Respaldo programado con prueba semanal automatizada de restauración.
             </p>
           </div>
         </div>
         <div className="backup-actions">
           <button type="button" className="ent-btn ent-btn-primary" onClick={handleRunBackup} disabled={busy}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-            <span>Respaldar Ahora</span>
+            <span>Respaldar ahora</span>
           </button>
-          <button type="button" className="ent-btn ent-btn-secondary" onClick={handleVerify} disabled={busy}>
+          <button
+            type="button"
+            className="ent-btn ent-btn-secondary"
+            onClick={handleVerify}
+            disabled={!canVerify}
+            title={hasBackupToVerify(overview)
+              ? 'Verifica la restauración del último respaldo disponible'
+              : 'No hay respaldos disponibles para probar la restauración'}
+          >
             <ShieldCheck size={14} />
-            <span>Probar Restauración</span>
+            <span>Probar restauración</span>
           </button>
         </div>
       </div>
@@ -215,6 +261,7 @@ export default function BackupsSection({ isAdmin }) {
             id="backup-dir"
             type="text"
             value={form.directory}
+            placeholder="C:\ProgramData\CommandCenterPOS\Backups"
             onChange={(e) => setForm((f) => ({ ...f, directory: e.target.value }))}
             required
           />
@@ -223,6 +270,7 @@ export default function BackupsSection({ isAdmin }) {
           <label htmlFor="backup-interval">Cada (h)</label>
           <select
             id="backup-interval"
+            className="ent-select"
             value={form.intervalHours}
             onChange={(e) => setForm((f) => ({ ...f, intervalHours: Number(e.target.value) }))}
           >
@@ -245,6 +293,7 @@ export default function BackupsSection({ isAdmin }) {
           <label htmlFor="backup-day">Día Verificación</label>
           <select
             id="backup-day"
+            className="ent-select"
             value={form.weeklyVerifyDayOfWeek}
             onChange={(e) => setForm((f) => ({ ...f, weeklyVerifyDayOfWeek: e.target.value }))}
           >
@@ -265,7 +314,7 @@ export default function BackupsSection({ isAdmin }) {
             required
           />
         </div>
-        <button type="submit" className="ent-btn ent-btn-primary" disabled={busy}>
+        <button type="submit" className="ent-btn ent-btn-primary" disabled={!canSave}>
           Guardar
         </button>
       </form>
