@@ -76,6 +76,7 @@ export default function EnterprisePagination({
       <div className="ent-pagination-info">
         {leading}
         <span className="ent-pagination-count">{countText}</span>
+        <span className="ent-pagination-sep" aria-hidden="true">·</span>
         <span className="ent-pagination-page">
           Página {currentPage} de {Math.max(safeTotalPages, 0)}
         </span>

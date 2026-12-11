@@ -463,7 +463,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-start-date">Fecha Inicio</label>
+            <label className="ent-field-label" htmlFor="hist-start-date">Fecha inicio</label>
             <input
               id="hist-start-date"
               type="date"
@@ -474,7 +474,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-end-date">Fecha Fin</label>
+            <label className="ent-field-label" htmlFor="hist-end-date">Fecha fin</label>
             <input
               id="hist-end-date"
               type="date"
@@ -592,7 +592,7 @@ const handlePageChange = (newPage) => {
               <ReceiptText size={24} />
             </span>
             <p className="ent-empty-title">Sin ventas registradas en este período</p>
-            <p className="ent-empty-subtitle">Prueba con otro rango de fechas o limpia los filtros aplicados.</p>
+            <p className="ent-empty-subtitle">Pruebe con otro rango de fechas o limpie los filtros aplicados.</p>
             <div className="ent-empty-actions">
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
                 Limpiar filtros
@@ -605,7 +605,7 @@ const handlePageChange = (newPage) => {
               <Filter size={24} />
             </span>
             <p className="ent-empty-title">Ninguna venta coincide con el filtro aplicado</p>
-            <p className="ent-empty-subtitle">Ajusta el cajero o limpia los filtros aplicados.</p>
+            <p className="ent-empty-subtitle">Ajuste el cajero o limpie los filtros aplicados.</p>
             <div className="ent-empty-actions">
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
                 Limpiar filtros
@@ -850,31 +850,30 @@ const handlePageChange = (newPage) => {
           total monetario del período. Se muestra el conteo del servidor como "Total del
           período" y NO se suma la página visible, que produciría un total engañoso.
         */}
-        {totalCount > 0 && (
-          <EnterprisePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalCount={totalCount}
-            pageSize={PAGE_SIZE}
-            onPageChange={handlePageChange}
-            loading={loading}
-            itemLabel="ventas"
-            leading={(
-              <span
-                className="hist-period-total"
-                title="Suma de las ventas visibles en la página actual"
-              >
-                Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
-                {isDual && (
-                  <>
-                    {' · '}
-                    <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
-                  </>
-                )}
-              </span>
-            )}
-          />
-        )}
+        <EnterprisePagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          pageSize={PAGE_SIZE}
+          onPageChange={handlePageChange}
+          loading={loading}
+          itemLabel="ventas"
+          itemLabelSingular="venta"
+          leading={totalCount > 0 ? (
+            <span
+              className="hist-period-total"
+              title="Suma de las ventas visibles en la página actual"
+            >
+              Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
+              {isDual && (
+                <>
+                  {' · '}
+                  <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
+                </>
+              )}
+            </span>
+          ) : null}
+        />
       </section>
       )}
 
