@@ -104,4 +104,11 @@ describe('PromotionModal — 30 inventory-promotion (S1)', () => {
     assert.match(source, /percentageInputRef\.current\?\.focus\(\)/);
     assert.doesNotMatch(source, /autoFocus/);
   });
+
+  it('7. conserva el copy acentuado y el trato formal del modal', () => {
+    const html = stripSsrComments(renderPromotion({ selection: { totalCount: 1200, truncated: true } }));
+
+    assert.match(html, /Aplicar promoción \/ descuento/);
+    assert.match(html, /Refine la categoría o aumente el umbral\./);
+  });
 });

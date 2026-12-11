@@ -10,19 +10,23 @@
   margin: 0 auto;
 }
 
-/* ── Header ─────────────────────────────────────────────────── */
+/* ── Topbar promotion CTA ───────────────────────────────────── */
 
-:root .ih-heading-block {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+/* El Topbar vive fuera de `.ih-container`: la clase conserva el violeta de acción.
+ * El estado deshabilitado lo resuelve `.ent-btn-primary:disabled` (neutro compartido). */
+:root .ih-promotion-cta:not(:disabled) {
+  border: 1px solid transparent;
+  background: #7C3AED;
+  color: #FFFFFF;
 }
 
-:root .ih-filter-summary-line {
-  margin: 0;
-  font-size: 11px;
-  color: var(--ent-text-faint);
+:root .ih-promotion-cta:hover:not(:disabled) {
+  background: #6D28D9;
+}
+
+:root .ih-promotion-cta:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
 }
 
 /* ── Filters card ───────────────────────────────────────────── */
@@ -163,9 +167,9 @@
   font-size: 11px;
 }
 
-:root .ih-kpi-percent.is-high { color: #16A34A; }
-:root .ih-kpi-percent.is-medium { color: #D97706; }
-:root .ih-kpi-percent.is-dead { color: #DC2626; }
+:root .ih-kpi-percent.is-high { color: #15803D; }
+:root .ih-kpi-percent.is-medium { color: #B45309; }
+:root .ih-kpi-percent.is-dead { color: #B91C1C; }
 
 :root .ih-bar {
   height: 7px;
@@ -332,16 +336,13 @@
 :root .ih-badge-low { background: #E2E8F0; }
 :root .ih-badge-dead { background: #FEE2E2; }
 
-/* ── Global footer ──────────────────────────────────────────── */
+/* ── Integrated pagination ──────────────────────────────────── */
 
-:root .ih-global-footer {
-  min-width: 0;
-}
-
-:root .ih-global-footer .ent-pagination {
-  border: 1px solid var(--ent-border);
-  border-radius: var(--ent-radius-card);
-  box-shadow: var(--ent-shadow-card);
+:root .ih-table-card .ent-pagination {
+  border: 0;
+  border-top: 1px solid var(--ent-border-soft);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* ── Loading overlay ────────────────────────────────────────── */
@@ -365,7 +366,7 @@
   border: 1px solid var(--ent-border);
   border-radius: var(--ent-radius-card);
   background: var(--ent-surface);
-  box-shadow: var(--ent-shadow-raised);
+  box-shadow: none;
   color: var(--ent-text-muted);
   font-size: 12.5px;
   font-weight: 600;
@@ -683,7 +684,7 @@
   outline-offset: 2px;
 }
 
-/* ── Toast and footer note ──────────────────────────────────── */
+/* ── Toast ──────────────────────────────────────────────────── */
 
 :root .ih-notice {
   position: fixed;
@@ -695,18 +696,9 @@
   border-radius: var(--ent-radius-card);
   background: var(--ent-surface);
   color: var(--ent-success);
-  box-shadow: var(--ent-shadow-raised);
+  box-shadow: none;
   font-size: 13px;
   font-weight: 600;
-}
-
-:root .ih-footer-note {
-  max-width: 1420px;
-  margin: 0 auto;
-  padding: 0 0 8px;
-  color: var(--ent-text-muted);
-  font-size: 11px;
-  text-align: right;
 }
 
 /* ── Dark theme ─────────────────────────────────────────────── */
@@ -781,4 +773,14 @@
   :root .ih-kpi-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* S2: override final de superficies planas; el borde de 1px define cada tarjeta. */
+:root .ih-filters-card,
+:root .ih-kpi-card,
+:root .ih-distribution-card,
+:root .ih-table-card,
+:root .ih-loading-block,
+:root .ih-notice {
+  box-shadow: none;
 }
