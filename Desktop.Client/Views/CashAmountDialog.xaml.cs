@@ -1,6 +1,6 @@
-using System;
 using System.Windows;
 using System.Windows.Controls;
+using Desktop.Client.Services;
 using MaterialDesignThemes.Wpf;
 
 namespace Desktop.Client.Views;
@@ -14,22 +14,36 @@ public partial class CashAmountDialog : UserControl
     {
         InitializeComponent();
         TitleText.Text = title;
+        AmountCurrencyText.Text = CurrencyDisplay.LocalCurrencySymbol;
         _expectedAmount = expectedAmount;
-        
+
         if (_expectedAmount.HasValue)
         {
-            BtnKeepAmount.Content = $"Keep expected cash ({_expectedAmount.Value} Bs.S)";
+            BtnKeepAmount.Content = BuildExpectedCashLabel(_expectedAmount.Value);
             BtnKeepAmount.Visibility = Visibility.Visible;
         }
 
-        AmountBox.Focus();
+        Loaded += (_, _) =>
+        {
+            AmountBox.Focus();
+            AmountBox.SelectAll();
+        };
     }
+
+    /// <summary>
+    /// Etiqueta del atajo de efectivo esperado: símbolo y separadores salen del perfil
+    /// monetario vigente (local en Dual, primaria en Single), nunca de un literal.
+    /// </summary>
+    public static string BuildExpectedCashLabel(long expectedAmount)
+        => $"Usar efectivo esperado ({CurrencyDisplay.FormatSecondary(expectedAmount)})";
 
     private void BtnKeepAmount_Click(object sender, RoutedEventArgs e)
     {
         if (_expectedAmount.HasValue)
         {
             AmountBox.Text = _expectedAmount.Value.ToString();
+            AmountBox.Focus();
+            AmountBox.SelectAll();
         }
     }
 
@@ -42,7 +56,7 @@ public partial class CashAmountDialog : UserControl
         }
         else
         {
-            ErrorText.Text = "Invalid amount.";
+            ErrorText.Text = "Ingrese un monto válido.";
             ErrorText.Visibility = Visibility.Visible;
         }
     }
