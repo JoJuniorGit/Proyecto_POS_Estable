@@ -36,6 +36,21 @@ import {
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 
+/**
+ * Bloque 5 (S2): en `Single` solo existen métodos de la moneda del perfil; declarar un método USD
+ * abriría una segunda gaveta inexistente. En `Dual` se conservan todos. La misma lista alimenta el
+ * formulario, la tabla de pre-envío, el chequeo de ceros y el payload, para no declarar filas ocultas.
+ */
+export function resolveVisibleMethods(methods, profile) {
+  const list = Array.isArray(methods) ? methods : [];
+  const { isDual, code: localCode } = resolveLocalCurrencyProfile(profile);
+  if (isDual) return list;
+  return list.filter((method) => profileIncludesCurrency(
+    profile,
+    normalizeCurrencyCode(method?.currency) ?? localCode
+  ));
+}
+
 export default function RegisterClosePage() {
   return (
     <RoleGuard view="closing">
@@ -168,9 +183,11 @@ function RegisterClosePageContent() {
     setActualClosingBalanceUsd(numericValue);
   };
 
-  // Check if all declared amounts are zero
+  const visibleMethods = resolveVisibleMethods(methods, profile);
+
+  // Check if all declared amounts of the visible methods are zero
   const isAllZeroes = () => {
-    return Object.values(declaredAmounts).every((val) => !val || val === 0);
+    return visibleMethods.every((method) => !declaredAmounts[method.id]);
   };
 
   const hasUsdCount = actualClosingBalanceUsd !== '' && actualClosingBalanceUsd !== null
@@ -209,8 +226,9 @@ function RegisterClosePageContent() {
       setIsSubmitting(true);
       setError(null);
 
-      // Build payload in native currency per method (no currency field — server classifies via resolver)
-      const payloadAmounts = methods.map((m) => ({
+      // Build payload in native currency per method (no currency field — server classifies via resolver).
+      // Hidden rows (e.g. USD in Single) never travel.
+      const payloadAmounts = visibleMethods.map((m) => ({
         paymentMethodId: m.id,
         paymentMethodName: m.name,
         amount: declaredAmounts[m.id] || 0,
@@ -308,7 +326,7 @@ function RegisterClosePageContent() {
               {isDual && (
                 <div>
                   <strong>Tasa del Día:</strong>{' '}
-                  <span className="font-mono font-bold">
+                  <span className="font-bold rcl-tnum">
                     {`${formatSecondary(zReport.exchangeRate || exchangeRate)} / ${primaryCurrencyLabel}`}
                   </span>
                 </div>
@@ -359,7 +377,7 @@ function RegisterClosePageContent() {
               const formatVal = (val) => formatCurrencyAmount(val, currency);
 
               return (
-                <div key={idx} className="zreport-mobile-card p-3.5 mb-3 border rounded-lg bg-surface shadow-xs rcl-zmobile-card">
+                <div key={idx} className="zreport-mobile-card p-3.5 mb-3 border rounded-lg bg-surface rcl-zmobile-card">
                   
                   {/* Encabezado de la tarjeta: Nombre a la izquierda, Badge de moneda a su lado */}
                   <div className="flex-between flex-align-center mb-3 pb-2 border-bottom">
@@ -428,7 +446,7 @@ function RegisterClosePageContent() {
                   return (
                     <tr key={idx}>
                       <td className="font-bold text-nowrap">{d.paymentMethodName}</td>
-                      <td className="text-center font-mono text-nowrap">
+                      <td className="text-center text-nowrap">
                         <span className={`register-currency-badge ${currency === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
                           {displayCurrencyCode(currency)}
                         </span>
@@ -469,12 +487,12 @@ function RegisterClosePageContent() {
     );
   }
 
-  // Active Blind Close Form View
+  // Active blind-close form view
   return (
     <div className="register-close-container rcl-container">
       <div className="page-header flex-between mb-4">
         <h2 className="page-title font-bold text-xl sm:text-2xl flex-align-center gap-2">
-          <Lock size={24} className="color-primary flex-shrink-0" /> <span>Cierre Ciego de Caja (Blind Close)</span>
+          <Lock size={24} className="color-primary flex-shrink-0" /> <span>Cierre ciego de caja</span>
         </h2>
       </div>
 
@@ -493,7 +511,7 @@ function RegisterClosePageContent() {
             <div className="flex-align-center gap-2">
               <User size={18} className="color-primary flex-shrink-0" />
               <span className="text-sm">
-                <strong>Cajero:</strong> {user?.name || 'Cajero Activo'} <span className="text-muted font-mono text-xs">({user?.cedula || 'V-00000000'})</span>
+                <strong>Cajero:</strong> {user?.name || 'Cajero Activo'} <span className="text-muted text-xs rcl-tnum">({user?.cedula || 'V-00000000'})</span>
               </span>
             </div>
 
@@ -502,7 +520,7 @@ function RegisterClosePageContent() {
                 <DollarSign size={18} className="color-primary flex-shrink-0" />
                 <span className="text-sm">
                   <strong>Tasa del Día (Informativa):</strong>{' '}
-                  <span className="font-mono font-bold color-primary">{formatSecondary(exchangeRate)}</span>{' '}
+                  <span className="font-bold color-primary rcl-tnum">{formatSecondary(exchangeRate)}</span>{' '}
                   / {primaryCurrencyLabel}
                 </span>
               </div>
@@ -533,14 +551,14 @@ function RegisterClosePageContent() {
             <Loader2 className="animate-spin mb-2 inline-block" size={24} />
             <div>Cargando métodos de pago activos...</div>
           </div>
-        ) : methods.length === 0 ? (
+        ) : visibleMethods.length === 0 ? (
           <div className="p-4 text-center text-muted border border-dashed rounded">No hay métodos de pago activos configurados.</div>
         ) : (
           <form onSubmit={handleProcessClick}>
             
             {/* Requisito 1: Islas independientes con separación de 12px entre métodos */}
             <div className="mb-4 flex-col gap-3">
-              {methods.map((method) => {
+              {visibleMethods.map((method) => {
                 const currency = getMethodCurrency(method);
                 const currencyLabel = displayCurrencyCode(currency);
                 const currencyPrefix = symbolFor(currency) || currencyLabel;
@@ -560,12 +578,16 @@ function RegisterClosePageContent() {
 
                     {/* Requisito 4: Campo de entrada numérico con resalto en estado Focus */}
                     <div className="register-close-method-input-wrapper">
-                      <AtmAmountInput
-                        value={declaredAmounts[method.id] !== undefined ? declaredAmounts[method.id] : ''}
-                        onChange={(numericVal) => handleAmountChange(method.id, numericVal)}
-                        placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
-                        prefix={currencyPrefix}
-                      />
+                      <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
+                        <span className="rcl-amount-prefix" aria-hidden="true">{currencyPrefix}</span>
+                        <AtmAmountInput
+                          className="input-field rcl-amount-field"
+                          value={declaredAmounts[method.id] !== undefined ? declaredAmounts[method.id] : ''}
+                          onChange={(numericVal) => handleAmountChange(method.id, numericVal)}
+                          placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
+                          aria-label={`Monto declarado en ${currencyLabel}`}
+                        />
+                      </div>
                     </div>
 
                   </div>
@@ -573,42 +595,50 @@ function RegisterClosePageContent() {
               })}
             </div>
 
-            {/* Residual 8.187-8.188: conteo USD opcional, independiente del desglose por método.
-                Efectivo USD contado (opcional): en Single no existe una segunda gaveta. */}
+            {/* Residual 8.187-8.188: arqueo físico USD opcional e independiente del desglose por método.
+                El backend exige ambos conceptos: payloadAmounts alimenta el rollover de gaveta y
+                actualClosingBalanceUsd el arqueo físico vs. esperado. En Single no hay segunda gaveta. */}
             {showUsdCount && (
               <div className="register-close-method-card mb-4">
                 <div className="register-close-method-info">
                   <div className="font-bold flex-align-center gap-2 text-sm sm:text-base">
-                    <span>Efectivo {usdCurrencyLabel} contado (opcional)</span>
+                    <span>Arqueo físico {usdCurrencyLabel} (conteo independiente)</span>
                     <span className="register-currency-badge currency-badge-usd">{usdCurrencyLabel}</span>
                   </div>
                   <p className="text-muted text-xs mt-1 mb-0">
-                    Si se deja vacío se conserva el cierre sin arqueo {usdCurrencyLabel}.
+                    Conteo físico independiente del monto declarado en los métodos de pago.
+                  </p>
+                  <p className="text-muted text-xs mt-1 mb-0">
+                    Opcional: si se deja vacío se conserva el cierre sin arqueo USD.
                   </p>
                 </div>
                 <div className="register-close-method-input-wrapper">
-                  <AtmAmountInput
-                    value={actualClosingBalanceUsd}
-                    onChange={(numericVal) => handleUsdAmountChange(numericVal)}
-                    placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
-                    prefix={symbolFor('USD') || usdCurrencyLabel}
-                  />
+                  <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
+                    <span className="rcl-amount-prefix" aria-hidden="true">{symbolFor('USD') || usdCurrencyLabel}</span>
+                    <AtmAmountInput
+                      className="input-field rcl-amount-field"
+                      value={actualClosingBalanceUsd}
+                      onChange={(numericVal) => handleUsdAmountChange(numericVal)}
+                      placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
+                      aria-label={`Arqueo físico en ${usdCurrencyLabel}`}
+                    />
+                  </div>
                 </div>
               </div>
             )}
 
             <button
               type="submit"
-              className="btn btn-primary btn-lg btn-block flex-center gap-2 text-base font-semibold rcl-btn-lg"
+              className="btn btn-primary btn-lg btn-block flex-center gap-2 text-base font-semibold rcl-btn-lg rcl-submit-btn"
               disabled={isSubmitting || loading}
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="animate-spin" size={20} /> Procesando Cierre...
+                  <Loader2 className="animate-spin" size={20} /> Procesando cierre...
                 </>
               ) : (
                 <>
-                  <Lock size={20} /> Procesar Cierre
+                  <Lock size={20} /> Procesar cierre
                 </>
               )}
             </button>
@@ -644,7 +674,7 @@ function RegisterClosePageContent() {
       <Modal
         isOpen={isPreSendModalOpen}
         onClose={() => setIsPreSendModalOpen(false)}
-        title="Confirmar Declaración de Cierre Ciego"
+        title="Confirmar declaración de cierre ciego"
         maxWidth="540px"
       >
         <div className="p-2">
@@ -662,13 +692,13 @@ function RegisterClosePageContent() {
                 </tr>
               </thead>
               <tbody>
-                {methods.map((m) => {
+                {visibleMethods.map((m) => {
                   const curr = getMethodCurrency(m);
                   const amt = declaredAmounts[m.id] || 0;
                   return (
                     <tr key={m.id}>
                       <td className="font-bold text-nowrap">{m.name}</td>
-                      <td className="text-center font-mono text-nowrap">
+                      <td className="text-center text-nowrap">
                         <span className={`register-currency-badge ${curr === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
                           {displayCurrencyCode(curr)}
                         </span>
@@ -685,7 +715,7 @@ function RegisterClosePageContent() {
 
           {showUsdCount && hasUsdCount && (
             <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
-              <span className="text-muted">Efectivo {usdCurrencyLabel} contado (opcional):</span>
+              <span className="text-muted">Arqueo físico {usdCurrencyLabel} (conteo independiente):</span>
               <span className="font-mono font-bold">{formatCurrencyAmount(Number(actualClosingBalanceUsd) || 0, 'USD')}</span>
             </div>
           )}

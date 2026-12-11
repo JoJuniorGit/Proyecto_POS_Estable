@@ -13,8 +13,8 @@ const pagePath = path.resolve(__dirname, '../../src/pages/RegisterClosePage.jsx'
 const source = fs.readFileSync(pagePath, 'utf-8');
 
 describe('RegisterClosePage - conteo USD opcional', () => {
-  it('renders the optional USD count field', () => {
-    assert.match(source, /Efectivo USD contado/);
+  it('renders the optional USD count field as an independent physical count', () => {
+    assert.match(source, /Arqueo físico/);
     assert.match(source, /actualClosingBalanceUsd/);
   });
 
