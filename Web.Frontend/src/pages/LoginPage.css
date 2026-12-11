@@ -15,7 +15,7 @@
   border: 1px solid var(--border);
   border-radius: var(--ent-radius-card);
   padding: 2.5rem;
-  box-shadow: var(--shadow-lg);
+  box-shadow: none;
   text-align: center;
 }
 
@@ -76,6 +76,14 @@
 .login-field {
   display: flex;
   flex-direction: column;
+}
+
+.login-label {
+  margin-bottom: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: left;
 }
 
 .login-input-group {
@@ -145,9 +153,9 @@
   padding: 0.875rem;
   font-size: 1rem;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--bg-primary);
-  background: var(--accent-primary);
+  letter-spacing: 0;
+  color: #FFFFFF;
+  background: #7C3AED;
   border: none;
   border-radius: var(--ent-radius-control);
   cursor: pointer;
@@ -159,7 +167,7 @@
 }
 
 .login-btn:hover {
-  background: var(--accent-primary-hover);
+  background: #6D28D9;
 }
 
 .login-btn:active {

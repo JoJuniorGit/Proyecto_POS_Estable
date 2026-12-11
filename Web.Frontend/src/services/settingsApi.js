@@ -29,6 +29,12 @@ export function parseCommissionPct(raw) {
   return value;
 }
 
+export async function getCompanyName(signal) {
+  const data = await api.get('/api/settings/company-name', signal);
+  const name = typeof data?.name === 'string' ? data.name.trim() : '';
+  return name || 'CommandCenter';
+}
+
 export async function getAllowNegativeStock(signal) {
   const data = await api.get('/api/settings/allow-negative-stock', signal);
   return data?.allowed === true;

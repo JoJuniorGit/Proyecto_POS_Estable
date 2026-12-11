@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ShoppingCart,
   Package,
@@ -17,6 +18,25 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getAllowedViews, normalizeRole } from '../../navigation/roleViews';
+import { getCompanyName } from '../../services/settingsApi';
+
+const FALLBACK_BUSINESS_NAME = 'CommandCenter';
+
+/**
+ * Pie del sidebar: no repite la identidad cuando el nombre ya es el rol
+ * ("Administrador (Administrador)" -> "Administrador").
+ * @param {{ name?: string } | null} user
+ * @param {string} roleLabel
+ * @returns {string}
+ */
+export function resolveSidebarIdentity(user, roleLabel) {
+  if (!user) return 'Sin sesión';
+  const name = String(user.name || '').trim();
+  if (!name) return roleLabel;
+  return name.toLowerCase() === String(roleLabel).toLowerCase()
+    ? roleLabel
+    : `${name} (${roleLabel})`;
+}
 
 const NAV_SECTIONS = [
   {
@@ -57,13 +77,33 @@ const NAV_SECTIONS = [
 export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
   const { user, logout } = useAuth();
   const allowedViews = getAllowedViews(user?.role);
+  const [businessName, setBusinessName] = useState(FALLBACK_BUSINESS_NAME);
+
+  const normalizedRole = normalizeRole(user?.role);
+  const canReadCompanyName = Boolean(user) && (normalizedRole === 'Admin' || normalizedRole === 'Manager');
+
+  useEffect(() => {
+    if (!canReadCompanyName) return undefined;
+
+    const controller = new AbortController();
+    getCompanyName(controller.signal)
+      .then((name) => {
+        if (!controller.signal.aborted) setBusinessName(name);
+      })
+      .catch(() => {
+        // El fallback local ya está aplicado; el nombre comercial es cosmético.
+      });
+
+    return () => controller.abort();
+  }, [canReadCompanyName]);
 
   const handleNav = (viewId) => {
     onNavigate(viewId);
     onClose();
   };
 
-  const roleLabel = normalizeRole(user?.role) === 'Admin' ? 'Administrador' : 'Cajero';
+  const roleLabel = normalizedRole === 'Admin' ? 'Administrador' : 'Cajero';
+  const identityLabel = resolveSidebarIdentity(user, roleLabel);
 
   return (
     <>
@@ -78,8 +118,8 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <ShoppingCart size={22} />
-            <div>
-              Administrador
+            <div className="sidebar-brand-text">
+              <span className="sidebar-brand-name">{businessName}</span>
               <div className="sidebar-brand-sub">Sistema POS</div>
             </div>
           </div>
@@ -113,7 +153,7 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
           <div className="d-flex flex-align-center justify-between gap-2">
             <div className="sidebar-user">
               <User size={14} />
-              <span>{user ? `${user.name} (${roleLabel})` : 'Sin sesión'}</span>
+              <span>{identityLabel}</span>
             </div>
             <button
               type="button"

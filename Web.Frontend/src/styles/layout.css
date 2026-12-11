@@ -44,12 +44,23 @@
 }
 
 .sidebar-brand {
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--accent-primary);
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.sidebar-brand-text {
+  min-width: 0;
+}
+
+.sidebar-brand-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-brand-sub {
@@ -304,6 +315,7 @@
   border-radius: var(--radius-full);
   white-space: nowrap;
   flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .topbar-rate.rate-outdated {

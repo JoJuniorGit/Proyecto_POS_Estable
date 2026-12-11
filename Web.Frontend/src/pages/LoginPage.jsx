@@ -139,11 +139,13 @@ export default function LoginPage() {
             {error && <div className="login-error" role="alert">{error}</div>}
 
             <div className="login-field">
+              <label className="login-label" htmlFor="login-new-password">Nueva contraseña</label>
               <div className="login-input-group">
                 <div className="login-input-icon">
                   <Lock size={18} />
                 </div>
                 <input
+                  id="login-new-password"
                   type={showNewPassword ? 'text' : 'password'}
                   className="login-input with-icon"
                   placeholder="Nueva Contraseña"
@@ -170,20 +172,24 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <div className="login-input-group">
-              <div className="login-input-icon">
-                <Lock size={18} />
+            <div className="login-field">
+              <label className="login-label" htmlFor="login-confirm-password">Confirmar contraseña</label>
+              <div className="login-input-group">
+                <div className="login-input-icon">
+                  <Lock size={18} />
+                </div>
+                <input
+                  id="login-confirm-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="login-input with-icon"
+                  placeholder="Confirmar Contraseña"
+                  aria-label="Confirmar contraseña"
+                  value={confirmPassword}
+                  onChange={updateField(setConfirmPassword)}
+                  disabled={loading}
+                  autoComplete="new-password"
+                />
               </div>
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                className="login-input with-icon"
-                placeholder="Confirmar Contraseña"
-                aria-label="Confirmar contraseña"
-                value={confirmPassword}
-                onChange={updateField(setConfirmPassword)}
-                disabled={loading}
-                autoComplete="new-password"
-              />
             </div>
 
             <button type="submit" className="login-btn" disabled={loading}>
@@ -193,7 +199,7 @@ export default function LoginPage() {
                 </>
               ) : (
                 <>
-                  <CheckCircle2 size={20} /> GUARDAR Y ENTRAR
+                  <CheckCircle2 size={20} /> Guardar y entrar
                 </>
               )}
             </button>
@@ -232,46 +238,54 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="login-form">
           {error && <div className="login-error" role="alert">{error}</div>}
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <UserCheck size={18} />
+          <div className="login-field">
+            <label className="login-label" htmlFor="login-username">Usuario</label>
+            <div className="login-input-group">
+              <div className="login-input-icon">
+                <UserCheck size={18} />
+              </div>
+              <input
+                id="login-username"
+                type="text"
+                className="login-input with-icon"
+                placeholder="Usuario (ej: admin o cajero)"
+                aria-label="Usuario"
+                value={cedula}
+                onChange={updateField(setCedula)}
+                disabled={loading}
+                autoComplete="username"
+                autoFocus
+              />
             </div>
-            <input
-              type="text"
-              className="login-input with-icon"
-              placeholder="Usuario (ej: admin o cajero)"
-              aria-label="Usuario"
-              value={cedula}
-              onChange={updateField(setCedula)}
-              disabled={loading}
-              autoComplete="username"
-              autoFocus
-            />
           </div>
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <Lock size={18} />
+          <div className="login-field">
+            <label className="login-label" htmlFor="login-password">Contraseña</label>
+            <div className="login-input-group">
+              <div className="login-input-icon">
+                <Lock size={18} />
+              </div>
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="login-input with-icon"
+                placeholder="Contraseña"
+                aria-label="Contraseña"
+                value={password}
+                onChange={updateField(setPassword)}
+                disabled={loading}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="login-eye-btn"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              className="login-input with-icon"
-              placeholder="Contraseña"
-              aria-label="Contraseña"
-              value={password}
-              onChange={updateField(setPassword)}
-              disabled={loading}
-              autoComplete="current-password"
-            />
-            <button
-              type="button"
-              className="login-eye-btn"
-              onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              aria-pressed={showPassword}
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
           </div>
 
           <button type="submit" className="login-btn" disabled={loading}>
@@ -281,7 +295,7 @@ export default function LoginPage() {
               </>
             ) : (
               <>
-                <LogIn size={20} /> INGRESAR
+                <LogIn size={20} /> Ingresar
               </>
             )}
           </button>
