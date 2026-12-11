@@ -422,6 +422,19 @@ public class BulkPriceEditSelectionTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(1, "1 producto seleccionado")]
+    [InlineData(3, "3 productos seleccionados")]
+    public void SelectionSummary_UsesExactSingularAndPlural(int count, string expected)
+    {
+        using var vm = new BulkPriceEditDialogViewModel(
+            _productServiceMock.Object,
+            _dialogServiceMock.Object,
+            new BulkPriceSelection(Enumerable.Range(1, count).ToArray(), null, false, count));
+
+        Assert.Equal(expected, vm.SelectionSummary);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);

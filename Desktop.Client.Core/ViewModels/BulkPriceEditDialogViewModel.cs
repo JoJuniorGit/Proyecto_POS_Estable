@@ -88,7 +88,9 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
 
     public string SelectionSummary => IsSelectAllFiltered
         ? $"Todos los filtrados seleccionados ({SelectedCount})"
-        : $"{SelectedCount} producto(s) seleccionado(s)";
+        : SelectedCount == 1
+            ? "1 producto seleccionado"
+            : $"{SelectedCount} productos seleccionados";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanApply))]
