@@ -2,8 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   HandCoins,
   Plus,
-  RefreshCw,
-  X,
   FileText,
   CircleX,
   Loader2,
@@ -42,8 +40,6 @@ export default function PettyCashPanel({
   loading = false,
   onRegister,
   onCancelExpense,
-  onRefresh,
-  onClose,
   onDownloadVoucher,
   dedicated = false,
 }) {
@@ -122,39 +118,22 @@ export default function PettyCashPanel({
       <div className="pc-panel-header">
         <div className="pc-title-group">
           <h3 className="pc-title flex-align-center gap-2 m-0 text-base font-bold">
-            <HandCoins size={20} className="pc-title-icon" />
-            <span>CAJA CHICA DEL TURNO</span>
+            <HandCoins size={20} className="pc-title-icon" aria-hidden="true" />
+            <span>Caja chica del turno</span>
           </h3>
           <span className="pc-summary text-xs text-muted">
-            {`${summary.activeCount} activo(s) · ${formatSecondary(summary.totalBsS)}${showUsd ? ` · ${formatPrimary(summary.totalUsd)}` : ''}`}
+            {`${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'} · ${formatSecondary(summary.totalBsS)}${showUsd ? ` · ${formatPrimary(summary.totalUsd)}` : ''}`}
           </span>
         </div>
 
         <div className="pc-actions">
-          <button type="button" className="btn btn-outline pc-action-register flex-align-center gap-2" onClick={onRegister}>
-            <Plus size={16} /> REGISTRAR GASTO
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline pc-icon-btn"
-            onClick={onRefresh}
-            disabled={loading}
-            title="Refrescar gastos de caja chica"
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline pc-icon-btn"
-            onClick={onClose}
-            title={dedicated ? 'Volver a movimientos de caja' : 'Ocultar panel de caja chica'}
-          >
-            <X size={16} />
+          <button type="button" className="btn pc-action-register flex-align-center gap-2" onClick={onRegister}>
+            <Plus size={16} /> Registrar gasto
           </button>
         </div>
       </div>
 
-      <div className="pc-kpis">
+      <div className={`pc-kpis${showUsd ? '' : ' pc-kpis--single'}`}>
         <div className="pc-kpi">
           <span className="pc-kpi-label">GASTOS ACTIVOS</span>
           <span className="pc-kpi-value">{summary.activeCount}</span>
@@ -220,6 +199,7 @@ export default function PettyCashPanel({
           <span className="text-muted text-xs font-semibold">Efectivo físico {localCurrencyLabel}:</span>
           <span className="pc-balance-value">{balanceBsSDisplay}</span>
         </span>
+        {showUsd && <span className="pc-balance-sep" aria-hidden="true">·</span>}
         {showUsd && (
           <span className="pc-balance-item">
             <span className="text-muted text-xs font-semibold">Efectivo físico {usdCurrencyLabel}:</span>
@@ -284,11 +264,11 @@ export default function PettyCashPanel({
                         </span>
                       )}
                     </td>
-                    <td className="text-right font-mono font-bold text-sm">{formatSecondary(expense.amountBsS)}</td>
-                    {showUsd && <td className="text-right font-mono text-sm text-muted">{formatPrimary(expense.amountUsd)}</td>}
+                    <td className="pc-money">{formatSecondary(expense.amountBsS)}</td>
+                    {showUsd && <td className="pc-money pc-money-secondary">{formatPrimary(expense.amountUsd)}</td>}
                     <td>
-                      <span className={isCancelled ? 'pc-status-cancelled' : 'pc-status-active'}>
-                        {getPettyCashStatusLabel(expense.status)}
+                      <span className={`ent-pill pc-status-pill ${isCancelled ? 'pc-status-pill--cancelled' : 'pc-status-pill--active'}`}>
+                        <span aria-hidden="true">•</span> {getPettyCashStatusLabel(expense.status)}
                       </span>
                     </td>
                     <td className="text-xs">{getPettyCashAuthorizerDisplay(expense)}</td>

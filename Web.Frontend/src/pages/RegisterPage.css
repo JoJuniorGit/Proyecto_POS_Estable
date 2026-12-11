@@ -21,43 +21,208 @@
   margin-top: 2px;
 }
 
-/* ── Tarjetas de resumen (ESPERADO / INGRESOS / EGRESOS) ── */
-:root .reg-summary-grid {
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  margin-bottom: 20px;
+/* ── Pill de sesión ── */
+:root .reg-session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #A7F3D0;
+  border-radius: 999px;
+  background: #ECFDF5;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-:root .reg-card-indigo {
-  border-left: 4px solid var(--primary-color, #6366f1);
-  background-color: rgba(99, 102, 241, 0.04);
+:root .reg-session-dot {
+  line-height: 1;
 }
 
-:root .reg-card-green {
-  border-left: 4px solid #10B981;
-  background-color: rgba(16, 185, 129, 0.04);
+:root .reg-session-pill.is-empty {
+  border-color: #E2E8F0;
+  background: #F1F5F9;
+  color: #64748B;
 }
 
-:root .reg-card-red {
-  border-left: 4px solid #EF4444;
-  background-color: rgba(239, 68, 68, 0.04);
+:root[data-theme="dark"] .reg-session-pill {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.15);
+  color: #6EE7B7;
 }
 
-:root .reg-label-green {
+:root[data-theme="dark"] .reg-session-pill.is-empty {
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.12);
+  color: #94A3B8;
+}
+
+/* ── Acciones de caja: outline plano con borde tintado ── */
+:root .reg-btn-income {
+  border: 1px solid #A7F3D0;
+  background: transparent;
+  color: #047857;
+  font-weight: 700;
+}
+
+:root .reg-btn-income:hover:not(:disabled) {
+  background: #ECFDF5;
+}
+
+:root .reg-btn-outcome {
+  border: 1px solid #FECACA;
+  background: transparent;
+  color: #DC2626;
+  font-weight: 700;
+}
+
+:root .reg-btn-outcome:hover:not(:disabled) {
+  background: #FEF2F2;
+}
+
+:root .reg-btn-advance {
+  border: 1px solid #DDD6FE;
+  background: transparent;
+  color: #7C3AED;
+  font-weight: 700;
+}
+
+:root .reg-btn-advance:hover:not(:disabled) {
+  background: #F5F3FF;
+}
+
+:root[data-theme="dark"] .reg-btn-income {
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #34D399;
+}
+
+:root[data-theme="dark"] .reg-btn-income:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+:root[data-theme="dark"] .reg-btn-outcome {
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #F87171;
+}
+
+:root[data-theme="dark"] .reg-btn-outcome:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+:root[data-theme="dark"] .reg-btn-advance {
+  border-color: rgba(167, 139, 250, 0.4);
+  color: #A78BFA;
+}
+
+:root[data-theme="dark"] .reg-btn-advance:hover:not(:disabled) {
+  background: rgba(167, 139, 250, 0.12);
+}
+
+/* ── Resumen por moneda: tarjetas planas con acento de 3px ── */
+:root .reg-page-container .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:root .reg-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid #E2E8F0;
+  border-left: 3px solid #64748B;
+  border-radius: 12px;
+  background: #FFFFFF;
+}
+
+:root .reg-summary-card.is-income {
+  border-left-color: #10B981;
+}
+
+:root .reg-summary-card.is-expense {
+  border-left-color: #EF4444;
+}
+
+:root .reg-summary-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+:root .reg-summary-card-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #64748B);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:root .reg-summary-card-value {
+  color: #0F172A;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .reg-summary-card.is-income .reg-summary-card-value {
   color: #059669;
 }
 
-:root .reg-label-red {
+:root .reg-summary-card.is-expense .reg-summary-card-value {
   color: #DC2626;
 }
 
-:root .reg-currency-gap {
-  margin-left: 6px;
+:root .reg-summary-card-hint {
+  color: var(--text-muted, #64748B);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
-:root .reg-card-icon-circle {
-  width: 48px;
-  height: 48px;
-  background-color: rgba(99, 102, 241, 0.12);
+:root .reg-summary-card-icon {
+  flex-shrink: 0;
+  color: #64748B;
+  opacity: 0.7;
+}
+
+:root .reg-summary-card.is-income .reg-summary-card-icon {
+  color: #10B981;
+}
+
+:root .reg-summary-card.is-expense .reg-summary-card-icon {
+  color: #EF4444;
+}
+
+:root[data-theme="dark"] .reg-summary-card {
+  border-color: #2A354B;
+  border-left-color: #64748B;
+  background: #151C2C;
+}
+
+:root[data-theme="dark"] .reg-summary-card.is-income {
+  border-left-color: #10B981;
+}
+
+:root[data-theme="dark"] .reg-summary-card.is-expense {
+  border-left-color: #EF4444;
+}
+
+:root[data-theme="dark"] .reg-summary-card-value {
+  color: #E2E8F0;
+}
+
+:root[data-theme="dark"] .reg-summary-card.is-income .reg-summary-card-value {
+  color: #34D399;
+}
+
+:root[data-theme="dark"] .reg-summary-card.is-expense .reg-summary-card-value {
+  color: #F87171;
 }
 
 /* ── Carrusel de últimos ingresos ── */
@@ -197,14 +362,7 @@
 }
 
 :root .reg-currency-summary-row {
-  border: 1px solid transparent;
-  border-radius: 12px;
-  padding: 10px;
-}
-
-:root .reg-currency-summary-row.is-local {
-  border-color: var(--accent-primary);
-  background-color: var(--accent-primary-light);
+  padding: 0;
 }
 
 :root .reg-currency-summary-row-header {
@@ -233,80 +391,56 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
+  border: 1px solid #E2E8F0;
   border-radius: 10px;
-  background-color: var(--accent-primary);
-  color: #FFFFFF;
+  background-color: #F1F5F9;
+  color: #475569;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
+:root[data-theme="dark"] .reg-currency-local-badge {
+  border-color: rgba(148, 163, 184, 0.3);
+  background-color: rgba(148, 163, 184, 0.12);
+  color: #CBD5E1;
+}
+
 :root .reg-method-balance-disabled {
   opacity: 0.55;
 }
-/* Subsección de Caja: Movimientos / Caja Chica. Mantiene la navegación dentro del módulo. */
-:root .register-subnav {
+/* ── Cabecera de la tabla de movimientos ── */
+:root .register-table-title-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin: 0 0 16px;
-  padding-bottom: 2px;
-  border-bottom: 1px solid var(--border, #E2E8F0);
+  min-width: 0;
 }
 
-:root .register-subnav-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-bottom: 2px solid transparent;
-  border-radius: 8px 8px 0 0;
-  background: transparent;
-  color: var(--text-muted, #64748B);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+:root .register-count-pill {
+  flex-shrink: 0;
 }
 
-:root .register-subnav-btn:hover {
-  background: var(--bg-hover, #F8FAFC);
-  color: var(--text-primary, #0F172A);
+:root .register-table-filters-container {
+  flex-wrap: nowrap;
 }
 
-:root .register-subnav-btn.is-active {
-  background: var(--bg-surface, #FFFFFF);
-  border-color: var(--border, #E2E8F0);
-  border-bottom-color: var(--primary-color, #6366F1);
-  color: var(--primary-color, #6366F1);
-}
-
-:root .register-subnav-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: #FEF3C7;
-  color: #92400E;
-  font-size: 10px;
-  font-weight: 800;
+:root .register-filter-select {
+  height: 36px;
+  padding: 0 34px 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 640px) {
-  :root .register-subnav {
-    gap: 2px;
+  :root .register-table-filters-container {
+    flex-wrap: wrap;
   }
 
-  :root .register-subnav-btn {
-    flex: 1;
-    justify-content: center;
-    padding: 0 8px;
+  :root .register-filter-select {
+    padding-right: 30px !important;
   }
 }

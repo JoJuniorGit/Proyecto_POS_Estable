@@ -73,8 +73,8 @@ describe('PettyCashPanel [T5]', () => {
   it('1. renders the turn panel with dual amounts, status, authorizer and voucher code', () => {
     const html = render();
 
-    assert.match(html, /CAJA CHICA DEL TURNO/);
-    assert.match(html, /REGISTRAR GASTO/);
+    assert.match(html, /Caja chica del turno/);
+    assert.match(html, /Registrar gasto/);
     assert.match(html, /VCC-000001/);
     assert.match(html, /VCC-000002/);
     assert.match(html, /Insumos y Limpieza/);
@@ -85,7 +85,8 @@ describe('PettyCashPanel [T5]', () => {
     assert.match(html, /Anulado/);
     assert.match(html, /Usuario #9/);
     assert.match(html, /Usuario #5/);
-    assert.match(html, /1 activo\(s\)/);
+    assert.match(html, /1 activo · Bs\.S 1\.825,00 · \$ 50,00/);
+    assert.doesNotMatch(html, /activo\(s\)/);
   });
 
   it('2. hides the theoretical balances for a Cashier (arqueo ciego) and shows them for supervisors', () => {

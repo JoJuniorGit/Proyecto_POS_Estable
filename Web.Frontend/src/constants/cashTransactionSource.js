@@ -20,11 +20,11 @@ export const CashTransactionSource = Object.freeze({
 export const SOURCE_DEFINITIONS = Object.freeze([
   Object.freeze({ id: CashTransactionSource.Opening, key: 'opening', label: 'Apertura' }),
   Object.freeze({ id: CashTransactionSource.SalePayment, key: 'sale', label: 'Venta POS' }),
-  Object.freeze({ id: CashTransactionSource.CashAdvance, key: 'advance', label: 'Adelanto Efectivo' }),
+  Object.freeze({ id: CashTransactionSource.CashAdvance, key: 'advance', label: 'Adelanto de efectivo' }),
   Object.freeze({ id: CashTransactionSource.ManualAdjustment, key: 'adjustment', label: 'Ajuste Manual' }),
   Object.freeze({ id: CashTransactionSource.Closing, key: 'closing', label: 'Cierre Caja' }),
-  Object.freeze({ id: CashTransactionSource.CashIn, key: 'cashin', label: 'Ingreso de Caja' }),
-  Object.freeze({ id: CashTransactionSource.CashOut, key: 'cashout', label: 'Retiro de Caja' }),
+  Object.freeze({ id: CashTransactionSource.CashIn, key: 'cashin', label: 'Ingreso de caja' }),
+  Object.freeze({ id: CashTransactionSource.CashOut, key: 'cashout', label: 'Retiro de caja' }),
   Object.freeze({ id: CashTransactionSource.CreditPayment, key: 'creditpayment', label: 'Abono Crédito' }),
   Object.freeze({ id: CashTransactionSource.CreditRefund, key: 'creditrefund', label: 'Devolución Crédito' }),
   // Paso 13 / 8.188-T1 (S6): mismas etiquetas que el SourceDisplay del cliente WPF.

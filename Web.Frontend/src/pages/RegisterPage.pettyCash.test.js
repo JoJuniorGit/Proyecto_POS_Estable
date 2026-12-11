@@ -1,5 +1,5 @@
 // T5 (Paso 13 / 8.188, F5): paridad web de caja chica en el registro de caja.
-// La acción Caja Chica existe para Admin/Manager/Cashier con sesión activa; el cierre de la
+// La pestaña Caja chica existe para Admin/Manager/Cashier con sesión activa; el cierre de la
 // sesión (con conteo USD opcional) queda reservado a Admin/Manager; Driver sigue bloqueado.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
@@ -51,19 +51,22 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     currentRole = 'Admin';
   });
 
-  it('1. renders the Caja Chica and Cerrar Caja actions for an Admin', () => {
+  it('1. renders the Cerrar caja action and wires the Caja chica tab for an Admin', () => {
     const html = renderPage();
 
-    assert.match(html, /CAJA CHICA/);
-    assert.match(html, /CERRAR CAJA/);
+    assert.match(html, /Cerrar caja/);
+    assert.match(html, /Ingreso de caja/);
+    assert.match(source, /ent-tabs/);
+    assert.match(source, /Caja chica <span className="ent-tab-count">/);
   });
 
-  it('2. renders Caja Chica for a Cashier but not the session close action', () => {
+  it('2. renders the register for a Cashier but not the session close action', () => {
     currentRole = 'Cashier';
     const html = renderPage();
 
-    assert.match(html, /CAJA CHICA/);
-    assert.doesNotMatch(html, /CERRAR CAJA/);
+    assert.match(html, /Ingreso de caja/);
+    assert.match(html, /Acceso limitado/);
+    assert.doesNotMatch(html, /Cerrar caja/);
   });
 
   it('3. keeps the Driver out of the register view entirely', () => {
@@ -71,7 +74,8 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     const html = renderPage();
 
     assert.match(html, /Acceso Denegado/);
-    assert.doesNotMatch(html, /CAJA CHICA/);
+    assert.doesNotMatch(html, /Cerrar caja/);
+    assert.doesNotMatch(html, /Ingreso de caja/);
   });
 
   it('4. wires the panel, both petty cash modals and the close modal through the service', () => {
@@ -85,7 +89,7 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(source, /canCloseCashDrawerSession/);
     assert.match(source, /canViewTheoreticalBalance\s*=\s*role === 'Admin' \|\| role === 'Manager'/);
     assert.match(source, /if\s*\(!balances && sessionData\?\.id && canViewTheoreticalBalance\)/);
-    assert.match(source, /register-subnav/);
+    assert.doesNotMatch(source, /register-subnav/);
     assert.match(source, /dedicated/);
   });
 });

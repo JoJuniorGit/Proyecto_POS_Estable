@@ -12,15 +12,15 @@ import {
   TrendingDown,
   Clock,
   CheckCircle,
-  Wallet,
   Lock,
   AlertCircle
 } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useAuth } from '../context/AuthContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { useTopbarConfig } from '../context/TopbarContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
-import { formatNumberEs, formatDate } from '../utils/formatters';
+import { formatDate } from '../utils/formatters';
 import './RegisterPage.css';
 
 import CashInModal from '../components/register/CashInModal';
@@ -199,6 +199,42 @@ function RegisterPageContent() {
     loadSession();
   }, [loadSession]);
 
+  useTopbarConfig(() => ({
+    icon: Landmark,
+    title: 'Caja Registradora',
+    subtitle: 'Movimientos físicos del turno, ingresos, retiros, adelantos y caja chica.',
+    tabs: showPettyCash && session ? (
+      <span className="ent-tabs" role="tablist" aria-label="Secciones de caja">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!isPettyCashPanelOpen}
+          className={`ent-tab${!isPettyCashPanelOpen ? ' is-active' : ''}`}
+          onClick={() => setIsPettyCashPanelOpen(false)}
+        >
+          Movimientos de caja
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isPettyCashPanelOpen}
+          className={`ent-tab${isPettyCashPanelOpen ? ' is-active' : ''}`}
+          onClick={() => {
+            setIsPettyCashPanelOpen(true);
+            loadPettyCash(session.id);
+          }}
+        >
+          Caja chica <span className="ent-tab-count">{pettyCashSummary.activeCount}</span>
+        </button>
+      </span>
+    ) : null,
+    actions: (
+      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadSession} disabled={loading}>
+        <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+      </button>
+    ),
+  }), [showPettyCash, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, loadSession, loading]);
+
   // 8.212-WU5: the server publishes CashDrawerChanged after a committed drawer operation.
   useEffect(() => {
     const handleCashDrawerChanged = () => {
@@ -238,6 +274,11 @@ function RegisterPageContent() {
   // no de una suma global que mezcle montos USD convertidos.
   const localCurrencySummary = sessionCurrencySummary.find((currency) => currency.isLocal);
   const expectedCashBsS = localCurrencySummary?.expected ?? 0;
+
+  // Single operates a single drawer: the USD row is a Dual-only presentation concept.
+  const visibleCurrencySummary = isDual
+    ? sessionCurrencySummary
+    : sessionCurrencySummary.filter((currency) => currency.isLocal);
 
   // Last 7 received incomes (sorted most recent first)
   const recentIncomes = useMemo(() => [...transactions]
@@ -281,40 +322,23 @@ function RegisterPageContent() {
   return (
     <div className="register-page container-fluid p-4 reg-page-container">
       
-      {/* ── Requisito 1: Reestructuración del Encabezado (Título + Sesión/Tasa + Cuadrícula de Botones Táctiles en Móvil) ── */}
+      {/* Shell: the page keeps only the session pill; title, tabs and refresh live in the Topbar. */}
       <div className="register-header-container mb-4">
-        <div className="register-header-info mb-3">
-          <h2 className="register-main-title font-bold text-2xl mb-1 flex-align-center gap-2">
-            <Landmark size={28} className="color-primary flex-shrink-0" />
-            <span>Estado y Movimientos de Caja Registradora</span>
-          </h2>
-          <div className="register-session-meta flex-align-center gap-2 flex-wrap">
-            {session ? (
-              <span className="badge badge-success flex-align-center gap-1">
-                <span className="dot dot-success animate-pulse"></span> SESIÓN ACTIVA (N° {session.id})
-              </span>
-            ) : (
-              <span className="badge badge-secondary">SIN SESIÓN ABIERTA</span>
-            )}
-            {isDual && (
-              <span className="text-xs text-muted">
-                Tasa Actual: {formatSecondary(exchangeRate || 0)} / {primaryCurrencyLabel}
-              </span>
-            )}
-          </div>
+        <div className="register-session-meta flex-align-center gap-2 flex-wrap">
+          {session ? (
+            <span className="reg-session-pill">
+              <span className="reg-session-dot" aria-hidden="true">•</span>
+              {' '}Sesión activa #{session.id}
+            </span>
+          ) : (
+            <span className="reg-session-pill is-empty">
+              <span className="reg-session-dot" aria-hidden="true">•</span>
+              {' '}Sin sesión abierta
+            </span>
+          )}
         </div>
 
-        {/* Requisito 1: Botones de Acción Reubicados en Cuadrícula Táctil para Móvil */}
         <div className="register-actions-grid">
-          <button
-            type="button"
-            className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
-            onClick={loadSession}
-            disabled={loading}
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Actualizar
-          </button>
-
           {!session && (
             <button
               type="button"
@@ -323,53 +347,38 @@ function RegisterPageContent() {
               disabled={loading || !(Number(exchangeRate) > 0)}
               title={`Declarar el fondo inicial en ${localCurrencyLabel}${isDual ? ` y ${primaryCurrencyLabel}` : ''} y abrir la sesión`}
             >
-              <Landmark size={18} /> ABRIR CAJA
+              <Landmark size={18} /> Abrir caja
             </button>
           )}
 
           <button
             type="button"
-            className={`btn ${isAdmin ? 'btn-success' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
+            className={`btn ${isAdmin ? 'reg-btn-income' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
             onClick={() => isAdmin ? setIsCashInOpen(true) : null}
             disabled={!session || !isAdmin}
             title={isAdmin ? 'Ingresar dinero a caja' : 'Solo usuarios Administradores'}
           >
-            <ArrowDownLeft size={18} /> CASH IN {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
+            <ArrowDownLeft size={18} /> Ingreso de caja {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
           </button>
 
           <button
             type="button"
-            className={`btn ${isAdmin ? 'btn-danger' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
+            className={`btn ${isAdmin ? 'reg-btn-outcome' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
             onClick={() => isAdmin ? setIsCashOutOpen(true) : null}
             disabled={!session || !isAdmin}
             title={isAdmin ? 'Retirar dinero de caja' : 'Solo usuarios Administradores'}
           >
-            <ArrowUpRight size={18} /> CASH OUT {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
+            <ArrowUpRight size={18} /> Retiro de caja {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
           </button>
 
           <button
             type="button"
-            className="btn btn-primary flex-align-center justify-content-center gap-2 register-action-btn"
+            className="btn reg-btn-advance flex-align-center justify-content-center gap-2 register-action-btn"
             onClick={() => setIsCashAdvanceOpen(true)}
             disabled={!session}
           >
-            <FastForward size={18} /> Adelanto Efectivo
+            <FastForward size={18} /> Adelanto de efectivo
           </button>
-
-          {showPettyCash && (
-            <button
-              type="button"
-              className={`btn ${isPettyCashPanelOpen ? 'btn-primary' : 'btn-outline'} flex-align-center justify-content-center gap-2 register-action-btn`}
-              onClick={() => {
-                setIsPettyCashPanelOpen(true);
-                loadPettyCash(session?.id);
-              }}
-              disabled={!session}
-              title="Abrir la subsección de caja chica del turno"
-            >
-              <Wallet size={18} /> CAJA CHICA
-            </button>
-          )}
 
           {showCloseCashDrawer && (
             <button
@@ -381,7 +390,7 @@ function RegisterPageContent() {
                 ? `Arqueo y cierre de la sesión de caja (conteo ${primaryCurrencyLabel} opcional)`
                 : 'Arqueo y cierre de la sesión de caja'}
             >
-              <Lock size={18} /> CERRAR CAJA
+              <Lock size={18} /> Cerrar caja
             </button>
           )}
         </div>
@@ -393,7 +402,7 @@ function RegisterPageContent() {
           className="alert alert-warning mb-4 text-sm p-3 border-warning bg-warning-light d-flex align-start reg-alert-gap"
         >
           <ShieldAlert size={18} className="color-warning flex-shrink-0 reg-alert-icon" />
-          <span>Acceso limitado: Los botones <strong>CASH IN</strong> y <strong>CASH OUT</strong> están restringidos a usuarios con rol <strong>Administrador</strong>.</span>
+          <span>Acceso limitado: Los botones <strong>Ingreso de caja</strong> y <strong>Retiro de caja</strong> están restringidos a usuarios con rol <strong>Administrador</strong>.</span>
         </div>
       )}
 
@@ -402,33 +411,6 @@ function RegisterPageContent() {
           <AlertCircle size={18} className="flex-shrink-0" />
           <span>{loadError}</span>
         </div>
-      )}
-
-      {showPettyCash && session && (
-        <nav className="register-subnav" aria-label="Secciones de caja">
-          <button
-            type="button"
-            className={`register-subnav-btn${!isPettyCashPanelOpen ? ' is-active' : ''}`}
-            onClick={() => setIsPettyCashPanelOpen(false)}
-            aria-current={!isPettyCashPanelOpen ? 'page' : undefined}
-          >
-            <Landmark size={16} />
-            Movimientos de caja
-          </button>
-          <button
-            type="button"
-            className={`register-subnav-btn${isPettyCashPanelOpen ? ' is-active' : ''}`}
-            onClick={() => {
-              setIsPettyCashPanelOpen(true);
-              loadPettyCash(session.id);
-            }}
-            aria-current={isPettyCashPanelOpen ? 'page' : undefined}
-          >
-            <Wallet size={16} />
-            Caja chica
-            <span className="register-subnav-count">{pettyCashSummary.activeCount}</span>
-          </button>
-        </nav>
       )}
 
       {loading && !session ? (
@@ -447,8 +429,6 @@ function RegisterPageContent() {
               loading={pettyCashLoading}
               onRegister={() => setIsPettyCashExpenseOpen(true)}
               onCancelExpense={(expense) => setCancelTargetExpense(expense)}
-              onRefresh={() => loadPettyCash(session?.id)}
-              onClose={() => setIsPettyCashPanelOpen(false)}
               dedicated
             />
           )}
@@ -466,79 +446,63 @@ function RegisterPageContent() {
             </div>
 
             <div className="reg-currency-summary-rows">
-              {sessionCurrencySummary.map((currency) => (
-                <div
-                  key={currency.code}
-                  className={`reg-currency-summary-row ${currency.isLocal ? 'is-local' : ''}`}
-                >
-                  <div className="reg-currency-summary-row-header">
-                    <span className="font-bold text-sm">{currency.label}</span>
-                    {currency.isLocal && (
-                      <span className="reg-currency-local-badge">MONEDA LOCAL</span>
-                    )}
-                  </div>
+              {visibleCurrencySummary.map((currency) => {
+                const formatAmount = currency.isLocal ? formatSecondary : formatPrimary;
 
-                  <div className="grid w-full gap-4 reg-currency-summary-cards">
-                    <div className="card shadow-sm p-4 bg-surface flex-between flex-align-center reg-card-indigo">
-                      <div className="flex-1 pr-3 flex flex-column justify-content-between">
-                        <span className="stat-label text-xs font-bold text-muted uppercase tracking-wider block mb-1">
-                          EFECTIVO ESPERADO EN CAJA ({currency.label})
-                        </span>
-                        <div className="stat-val mb-1 flex-align-baseline gap-2 text-nowrap">
-                          <span className="text-3xl font-extrabold color-primary">
-                            {formatNumberEs(currency.expected, 2)}
+                return (
+                  <div key={currency.code} className="reg-currency-summary-row">
+                    <div className="reg-currency-summary-row-header">
+                      <span className="font-bold text-sm">{currency.label}</span>
+                      {currency.isLocal && (
+                        <span className="reg-currency-local-badge">MONEDA LOCAL</span>
+                      )}
+                    </div>
+
+                    <div className="grid w-full gap-4 reg-currency-summary-cards">
+                      <div className="reg-summary-card is-expected">
+                        <div className="reg-summary-card-body">
+                          <span className="reg-summary-card-label">
+                            EFECTIVO ESPERADO EN CAJA ({currency.label})
                           </span>
-                          <span className="text-base font-bold color-primary reg-currency-gap">
-                            {currency.symbol}
+                          <span className="reg-summary-card-value font-bold tabular-nums">
+                            {formatAmount(currency.expected)}
+                          </span>
+                          <span className="reg-summary-card-hint">
+                            Fondo inicial: {formatAmount(currency.opening)}
                           </span>
                         </div>
-                        <div className="text-xs font-semibold text-muted">
-                          Fondo inicial: {currency.symbol} {formatNumberEs(currency.opening, 2)}
+                        <Landmark size={22} className="reg-summary-card-icon" aria-hidden="true" />
+                      </div>
+
+                      <div className="reg-summary-card is-income">
+                        <div className="reg-summary-card-body">
+                          <span className="reg-summary-card-label">
+                            <TrendingUp size={14} className="reg-summary-card-icon" aria-hidden="true" />
+                            TOTAL INGRESOS ({currency.label})
+                          </span>
+                          <span className="reg-summary-card-value font-bold tabular-nums">
+                            {formatAmount(currency.income)}
+                          </span>
+                          <span className="reg-summary-card-hint">Acumulado en sesión</span>
                         </div>
                       </div>
-                      <div className="flex-align-center justify-content-center p-2 rounded-lg flex-shrink-0 reg-card-icon-circle">
-                        <Landmark size={26} className="color-primary" />
-                      </div>
-                    </div>
 
-                    <div className="card shadow-sm p-4 bg-surface flex flex-column justify-content-between reg-card-green">
-                      <div className="flex-align-center gap-2 mb-1">
-                        <TrendingUp size={18} className="color-success flex-shrink-0" />
-                        <span className="stat-label text-xs font-bold uppercase tracking-wider reg-label-green">
-                          TOTAL INGRESOS ({currency.label})
-                        </span>
+                      <div className="reg-summary-card is-expense">
+                        <div className="reg-summary-card-body">
+                          <span className="reg-summary-card-label">
+                            <TrendingDown size={14} className="reg-summary-card-icon" aria-hidden="true" />
+                            TOTAL EGRESOS ({currency.label})
+                          </span>
+                          <span className="reg-summary-card-value font-bold tabular-nums">
+                            {formatAmount(currency.expense)}
+                          </span>
+                          <span className="reg-summary-card-hint">Retiros y salidas</span>
+                        </div>
                       </div>
-                      <div className="stat-val mb-1 flex-align-baseline gap-2 text-nowrap">
-                        <span className="text-2xl font-extrabold color-success">
-                          {formatNumberEs(currency.income, 2)}
-                        </span>
-                        <span className="text-sm font-bold color-success reg-currency-gap">
-                          {currency.symbol}
-                        </span>
-                      </div>
-                      <div className="text-xs text-muted font-medium">Acumulado en sesión</div>
-                    </div>
-
-                    <div className="card shadow-sm p-4 bg-surface flex flex-column justify-content-between reg-card-red">
-                      <div className="flex-align-center gap-2 mb-1">
-                        <TrendingDown size={18} className="color-danger flex-shrink-0" />
-                        <span className="stat-label text-xs font-bold uppercase tracking-wider reg-label-red">
-                          TOTAL EGRESOS ({currency.label})
-                        </span>
-                      </div>
-                      <div className="stat-val mb-1 flex-align-baseline gap-2 text-nowrap">
-                        <span className="text-2xl font-extrabold color-danger">
-                          {formatNumberEs(currency.expense, 2)}
-                        </span>
-                        <span className="text-sm font-bold color-danger reg-currency-gap">
-                          {currency.symbol}
-                        </span>
-                      </div>
-                      <div className="text-xs text-muted font-medium">Retiros y salidas</div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -550,7 +514,7 @@ function RegisterPageContent() {
                 <h3 className="card-title text-base font-bold flex-align-center gap-2 m-0 color-success">
                   <CheckCircle size={20} className="color-success" /> ÚLTIMOS INGRESOS RECIBIDOS
                 </h3>
-                <span className="badge badge-success text-xs font-medium">
+                <span className={`ent-pill${recentIncomes.length > 0 ? ' is-success' : ''}`}>
                   {recentIncomes.length} de máx. 7
                 </span>
               </div>
@@ -611,35 +575,40 @@ function RegisterPageContent() {
               
               {/* ── Requisito 4: Cabecera en 2 Niveles para Móvil (Título arriba, Selectores 50% abajo) ── */}
               <div className="register-table-header-container mb-3">
-                <h3 className="register-table-title card-title text-base font-bold flex-align-center gap-2 m-0">
-                  <Landmark size={20} className="color-primary flex-shrink-0" /> 
-                  <span>Movimientos de Caja (Físicos)</span>
-                </h3>
+                <div className="register-table-title-group">
+                  <h3 className="register-table-title card-title text-base font-bold flex-align-center gap-2 m-0">
+                    <Landmark size={20} className="color-primary flex-shrink-0" />
+                    <span>Movimientos de Caja (Físicos)</span>
+                  </h3>
+                  <span className="ent-pill register-count-pill">
+                    {filteredTransactions.length} de {orderedTransactions.length}
+                  </span>
+                </div>
 
                 {/* Selectores desplegables al 50% cada uno en móvil */}
                 <div className="register-table-filters-container">
                   <select
-                    className="form-select form-select-sm register-filter-select"
+                    className="ent-select is-compact register-filter-select"
                     value={typeFilter}
                     onChange={(e) => setTypeFilter(e.target.value)}
-                    title="Filtrar por Tipo"
+                    title="Filtrar por tipo"
                   >
-                    <option value="all">Todos los Tipos</option>
-                    <option value="income">Solo Ingresos (+)</option>
-                    <option value="expense">Solo Egresos (-)</option>
+                    <option value="all">Todos los tipos</option>
+                    <option value="income">Solo ingresos (+)</option>
+                    <option value="expense">Solo egresos (-)</option>
                   </select>
 
                   <select
-                    className="form-select form-select-sm register-filter-select"
+                    className="ent-select is-compact register-filter-select"
                     value={sourceFilter}
                     onChange={(e) => setSourceFilter(e.target.value)}
-                    title="Filtrar por Origen"
+                    title="Filtrar por origen"
                   >
-                    <option value="all">Todos los Orígenes</option>
+                    <option value="all">Todos los orígenes</option>
                     <option value="sale">Venta POS</option>
-                    <option value="cashin">Ingreso de Caja</option>
-                    <option value="cashout">Retiro de Caja</option>
-                    <option value="advance">Adelanto Efectivo</option>
+                    <option value="cashin">Ingreso de caja</option>
+                    <option value="cashout">Retiro de caja</option>
+                    <option value="advance">Adelanto de efectivo</option>
                     <option value="opening">Apertura</option>
                   </select>
 
@@ -651,15 +620,11 @@ function RegisterPageContent() {
                         setTypeFilter('all');
                         setSourceFilter('all');
                       }}
-                      title="Restablecer Filtros"
+                      title="Restablecer filtros"
                     >
                       Limpiar
                     </button>
                   )}
-
-                  <span className="badge badge-outline text-xs register-count-badge">
-                    {filteredTransactions.length} de {orderedTransactions.length}
-                  </span>
                 </div>
               </div>
 
