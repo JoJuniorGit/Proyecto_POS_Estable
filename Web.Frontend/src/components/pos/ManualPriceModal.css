@@ -231,6 +231,15 @@
   color: #94a3b8;
 }
 
+.mp-required {
+  margin-left: 2px;
+  color: #dc2626;
+}
+
+[data-theme="dark"] .mp-required {
+  color: #f87171;
+}
+
 .mp-input {
   width: 100%;
   height: 44px;
@@ -263,6 +272,11 @@
 
 .mp-qty-row {
   max-width: 220px;
+}
+
+.mp-grid-1 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .mp-grid-2 {
@@ -328,12 +342,25 @@
   height: 100%;
   padding: 0 12px;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mp-currency-input:focus,
+.mp-currency-input:focus-visible {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
 }
 
 .mp-search-results {
@@ -556,7 +583,7 @@
 
 .mp-footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 12px;
   padding: 16px 24px;
   border-top: 1px solid #e2e8f0;
@@ -581,13 +608,12 @@
 }
 
 .mp-btn-cancel:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #94a3b8;
+  background: #f8fafc;
 }
 
 [data-theme="dark"] .mp-btn-cancel {
-  border-color: #475569;
-  background: transparent;
+  border-color: #334155;
+  background: #1e293b;
   color: #e2e8f0;
 }
 
@@ -599,13 +625,13 @@
   min-height: 42px;
   padding: 0 20px;
   border-radius: 10px;
-  border: 0;
+  border: 1px solid transparent;
   background: #7c3aed;
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .mp-btn-primary:hover:not(:disabled) {
@@ -613,14 +639,16 @@
 }
 
 .mp-btn-primary:disabled {
-  background: #94a3b8;
-  color: #f8fafc;
-  opacity: 0.65;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+  opacity: 1;
   cursor: not-allowed;
 }
 
 [data-theme="dark"] .mp-btn-primary:disabled {
-  background: #334155;
-  color: #94a3b8;
-  opacity: 0.85;
+  background: #283144;
+  border-color: #334155;
+  color: #64748b;
+  opacity: 1;
 }

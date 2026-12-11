@@ -122,7 +122,7 @@ test('captura todos los modales web en ambos temas', async ({ page }) => {
         });
         console.log(`FOCUS ${theme} ${item.slug} ${JSON.stringify(activeElement)}`);
 
-        const cta = modal.locator('.modal-footer button[type="submit"]').last();
+        const cta = modal.locator('.modal-footer button[type="submit"], .mp-footer button[type="submit"]').last();
         if ((await cta.count()) > 0) {
           const colors = await cta.evaluate((element) => {
             const style = getComputedStyle(element);

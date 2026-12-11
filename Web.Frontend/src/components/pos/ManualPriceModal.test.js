@@ -195,10 +195,16 @@ test('computeManualPriceComparison & ManualPriceModal SSR — renders Base Price
   assert.match(html, /PRECIO MANUAL DESEADO/);
   assert.match(html, /7591473005393/);
   assert.match(html, /Tasa:/);
+  assert.match(html, /data-testid="manual-price-rate-chip"/);
+  assert.match(html, /Tasa: Bs\.S 936,36 \/ USD/);
   assert.match(html, /data-testid="manual-price-usd-input"/);
   assert.match(html, /data-testid="manual-price-local-input"/);
   assert.match(html, /data-testid="manual-price-qty"/);
-  assert.match(html, /Cantidad \*/);
+  assert.match(html, /Cantidad/);
+  assert.match(html, /class="mp-required"/);
+  assert.match(html, /class="mp-grid-2"/);
+  assert.match(html, /class="mp-footer"/);
+  assert.match(html, /data-testid="manual-price-submit-btn"/);
   assert.match(html, /\(entera\)/);
   assert.match(html, /inputMode="numeric"/);
 });
@@ -228,7 +234,9 @@ test('ManualPriceModal SSR — producto fraccionario muestra peso/decimal y unid
     ),
   );
 
-  assert.match(html, /Cantidad \*/);
+  assert.match(html, /Cantidad/);
+  assert.match(html, /class="mp-required"/);
+  assert.match(html, /Tasa: Bs\.S 50,00 \/ USD/);
   assert.match(html, /\(peso \/ decimal · Kg\)/);
   assert.match(html, /inputMode="decimal"/);
 });

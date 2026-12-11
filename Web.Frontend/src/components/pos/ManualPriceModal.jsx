@@ -4,6 +4,7 @@ import { getProductSuggestions } from '../../services/productsApi';
 import { addItemToSale } from '../../services/salesApi';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
 import {
   coerceQuantityTextForProduct,
@@ -57,6 +58,7 @@ export default function ManualPriceModal({
   const isSingleMode = monetary?.mode === 'Single';
   const primarySymbol = monetary?.primarySymbol || '$';
   const secondarySymbol = monetary?.secondarySymbol || 'Bs.S';
+  const primaryCurrencyCodeLabel = displayCurrencyCode(monetary?.primaryCurrencyCode);
   const { startWait } = useAuthorization() || {};
 
   const effectiveRate = Number(exchangeRate) || Number(currentSale?.appliedRate) || 0;
@@ -277,6 +279,7 @@ export default function ManualPriceModal({
             {!isSingleMode && effectiveRate > 0 && (
               <span className="mp-rate-chip" data-testid="manual-price-rate-chip">
                 Tasa: {secondarySymbol} {formatAmount(effectiveRate)}
+                {primaryCurrencyCodeLabel ? ` / ${primaryCurrencyCodeLabel}` : ''}
               </span>
             )}
             <button type="button" className="mp-close-btn" onClick={onClose} aria-label="Cerrar" disabled={isSubmitting}>
@@ -343,7 +346,10 @@ export default function ManualPriceModal({
 
             <div className="mp-field mp-qty-row">
               <label htmlFor="mp-qty" className="mp-field-label">
-                <span>Cantidad *</span>
+                <span>
+                  Cantidad
+                  <span className="mp-required" aria-hidden="true">*</span>
+                </span>
                 <span className="mp-field-hint">
                   {isFractionalProduct
                     ? `(peso / decimal${quantityUnitLabel !== 'Und' ? ` · ${quantityUnitLabel}` : ''})`
@@ -368,7 +374,7 @@ export default function ManualPriceModal({
               />
             </div>
 
-            <div className={isSingleMode ? '' : 'mp-grid-2'}>
+            <div className={isSingleMode ? 'mp-grid-1' : 'mp-grid-2'}>
               <div className="mp-field">
                 <label htmlFor="mp-usd" className="mp-field-label">
                   Precio unitario ({primarySymbol})
