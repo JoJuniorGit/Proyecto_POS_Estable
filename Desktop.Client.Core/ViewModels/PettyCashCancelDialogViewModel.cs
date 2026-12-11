@@ -37,6 +37,12 @@ public partial class PettyCashCancelDialogViewModel : ObservableObject, IDisposa
 
     public string VoucherCode => _expense.VoucherCode;
 
+    /// <summary>S6: categoría localizada para la tarjeta resumen del gasto.</summary>
+    public string CategoryLabel => PettyCashLabels.Category(_expense.Category);
+
+    /// <summary>S6: la segunda moneda del resumen desaparece en el perfil Single.</summary>
+    public bool ShowDualAmounts => !CurrencyDisplay.IsSingle;
+
     public string ExpenseSummary =>
         $"{PettyCashLabels.Category(_expense.Category)} · {_expense.Concept} · " +
         (CurrencyDisplay.IsSingle
@@ -46,6 +52,8 @@ public partial class PettyCashCancelDialogViewModel : ObservableObject, IDisposa
 
     [ObservableProperty]
     private string _reason = string.Empty;
+
+    public string ReasonCounterDisplay => $"{Reason.Length} / 500";
 
     [ObservableProperty]
     private bool _isProcessing;
@@ -149,6 +157,7 @@ public partial class PettyCashCancelDialogViewModel : ObservableObject, IDisposa
 
     partial void OnReasonChanged(string value)
     {
+        OnPropertyChanged(nameof(ReasonCounterDisplay));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();

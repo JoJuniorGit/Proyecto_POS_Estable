@@ -9,10 +9,18 @@ using Desktop.Client.Services;
 namespace Desktop.Client.ViewModels;
 
 /// <summary>Opción de moneda física del egreso (etiqueta formal en español).</summary>
-public sealed record PettyCashCurrencyOption(PettyCashCurrencyClient Value, string Label);
+public sealed record PettyCashCurrencyOption(PettyCashCurrencyClient Value, string Label)
+{
+    // Records print their structure by default; every ItemsControl/ComboBox must show the readable label.
+    public override string ToString() => Label;
+}
 
 /// <summary>Opción tipificada de categoría operativa (S1).</summary>
-public sealed record PettyCashCategoryOption(PettyCashCategoryClient Value, string Label);
+public sealed record PettyCashCategoryOption(PettyCashCategoryClient Value, string Label)
+{
+    // Records print their structure by default; every ItemsControl/ComboBox must show the readable label.
+    public override string ToString() => Label;
+}
 
 /// <summary>
 /// T4 (Paso 13 / 8.188, S1/S4): modal de registro de un egreso de caja chica. El operador elige la
@@ -70,7 +78,15 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     public int SessionId => _sessionId;
 
+    /// <summary>S2: etiqueta completa de la sesión; la píldora de cabecera nunca recorta el turno.</summary>
+    public string SessionLabel => $"Sesión #{SessionId}";
+
     public decimal ExchangeRate => _exchangeRate;
+
+    public string ExchangeRateDisplay => CurrencyDisplay.Number(_exchangeRate);
+
+    /// <summary>S3: la franja de equivalencia no existe en el perfil monetario Single.</summary>
+    public bool ShowEquivalentStrip => !CurrencyDisplay.IsSingle;
 
     public PettyCashExpenseClientDto? Result { get; private set; }
 
@@ -100,6 +116,11 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     public bool IsUsd => SelectedCurrency.Value == PettyCashCurrencyClient.Usd;
 
+    /// <summary>Símbolo del bloque de monto, tomado del perfil monetario vigente.</summary>
+    public string AmountCurrencySymbol => IsUsd
+        ? CurrencyDisplay.PrimaryCurrencySymbol
+        : CurrencyDisplay.LocalCurrencySymbol;
+
     public decimal Amount => CheckoutViewModel.ParseAmount(AmountText);
 
     /// <summary>Proyección informativa a la tasa vigente; el servidor fija el snapshot real.</summary>
@@ -112,8 +133,17 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
     public string EquivalentDisplay => _exchangeRate <= 0m
         ? "Configure la tasa de cambio vigente."
         : IsUsd
-            ? $"~ {CurrencyDisplay.FormatSecondary(EquivalentAmount)}"
-            : $"~ {CurrencyDisplay.FormatPrimary(EquivalentAmount)}";
+            ? $"≈ {CurrencyDisplay.FormatSecondary(EquivalentAmount)}"
+            : $"≈ {CurrencyDisplay.FormatPrimary(EquivalentAmount)}";
+
+    /// <summary>S3: la equivalencia informativa se resalta solo cuando ya hay un monto valorable.</summary>
+    public bool HasPositiveEquivalent => EquivalentAmount > 0m;
+
+    public string ConceptCounterDisplay => $"{Concept.Length} / 500";
+
+    public string BeneficiaryCounterDisplay => $"{Beneficiary.Length} / 150";
+
+    public string ReferenceCounterDisplay => $"{ReferenceNumber.Length} / 100";
 
     public string AmountHint => IsUsd
         ? $"Monto ({CurrencyDisplay.PrimaryCurrencyCode})"
@@ -236,11 +266,23 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     partial void OnAmountTextChanged(string value) => NotifyCalculationsChanged();
 
-    partial void OnConceptChanged(string value) => NotifyValidationChanged();
+    partial void OnConceptChanged(string value)
+    {
+        OnPropertyChanged(nameof(ConceptCounterDisplay));
+        NotifyValidationChanged();
+    }
 
-    partial void OnBeneficiaryChanged(string value) => NotifyValidationChanged();
+    partial void OnBeneficiaryChanged(string value)
+    {
+        OnPropertyChanged(nameof(BeneficiaryCounterDisplay));
+        NotifyValidationChanged();
+    }
 
-    partial void OnReferenceNumberChanged(string value) => NotifyValidationChanged();
+    partial void OnReferenceNumberChanged(string value)
+    {
+        OnPropertyChanged(nameof(ReferenceCounterDisplay));
+        NotifyValidationChanged();
+    }
 
     partial void OnIsProcessingChanged(bool value)
     {
@@ -251,9 +293,11 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
     private void NotifyCalculationsChanged()
     {
         OnPropertyChanged(nameof(IsUsd));
+        OnPropertyChanged(nameof(AmountCurrencySymbol));
         OnPropertyChanged(nameof(Amount));
         OnPropertyChanged(nameof(EquivalentAmount));
         OnPropertyChanged(nameof(EquivalentDisplay));
+        OnPropertyChanged(nameof(HasPositiveEquivalent));
         OnPropertyChanged(nameof(AmountHint));
         NotifyValidationChanged();
     }

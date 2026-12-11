@@ -8,16 +8,17 @@
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:PettyCashCancelDialogViewModel}"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
-        TextElement.FontWeight="Regular"
+        TextElement.Foreground="#0F172A"
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Anular Gasto de Caja Chica"
-        Height="420" Width="500"
-        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
+        Title="Anular gasto de caja chica"
+        Width="560"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
 
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}"/>
@@ -25,68 +26,334 @@
 
     <Window.Resources>
         <converters:StringToVisibilityConverter x:Key="StringToVis"/>
+        <converters:EmptyStringToVisibilityConverter x:Key="EmptyStringToVis"/>
+
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="FieldCounterStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="EmbeddedTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#0F172A"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Background="Transparent"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                      Margin="{TemplateBinding Padding}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="InputFrameStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1.2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="FocusRing" CornerRadius="10" BorderBrush="Transparent"
+                                    BorderThickness="2" Margin="-3" IsHitTestVisible="False"/>
+                            <Border x:Name="ButtonFrame"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="BorderBrush" Value="#6D28D9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DestructiveButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Background" Value="#DC2626"/>
+            <Setter Property="BorderBrush" Value="#DC2626"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="FocusRing" CornerRadius="10" BorderBrush="Transparent"
+                                    BorderThickness="2" Margin="-3" IsHitTestVisible="False"/>
+                            <Border x:Name="ButtonFrame"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#B91C1C"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#991B1B"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="BorderBrush" Value="#DC2626"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderThickness" Value="1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid Margin="26">
+    <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
-                CornerRadius="8" Padding="16,12" Margin="0,0,0,16">
+        <!-- Cabecera fija destructiva suave -->
+        <Border Grid.Row="0" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Width="36" Height="36" CornerRadius="9" Background="#FEE2E2"
+                        BorderBrush="#FCA5A5" BorderThickness="1" VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="Cancel" Width="18" Height="18"
+                                             Foreground="#DC2626"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="Anular gasto de caja chica"
+                               FontSize="16" FontWeight="Bold" Foreground="#7F1D1D"/>
+                    <TextBlock Text="Genera una reversa compensatoria conservando el historial."
+                               FontSize="12" Foreground="#991B1B" Margin="0,2,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <Border Grid.Column="3" Height="26" CornerRadius="13" Background="#FFFFFF"
+                        BorderBrush="#FECACA" BorderThickness="1" Padding="12,0"
+                        VerticalAlignment="Center" Margin="12,0,0,0">
+                    <TextBlock Text="{Binding VoucherCode}"
+                               FontSize="12" FontWeight="Bold" Foreground="#B91C1C"
+                               Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo sobre lienzo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14">
             <StackPanel>
-                <TextBlock Text="Anular Gasto de Caja Chica" FontSize="18" FontWeight="Bold" Foreground="#991B1B"/>
-                <TextBlock Text="{Binding VoucherCode}" FontSize="13" FontWeight="SemiBold"
-                           Foreground="#B91C1C" Margin="0,2,0,0"/>
+                <!-- Resumen del gasto -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock Text="{Binding CategoryLabel}"
+                                       FontSize="11.5" Foreground="#64748B"/>
+                            <TextBlock Text="{Binding Expense.Concept}"
+                                       FontSize="14" FontWeight="Bold" Foreground="#0F172A"
+                                       TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <TextBlock Text="{Binding Expense.Beneficiary}"
+                                       FontSize="12" Foreground="#64748B"
+                                       TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Expense.AmountBsS, Converter={StaticResource LocalAmountConverter}}"
+                                       FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"
+                                       HorizontalAlignment="Right"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text="{Binding Expense.AmountUsd, Converter={StaticResource PrimaryAmountConverter}}"
+                                       Visibility="{Binding ShowDualAmounts, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       FontSize="11.5" Foreground="#64748B"
+                                       HorizontalAlignment="Right" Margin="0,2,0,0"
+                                       Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Motivo de la anulación -->
+                <Border Margin="0,12,0,0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="14,12">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource FieldLabelStyle}">
+                                <Run Text="Motivo de la anulación"/><Run Text=" *" Foreground="#DC2626"/>
+                            </TextBlock>
+                            <TextBlock Grid.Column="1" Text="{Binding ReasonCounterDisplay}"
+                                       Style="{StaticResource FieldCounterStyle}"/>
+                        </Grid>
+
+                        <Border Height="84" Margin="0,6,0,0" Style="{StaticResource InputFrameStyle}">
+                            <Grid>
+                                <TextBox x:Name="ReasonInput"
+                                         AutomationProperties.AutomationId="PettyCashCancel_ReasonInput"
+                                         Text="{Binding Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource EmbeddedTextBoxStyle}"
+                                         MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap"
+                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                         Padding="10,8"/>
+                                <TextBlock Text="Ej. Comprobante duplicado; el gasto se registró dos veces..."
+                                           Margin="10,8,10,0" VerticalAlignment="Top"
+                                           FontSize="13" Foreground="#94A3B8"
+                                           TextWrapping="Wrap" IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Text, ElementName=ReasonInput}" Value=""/>
+                                                        <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ReasonInput}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="1" Background="{DynamicResource MaterialDesignCardBackground}"
-                BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6"
-                Padding="14,12" Margin="0,0,0,16">
-            <StackPanel>
-                <TextBlock Text="{Binding ExpenseSummary}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#1E293B"/>
-                <TextBlock Text="La anulación conserva el registro histórico y genera una reversa compensatoria con los montos originales."
-                           TextWrapping="Wrap" FontSize="11" Foreground="#64748B" Margin="0,6,0,0"/>
-            </StackPanel>
+        <!-- Pie anclado -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Grid Visibility="{Binding ErrorMessage, Converter={StaticResource EmptyStringToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Kind="InformationOutline" Width="14" Height="14"
+                                                 Foreground="#64748B" VerticalAlignment="Center"
+                                                 Margin="0,0,6,0"/>
+                        <TextBlock Grid.Column="1" Text="Ingrese el motivo de la anulación."
+                                   FontSize="12" Foreground="#64748B" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Width="14" Height="14"
+                                                 Foreground="#B91C1C" VerticalAlignment="Top"
+                                                 Margin="0,2,6,0"/>
+                        <TextBlock Grid.Column="1"
+                                   AutomationProperties.AutomationId="PettyCashCancel_ErrorText"
+                                   Text="{Binding ErrorMessage}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="#B91C1C"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="Cancelar"
+                            Command="{Binding CancelCommand}"
+                            AutomationProperties.AutomationId="PettyCashCancel_CancelButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Margin="0,0,10,0"/>
+                    <Button Content="Anular gasto"
+                            Command="{Binding ConfirmCommand}"
+                            AutomationProperties.AutomationId="PettyCashCancel_ConfirmButton"
+                            Style="{StaticResource DestructiveButtonStyle}"
+                            IsEnabled="{Binding CanConfirm}"
+                            IsDefault="True"/>
+                </StackPanel>
+            </Grid>
         </Border>
-
-        <StackPanel Grid.Row="2">
-            <TextBox AutomationProperties.AutomationId="PettyCashCancel_ReasonInput"
-                     Text="{Binding Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     materialDesign:HintAssist.Hint="Motivo de la anulación (obligatorio)"
-                     Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                     MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap"
-                     MinHeight="90" VerticalContentAlignment="Top"/>
-            <TextBlock Text="{Binding ValidationMessage}"
-                       Visibility="{Binding ValidationMessage, Converter={StaticResource StringToVis}}"
-                       Foreground="#B45309" FontWeight="SemiBold" TextWrapping="Wrap"
-                       Margin="2,8,0,0"/>
-            <TextBlock Text="{Binding ErrorMessage}"
-                       AutomationProperties.AutomationId="PettyCashCancel_ErrorText"
-                       Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVis}}"
-                       Foreground="#B91C1C" TextWrapping="Wrap" Margin="2,8,0,0"/>
-        </StackPanel>
-
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Content="CANCELAR"
-                    Command="{Binding CancelCommand}"
-                    AutomationProperties.AutomationId="PettyCashCancel_CancelButton"
-                    Style="{DynamicResource MaterialDesignOutlinedButton}"
-                    Height="40" Padding="18,0" Margin="0,0,10,0"/>
-            <Button Content="ANULAR GASTO"
-                    Command="{Binding ConfirmCommand}"
-                    AutomationProperties.AutomationId="PettyCashCancel_ConfirmButton"
-                    Style="{DynamicResource MaterialDesignRaisedButton}"
-                    Background="#B91C1C" Foreground="White"
-                    Height="40" Padding="22,0" FontWeight="Bold"
-                    IsDefault="True"
-                    materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
-                    materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                    materialDesign:ButtonProgressAssist.Value="-1"/>
-        </StackPanel>
     </Grid>
 </Window>
