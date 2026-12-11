@@ -34,6 +34,13 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="FieldPlaceholderStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
         <Style x:Key="DialogCancelButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="40"/>
             <Setter Property="Padding" Value="18,0"/>
@@ -200,7 +207,8 @@
                 <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
                     <!-- Primary Currency (USD) -->
@@ -226,12 +234,27 @@
                                          Typography.NumeralAlignment="Tabular"
                                          TabIndex="2"
                                          AutomationProperties.AutomationId="ManualPrice_UsdInput"/>
+                                 <TextBlock Grid.Column="1" IsHitTestVisible="False" Text="0,00" Margin="13,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold">
+                                     <TextBlock.Style>
+                                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                             <Style.Triggers>
+                                                 <MultiDataTrigger>
+                                                     <MultiDataTrigger.Conditions>
+                                                         <Condition Binding="{Binding Text, ElementName=UsdInput}" Value=""/>
+                                                         <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=UsdInput}" Value="False"/>
+                                                     </MultiDataTrigger.Conditions>
+                                                     <Setter Property="Visibility" Value="Visible"/>
+                                                 </MultiDataTrigger>
+                                             </Style.Triggers>
+                                         </Style>
+                                     </TextBlock.Style>
+                                 </TextBlock>
                             </Grid>
                         </Border>
                     </StackPanel>
 
                     <!-- Secondary Currency (Bs.S) in Dual mode -->
-                    <StackPanel Grid.Column="1" Width="256" Margin="14,0,0,0"
+                    <StackPanel Grid.Column="2"
                                 Visibility="{Binding IsDualMode, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="{Binding SecondaryCurrencySymbol, StringFormat='Precio unitario ({0})'}"
                                    FontSize="12.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,6"/>
@@ -254,6 +277,21 @@
                                          Typography.NumeralAlignment="Tabular"
                                          TabIndex="3"
                                          AutomationProperties.AutomationId="ManualPrice_BsInput"/>
+                                 <TextBlock Grid.Column="1" IsHitTestVisible="False" Text="0,00" Margin="13,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold">
+                                     <TextBlock.Style>
+                                         <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                             <Style.Triggers>
+                                                 <MultiDataTrigger>
+                                                     <MultiDataTrigger.Conditions>
+                                                         <Condition Binding="{Binding Text, ElementName=BsInput}" Value=""/>
+                                                         <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=BsInput}" Value="False"/>
+                                                     </MultiDataTrigger.Conditions>
+                                                     <Setter Property="Visibility" Value="Visible"/>
+                                                 </MultiDataTrigger>
+                                             </Style.Triggers>
+                                         </Style>
+                                     </TextBlock.Style>
+                                 </TextBlock>
                             </Grid>
                         </Border>
                     </StackPanel>
