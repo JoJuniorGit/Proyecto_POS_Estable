@@ -21467,3 +21467,46 @@ E. RESIDUAL
 E1. Worktree compartido con los bloques 4/5: sin commits ni bundle wwwroot.
 E2. DESIGN.md conserva la tabla success anterior; el codigo usa emerald #065F46/#D1FAE5 en
     claro y #6EE7B7 en oscuro para AA.
+
+ANEXO CXXXII: BLOQUE 7 DE VISTAS WEB - INVENTARIO Y RED (2026-12-11)
+
+A. ALCANCE
+A1. 18 inventario: Vigencia de anticipos y Plazo maximo compactos (11rem; 12rem desde 640px)
+    con sufijo dias integrado (border-left, fondo claro/oscuro), sin bordes internos y solo
+    enteros >= 0; Guardar vigencia/Guardar plazo neutros deshabilitados sin cambios validos y
+    #7C3AED solo con cambios reales; badges de icono en las 3 tarjetas; titulo de devoluciones
+    sin (Dias); Autoguardado; checkbox Permitir stock negativo estilo Enterprise; shadow-none.
+A2. 19 red: cero tuteo; con QR "Apunte con la camara de su telefono..."; sin HTTPS se oculta
+    la invitacion y se muestra "Habilite HTTPS en el servidor..."; aviso ambar y caja URL
+    coherentes; estado sin HTTPS sans-serif atenuado; pill "Solo este equipo" para loopback;
+    Copiar URL alineado y neutro deshabilitado sin URL; etiquetas sin ":" final; columnas
+    1fr/1fr; marco QR sin sombra.
+
+B. CAUSA RAIZ
+B1. 18: inputs number de ancho completo con el sufijo en la etiqueta, CTAs siempre primarios,
+    tarjetas 2/3 sin badge, copy Auto-guardado y checkbox nativo.
+B2. 19: invitacion con tuteo visible aun sin QR, aviso ambar y caja URL con mensajes divergentes,
+    estado sin HTTPS monospace, boton URL primario, etiquetas con ":", grid 0.95fr/1.05fr y
+    sombra en el marco QR.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/components/settings/{SettingsInventoryRules.jsx,SettingsInventoryRules.css,
+    SettingsInventoryRules.test.js}.
+C2. Web.Frontend/src/pages/{SettingsPairing.jsx,SettingsPairing.test.js,SettingsPage.css}.
+C3. odd/tasks/bloque-7-vistas-web-18-19.md; el build regenero Backend.API/wwwroot.
+
+D. GATE
+D1. Suite web -> 1389/1389 tests, 0 fallos (3/3 lotes).
+D2. npm run lint -> 0 warnings / 0 errores (396 archivos).
+D3. npm run build -> OK (2254 modulos, 1.03 s).
+D4. 0 bytes CR y sin BOM en los 7 archivos del bloque.
+D5. Capturas 18/19 claro/oscuro en %TEMP%\bloque7-vistas-light|dark, verificadas: 18 badges
+    violeta, campos compactos con dias, CTAs neutros, checkbox Enterprise; 19 sin tuteo,
+    aviso/URL coherentes, estado sans-serif, pill Solo este equipo, Copiar URL neutro y
+    columnas balanceadas.
+
+E. RESIDUAL
+E1. La captura visual uso el mock local sin HTTPS; el estado con QR activo queda cubierto por
+    los tests SSR de SettingsPairing.
+E2. isLoopbackAddress cubre localhost, 127.x.x.x y ::1; las formas IPv4-mapeadas de IPv6 no se
+    marcan como loopback.
