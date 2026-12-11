@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,8 +15,8 @@ namespace Desktop.Client.ViewModels;
 
 /// <summary>
 /// T4 (F3, S5/S7): devolución total o parcial de una venta a crédito. Las cantidades se validan
-/// contra lo vendido; el valor y el reembolso del overpago los calcula el servidor sobre la base
-/// efectiva. La caja solo paga el excedente efectivamente cobrado.
+/// contra lo vendido; el valor devuelto y el reembolso del excedente pagado los calcula el servidor
+/// sobre la base efectiva. La caja solo reintegra el monto efectivamente cobrado.
 /// </summary>
 public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
 {
@@ -44,6 +46,11 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
 
         Lines = new ObservableCollection<CreditReturnLineViewModel>(
             (sale?.Items ?? new List<SaleItemDto>()).Select(item => new CreditReturnLineViewModel(item)));
+
+        foreach (var line in Lines)
+        {
+            line.PropertyChanged += OnLinePropertyChanged;
+        }
     }
 
     public string CustomerName { get; }
@@ -62,7 +69,11 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
 
     public string RequestedReturnDisplay => CurrencyDisplay.FormatPrimary(RequestedReturnUSD);
 
-    public bool CanConfirm => !IsProcessing;
+    public int ReasonLength => Reason.Length;
+
+    public string ReasonCounterDisplay => $"{ReasonLength} / 500";
+
+    public bool CanConfirm => !IsProcessing && RequestedReturnUSD > 0m;
 
     partial void OnIsProcessingChanged(bool value)
     {
@@ -70,10 +81,29 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
         ConfirmCommand.NotifyCanExecuteChanged();
     }
 
+    partial void OnReasonChanged(string value)
+    {
+        OnPropertyChanged(nameof(ReasonLength));
+        OnPropertyChanged(nameof(ReasonCounterDisplay));
+    }
+
+    private void OnLinePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(CreditReturnLineViewModel.SubtotalUSD))
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(RequestedReturnUSD));
+        OnPropertyChanged(nameof(RequestedReturnDisplay));
+        OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
+    }
+
     [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
-        if (!CanConfirm) return;
+        if (IsProcessing) return;
 
         var requested = Lines.Where(line => line.Quantity > 0m).ToList();
         if (requested.Count == 0)
@@ -96,6 +126,8 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
             _dialogService.ShowWarning("Devolución CxC", "El motivo de la devolución no puede exceder 500 caracteres.");
             return;
         }
+
+        if (!CanConfirm) return;
 
         IsProcessing = true;
         try
@@ -159,6 +191,11 @@ public partial class CreditReturnDialogViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        foreach (var line in Lines)
+        {
+            line.PropertyChanged -= OnLinePropertyChanged;
+        }
+
         _attemptKey.Reset();
     }
 }
@@ -179,7 +216,12 @@ public partial class CreditReturnLineViewModel : ObservableObject
 
     public decimal MaxQuantity => Item.Quantity;
 
+    public bool IsFractional => Item.IsFractional;
+
     public decimal UnitPriceUSD => Item.UnitPrice;
+
+    [RelayCommand]
+    private void UseMax() => QuantityText = MaxQuantity.ToString("0.###", CultureInfo.InvariantCulture);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Quantity))]
