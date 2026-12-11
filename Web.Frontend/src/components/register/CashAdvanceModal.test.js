@@ -54,9 +54,10 @@ describe('CashAdvanceModal — moneda local y precisión [8.211-T4b2b2a]', () =>
     const html = render();
 
     assert.match(html, /Monto entregado al cliente \*/);
-    assert.match(html, /Solo Enteros, sin decimales/);
+    assert.match(html, /Solo números enteros sin decimales/);
     assert.match(html, /step="1"/);
     assert.match(html, /inputMode="numeric"/);
+    assert.match(html, /data-autofocus/);
     assert.doesNotMatch(html, /\(\s*\)/);
   });
 

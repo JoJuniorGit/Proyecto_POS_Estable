@@ -4,7 +4,7 @@ import { ArrowDownLeft, Loader2, AlertCircle } from 'lucide-react';
 import { api } from '../../services/api';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
-import { resolveLocalCurrencyProfile } from './registerFormLogic';
+import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import './RegisterModals.css';
 import './CashFlowModals.css';
@@ -91,6 +91,7 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
   const charCount = reason.length;
   const auditUserName = user?.name || user?.fullName || 'Admin';
   const auditReason = (reason.trim() || 'Ingreso de Caja').slice(0, 40);
+  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash });
 
   return (
     <Modal
@@ -110,7 +111,7 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
             type="submit"
             form="cash-in-form"
             className="cf-btn cf-btn--income"
-            disabled={loading}
+            disabled={loading || !canSubmit}
             data-testid="cash-in-submit"
           >
             {loading && <Loader2 size={15} className="animate-spin" />}

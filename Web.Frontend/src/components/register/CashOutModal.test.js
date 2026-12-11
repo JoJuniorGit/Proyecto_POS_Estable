@@ -69,6 +69,9 @@ describe('CashOutModal — moneda local y precisión [8.211-T4b2b2a]', () => {
     assert.match(html, /Se registrará como: &quot;Retiro de Caja - Admin&quot;/);
     assert.match(html, /data-autofocus/);
     assert.match(html, /Confirmar retiro/);
+
+    const submitTag = html.match(/<button[^>]*data-testid="cash-out-submit"[^>]*>/)?.[0] ?? '';
+    assert.match(submitTag, /disabled/, 'el CTA debe iniciar deshabilitado con el formulario vacío');
   });
 
   it('2. Single COP accepts fractional cash and shows only the COP label', () => {

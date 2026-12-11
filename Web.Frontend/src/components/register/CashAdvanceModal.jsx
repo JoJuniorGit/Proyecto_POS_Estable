@@ -141,7 +141,7 @@ export default function CashAdvanceModal({
     ? null
     : availableDispensedBalance - (parseFloat(amountBsS) || 0);
   const projectedDispensedDisplay = selectedDispensedMethod
-    ? `Existencia actual: ${formatDispensed(availableDispensedBalance)} -> Existencia tras el avance: ${formatDispensed(projectedDispensedBalance)}`
+    ? `Existencia actual: ${formatDispensed(availableDispensedBalance)} \u2192 Existencia tras el avance: ${formatDispensed(projectedDispensedBalance)}`
     : '';
 
   useEffect(() => {
@@ -359,11 +359,12 @@ export default function CashAdvanceModal({
                 onKeyDown={handleKeyDown}
                 required
                 aria-describedby="cash-advance-amount-help"
+                data-autofocus=""
               />
             </div>
             <small id="cash-advance-amount-help" className="regmod-help">
               {dispensedRequiresInteger
-                ? 'Solo Enteros, sin decimales (ej. 10, 50, 100).'
+                ? 'Solo números enteros sin decimales (ej. 10, 50, 100).'
                 : 'Puede incluir centavos (ej. 10,50).'}
             </small>
           </div>

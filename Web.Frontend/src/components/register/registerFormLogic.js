@@ -236,6 +236,17 @@ function isBlank(value) {
 }
 
 /**
+ * Guard de presentación del CTA de ingreso/retiro (S1/S2): el monto debe ser finito y > 0,
+ * entero cuando la moneda local lo exige, y el concepto no puede quedar vacío.
+ */
+export function isCashTransactionDraftValid({ amountText, reason, requiresIntegerCash = false } = {}) {
+  const amount = parseFloat(amountText);
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  if (requiresIntegerCash && !Number.isInteger(amount)) return false;
+  return typeof reason === 'string' && reason.trim().length > 0;
+}
+
+/**
  * Proyección dual en vivo a la tasa vigente (display). Mismas fórmulas del servidor
  * (S1: Bs.S 2dp / USD 4dp, AwayFromZero) pero el snapshot definitivo lo fija el backend.
  * @returns {{bsS: number, usd: number, hasRate: boolean}}
@@ -288,6 +299,22 @@ export function validatePettyCashDraft(draft = {}) {
   if (referenceText.length > 100) return 'La referencia no puede exceder 100 caracteres.';
 
   return null;
+}
+
+/**
+ * Guard de presentación del CTA de caja chica (S3): misma categoría tipificada de
+ * `validatePettyCashDraft` más los cuatro campos obligatorios no vacíos.
+ */
+export function isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber } = {}) {
+  if (!(Number(amount) > 0)) return false;
+
+  const categoryNumber = isBlank(category) ? Number.NaN : Number(category);
+  const categoryValid = Number.isInteger(categoryNumber)
+    && PETTY_CASH_CATEGORY_OPTIONS.some((option) => option.value === categoryNumber);
+  if (!categoryValid) return false;
+
+  return [concept, beneficiary, referenceNumber]
+    .every((value) => typeof value === 'string' && value.trim().length > 0);
 }
 
 /** Validación espejo de la anulación (S5): motivo obligatorio, máximo 500. */

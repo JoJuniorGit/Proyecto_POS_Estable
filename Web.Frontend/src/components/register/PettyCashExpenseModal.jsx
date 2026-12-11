@@ -17,6 +17,7 @@ import {
 } from '../../services/pettyCashAuthorization';
 import {
   computePettyCashEquivalent,
+  isPettyCashExpenseDraftComplete,
   profileIncludesCurrency,
   resolveLocalCurrencyProfile,
   validatePettyCashDraft,
@@ -108,6 +109,7 @@ export default function PettyCashExpenseModal({
     ? 'Configure la tasa de cambio vigente.'
     : (isUsd ? `≈ ${formatSecondary(equivalent.bsS)}` : `≈ ${formatPrimary(equivalent.usd)}`);
   const equivalentIsZero = !hasRate || !(isUsd ? equivalent.bsS : equivalent.usd);
+  const canSubmit = isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber });
 
   const ratePill = isDual && hasRate ? (
     <span className="modal-header-pill">
@@ -195,7 +197,8 @@ export default function PettyCashExpenseModal({
           type="submit"
           form="petty-cash-expense-form"
           className="regmod-btn regmod-btn--primary"
-          disabled={loading}
+          disabled={loading || !canSubmit}
+          data-testid="petty-cash-expense-submit"
         >
           {loading && <Loader2 size={16} className="animate-spin" />}
           Confirmar gasto
@@ -260,14 +263,16 @@ export default function PettyCashExpenseModal({
             <label className="regmod-field-label" htmlFor="petty-cash-amount">
               Monto ({isUsd ? usdCurrencyLabel : localCurrencyLabel}) *
             </label>
-            <AtmAmountInput
-              id="petty-cash-amount"
-              value={amount}
-              onChange={(numeric) => setAmount(numeric)}
-              prefix={isUsd ? usdCurrencySymbol : localCurrencySymbol}
-              disabled={loading}
-              data-autofocus
-            />
+            <div className="pcm-currency-field">
+              <AtmAmountInput
+                id="petty-cash-amount"
+                value={amount}
+                onChange={(numeric) => setAmount(numeric)}
+                prefix={isUsd ? usdCurrencySymbol : localCurrencySymbol}
+                disabled={loading}
+                data-autofocus
+              />
+            </div>
           </div>
         </div>
 
@@ -290,7 +295,7 @@ export default function PettyCashExpenseModal({
         <div className="pcm-field">
           <div className="pcm-label-row">
             <label className="regmod-field-label" htmlFor="petty-cash-concept">Concepto del gasto *</label>
-            <span className="pcm-counter">{concept.length}/500</span>
+            <span className="pcm-counter">{concept.length} / 500</span>
           </div>
           <input
             id="petty-cash-concept"
@@ -308,7 +313,7 @@ export default function PettyCashExpenseModal({
           <div className="pcm-field">
             <div className="pcm-label-row">
               <label className="regmod-field-label" htmlFor="petty-cash-beneficiary">Beneficiario o proveedor *</label>
-              <span className="pcm-counter">{beneficiary.length}/150</span>
+              <span className="pcm-counter">{beneficiary.length} / 150</span>
             </div>
             <input
               id="petty-cash-beneficiary"
@@ -325,7 +330,7 @@ export default function PettyCashExpenseModal({
           <div className="pcm-field">
             <div className="pcm-label-row">
               <label className="regmod-field-label" htmlFor="petty-cash-reference">Referencia del comprobante *</label>
-              <span className="pcm-counter">{referenceNumber.length}/100</span>
+              <span className="pcm-counter">{referenceNumber.length} / 100</span>
             </div>
             <input
               id="petty-cash-reference"

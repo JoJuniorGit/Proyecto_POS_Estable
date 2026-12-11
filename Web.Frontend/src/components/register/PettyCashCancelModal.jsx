@@ -175,7 +175,7 @@ export default function PettyCashCancelModal({
             <label className="regmod-field-label" htmlFor="petty-cash-cancel-reason">
               Motivo de la anulación *
             </label>
-            <span className="pcm-counter">{reason.length}/500</span>
+            <span className="pcm-counter">{reason.length} / 500</span>
           </div>
           <textarea
             id="petty-cash-cancel-reason"

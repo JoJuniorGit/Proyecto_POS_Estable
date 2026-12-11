@@ -161,7 +161,9 @@
   height: 100%;
   padding: 0 12px;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: #0F172A;
   font: inherit;
   font-size: 15px;
@@ -262,6 +264,15 @@
     box-shadow: none !important;
   }
 
+  /* S5 (22): the static prefix now owns its column, so the input no longer needs the 32px
+     inline offset that cleared the absolute prefix. */
+  .cf-currency-field--split .atm-amount-input {
+    padding-left: 12px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
   .cf-currency-field .atm-prefix {
     color: #475569;
     font-weight: 700;
@@ -285,6 +296,34 @@
   [data-theme="dark"] .cf-text-input::placeholder {
     color: #94A3B8 !important;
   }
+}
+
+/* S5 (22-cash-drawer-open): static prefix block with a subtle vertical divider. These stay
+   unlayered so they win over AtmAmountInput.css `.atm-prefix`/`.atm-input-wrapper` on specificity;
+   the input resets above are layered so they beat pages.css `!important`. */
+.cf-currency-field--split .atm-input-wrapper {
+  display: flex;
+  align-items: stretch;
+}
+
+.cf-currency-field--split .atm-prefix {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 1px solid var(--cf-field-border);
+  background: #F1F5F9;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  user-select: none;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .cf-currency-field--split .atm-prefix {
+  border-right-color: #334155;
+  background: #0F172A;
+  color: #CBD5E1;
 }
 
 .cf-error {

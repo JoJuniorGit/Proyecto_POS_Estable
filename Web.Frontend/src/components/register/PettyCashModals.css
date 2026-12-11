@@ -1,6 +1,10 @@
 /* T5 (Paso 13 / 8.188): estilos compartidos de los modales de caja chica y cierre de sesión.
    Prefijo pcm- para no tocar las hojas existentes. */
 
+/* This stylesheet can be imported before styles/layers.css: declare the canonical order here so
+   the first @layer components block below cannot silently reorder the global cascade. */
+@layer reset, base, layout, components, pages, utilities;
+
 /* ── Formularios ─────────────────────────────────────────────────────────── */
 
 .pcm-form {
@@ -104,9 +108,45 @@
   cursor: not-allowed;
 }
 
-/* AtmAmountInput keeps its cent normalization; only the shell aligns to the 40px control. */
+/* S4/S5 (27): AtmAmountInput keeps its cent normalization; the composite shell owns the border
+   and the violet focus ring while the static prefix is separated by a subtle divider. */
+.pcm-currency-field {
+  width: 100%;
+}
+
 .pcm-field .atm-input-wrapper {
   width: 100%;
+}
+
+.pcm-currency-field .atm-input-wrapper {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 40px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pcm-currency-field .atm-input-wrapper:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+.pcm-currency-field .atm-prefix {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 1px solid #CBD5E1;
+  background: #F1F5F9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  user-select: none;
+  white-space: nowrap;
 }
 
 .pcm-field .atm-field {
@@ -116,39 +156,55 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* pages.css fuerza un shell oscuro translúcido en .atm-amount-input; acá se alinea a .pcm-input. */
-.pcm-field .atm-amount-input {
-  border-color: #CBD5E1 !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  box-shadow: none !important;
-  color: #0F172A !important;
+/* pages.css paints .atm-amount-input with border/radius/shadow `!important` inside @layer pages.
+   For important declarations the earlier layer wins, so the resets live in @layer components. */
+@layer components {
+  .pcm-currency-field .atm-amount-input,
+  .pcm-currency-field .atm-amount-input:focus {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+    padding-left: 12px !important;
+    font-family: inherit !important;
+    font-variant-numeric: tabular-nums !important;
+    color: #0F172A !important;
+  }
+
+  .pcm-currency-field .atm-amount-input::placeholder {
+    color: #64748B !important;
+    opacity: 1 !important;
+  }
+
+  [data-theme="dark"] .pcm-currency-field .atm-amount-input,
+  [data-theme="dark"] .pcm-currency-field .atm-amount-input:focus {
+    color: #F8FAFC !important;
+  }
+
+  [data-theme="dark"] .pcm-currency-field .atm-amount-input::placeholder {
+    color: #94A3B8 !important;
+  }
 }
 
-.pcm-field .atm-amount-input:focus {
-  border-color: #7C3AED !important;
-  background: #FFFFFF !important;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16) !important;
+[data-theme="dark"] .pcm-currency-field .atm-input-wrapper {
+  border-color: #334155;
+  background: #1E293B;
 }
 
-.pcm-field .atm-amount-input::placeholder {
-  color: #64748B;
+[data-theme="dark"] .pcm-currency-field .atm-input-wrapper:focus-within {
+  border-color: #A78BFA;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22);
 }
 
-[data-theme="dark"] .pcm-field .atm-amount-input {
-  border-color: #334155 !important;
-  background: #1E293B !important;
-  color: #F8FAFC !important;
-}
-
-[data-theme="dark"] .pcm-field .atm-amount-input:focus {
-  border-color: #A78BFA !important;
-  background: #1E293B !important;
-  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22) !important;
-}
-
-[data-theme="dark"] .pcm-field .atm-amount-input::placeholder {
-  color: #94A3B8;
+[data-theme="dark"] .pcm-currency-field .atm-prefix {
+  border-right-color: #334155;
+  background: #0F172A;
+  color: #CBD5E1;
 }
 
 /* ── Barra de equivalencia dual ──────────────────────────────────────────── */

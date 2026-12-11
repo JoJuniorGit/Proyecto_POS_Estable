@@ -220,7 +220,7 @@ export default function CashDrawerOpenModal({
                 <label className="cf-label" htmlFor={`cash-drawer-open-method-${method.id}`}>
                   Fondo inicial {methodLabel(method)} — {method.name} *
                 </label>
-                <div className="cf-currency-field">
+                <div className="cf-currency-field cf-currency-field--split">
                   <AtmAmountInput
                     id={`cash-drawer-open-method-${method.id}`}
                     value={methodAmounts[method.id] ?? 0}
@@ -240,7 +240,7 @@ export default function CashDrawerOpenModal({
               <label className="cf-label" htmlFor="cash-drawer-open-local">
                 Fondo inicial {localCurrencyLabel} *
               </label>
-              <div className="cf-currency-field">
+              <div className="cf-currency-field cf-currency-field--split">
                 <AtmAmountInput
                   id="cash-drawer-open-local"
                   value={localAmount}
@@ -258,7 +258,7 @@ export default function CashDrawerOpenModal({
                 <label className="cf-label" htmlFor="cash-drawer-open-usd">
                   Fondo inicial {usdCurrencyLabel} *
                 </label>
-                <div className="cf-currency-field">
+                <div className="cf-currency-field cf-currency-field--split">
                   <AtmAmountInput
                     id="cash-drawer-open-usd"
                     value={usdAmount}

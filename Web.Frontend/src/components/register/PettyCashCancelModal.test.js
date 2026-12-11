@@ -59,7 +59,7 @@ describe('PettyCashCancelModal [T5]', () => {
     assert.match(html, /Servicios Hidro/);
     assert.match(html, /Motivo de la anulación/);
     assert.match(html, /Confirmar anulación/);
-    assert.match(html, /0\/500/);
+    assert.match(html, /0 \/ 500/);
     assert.match(html, /maxlength="500"/i);
     assert.match(html, /<button[^>]*form="petty-cash-cancel-form"[^>]*disabled/);
     assert.doesNotMatch(html, /espera de autorización/);
