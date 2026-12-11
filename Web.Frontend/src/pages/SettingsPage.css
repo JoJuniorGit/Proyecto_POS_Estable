@@ -933,7 +933,7 @@
 /* ── Emparejamiento y conexión manual ── */
 .set-pairing-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -962,7 +962,6 @@
   border: 1px solid var(--set-border-strong);
   border-radius: 12px;
   background: #FFFFFF;
-  box-shadow: var(--set-shadow-soft);
 }
 
 .set-qr-frame .qr-code-container {
@@ -1055,6 +1054,27 @@
   overflow-wrap: anywhere;
 }
 
+.set-info-value-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.set-info-value-row .set-code {
+  margin-top: 0;
+}
+
+/* Sin HTTPS el estado de la caja URL es prosa, no una referencia monoespaciada. */
+.set-pairing-url-state {
+  display: block;
+  margin-top: 3px;
+  color: var(--set-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 .set-code {
   display: block;
   margin-top: 3px;
@@ -1071,6 +1091,14 @@
 
 .set-copy-btn {
   flex-shrink: 0;
+}
+
+.set-page .set-copy-btn--inactive,
+.set-page .set-copy-btn--inactive:disabled {
+  border: 1px solid var(--set-border);
+  background: var(--set-soft);
+  color: var(--set-muted);
+  opacity: 1;
 }
 
 .set-copy-btn.is-copied {

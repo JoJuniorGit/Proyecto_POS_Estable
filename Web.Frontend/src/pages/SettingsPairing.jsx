@@ -55,6 +55,14 @@ export function buildPairingPayload(fullUrl, qrPayload) {
   }
 }
 
+// 19/S5: una IP de loopback significa que el QR solo sirve en este mismo equipo.
+export function isLoopbackAddress(ip) {
+  if (!ip) return false;
+  const normalized = String(ip).trim().toLowerCase();
+  if (normalized === 'localhost' || normalized === '::1') return true;
+  return /^127(?:\.\d{1,3}){3}$/.test(normalized);
+}
+
 export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
   const [selectedInterface, setSelectedInterface] = useState(null);
   const useHttps = pairingInfo?.isHttpsEnabled === true;
@@ -89,6 +97,8 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
   const currentIp = selectedInterface?.ipAddress || pairingInfo?.primaryIpAddress || (typeof window !== 'undefined' ? window.location.hostname : 'localhost') || '127.0.0.1';
   const currentPort = pairingInfo?.httpsPort || 5001;
   const fullUrl = useHttps ? `https://${currentIp}:${currentPort}` : '';
+  const canCopyUrl = useHttps && Boolean(fullUrl);
+  const isLocalOnly = isLoopbackAddress(currentIp);
 
   const activePayload = useHttps
     ? buildPairingPayload(fullUrl, pairingInfo?.qrPayload)
@@ -164,12 +174,14 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
               )}
             </div>
             <p className="set-qr-hint">
-              Apunta con la cámara de tu teléfono o tablet para abrir y sincronizar el Punto de Venta.
+              {activePayload
+                ? 'Apunte con la cámara de su teléfono o tablet para abrir y sincronizar el Punto de Venta.'
+                : 'Habilite HTTPS en el servidor para habilitar el emparejamiento por QR y la conexión remota.'}
             </p>
 
             {pairingInfo?.networkInterfaces?.length > 1 && (
               <div className="form-group">
-                <label className="form-label" htmlFor="pairing-interface">Adaptador de Red:</label>
+                <label className="form-label" htmlFor="pairing-interface">Adaptador de Red</label>
                 <select
                   id="pairing-interface"
                   className="ent-select set-control"
@@ -192,7 +204,7 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
               <span>
                 {useHttps
                   ? `HTTPS activo (puerto ${pairingInfo?.httpsPort || 5001}); la conexión remota usa canal cifrado.`
-                  : 'HTTPS no está disponible; solo se anuncian direcciones HTTP del entorno local.'}
+                  : 'HTTPS no está disponible. Habilite HTTPS en el servidor para habilitar la conexión remota.'}
               </span>
             </div>
           </div>
@@ -204,15 +216,18 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
             </h4>
 
             <div className="set-info-card">
-              <span className="set-info-label">Nombre del Servidor / Hostname:</span>
+              <span className="set-info-label">Nombre del Servidor / Hostname</span>
               <span className="set-info-value">{pairingInfo?.serverName || pairingInfo?.machineName || 'POS-SERVER'}</span>
             </div>
 
             <div className="set-info-card">
               <div className="set-info-row">
                 <div>
-                  <span className="set-info-label">Dirección IP Local:</span>
-                  <span className="set-code set-code--accent">{currentIp}</span>
+                  <span className="set-info-label">Dirección IP Local</span>
+                  <div className="set-info-value-row">
+                    <span className="set-code set-code--accent">{currentIp}</span>
+                    {isLocalOnly && <span className="ent-pill">Solo este equipo</span>}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -227,25 +242,25 @@ export default function SettingsPairing({ pairingInfo, setPairingInfo }) {
 
             <div className="set-info-card">
               <div className="set-info-row">
-                <span className="set-info-label">URL Completa para Navegador:</span>
+                <span className="set-info-label">URL Completa para Navegador</span>
                 <button
                   type="button"
-                  className={`ent-btn ent-btn-primary ent-btn-sm set-copy-btn${copiedUrl ? ' is-copied' : ''}`}
+                  className={`ent-btn ${canCopyUrl ? 'ent-btn-primary' : 'set-copy-btn--inactive'} ent-btn-sm set-copy-btn${copiedUrl ? ' is-copied' : ''}`}
                   onClick={() => handleCopy(fullUrl, 'url')}
-                  disabled={!useHttps}
+                  disabled={!canCopyUrl}
                 >
                   {copiedUrl ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                   <span>{copiedUrl ? 'Copiado' : 'Copiar URL'}</span>
                 </button>
               </div>
-              <span className="set-code">
-                {useHttps ? fullUrl : 'HTTPS no disponible; emparejamiento remoto deshabilitado.'}
+              <span className={useHttps ? 'set-code' : 'set-pairing-url-state'}>
+                {useHttps ? fullUrl : 'Habilite HTTPS en el servidor para obtener la URL de conexión remota.'}
               </span>
             </div>
 
             {pairingInfo?.certThumbprint && (
               <div className="set-info-card">
-                <span className="set-info-label">Huella TLS SHA-256 del Servidor:</span>
+                <span className="set-info-label">Huella TLS SHA-256 del Servidor</span>
                 <span className="set-info-value set-code set-code--accent">
                   {formatCertThumbprint(pairingInfo.certThumbprint)}
                 </span>
