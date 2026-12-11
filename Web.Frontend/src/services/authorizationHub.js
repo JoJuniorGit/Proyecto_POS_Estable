@@ -212,13 +212,15 @@ export function createAuthorizationHubClient({
   }
 
   async function disconnect() {
-    if (!connection) return;
+    // Liberar el slot antes del stop: un login inmediato debe construir un socket nuevo con la
+    // cookie vigente en lugar de reutilizar la conexion que aun se esta deteniendo.
+    const conn = connection;
+    connection = null;
+    if (!conn) return;
     try {
-      await connection.stop();
+      await conn.stop();
     } catch {
       // Ignorar errores al desconectar
-    } finally {
-      connection = null;
     }
   }
 

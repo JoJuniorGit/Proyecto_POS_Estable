@@ -477,3 +477,33 @@ describe('authorizationHub ForceDisconnect', () => {
     assert.strictEqual(connection.starts, 2);
   });
 });
+
+describe('authorizationHub session change', () => {
+  it('18. disconnect releases the socket so the next session opens a new one', async () => {
+    const connections = [];
+    const client = createAuthorizationHubClient({
+      connectionFactory: () => {
+        const connection = createFakeConnection();
+        connections.push(connection);
+        return connection;
+      },
+      apiPost: async () => ({ requestId: 1 }),
+      apiGet: async () => ({}),
+      getBaseUrlFn: () => 'http://test.local',
+      logger: { warn: () => {} },
+    });
+
+    await client.connect();
+    assert.strictEqual(connections.length, 1);
+    assert.strictEqual(client.isConnected(), true);
+
+    await client.disconnect();
+    assert.strictEqual(connections[0].stops, 1);
+    assert.strictEqual(client.isConnected(), false);
+
+    await client.requestAuthorization(CONTEXT);
+    assert.strictEqual(connections.length, 2, 'the previous session socket must not be reused');
+    assert.strictEqual(connections[1].starts, 1);
+    assert.strictEqual(connections[1].invokes[0].name, 'RequestAuthorization');
+  });
+});

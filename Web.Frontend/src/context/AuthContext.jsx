@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, createRequestSignal } from '../services/api';
+import { disconnectAuthorizationHub } from '../services/authorizationHub';
 import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession';
 import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
@@ -184,6 +185,9 @@ export function AuthProvider({ children }) {
   const clearLocalSession = useCallback(() => {
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+    // El socket SignalR captura la cookie al conectar: al soltar la sesion debe cerrarse para
+    // que el siguiente usuario no herede la identidad previa (p. ej. Admin -> Cajero).
+    void disconnectAuthorizationHub();
     setUser(null);
     clearStorage(getSessionStorage());
     writeStorage(getLocalStorage(), 'pos_user', null);
@@ -315,6 +319,9 @@ export function AuthProvider({ children }) {
     // A slow residual-cookie cleanup must not race an explicit login.
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+
+    // Cualquier socket de una sesion anterior debe reconstruirse con la cookie del nuevo login.
+    void disconnectAuthorizationHub();
 
     const data = await api.post('/api/auth/login', {
       cedula: cedula.trim(),
