@@ -320,7 +320,7 @@ export function installModalGalleryMocks() {
     }
 
     if (path.endsWith('/api/settings/cash-advance-commission')) {
-      return json({ isTransfer: false, percentage: 0 });
+      return json({ transferCommissionPct: 5, cashCommissionPct: 7 });
     }
 
     if (path.endsWith('/api/health')) {
