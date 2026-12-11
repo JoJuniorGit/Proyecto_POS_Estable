@@ -353,8 +353,8 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
     const text = formatReturnTicketLines(ticket);
     assert.match(text, /DEV-2026-000042/);
     assert.match(text, /Factura origen N° 000123/);
-    assert.match(text, /Abonado a deuda CxC: \$ 2\.50/);
-    assert.match(text, /Nota de Crédito VES: Bs\.S 300\.00/);
+    assert.match(text, /Abonado a deuda CxC: \$ 2,50/);
+    assert.match(text, /Nota de Crédito VES: Bs\.S 300,00/);
     assert.match(text, /Recibo Billetera: NC-DEV-2026-000042/);
     assert.match(text, /Cambio Factura: N° 000124/);
     assert.match(text, /Política: Cero reembolso en efectivo\./);

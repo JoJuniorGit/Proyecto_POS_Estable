@@ -328,8 +328,50 @@ export const pickup = {
 
 export const orderDetail = {
   ...pickup,
-  items: pickup.items,
+  title: 'Detalle de pedido',
+  documentLabel: 'F-00279',
+  statusLabel: 'Parcial',
+  statusTone: 'warning',
+  customerDocument: pickup.customerCedula,
+  customerPhone: pickup.customerPhone,
+  operatorName: 'Administrador',
+  // El contrato del modal lee las variantes `*Local`/`*Primary`; `pickup` (usado por
+  // 11-partial-delivery) conserva su propia forma y no se muta. La tercera línea reconcilia
+  // las líneas con los totales del pie (10 USD / 500 Bs.S a tasa 50).
+  items: [
+    ...pickup.items.map((item) => ({
+      id: item.id,
+      productName: item.productName,
+      quantity: item.quantity,
+      deliveredQuantity: item.deliveredQuantity,
+      pendingQuantity: item.pendingQuantity,
+      unitLabel: 'Und',
+      unitPriceLocal: item.unitPriceBsS,
+      unitPricePrimary: item.unitPriceBsS / pickup.appliedRate,
+      subtotalLocal: item.subtotalBsS,
+      subtotalPrimary: item.subtotalBsS / pickup.appliedRate,
+    })),
+    {
+      id: 983,
+      productName: 'Aceite Vatel 1L',
+      quantity: 3,
+      deliveredQuantity: 0,
+      pendingQuantity: 3,
+      unitLabel: 'Und',
+      unitPriceLocal: 95,
+      unitPricePrimary: 1.9,
+      subtotalLocal: 285,
+      subtotalPrimary: 5.7,
+    },
+  ],
   payments: [],
+  showDeliveryProgress: true,
+  rateLabel: 'Tasa aplicada',
+  rateValue: 50,
+  primaryTotal: 10,
+  localTotal: 500,
+  primaryTotalLabel: 'Total Factura',
+  secondaryTotalLabel: 'Total equivalente',
   totalPaidUSD: 0,
   remainingBalanceUSD: 10,
 };

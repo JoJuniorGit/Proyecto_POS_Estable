@@ -377,21 +377,302 @@
 
 /* ── Promotion modal ────────────────────────────────────────── */
 
-:root .ih-promotion-modal {
+:root .ih-promotion-modal.modal-container {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 94vw);
   max-width: 480px;
+  max-height: 90vh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="dark"] .ih-promotion-modal.modal-container {
+  border-color: #2A354B;
+  background: #151C2C;
+  color: #F8FAFC;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+:root .ih-promotion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+:root[data-theme="dark"] .ih-promotion-header {
+  border-bottom-color: #2A354B;
+}
+
+:root .ih-promotion-header-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+:root .ih-promotion-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #EDE9FE;
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .ih-promotion-badge {
+  background: rgba(124, 58, 237, 0.2);
+  color: #C4B5FD;
+}
+
+:root .ih-promotion-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: inherit;
+}
+
+:root .ih-promotion-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748B;
+  cursor: pointer;
+}
+
+:root .ih-promotion-close:hover:not(:disabled) {
+  background: #F1F5F9;
+  color: #0F172A;
+}
+
+:root[data-theme="dark"] .ih-promotion-close {
+  color: #94A3B8;
+}
+
+:root[data-theme="dark"] .ih-promotion-close:hover:not(:disabled) {
+  background: #1E293B;
+  color: #F8FAFC;
+}
+
+:root .ih-promotion-close:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+:root .ih-promotion-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+:root .ih-promotion-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+:root .ih-promotion-copy {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #64748B;
+}
+
+:root[data-theme="dark"] .ih-promotion-copy {
+  color: #94A3B8;
+}
+
+:root .ih-promotion-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #0F172A;
+}
+
+:root[data-theme="dark"] .ih-promotion-count {
+  color: #F8FAFC;
+}
+
+:root .ih-promotion-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 :root .ih-promotion-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
 }
 
-:root .ih-modal-actions {
+:root[data-theme="dark"] .ih-promotion-label {
+  color: #E2E8F0;
+}
+
+:root .ih-percentage-wrap {
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+}
+
+:root .ih-percentage-wrap:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+}
+
+:root[data-theme="dark"] .ih-percentage-wrap {
+  border-color: #334155;
+  background: #151C2C;
+}
+
+:root[data-theme="dark"] .ih-percentage-wrap:focus-within {
+  border-color: #A78BFA;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.2);
+}
+
+:root .ih-percentage-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: #0F172A;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+:root[data-theme="dark"] .ih-percentage-input {
+  color: #F8FAFC;
+}
+
+:root .ih-percentage-suffix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 12px;
+  border-left: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #64748B;
+  font-size: 13.5px;
+  font-weight: 600;
+  user-select: none;
+}
+
+:root[data-theme="dark"] .ih-percentage-suffix {
+  border-left-color: #334155;
+  background: rgba(30, 41, 59, 0.7);
+  color: #94A3B8;
+}
+
+:root .ih-promotion-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 14px 20px 16px;
+  border-top: 1px solid #E2E8F0;
+}
+
+:root[data-theme="dark"] .ih-promotion-footer {
+  border-top-color: #2A354B;
+}
+
+:root .ih-promotion-btn-secondary {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #334155;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:root .ih-promotion-btn-secondary:hover:not(:disabled) {
+  background: #F8FAFC;
+}
+
+:root[data-theme="dark"] .ih-promotion-btn-secondary {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
+}
+
+:root[data-theme="dark"] .ih-promotion-btn-secondary:hover:not(:disabled) {
+  background: #273449;
+}
+
+:root .ih-promotion-btn-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+:root .ih-promotion-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #7C3AED;
+  color: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+:root .ih-promotion-btn-primary:hover:not(:disabled) {
+  background: #6D28D9;
+}
+
+:root .ih-promotion-btn-primary:disabled {
+  background: #E2E8F0;
+  border-color: #CBD5E1;
+  color: #94A3B8;
+  cursor: not-allowed;
+}
+
+:root[data-theme="dark"] .ih-promotion-btn-primary:disabled {
+  background: #283144;
+  border-color: #334155;
+  color: #64748B;
+}
+
+:root .ih-promotion-btn-secondary:focus-visible,
+:root .ih-promotion-btn-primary:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
 }
 
 /* ── Toast and footer note ──────────────────────────────────── */

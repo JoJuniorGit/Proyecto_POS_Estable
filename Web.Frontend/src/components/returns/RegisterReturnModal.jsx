@@ -27,6 +27,7 @@ import {
   parseQtyInput,
   partitionReturnableItems,
   sanitizeQtyInput,
+  shouldExpandExhaustedByDefault,
   stepForQty,
 } from './returnQtyRules';
 import './RegisterReturnModal.css';
@@ -140,6 +141,14 @@ export default function RegisterReturnModal({
     () => partitionReturnableItems(returnableItems),
     [returnableItems]
   );
+
+  // S7: con la factura cargada, el acordeón de agotados inicia expandido solo si no queda
+  // nada elegible. Las listas dependen únicamente de `saleData`, así que un toggle manual
+  // posterior no se revierte.
+  useEffect(() => {
+    if (!saleData) return;
+    setIsExhaustedOpen(shouldExpandExhaustedByDefault(editableItems, exhaustedItems));
+  }, [saleData, editableItems, exhaustedItems]);
 
   const parsedLines = useMemo(() => editableItems.map((item) => {
     const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
@@ -509,8 +518,8 @@ export default function RegisterReturnModal({
                   <tr>
                     <th scope="col">PRODUCTO / PRECIO HIST.</th>
                     <th scope="col" className="rr-col-num">DISP.</th>
-                    <th scope="col">REINGRESO</th>
-                    <th scope="col">MERMA</th>
+                    <th scope="col" className="rr-col-qty">REINGRESO</th>
+                    <th scope="col" className="rr-col-qty">MERMA</th>
                     <th scope="col" className="rr-col-num">SUBTOTAL HIST.</th>
                     <th scope="col" className="rr-col-action">ACCIÓN</th>
                   </tr>
@@ -562,7 +571,7 @@ export default function RegisterReturnModal({
                           <td className="rr-col-num">
                             <span className="rr-disp">{formatQtyDisplay(item.totalAvail, item.allowsDecimals)}</span>
                           </td>
-                          <td>
+                          <td className="rr-col-qty">
                             <div className="rr-qty-control">
                               <button
                                 type="button"
@@ -601,7 +610,7 @@ export default function RegisterReturnModal({
                               </button>
                             </div>
                           </td>
-                          <td>
+                          <td className="rr-col-qty">
                             <div
                               className="rr-qty-control"
                               title={mermaLocked ? MERMA_LOCKED_TITLE : undefined}

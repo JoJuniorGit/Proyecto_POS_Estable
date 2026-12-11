@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditStatement } from '../../services/creditApi';
-import { creditStatusLabel, formatDateVe } from './creditLogic';
+import { CREDIT_STATUS, creditStatusLabel, formatDateVe } from './creditLogic';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, FileText, Loader2 } from 'lucide-react';
+import '../register/RegisterModals.css';
+import './credit.css';
+import './CreditStatementModal.css';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el estado de cuenta CxC. La
@@ -57,9 +60,26 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
   }, [isOpen, customerId, loadStatement]);
 
   const profile = statement?.profile;
+  const customerLabel = profile?.customerName || customerName;
+  const isActiveStatus = Number(profile?.creditStatus) === CREDIT_STATUS.ACTIVE;
+  const hasOverdue = Number(profile?.overdueUSD) > 0;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Estado de Cuenta — ${customerName || 'Cliente'}`} maxWidth="760px">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Estado de cuenta"
+      maxWidth="760px"
+      className="csm-modal"
+      icon={<FileText size={17} />}
+      iconTone="primary"
+      headerExtra={customerLabel ? <span className="modal-header-pill">{customerLabel}</span> : null}
+      footer={(
+        <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose}>
+          Cerrar
+        </button>
+      )}
+    >
       {isLoading ? (
         <p className="credit-state" role="status">
           <Loader2 size={18} className="animate-spin" /> Cargando estado de cuenta...
@@ -90,33 +110,39 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                 </div>
                 <div className="credit-amount-preview-row">
                   <span>Tasa del día:</span>
-                  <strong>{formatSecondary(statement.todayRate || 0)} / 1.00 {primaryLabel}</strong>
+                  <strong>
+                    {formatSecondary(statement.todayRate || 0)} / {formatNumberEs(1, 2)} {primaryLabel}
+                  </strong>
                 </div>
               </>
             )}
           </div>
 
           {profile && (
-            <div className="credit-profile-grid">
+            <div className="credit-profile-grid credit-profile-grid--strip">
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Estado</span>
-                <span className="credit-profile-stat-value">{creditStatusLabel(profile.creditStatus)}</span>
+                <span className="credit-profile-stat-label">ESTADO</span>
+                <span className={`credit-profile-stat-value${isActiveStatus ? ' credit-profile-stat-value--active' : ''}`}>
+                  {creditStatusLabel(profile.creditStatus)}
+                </span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Cupo</span>
+                <span className="credit-profile-stat-label">CUPO</span>
                 <span className="credit-profile-stat-value">{formatPrimary(profile.creditLimitUSD)}</span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Disponible</span>
+                <span className="credit-profile-stat-label">DISPONIBLE</span>
                 <span className="credit-profile-stat-value">{formatPrimary(profile.availableCreditUSD)}</span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Utilización</span>
+                <span className="credit-profile-stat-label">UTILIZACIÓN</span>
                 <span className="credit-profile-stat-value">{formatNumberEs(profile.utilizationPercent, 2)}%</span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Mora</span>
-                <span className="credit-profile-stat-value">{formatPrimary(profile.overdueUSD)} ({profile.overdueCount})</span>
+                <span className="credit-profile-stat-label">MORA</span>
+                <span className={`credit-profile-stat-value${hasOverdue ? ' credit-profile-stat-value--overdue' : ''}`}>
+                  {formatPrimary(profile.overdueUSD)} ({profile.overdueCount})
+                </span>
               </div>
             </div>
           )}
@@ -203,12 +229,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                 </table>
               </div>
             )}
-          </div>
-
-          <div className="credit-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose}>
-              Cerrar
-            </button>
           </div>
         </>
       ) : null}

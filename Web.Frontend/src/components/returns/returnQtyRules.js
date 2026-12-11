@@ -223,3 +223,16 @@ export function partitionReturnableItems(items) {
 
   return { editable, exhausted };
 }
+
+/**
+ * S7: el acordeón de agotados inicia expandido solo cuando ya no queda nada elegible;
+ * con artículos disponibles arranca colapsado.
+ * @param {object[]} editableItems
+ * @param {object[]} exhaustedItems
+ * @returns {boolean}
+ */
+export function shouldExpandExhaustedByDefault(editableItems, exhaustedItems) {
+  const editableCount = Array.isArray(editableItems) ? editableItems.length : 0;
+  const exhaustedCount = Array.isArray(exhaustedItems) ? exhaustedItems.length : 0;
+  return exhaustedCount > 0 && editableCount === 0;
+}

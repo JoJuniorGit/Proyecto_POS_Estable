@@ -20,9 +20,9 @@ globalThis.sessionStorage = {
 };
 
 // React inserta marcadores de comentario entre nodos de texto; las aserciones de etiquetas
-// deben evaluar el texto visible.
+// deben evaluar el texto visible (sin comentarios SSR ni tags).
 function visibleText(html) {
-  return html.replace(/<!--[\s\S]*?-->/g, '');
+  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
 }
 
 describe('crédito CxC — montaje real de componentes', () => {
@@ -50,7 +50,14 @@ describe('crédito CxC — montaje real de componentes', () => {
     let html = '';
     assert.doesNotThrow(() => {
       html = renderToString(
-        <CreditPaymentModal isOpen customerId={7} customerName="Ana Pérez" todayRate={36.5} onClose={() => {}} />
+        <CreditPaymentModal
+          isOpen
+          customerId={7}
+          customerName="Ana Pérez"
+          customerDocument="V-12345678"
+          todayRate={36.5}
+          onClose={() => {}}
+        />
       );
     });
 
@@ -58,6 +65,7 @@ describe('crédito CxC — montaje real de componentes', () => {
     assert.match(visibleText(html), /Monto del abono \(Bs\.S\)/);
     assert.match(html, /value="0[.,]00"/);
     assert.match(html, /FIFO \(más antigua primero\)/);
+    assert.match(visibleText(html), /Ana Pérez · V-12345678/);
   });
 
   it('4. renders the statement modal and the return modal without data yet', () => {
@@ -76,7 +84,10 @@ describe('crédito CxC — montaje real de componentes', () => {
       );
     });
 
-    assert.match(statementHtml, /Estado de Cuenta/);
+    assert.match(statementHtml, /Estado de cuenta/);
+    assert.match(statementHtml, /csm-modal/);
+    assert.match(statementHtml, /modal-footer/);
+    assert.match(visibleText(statementHtml), /Ana Pérez/);
     assert.match(returnHtml, /Devolución de Venta a Crédito/);
   });
 

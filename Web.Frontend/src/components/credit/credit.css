@@ -1425,6 +1425,7 @@
 .cxc-pay-chip {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 3px 9px;
   border-radius: 6px;
   border: 1px solid #E2E8F0;

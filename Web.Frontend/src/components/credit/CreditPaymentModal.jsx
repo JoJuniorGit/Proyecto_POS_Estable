@@ -480,8 +480,10 @@ export default function CreditPaymentModal({
 
         <div className="cxc-pay-meta">
           <span className="cxc-pay-chip cxc-pay-chip--customer">
-            <strong>{customerName || 'Cliente'}</strong>
-            {customerDocument ? ` · ${customerDocument}` : ''}
+            <span>
+              <strong>{customerName || 'Cliente'}</strong>
+              {customerDocument ? ` · ${customerDocument}` : ''}
+            </span>
           </span>
           {isDual && todayRate > 0 && (
             <span
@@ -741,6 +743,7 @@ export default function CreditPaymentModal({
                       }}
                       onFocus={(e) => e.target.select()}
                       disabled={isProcessing}
+                      data-autofocus=""
                     />
                   </div>
                 </div>

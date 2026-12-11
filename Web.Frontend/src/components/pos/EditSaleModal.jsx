@@ -5,7 +5,8 @@ import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus } from 'lucide-react';
+import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil } from 'lucide-react';
+import '../register/RegisterModals.css';
 import './EditSaleModal.css';
 
 const toBsSCeiling = (usd, rate) => (usd > 0 && rate > 0 ? Math.ceil(usd * rate * 100) / 100 : 0);
@@ -87,43 +88,48 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
   };
 }
 
+/**
+ * Líneas editables del pedido: normaliza los ítems persistidos de la venta con la misma
+ * matemática del modal (snapshot Bs.S o techo a la tasa anclada) para que el primer render
+ * muestre el pedido real, sin esperar al efecto.
+ */
+function buildEditableItems(sale, accountRate) {
+  if (!sale?.items) return [];
+  return sale.items.map(i => {
+    const unitPriceUSD = Number(i.unitPrice ?? i.unitPriceUSD ?? 0);
+    const qty = Number(i.quantity) || 1;
+    const unitPriceBsS = resolveUnitPriceBsS(i.unitPriceBsS, unitPriceUSD, accountRate);
+    const isFractional = Boolean(
+      i.isFractional ||
+      i.isFractionable ||
+      (i.unitOfMeasure && i.unitOfMeasure !== 'Und' && i.unitOfMeasure !== 0)
+    );
+
+    return {
+      productId: i.productId,
+      productName: i.productName,
+      displayProductName: i.displayProductName || (i.unitOfMeasure && i.unitOfMeasure !== 'Und' ? `${i.productName} (${i.unitOfMeasure})` : i.productName),
+      isFractional,
+      unitOfMeasure: i.unitOfMeasure || 'Und',
+      quantity: qty,
+      unitPrice: unitPriceUSD,
+      unitPriceBsS: unitPriceBsS,
+      subtotal: Math.round(qty * unitPriceUSD * 100) / 100,
+      subtotalBsS: Math.round(qty * unitPriceBsS * 100) / 100
+    };
+  });
+}
+
 export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onSuccess }) {
   const { mode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const isDual = mode === 'Dual';
-  const [items, setItems] = useState([]);
+  const accountRate = resolveAccountRate(sale, exchangeRate);
+  const [items, setItems] = useState(() => buildEditableItems(sale, accountRate));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  const accountRate = resolveAccountRate(sale, exchangeRate);
-
   useEffect(() => {
-    if (sale?.items) {
-      setItems(sale.items.map(i => {
-        const unitPriceUSD = Number(i.unitPrice ?? i.unitPriceUSD ?? 0);
-        const qty = Number(i.quantity) || 1;
-        const unitPriceBsS = resolveUnitPriceBsS(i.unitPriceBsS, unitPriceUSD, accountRate);
-        const isFractional = Boolean(
-          i.isFractional ||
-          i.isFractionable ||
-          (i.unitOfMeasure && i.unitOfMeasure !== 'Und' && i.unitOfMeasure !== 0)
-        );
-
-        return {
-          productId: i.productId,
-          productName: i.productName,
-          displayProductName: i.displayProductName || (i.unitOfMeasure && i.unitOfMeasure !== 'Und' ? `${i.productName} (${i.unitOfMeasure})` : i.productName),
-          isFractional,
-          unitOfMeasure: i.unitOfMeasure || 'Und',
-          quantity: qty,
-          unitPrice: unitPriceUSD,
-          unitPriceBsS: unitPriceBsS,
-          subtotal: Math.round(qty * unitPriceUSD * 100) / 100,
-          subtotalBsS: Math.round(qty * unitPriceBsS * 100) / 100
-        };
-      }));
-    } else {
-      setItems([]);
-    }
+    setItems(buildEditableItems(sale, accountRate));
     setError(null);
   }, [sale, exchangeRate, accountRate]);
 
@@ -217,12 +223,17 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
   const {
     totalPaidUSD,
     newTotalUSD,
+    newTotalBsS,
+    newTotalEffectiveUsd,
     newRemainingBalanceBsS,
     newRemainingEffectiveUsd,
     previousTotalBsS,
     previousTotalUsd,
     isBelowPaidAmount,
   } = computeEditSaleSummary({ items, sale, exchangeRate });
+
+  // S5: el "Nuevo total" se destaca solo cuando difiere del total persistido del pedido.
+  const newTotalChanged = Math.abs(newTotalBsS - previousTotalBsS) > 0.005;
 
   // Validaciones
   const canSave = items.length > 0 && !isBelowPaidAmount;
@@ -255,7 +266,40 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title={`✏️ Editar Productos del Pedido #${sale?.id || ''}`} maxWidth="680px" overflowVisible={true}>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title="Editar productos del pedido"
+      maxWidth="680px"
+      overflowVisible={true}
+      className="es-modal-shell"
+      icon={<Pencil size={17} />}
+      iconTone="primary"
+      headerExtra={<span className="modal-header-pill">#{sale?.id || ''}</span>}
+      footer={(
+        <>
+          <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose} disabled={isSaving}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="regmod-btn regmod-btn--primary"
+            onClick={handleSave}
+            disabled={!canSave || isSaving}
+          >
+            {isSaving ? (
+              <>
+                <Loader2 size={16} className="animate-spin" /> Guardando...
+              </>
+            ) : (
+              <>
+                <Save size={16} /> Guardar cambios
+              </>
+            )}
+          </button>
+        </>
+      )}
+    >
       {error && (
         <div className="alert alert-danger mb-3 text-sm">
           {error}
@@ -379,35 +423,19 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
           </span>
         </div>
         <div className="flex-between mb-1">
+          <span className="text-muted">Nuevo total:</span>
+          <span className={`font-bold es-summary-new-total${newTotalChanged ? ' is-changed' : ''}`}>
+            <span className="es-total-bs">{formatSecondary(newTotalBsS)}</span>
+            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(newTotalEffectiveUsd)})</span>}
+          </span>
+        </div>
+        <div className="flex-between mb-1">
           <span className="text-muted">Saldo restante:</span>
           <span className="font-bold text-danger">
             <span className="es-total-bs">{formatSecondary(newRemainingBalanceBsS)}</span>
             {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(newRemainingEffectiveUsd)})</span>}
           </span>
         </div>
-      </div>
-
-      {/* Acciones */}
-      <div className="d-flex justify-center flex-align-center gap-3 flex-wrap">
-        <button type="button" className="btn btn-outline" onClick={onClose} disabled={isSaving}>
-          Cancelar
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={handleSave}
-          disabled={!canSave || isSaving}
-        >
-          {isSaving ? (
-            <>
-              <Loader2 size={16} className="animate-spin" /> Guardando...
-            </>
-          ) : (
-            <>
-              <Save size={16} /> Guardar Cambios
-            </>
-          )}
-        </button>
       </div>
     </Modal>
   );

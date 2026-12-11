@@ -26,6 +26,10 @@ const baseProduct = (overrides = {}) => ({
   ...overrides,
 });
 
+function visibleText(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
+}
+
 describe('ProductPickerModal — WU3 product scope', () => {
   it('1. only countable, active products can be selected', () => {
     assert.strictEqual(isCountablePickerProduct(baseProduct()), true);
@@ -71,9 +75,26 @@ describe('ProductPickerModal — WU3 product scope', () => {
     );
 
     assert.match(html, /Seleccionar productos/);
+    assert.match(
+      html,
+      /Solo se podrán escanear los productos seleccionados\. El conteo permanece ciego: no se muestran existencias ni costos\./
+    );
+    assert.match(html, /Buscar por nombre o SKU\.\.\./);
     assert.match(html, /1 \/ 1000/);
+    assert.strictEqual(
+      (html.match(/1 \/ 1000/g) || []).length,
+      1,
+      'the selection counter must render exactly once (Seleccionados head)'
+    );
     assert.match(html, /Harina/);
     assert.match(html, /SKU-1/);
+    assert.match(
+      visibleText(html),
+      /<button[^>]*class="pp-btn pp-btn-primary"[^>]*>Confirmar selección \(1\)<\/button>/
+    );
+    const confirmTag = visibleText(html).match(/<button[^>]*class="pp-btn pp-btn-primary"[^>]*>/)?.[0] || '';
+    assert.ok(confirmTag, 'the confirm CTA must render');
+    assert.doesNotMatch(confirmTag, /disabled/, 'the confirm CTA must be enabled with one selection');
     assert.match(html, /pagination-container/);
     assert.match(html, /Página/);
     assert.match(html, /Ir a:/);
@@ -81,15 +102,37 @@ describe('ProductPickerModal — WU3 product scope', () => {
     assert.strictEqual(MAX_SCOPE_PRODUCTS, 1000);
   });
 
-  it('4. uses the theme surface and soft theme-aware row states', () => {
+  it('4. keeps the confirm CTA disabled and the formal empty copy at zero selected', () => {
+    const html = renderToString(
+      <ProductPickerModal
+        categories={[]}
+        selectedProducts={[]}
+        onClose={() => {}}
+        onConfirm={() => {}}
+      />
+    );
+
+    assert.match(html, /Aún no ha seleccionado productos\./);
+    assert.match(visibleText(html), /<button[^>]*disabled[^>]*>Confirmar selección \(0\)<\/button>/);
+    assert.strictEqual((html.match(/0 \/ 1000/g) || []).length, 1);
+  });
+
+  it('5. uses the enterprise single surface, styled checkbox and flat pagination', () => {
     const cssPath = join(dirname(fileURLToPath(import.meta.url)), 'ProductPickerModal.css');
     const css = readFileSync(cssPath, 'utf8');
+    const jsx = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ProductPickerModal.jsx'), 'utf8');
 
-    assert.match(css, /\.pp-results,[\s\S]*?\.pp-selected\s*\{[\s\S]*?background:\s*var\(--bg-surface/);
-    assert.doesNotMatch(css, /background:\s*var\(--bg-card/);
+    assert.match(jsx, /type="checkbox"[\s\S]{0,80}className="pp-checkbox"/);
+    assert.match(jsx, /<label className=\{`pp-row\$\{checked \? ' is-selected' : ''\}`\}>/);
+    assert.match(css, /\.pp-checkbox\s*\{[\s\S]*?appearance:\s*none/);
+    assert.match(css, /\.pp-checkbox:checked\s*\{[\s\S]*?background-color:\s*#7C3AED/);
+    assert.match(css, /\.pp-modal-shell\.modal-container\s*\{[\s\S]*?background:\s*#FFFFFF/);
+    assert.match(css, /:root\[data-theme="dark"\] \.pp-modal-shell\.modal-container\s*\{[\s\S]*?background:\s*#151C2C/);
     assert.match(css, /\.pp-row:hover\s*\{[\s\S]*?background:\s*#F8FAFC/);
     assert.match(css, /\.pp-row\.is-selected\s*\{[\s\S]*?background:\s*#F5F3FF/);
-    assert.match(css, /\[data-theme='dark'\] \.pp-row:hover\s*\{[\s\S]*?background:\s*rgba\(148, 163, 184, 0\.12\)/);
-    assert.match(css, /\[data-theme='dark'\] \.pp-row\.is-selected/);
+    assert.match(css, /:root\[data-theme="dark"\] \.pp-row\.is-selected/);
+    assert.match(css, /\.pp-modal-shell \.pagination-number-btn\.active[\s\S]*?box-shadow:\s*none/);
+    assert.match(css, /\.pp-btn-primary:disabled\s*\{[\s\S]*?background:\s*#E2E8F0/);
+    assert.doesNotMatch(css, /background:\s*var\(--bg-card/);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Search, X } from 'lucide-react';
+import { Boxes, Loader2, Search, X } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Pagination from '../ui/Pagination';
 import useDebounce from '../../hooks/useDebounce';
@@ -145,137 +145,154 @@ export default function ProductPickerModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Seleccionar productos" maxWidth="960px">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      hideHeader
+      ariaLabel="Seleccionar productos"
+      maxWidth="960px"
+      className="pp-modal-shell"
+    >
       <div className="pp-modal">
-        <p className="pp-subtitle">
-          Solo se podrán escanear los productos seleccionados. El conteo permanece ciego: no se muestran
-          existencias ni costos.
-        </p>
-
-        <div className="pp-toolbar">
-          <div className="pp-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              className="form-input"
-              value={search}
-              onChange={handleSearchChange}
-              placeholder="Buscar por nombre o SKU / código de barras"
-              aria-label="Buscar productos por nombre o SKU"
-            />
+        <header className="pp-header">
+          <div className="pp-header-main">
+            <span className="pp-badge" aria-hidden="true">
+              <Boxes size={17} />
+            </span>
+            <div className="pp-header-text">
+              <h3 className="pp-title">Seleccionar productos</h3>
+              <p className="pp-subtitle">
+                Solo se podrán escanear los productos seleccionados. El conteo permanece ciego: no se
+                muestran existencias ni costos.
+              </p>
+            </div>
           </div>
-          <select
-            className="form-select pp-category"
-            value={categoryId}
-            onChange={handleCategoryChange}
-            aria-label="Filtrar productos por categoría"
-          >
-            {categoryOptions.map((option) => (
-              <option key={option.value || 'all'} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <span className="pp-counter" aria-live="polite">
-            {formatScopeCounter(selected.length, maxSelection)}
-          </span>
-        </div>
+          <button type="button" className="pp-close-btn" onClick={onClose} aria-label="Cerrar">
+            <X size={18} />
+          </button>
+        </header>
 
-        <div className="pp-content">
-          <div className="pp-left">
-            <div className="pp-results" aria-live="polite">
-              {loading ? (
-                <div className="pp-state">
-                  <Loader2 size={20} className="spin" aria-hidden="true" /> Cargando productos…
-                </div>
-              ) : error ? (
-                <div className="pp-state pp-error" role="alert">
-                  {error}
-                </div>
-              ) : items.length === 0 ? (
-                <div className="pp-state">No se encontraron productos contables con ese filtro.</div>
+        <div className="pp-body">
+          <div className="pp-toolbar">
+            <div className="pp-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                className="form-input"
+                value={search}
+                onChange={handleSearchChange}
+                placeholder="Buscar por nombre o SKU..."
+                aria-label="Buscar productos por nombre o SKU"
+              />
+            </div>
+            <select
+              className="form-select pp-category"
+              value={categoryId}
+              onChange={handleCategoryChange}
+              aria-label="Filtrar productos por categoría"
+            >
+              {categoryOptions.map((option) => (
+                <option key={option.value || 'all'} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="pp-content">
+            <div className="pp-left">
+              <div className="pp-results" aria-live="polite">
+                {loading ? (
+                  <div className="pp-state">
+                    <Loader2 size={20} className="spin" aria-hidden="true" /> Cargando productos…
+                  </div>
+                ) : error ? (
+                  <div className="pp-state pp-error" role="alert">
+                    {error}
+                  </div>
+                ) : items.length === 0 ? (
+                  <div className="pp-state">No se encontraron productos contables con ese filtro.</div>
+                ) : (
+                  <ul className="pp-list">
+                    {items.map((product) => {
+                      const checked = selectedIds.has(product.id);
+                      return (
+                        <li key={product.id}>
+                          <label className={`pp-row${checked ? ' is-selected' : ''}`}>
+                            <input
+                              type="checkbox"
+                              className="pp-checkbox"
+                              checked={checked}
+                              onChange={() => handleToggle(product)}
+                            />
+                            <span className="pp-sku">{product.sku}</span>
+                            <span className="pp-name">{product.name}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <Pagination
+                currentPage={totalPages > 0 ? page : 0}
+                totalPages={totalPages}
+                totalCount={totalCount}
+                onPageChange={setPage}
+                loading={loading}
+                itemLabel="productos"
+              />
+            </div>
+
+            <aside className="pp-selected" aria-label="Productos seleccionados">
+              <div className="pp-selected-head">
+                <strong>Seleccionados</strong>
+                <span aria-live="polite">{formatScopeCounter(selected.length, maxSelection)}</span>
+              </div>
+              {selected.length === 0 ? (
+                <p className="pp-empty">Aún no ha seleccionado productos.</p>
               ) : (
-                <ul className="pp-list">
-                  {items.map((product) => {
-                    const checked = selectedIds.has(product.id);
-                    return (
-                      <li key={product.id}>
-                        <label className={`pp-row${checked ? ' is-selected' : ''}`}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => handleToggle(product)}
-                          />
-                          <span className="pp-sku">{product.sku}</span>
-                          <span className="pp-name">{product.name}</span>
-                          {checked && <Check size={16} className="pp-check" aria-hidden="true" />}
-                        </label>
-                      </li>
-                    );
-                  })}
+                <ul className="pp-chips">
+                  {selected.map((item) => (
+                    <li key={item.id} className="pp-chip">
+                      <span className="pp-chip-name">{item.name}</span>
+                      <span className="pp-chip-sku">{item.sku}</span>
+                      <button
+                        type="button"
+                        className="pp-chip-remove"
+                        onClick={() => handleRemove(item.id)}
+                        aria-label={`Quitar ${item.name}`}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               )}
-            </div>
-
-            <Pagination
-              currentPage={totalPages > 0 ? page : 0}
-              totalPages={totalPages}
-              totalCount={totalCount}
-              onPageChange={setPage}
-              loading={loading}
-              itemLabel="productos"
-            />
+            </aside>
           </div>
 
-          <aside className="pp-selected" aria-label="Productos seleccionados">
-            <div className="pp-selected-head">
-              <strong>Seleccionados</strong>
-              <span>{formatScopeCounter(selected.length, maxSelection)}</span>
+          {selectionError && (
+            <div className="pp-selection-error" role="alert">
+              {selectionError}
             </div>
-            {selected.length === 0 ? (
-              <p className="pp-empty">Aún no has seleccionado productos.</p>
-            ) : (
-              <ul className="pp-chips">
-                {selected.map((item) => (
-                  <li key={item.id} className="pp-chip">
-                    <span className="pp-chip-name">{item.name}</span>
-                    <span className="pp-chip-sku">{item.sku}</span>
-                    <button
-                      type="button"
-                      className="pp-chip-remove"
-                      onClick={() => handleRemove(item.id)}
-                      aria-label={`Quitar ${item.name}`}
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </aside>
+          )}
         </div>
 
-        {selectionError && (
-          <div className="pp-selection-error" role="alert">
-            {selectionError}
-          </div>
-        )}
-
-        <div className="pp-footer">
-          <div className="pp-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose}>
-              Cancelar
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleConfirm}
-              disabled={selected.length === 0}
-            >
-              Confirmar selección ({selected.length})
-            </button>
-          </div>
-        </div>
+        <footer className="pp-footer">
+          <button type="button" className="pp-btn pp-btn-secondary" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="pp-btn pp-btn-primary"
+            onClick={handleConfirm}
+            disabled={selected.length === 0}
+          >
+            Confirmar selección ({selected.length})
+          </button>
+        </footer>
       </div>
     </Modal>
   );

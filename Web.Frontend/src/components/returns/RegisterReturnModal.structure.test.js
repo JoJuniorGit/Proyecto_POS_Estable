@@ -62,4 +62,13 @@ describe('RegisterReturnModal — estructura del rediseño (S5/S7/S8/S9/S11)', (
       }
     }
   });
+
+  it('7. reinicia el acordeón de agotados desde el helper compartido después de cargar la factura (S7)', () => {
+    assert.match(jsx, /import \{[\s\S]*?shouldExpandExhaustedByDefault,[\s\S]*?\} from '\.\/returnQtyRules'/);
+    assert.match(
+      jsx,
+      /if \(!saleData\) return;\s*\n\s*setIsExhaustedOpen\(shouldExpandExhaustedByDefault\(editableItems, exhaustedItems\)\);/
+    );
+    assert.match(jsx, /\}, \[saleData, editableItems, exhaustedItems\]\);/);
+  });
 });

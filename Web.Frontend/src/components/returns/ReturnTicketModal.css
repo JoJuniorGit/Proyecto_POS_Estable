@@ -1,0 +1,56 @@
+/* Comprobante de devolución — modal 15, superficie única con header/footer de borde a borde. */
+
+.rt-modal-shell.modal-container {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  overflow: hidden !important;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="dark"] .rt-modal-shell.modal-container {
+  border-color: #2A354B;
+  background: #151C2C;
+  color: #F8FAFC;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.rt-modal-shell .modal-header {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 14px 56px 14px 20px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+:root[data-theme="dark"] .rt-modal-shell .modal-header {
+  border-bottom-color: #2A354B;
+}
+
+.rt-modal-shell .modal-header--rich .modal-close-btn {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+
+.rt-modal-shell .modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+}
+
+.rt-modal-shell .modal-footer {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 14px 20px;
+  border-top: 1px solid #E2E8F0;
+}
+
+:root[data-theme="dark"] .rt-modal-shell .modal-footer {
+  border-top-color: #2A354B;
+}

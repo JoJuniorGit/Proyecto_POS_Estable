@@ -8,6 +8,7 @@ import {
   parseQtyInput,
   partitionReturnableItems,
   sanitizeQtyInput,
+  shouldExpandExhaustedByDefault,
   stepForQty,
 } from './returnQtyRules.js';
 
@@ -175,5 +176,23 @@ describe('returnQtyRules — partición de artículos agotados (S7/S11)', () => 
     const empty = partitionReturnableItems([]);
     assert.deepEqual(empty.editable, []);
     assert.deepEqual(empty.exhausted, []);
+  });
+});
+
+describe('returnQtyRules — auto-expand de agotados (S7/S10)', () => {
+  it('expande solo cuando hay agotados y no queda ningún artículo elegible', () => {
+    const exhausted = [{ id: 'cero' }, { id: 'negativo' }];
+    const editable = [{ id: 'editable' }];
+
+    assert.equal(shouldExpandExhaustedByDefault([], exhausted), true);
+    assert.equal(shouldExpandExhaustedByDefault(editable, exhausted), false);
+    assert.equal(shouldExpandExhaustedByDefault(editable, []), false);
+    assert.equal(shouldExpandExhaustedByDefault([], []), false);
+  });
+
+  it('tolera entradas no-array sin expandir el acordeón', () => {
+    assert.equal(shouldExpandExhaustedByDefault(null, undefined), false);
+    assert.equal(shouldExpandExhaustedByDefault(undefined, [{ id: 'cero' }]), true);
+    assert.equal(shouldExpandExhaustedByDefault([{ id: 'editable' }], undefined), false);
   });
 });

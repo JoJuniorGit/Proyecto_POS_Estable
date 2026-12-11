@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   Boxes,
   Loader2,
-  Percent,
   RefreshCw,
   Tag,
   Tags,
@@ -551,59 +550,111 @@ export function InventoryHealthDashboard({
 }
 
 export function PromotionModal({ selection, percentage, onPercentageChange, onClose, onApply, applying, error }) {
+  const percentageInputRef = useRef(null);
+  const count = Number(selection?.totalCount) || 0;
+  const numericPercentage = Number(percentage);
+  const hasValidPercentage = Number.isFinite(numericPercentage)
+    && numericPercentage >= 1
+    && numericPercentage <= 100;
+
+  useEffect(() => {
+    // El foco inicial debe caer en el campo editable, nunca en el cierre.
+    const timer = setTimeout(() => percentageInputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true">
-      <div className="modal-container ih-promotion-modal">
-        <div className="modal-header">
-          <h3 className="modal-title">Aplicar promocion / descuento</h3>
-          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
-            <X size={18} />
+    <div className="modal-overlay">
+      <div
+        className="modal-container ih-promotion-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ih-promotion-title"
+      >
+        <div className="ih-promotion-header">
+          <div className="ih-promotion-header-main">
+            <span className="ih-promotion-badge" aria-hidden="true">
+              <Tag size={17} />
+            </span>
+            <h3 id="ih-promotion-title" className="ih-promotion-title">
+              Aplicar promoción / descuento
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="ih-promotion-close"
+            onClick={onClose}
+            aria-label="Cerrar"
+            disabled={applying}
+          >
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
-        <div className="modal-body">
-          <p>
-            Se aplicara una rebaja porcentual al precio Detal USD de{' '}
-            <strong>{selection?.totalCount ?? 0}</strong> producto(s) en stock muerto.
+
+        <div className="ih-promotion-body">
+          <p className="ih-promotion-copy">
+            Se aplicará una rebaja porcentual al precio detal USD de{' '}
+            <strong className="ih-promotion-count">{count} {count === 1 ? 'producto' : 'productos'}</strong>{' '}
+            en stock muerto.
           </p>
-          <label className="ih-field">
-            <span className="ent-field-label ih-promotion-label"><Percent size={14} /> Descuento (%)</span>
-            <input
-              className="ent-input"
-              type="number"
-              min="1"
-              max="100"
-              step="1"
-              value={percentage}
-              onChange={(event) => onPercentageChange(event.target.value)}
-            />
-          </label>
+
+          <div className="ih-promotion-field">
+            <label htmlFor="ih-promotion-percentage" className="ih-promotion-label">
+              Porcentaje de descuento *
+            </label>
+            <div className="ih-percentage-wrap">
+              <input
+                ref={percentageInputRef}
+                id="ih-promotion-percentage"
+                className="ih-percentage-input"
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                inputMode="numeric"
+                value={percentage}
+                onChange={(event) => onPercentageChange(event.target.value)}
+                disabled={applying}
+              />
+              <span className="ih-percentage-suffix" aria-hidden="true">%</span>
+            </div>
+          </div>
+
           {selection?.truncated && (
-            <div className="ih-alert">
-              <AlertTriangle size={16} />
+            <div className="ih-alert" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>
-                La seleccion supera el maximo de 1000 productos del Paso 9. Refine la categoria o
+                La selección supera el máximo de 1000 productos del Paso 9. Refine la categoría o
                 aumente el umbral.
               </span>
             </div>
           )}
           {error && (
-            <div className="ih-alert">
-              <AlertTriangle size={16} />
+            <div className="ih-alert" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
-          <div className="ih-modal-actions">
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={applying}>Cancelar</button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onApply}
-              disabled={applying || selection?.truncated || !(Number(percentage) > 0)}
-            >
-              {applying ? <Loader2 size={16} className="animate-spin" /> : <Tag size={16} />}
-              Aplicar descuento
-            </button>
-          </div>
+        </div>
+
+        <div className="ih-promotion-footer">
+          <button
+            type="button"
+            className="ih-promotion-btn-secondary"
+            onClick={onClose}
+            disabled={applying}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="ih-promotion-btn-primary"
+            onClick={onApply}
+            disabled={applying || Boolean(selection?.truncated) || !hasValidPercentage}
+          >
+            {applying ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Tag size={16} aria-hidden="true" />}
+            Aplicar descuento
+          </button>
         </div>
       </div>
     </div>

@@ -319,8 +319,8 @@
 
 .rr-table th:nth-child(1) { width: 32%; }
 .rr-table th:nth-child(2) { width: 9%; }
-.rr-table th:nth-child(3) { width: 20%; }
-.rr-table th:nth-child(4) { width: 18%; }
+.rr-table th:nth-child(3) { width: 19%; }
+.rr-table th:nth-child(4) { width: 19%; }
 .rr-table th:nth-child(5) { width: 14%; }
 .rr-table th:nth-child(6) { width: 7%; }
 
@@ -425,6 +425,12 @@
 
 .rr-table th.rr-col-num {
   text-align: right;
+}
+
+/* S7: REINGRESO y MERMA comparten ancho y alineación centrada con sus steppers. */
+.rr-table th.rr-col-qty,
+.rr-col-qty {
+  text-align: center;
 }
 
 .rr-col-action {

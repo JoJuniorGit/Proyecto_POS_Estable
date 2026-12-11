@@ -36,6 +36,7 @@ export default function OrderDetailModal({
   const items = Array.isArray(detail.items) ? detail.items : [];
   const payments = Array.isArray(detail.payments) ? detail.payments : [];
   const returns = Array.isArray(detail.salesReturns) ? detail.salesReturns : [];
+  const detailTitle = detail.title || 'Detalle de pedido';
   const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
   const showNav = Boolean(onPrevious || onNext);
   const showDeliveryProgress = Boolean(detail.showDeliveryProgress);
@@ -76,7 +77,7 @@ export default function OrderDetailModal({
       maxWidth="660px"
       hideHeader
       className="odm-modal"
-      ariaLabel={ariaLabel || detail.title}
+      ariaLabel={ariaLabel || detailTitle}
     >
       {/* Header Band */}
       <div className="odm-header">
@@ -86,7 +87,10 @@ export default function OrderDetailModal({
           </span>
           <div className="odm-title-block">
             <div className="odm-title-row">
-              <h2 className="odm-title">{detail.title}</h2>
+              <h2 className="odm-title">{detailTitle}</h2>
+              {detail.documentLabel && (
+                <span className="odm-document-pill">{detail.documentLabel}</span>
+              )}
               {detail.statusLabel && (
                 <span className={`odm-status-pill is-${statusTone}`}>
                   {statusTone === 'success' && <CheckCircle2 size={13} aria-hidden="true" />}
@@ -130,7 +134,7 @@ export default function OrderDetailModal({
           )}
           <button
             type="button"
-            className="odm-icon-btn"
+            className="odm-icon-btn odm-icon-btn--ghost"
             onClick={onClose}
             aria-label="Cerrar detalle"
             title="Cerrar (Esc)"
@@ -157,7 +161,7 @@ export default function OrderDetailModal({
             )}
           </div>
           <div className="odm-context-col">
-            <span className="odm-context-label">{detail.operatorLabel || 'Cajero'}</span>
+            <span className="odm-context-label">CAJERO</span>
             <span className="odm-context-value" title={detail.operatorName || 'Usuario Desconocido'}>
               {detail.operatorName || 'Usuario Desconocido'}
             </span>
@@ -335,10 +339,13 @@ export default function OrderDetailModal({
         </div>
 
         <div className="odm-footer-actions">
-          <button type="button" className="ent-btn ent-btn-secondary" onClick={onClose}>
-            Cerrar (Esc)
-          </button>
-          {footerActions && <div className="odm-footer-primary-actions">{footerActions}</div>}
+          <span className="odm-footer-hint">Esc para cerrar</span>
+          <div className="odm-footer-action-group">
+            <button type="button" className="ent-btn ent-btn-secondary" onClick={onClose}>
+              Cerrar
+            </button>
+            {footerActions && <div className="odm-footer-primary-actions">{footerActions}</div>}
+          </div>
         </div>
       </div>
     </Modal>
