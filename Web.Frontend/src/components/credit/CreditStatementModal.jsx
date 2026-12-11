@@ -62,7 +62,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
   const profile = statement?.profile;
   const customerLabel = profile?.customerName || customerName;
   const isActiveStatus = Number(profile?.creditStatus) === CREDIT_STATUS.ACTIVE;
-  const hasOverdue = Number(profile?.overdueUSD) > 0;
 
   return (
     <Modal
@@ -134,16 +133,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                 <span className="credit-profile-stat-label">DISPONIBLE</span>
                 <span className="credit-profile-stat-value">{formatPrimary(profile.availableCreditUSD)}</span>
               </div>
-              <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">UTILIZACIÓN</span>
-                <span className="credit-profile-stat-value">{formatNumberEs(profile.utilizationPercent, 2)}%</span>
-              </div>
-              <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">MORA</span>
-                <span className={`credit-profile-stat-value${hasOverdue ? ' credit-profile-stat-value--overdue' : ''}`}>
-                  {formatPrimary(profile.overdueUSD)} ({profile.overdueCount})
-                </span>
-              </div>
             </div>
           )}
 
@@ -160,7 +149,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                       <th>Emisión</th>
                       <th>Vencimiento</th>
                       <th className="text-right">Saldo {primaryLabel}</th>
-                      {isDual && <th className="text-right">Saldo hoy {localLabel}</th>}
                       <th>Estado</th>
                     </tr>
                   </thead>
@@ -174,9 +162,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                           {item.isOverdue && <span className="credit-overdue-badge">Vencida</span>}
                         </td>
                         <td className="text-right credit-amount">{formatPrimary(item.balanceUSD)}</td>
-                        {isDual && (
-                          <td className="text-right credit-amount">{formatSecondary(item.balanceTodayBsS || 0)}</td>
-                        )}
                         <td><span className="credit-status-badge">{item.status}</span></td>
                       </tr>
                     ))}
@@ -202,7 +187,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                         <>
                           <th className="text-right">{localLabel} cobrados</th>
                           <th className="text-right">Tasa</th>
-                          <th className="text-right">Diferencial {localLabel}</th>
                         </>
                       )}
                     </tr>
@@ -220,7 +204,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                           <>
                             <td className="text-right credit-amount">{formatSecondary(payment.amountBsS || 0)}</td>
                             <td className="text-right credit-amount">{formatNumberEs(payment.paymentRate || 0)}</td>
-                            <td className="text-right credit-amount">{formatSecondary(payment.fxDifferenceBsS || 0)}</td>
                           </>
                         )}
                       </tr>
