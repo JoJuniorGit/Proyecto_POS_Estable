@@ -284,9 +284,14 @@
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   background-color: var(--bg-surface);
   overflow: hidden;
+}
+
+.qty-controls:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.20);
 }
 
 .qty-btn {
@@ -295,6 +300,8 @@
   justify-content: center;
   width: 28px;
   height: 28px;
+  border: 0;
+  border-radius: 0;
   color: var(--text-primary);
   transition: background-color var(--transition-fast);
 }
@@ -317,17 +324,33 @@
   font-size: 0.875rem;
 }
 
+/* Una sola cápsula (paridad 13-edit-sale): el input no dibuja borde/radio propios. */
 .cart-qty-input,
 .qty-val-input {
   width: 52px;
+  height: 28px;
   text-align: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
   padding: 2px 4px;
   font-size: 0.875rem;
-  font-weight: bold;
-  background-color: var(--bg-input, var(--bg-card));
+  font-weight: 700;
+  background-color: transparent;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cart-qty-input:focus,
+.qty-val-input:focus {
+  border-color: var(--border);
+  border-left-color: var(--border);
+  border-right-color: var(--border);
+  box-shadow: none;
+  outline: none;
 }
 
 .delete-btn {
@@ -526,9 +549,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background-color: rgba(245, 158, 11, 0.12) !important;
-  color: #fbbf24 !important;
-  border: 1px solid #f59e0b !important;
+  background-color: #FFFBEB !important;
+  color: #78350F !important;
+  border: 1px solid #FBBF24 !important;
   padding: 12px;
   border-radius: 8px;
   font-weight: 700;
@@ -537,10 +560,22 @@
 }
 
 .btn-hold-action:hover:not(:disabled) {
-  background-color: rgba(245, 158, 11, 0.25) !important;
-  color: #fef08a !important;
-  border-color: #fbbf24 !important;
+  background-color: #FEF3C7 !important;
+  color: #78350F !important;
+  border-color: #F59E0B !important;
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.25);
+}
+
+[data-theme="dark"] .btn-hold-action {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+  color: #FDE68A !important;
+  border-color: #F59E0B !important;
+}
+
+[data-theme="dark"] .btn-hold-action:hover:not(:disabled) {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+  color: #FEF3C7 !important;
+  border-color: #FBBF24 !important;
 }
 
 .btn-hold-action:disabled {

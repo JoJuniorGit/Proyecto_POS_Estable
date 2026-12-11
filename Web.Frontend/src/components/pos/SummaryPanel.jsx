@@ -96,7 +96,7 @@ export default function SummaryPanel({ onCheckout, onHold }) {
           ) : (
             <>
               <CreditCard size={20} />
-              COBRAR (F1)
+              Cobrar (F1)
             </>
           )}
         </button>
@@ -108,7 +108,7 @@ export default function SummaryPanel({ onCheckout, onHold }) {
           onClick={onHold}
         >
           <Clock size={18} />
-          GUARDAR (F4)
+          Guardar (F4)
         </button>
       </div>
     </div>

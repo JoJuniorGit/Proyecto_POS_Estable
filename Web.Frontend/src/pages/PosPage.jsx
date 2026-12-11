@@ -270,7 +270,7 @@ return (
         </div>
       )}
 
-      <div className="pos-customer-bar mb-3 px-1">
+      <div className="pos-customer-bar mb-3">
         <span className="pos-customer-label">Cliente:</span>
         <strong className="pos-customer-name">
           {currentSale?.customerName || 'Consumidor Final'}
@@ -367,6 +367,7 @@ return (
                 <path d="M15.1 20.9l-2.7.7.7-2.7 4.3-4.3 2 2-4.3 4.3z" />
                 <path d="m17.4 16.6 2 2" />
               </svg>
+              <span>Precio manual (F6)</span>
             </button>
             <button
               type="button"
