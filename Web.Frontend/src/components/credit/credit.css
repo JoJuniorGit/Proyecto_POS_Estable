@@ -886,7 +886,7 @@
 }
 
 .cxc-kpi-strip .ent-kpi {
-  padding: 0.45rem 0.85rem;
+  padding: 0.55rem 0.85rem;
 }
 
 .cxc-kpi-inline {
@@ -900,13 +900,6 @@
 .cxc-kpi-inline .ent-kpi-value {
   margin-top: 0;
   font-size: 18px;
-}
-
-.cxc-kpi-local {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ent-text-muted);
-  white-space: nowrap;
 }
 
 .cxc-kpi-value--danger {

@@ -29,7 +29,7 @@ describe('CreditReceivablesPaidSection (Deudas Pagadas)', () => {
     assert.match(html, /Por factura/);
     assert.match(html, /Por abono/);
     assert.match(html, /Hoy/);
-    assert.match(html, /Mes Actual/);
+    assert.match(html, /Mes actual/);
     assert.match(html, /CSV/);
     assert.match(html, /Excel/);
     assert.match(html, /PDF/);

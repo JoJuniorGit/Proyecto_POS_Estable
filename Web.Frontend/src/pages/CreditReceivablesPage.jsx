@@ -455,6 +455,13 @@ function CreditReceivablesPageContent() {
 
   const overdueAlert = hasOverdueAlert(totals.totalOverdueUSD);
 
+  // S3: en Single la tira muestra un solo bolsillo (el de la moneda única), no un USD en cero.
+  const advancesIsSingle = Boolean(advancesKpis) && advancesKpis.isDual === false;
+  const advancesSingleCurrencyLabel = advancesIsSingle
+    ? (displayCurrencyCode(advancesKpis.primaryCurrencyCode) || advancesKpis.primaryCurrencySymbol || 'USD')
+    : null;
+  const advancesSingleIsUsd = advancesIsSingle && advancesSingleCurrencyLabel === 'USD';
+
   const handleCancelFilters = () => {
     setSearchQuery('');
     setStatus('Todas las pendientes');
@@ -918,20 +925,18 @@ function CreditReceivablesPageContent() {
           <div className="ent-kpi-strip cxc-kpi-strip">
             <div className="ent-kpi">
               <span className="ent-kpi-accent" aria-hidden="true" />
-              <div className="ent-kpi-body cxc-kpi-inline">
+              <div className="ent-kpi-body">
                 <span className="ent-kpi-label">Cartera abierta</span>
                 <span className="ent-kpi-value is-sm">{formatPrimary(totals.totalOpenUSD)}</span>
-                {isDual && (
-                  <span className="cxc-kpi-local">{formatSecondary(totalOpenLocal)}</span>
-                )}
                 <span className="ent-kpi-sub">
+                  {isDual ? `${formatSecondary(totalOpenLocal)} · ` : ''}
                   {totals.openCount} {totals.openCount === 1 ? 'obligación abierta' : 'obligaciones abiertas'}
                 </span>
               </div>
             </div>
             <div className="ent-kpi">
               <span className={`ent-kpi-accent${overdueAlert ? ' is-danger' : ' is-muted'}`} aria-hidden="true" />
-              <div className="ent-kpi-body cxc-kpi-inline">
+              <div className="ent-kpi-body">
                 <span className="ent-kpi-label">En mora (fuera de gracia)</span>
                 <span className={`ent-kpi-value is-sm${overdueAlert ? ' cxc-kpi-value--danger' : ''}`}>
                   {formatPrimary(totals.totalOverdueUSD)}
@@ -943,7 +948,7 @@ function CreditReceivablesPageContent() {
             </div>
             <div className="ent-kpi">
               <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
-              <div className="ent-kpi-body cxc-kpi-inline">
+              <div className="ent-kpi-body">
                 <span className="ent-kpi-label">Obligaciones</span>
                 <span className="ent-kpi-value is-sm">{totals.openCount}</span>
                 <span className="ent-kpi-sub">{totals.openCount === 1 ? 'abierta' : 'abiertas'}</span>
@@ -1059,6 +1064,7 @@ function CreditReceivablesPageContent() {
               onPageChange={handlePageChange}
               loading={isLoading}
               itemLabel="deudas"
+              itemLabelSingular="deuda"
               pageSize={pageSize}
             />
           </section>
@@ -1167,22 +1173,28 @@ function CreditReceivablesPageContent() {
 
       {activeSection === 'advances' && advancesKpis && (
         <div className="ent-kpi-strip cxc-kpi-strip" style={{ marginBottom: '12px' }}>
-          {advancesKpis.isDual && (
+          {(!advancesIsSingle || !advancesSingleIsUsd) && (
             <div className="ent-kpi">
               <span className="ent-kpi-accent" style={{ background: '#059669' }} aria-hidden="true" />
               <div className="ent-kpi-body cxc-kpi-inline">
-                <span className="ent-kpi-label">Saldo Bs.S</span>
+                <span className="ent-kpi-label">
+                  Saldo {displayCurrencyCode(advancesKpis.localCurrencyCode) || advancesKpis.localCurrencySymbol || 'Bs.S'}
+                </span>
                 <span className="ent-kpi-value is-sm">{advancesKpis.localCurrencySymbol} {formatNumberEs(advancesKpis.totalLocalActive)}</span>
               </div>
             </div>
           )}
-          <div className="ent-kpi">
-            <span className="ent-kpi-accent" aria-hidden="true" />
-            <div className="ent-kpi-body cxc-kpi-inline">
-              <span className="ent-kpi-label">Saldo USD</span>
-              <span className="ent-kpi-value is-sm">{advancesKpis.primaryCurrencySymbol} {formatNumberEs(advancesKpis.totalUsdActive)}</span>
+          {(!advancesIsSingle || advancesSingleIsUsd) && (
+            <div className="ent-kpi">
+              <span className="ent-kpi-accent" aria-hidden="true" />
+              <div className="ent-kpi-body cxc-kpi-inline">
+                <span className="ent-kpi-label">
+                  Saldo {displayCurrencyCode(advancesKpis.primaryCurrencyCode) || 'USD'}
+                </span>
+                <span className="ent-kpi-value is-sm">{advancesKpis.primaryCurrencySymbol} {formatNumberEs(advancesKpis.totalUsdActive)}</span>
+              </div>
             </div>
-          </div>
+          )}
           <div className="ent-kpi">
             <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
             <div className="ent-kpi-body cxc-kpi-inline">

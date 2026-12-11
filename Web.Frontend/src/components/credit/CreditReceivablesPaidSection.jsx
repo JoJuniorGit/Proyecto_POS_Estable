@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -51,13 +50,13 @@ function toIsoDate(date) {
 function presetRange(preset) {
   const today = new Date();
   if (preset === 'Hoy') return { from: toIsoDate(today), to: toIsoDate(today) };
-  if (preset === 'Semana') {
+  if (preset === 'Esta semana') {
     const diff = (today.getDay() + 6) % 7;
     const monday = new Date(today);
     monday.setDate(today.getDate() - diff);
     return { from: toIsoDate(monday), to: toIsoDate(today) };
   }
-  if (preset === 'Mes') {
+  if (preset === 'Mes actual') {
     const first = new Date(today.getFullYear(), today.getMonth(), 1);
     return { from: toIsoDate(first), to: toIsoDate(today) };
   }
@@ -101,6 +100,7 @@ export default function CreditReceivablesPaidSection({
   const [error, setError] = useState(null);
   const [draft, setDraft] = useState(EMPTY_FILTERS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [preset, setPreset] = useState('Todo');
   const [methods, setMethods] = useState([]);
   const [mode, setMode] = useState('invoice');
   const [page, setPage] = useState(1);
@@ -187,14 +187,16 @@ export default function CreditReceivablesPaidSection({
   const clearFilters = () => {
     setDraft(EMPTY_FILTERS);
     setFilters(EMPTY_FILTERS);
+    setPreset('Todo');
     setPage(1);
   };
 
-  const applyPreset = (preset) => {
-    const range = presetRange(preset);
+  const applyPreset = (nextPreset) => {
+    const range = presetRange(nextPreset);
     const next = { ...draft, ...range };
     setDraft(next);
     setFilters(next);
+    setPreset(nextPreset);
     setPage(1);
   };
 
@@ -441,36 +443,49 @@ export default function CreditReceivablesPaidSection({
 
   return (
     <div className="credit-paid cxc-paid">
-      <div className="ent-kpi-strip cxc-paid-kpis">
+      <div className="ent-kpi-strip cxc-kpi-strip cxc-paid-kpis">
         <div className="ent-kpi">
           <span className="ent-kpi-accent is-success" aria-hidden="true" />
-          <div className="ent-kpi-body cxc-kpi-inline">
+          <div className="ent-kpi-body">
             <span className="ent-kpi-label">DEUDAS PAGADAS</span>
             <span className="ent-kpi-value is-sm">{formatNumberEs(summary.paidDebtsCount || 0, 0)}</span>
+            <span className="ent-kpi-sub">
+              {summary.paidDebtsCount === 1
+                ? '1 deuda liquidada'
+                : `${formatNumberEs(summary.paidDebtsCount || 0, 0)} deudas liquidadas`}
+            </span>
           </div>
         </div>
         <div className="ent-kpi">
           <span className="ent-kpi-accent" aria-hidden="true" />
-          <div className="ent-kpi-body cxc-kpi-inline">
+          <div className="ent-kpi-body">
             <span className="ent-kpi-label">COBRADO REAL ({primaryLabel})</span>
             <span className="ent-kpi-value is-sm">{formatPrimary(summary.totalCollectedUsd || 0)}</span>
-            {isDual && (
-              <span className="ent-kpi-sub">{formatSecondary(summary.totalCollectedLocalHistorical || 0)} histórico</span>
-            )}
+            <span className="ent-kpi-sub">
+              {isDual
+                ? `${formatSecondary(summary.totalCollectedLocalHistorical || 0)} histórico`
+                : 'Histórico de abonos cobrados'}
+            </span>
           </div>
         </div>
         <div className="ent-kpi">
           <span className="ent-kpi-accent cxc-accent-info" aria-hidden="true" />
-          <div className="ent-kpi-body cxc-kpi-inline">
+          <div className="ent-kpi-body">
             <span className="ent-kpi-label">ABONOS REGISTRADOS</span>
             <span className="ent-kpi-value is-sm">{formatNumberEs(summary.totalPaymentsCount || 0, 0)}</span>
+            <span className="ent-kpi-sub">
+              {summary.totalPaymentsCount === 1
+                ? '1 abono aplicado'
+                : `${formatNumberEs(summary.totalPaymentsCount || 0, 0)} abonos aplicados`}
+            </span>
           </div>
         </div>
         <div className="ent-kpi">
           <span className="ent-kpi-accent cxc-accent-slate" aria-hidden="true" />
-          <div className="ent-kpi-body cxc-kpi-inline">
+          <div className="ent-kpi-body">
             <span className="ent-kpi-label">TIEMPO PROM. DE PAGO</span>
             <span className="ent-kpi-value is-sm">{formatNumberEs(summary.averageDaysToSettle || 0, 1)} días</span>
+            <span className="ent-kpi-sub">desde emisión hasta cancelación</span>
           </div>
         </div>
       </div>
@@ -479,16 +494,36 @@ export default function CreditReceivablesPaidSection({
         <div className="cxc-paid-toolbar">
           <div className="cxc-paid-quick-row">
             <div className="cxc-paid-presets" role="group" aria-label="Rangos rápidos">
-              {['Hoy', 'Esta Semana', 'Mes Actual', 'Todo'].map((preset) => (
+              {['Hoy', 'Esta semana', 'Mes actual', 'Todo'].map((option) => (
                 <button
-                  key={preset}
+                  key={option}
                   type="button"
-                  className="ent-btn ent-btn-secondary ent-btn-sm cxc-paid-chip"
-                  onClick={() => applyPreset(preset)}
+                  className={`ent-btn ent-btn-secondary ent-btn-sm cxc-paid-chip${preset === option ? ' is-active' : ''}`}
+                  aria-pressed={preset === option}
+                  onClick={() => applyPreset(option)}
                 >
-                  {preset}
+                  {option}
                 </button>
               ))}
+            </div>
+
+            <div className="ent-tabs cxc-paid-mode" role="group" aria-label="Vista del historial">
+              <button
+                type="button"
+                className={`ent-tab${mode === 'invoice' ? ' is-active' : ''}`}
+                aria-pressed={mode === 'invoice'}
+                onClick={() => changeMode('invoice')}
+              >
+                Por factura
+              </button>
+              <button
+                type="button"
+                className={`ent-tab${mode === 'payment' ? ' is-active' : ''}`}
+                aria-pressed={mode === 'payment'}
+                onClick={() => changeMode('payment')}
+              >
+                Por abono
+              </button>
             </div>
 
             <div className="cxc-paid-exports" role="group" aria-label="Exportar historial">
@@ -527,25 +562,29 @@ export default function CreditReceivablesPaidSection({
             </div>
 
             <label className="cxc-paid-field">
-              <Calendar size={15} aria-hidden="true" />
               <span>Desde</span>
               <input
                 type="date"
                 className="cxc-paid-date-input"
                 value={draft.from}
-                onChange={(event) => setDraft((current) => ({ ...current, from: event.target.value }))}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, from: event.target.value }));
+                  setPreset(null);
+                }}
                 aria-label="Fecha desde"
               />
             </label>
 
             <label className="cxc-paid-field">
-              <Calendar size={15} aria-hidden="true" />
               <span>Hasta</span>
               <input
                 type="date"
                 className="cxc-paid-date-input"
                 value={draft.to}
-                onChange={(event) => setDraft((current) => ({ ...current, to: event.target.value }))}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, to: event.target.value }));
+                  setPreset(null);
+                }}
                 aria-label="Fecha hasta"
               />
             </label>
@@ -562,26 +601,14 @@ export default function CreditReceivablesPaidSection({
               ))}
             </select>
 
-            <div className="ent-tabs cxc-paid-mode" role="group" aria-label="Vista del historial">
-              <button
-                type="button"
-                className={`ent-tab${mode === 'invoice' ? ' is-active' : ''}`}
-                aria-pressed={mode === 'invoice'}
-                onClick={() => changeMode('invoice')}
-              >
-                Por factura
-              </button>
-              <button
-                type="button"
-                className={`ent-tab${mode === 'payment' ? ' is-active' : ''}`}
-                aria-pressed={mode === 'payment'}
-                onClick={() => changeMode('payment')}
-              >
-                Por abono
-              </button>
-            </div>
-
-            <button type="button" className="ent-btn ent-btn-primary" onClick={applyFilters}>Aplicar</button>
+            <button
+              type="button"
+              className="ent-btn ent-btn-primary"
+              style={{ background: '#7C3AED' }}
+              onClick={applyFilters}
+            >
+              Aplicar
+            </button>
             <button type="button" className="ent-btn ent-btn-secondary" onClick={clearFilters}>Limpiar</button>
           </div>
         </div>
@@ -596,6 +623,7 @@ export default function CreditReceivablesPaidSection({
             onPageChange={setPage}
             loading={loading}
             itemLabel={mode === 'invoice' ? 'deudas' : 'abonos'}
+            itemLabelSingular={mode === 'invoice' ? 'deuda' : 'abono'}
             pageSize={pageSize}
           />
         )}

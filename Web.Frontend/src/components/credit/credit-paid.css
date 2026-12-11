@@ -52,6 +52,16 @@
   font-size: 11.5px;
 }
 
+.cxc-paid-chip.is-active {
+  background: var(--ent-accent);
+  border-color: var(--ent-accent);
+  color: #FFFFFF;
+}
+
+:root[data-theme="dark"] .cxc-paid-chip.is-active {
+  color: #0F172A;
+}
+
 .cxc-paid-exports .ent-btn {
   height: 30px;
   padding: 0 10px;
@@ -61,22 +71,22 @@
 .cxc-paid-filters {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .cxc-paid-search {
-  flex: 1 1 260px;
-  max-width: 420px;
-  min-width: 220px;
+  flex: 1 1 320px;
+  max-width: 460px;
+  min-width: 260px;
 }
 
 .cxc-paid-field {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   height: 42px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1.2px solid var(--ent-border-strong);
   border-radius: var(--ent-radius-control);
   background: var(--ent-surface);
@@ -87,28 +97,34 @@
 }
 
 .cxc-paid-date-input {
-  min-width: 0;
-  width: 112px;
+  flex: 0 0 auto;
+  width: 160px;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ent-text);
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .cxc-paid-date-input {
+  color-scheme: dark;
 }
 
 .cxc-paid-method {
-  min-width: 170px;
-  max-width: 220px;
+  min-width: 160px;
+  max-width: 200px;
 }
 
 .cxc-paid-mode {
-  height: 42px;
+  height: 30px;
   align-items: center;
-  padding: 4px;
+  padding: 2px;
 }
 
 .cxc-paid-mode .ent-tab {
-  height: 32px;
+  height: 24px;
   font-size: 11.5px;
 }
 
@@ -570,13 +586,6 @@
 }
 
 /* ── Responsive ────────────────────────────────────────────── */
-@media (max-width: 1024px) {
-  .cxc-paid-filters .cxc-paid-search {
-    flex-basis: 100%;
-    max-width: none;
-  }
-}
-
 @media (max-width: 900px) {
   .cxc-paid-quick-row {
     align-items: flex-start;
@@ -584,6 +593,7 @@
 
   .cxc-paid-filters {
     align-items: stretch;
+    flex-wrap: wrap;
   }
 
   .cxc-paid-field,
