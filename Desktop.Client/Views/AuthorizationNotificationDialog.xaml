@@ -448,10 +448,97 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
+                            <!-- Comparativa base vs manual solicitado (reemplaza métricas duplicadas) -->
+                            <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10"
+                                    Margin="0,10,0,0"
+                                    Visibility="{Binding CurrentDetail.HasPriceComparison, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="AuthorizationNotification_ComparisonPanel">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Izquierda: precio base del catalogo, atenuado -->
+                                    <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,1,0"
+                                            CornerRadius="10,0,0,10" Padding="12,10">
+                                        <StackPanel>
+                                            <TextBlock Text="PRECIO BASE" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding CurrentDetail.PriceComparison.BasePriceUsdDisplay}"
+                                                       FontSize="16.5" FontWeight="Bold" Foreground="#64748B" Margin="0,4,0,0"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       Visibility="{Binding CurrentDetail.PriceComparison.BasePriceUsdDisplay, Converter={StaticResource StringToVis}}"
+                                                       AutomationProperties.AutomationId="AuthorizationNotification_BaseUsd"/>
+                                            <TextBlock Text="{Binding CurrentDetail.PriceComparison.BasePriceLocalDisplay}"
+                                                       FontSize="13" FontWeight="SemiBold" Foreground="#64748B" Margin="0,2,0,0"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       Visibility="{Binding CurrentDetail.PriceComparison.BasePriceLocalDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}"
+                                                       AutomationProperties.AutomationId="AuthorizationNotification_BaseLocal"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Derecha: precio manual solicitado, destacado en violeta -->
+                                    <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="0,10,10,0" Padding="12,10">
+                                        <StackPanel>
+                                            <TextBlock Text="PRECIO MANUAL SOLICITADO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding CurrentDetail.PriceComparison.RequestedPriceUsdDisplay}"
+                                                       FontSize="16.5" FontWeight="Bold" Foreground="#6D28D9" Margin="0,4,0,0"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       Visibility="{Binding CurrentDetail.PriceComparison.RequestedPriceUsdDisplay, Converter={StaticResource StringToVis}}"
+                                                       AutomationProperties.AutomationId="AuthorizationNotification_RequestedUsd"/>
+                                            <TextBlock Text="{Binding CurrentDetail.PriceComparison.RequestedPriceLocalDisplay}"
+                                                       FontSize="13" FontWeight="Bold" Foreground="#6D28D9" Margin="0,2,0,0"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       Visibility="{Binding CurrentDetail.PriceComparison.RequestedPriceLocalDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}"
+                                                       AutomationProperties.AutomationId="AuthorizationNotification_RequestedLocal"/>
+
+                                            <Border CornerRadius="10" Padding="8,2" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                    BorderThickness="1"
+                                                    Visibility="{Binding CurrentDetail.PriceComparison.PriceDeltaText, Converter={StaticResource StringToVis}}"
+                                                    AutomationProperties.AutomationId="AuthorizationNotification_DeltaBadge">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#F1F5F9"/>
+                                                        <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CurrentDetail.PriceComparison.IsPriceDiscountTone}" Value="True">
+                                                                <Setter Property="Background" Value="#FFF7ED"/>
+                                                                <Setter Property="BorderBrush" Value="#FED7AA"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding CurrentDetail.PriceComparison.IsPriceIncreaseTone}" Value="True">
+                                                                <Setter Property="Background" Value="#EFF6FF"/>
+                                                                <Setter Property="BorderBrush" Value="#BFDBFE"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding CurrentDetail.PriceComparison.PriceDeltaText}"
+                                                           FontSize="11.5" FontWeight="SemiBold"
+                                                           Typography.NumeralAlignment="Tabular">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#64748B"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CurrentDetail.PriceComparison.IsPriceDiscountTone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#C2410C"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding CurrentDetail.PriceComparison.IsPriceIncreaseTone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
                             <!-- Métricas financieras lado a lado (18px Bold) -->
                             <ItemsControl ItemsSource="{Binding CurrentDetail.Metrics}"
                                           Margin="0,12,0,0"
-                                          Visibility="{Binding CurrentDetail.HasMetrics, Converter={StaticResource BoolToVis}}">
+                                          Visibility="{Binding CurrentDetail.ShowMetrics, Converter={StaticResource BoolToVis}}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <UniformGrid Rows="1"/>

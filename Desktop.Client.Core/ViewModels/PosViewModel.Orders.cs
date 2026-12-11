@@ -325,6 +325,10 @@ public partial class PosViewModel
             Quantity = quantity,
             CustomUnitPriceUsd = customPriceUsd,
             CustomUnitPriceLocal = customPriceLocal,
+            BasePriceUsd = product.PriceUSD,
+            BasePriceLocal = product.PriceBsS > 0m
+                ? product.PriceBsS
+                : PricingHelper.ToBsSCeiling(product.PriceUSD, CurrentExchangeRate),
             Terminal = Environment.MachineName
         };
 

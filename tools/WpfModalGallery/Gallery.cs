@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -106,7 +107,16 @@ internal sealed class Gallery
                 Terminal = "Caja-01",
                 CreatedAt = DateTimeOffset.Now,
                 ExpiresAt = DateTimeOffset.Now.AddMinutes(2),
-                Message = "El cajero solicita autorización para aplicar un precio manual de $ 3,50 en Harina PAN 1kg."
+                Message = "El cajero solicita autorización para aplicar un precio manual de $ 3,50 en Harina PAN 1kg.",
+                Context = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+                {
+                    ["productName"] = "Harina PAN 1kg",
+                    ["quantity"] = 2,
+                    ["customUnitPriceUsd"] = 3.50m,
+                    ["customUnitPriceLocal"] = 175.00m,
+                    ["basePriceUsd"] = 1.50m,
+                    ["basePriceLocal"] = 75.00m
+                })
             });
             vm.PendingRequests.Add(new AuthorizationNotificationItem
             {
@@ -134,6 +144,8 @@ internal sealed class Gallery
                     Quantity = 2m,
                     CustomUnitPriceUsd = 3.50m,
                     CustomUnitPriceLocal = 175m,
+                    BasePriceUsd = 1.50m,
+                    BasePriceLocal = 75m,
                     Terminal = "Caja-01"
                 },
                 _ => Task.CompletedTask)

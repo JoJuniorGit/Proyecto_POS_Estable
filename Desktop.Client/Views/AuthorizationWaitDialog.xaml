@@ -269,31 +269,120 @@
                                        Typography.NumeralAlignment="Tabular"/>
                         </Grid>
 
-                        <Grid Margin="0,0,0,6"
-                              Visibility="{Binding CustomPriceUsdDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12.5" Foreground="#64748B"
-                                       Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Precio {0}'}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding CustomPriceUsdDisplay}"
-                                       FontSize="13" FontWeight="Bold" Foreground="#0F172A"
-                                       Typography.NumeralAlignment="Tabular"/>
-                        </Grid>
+                        <!-- Filas planas: históricos sin base, caja chica y crédito conservan el render actual. -->
+                        <StackPanel Visibility="{Binding ShowLegacyCustomPriceRows, Converter={StaticResource BoolToVis}}">
+                            <Grid Margin="0,0,0,6"
+                                  Visibility="{Binding CustomPriceUsdDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock FontSize="12.5" Foreground="#64748B"
+                                           Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Precio {0}'}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding CustomPriceUsdDisplay}"
+                                           FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                           Typography.NumeralAlignment="Tabular"/>
+                            </Grid>
 
-                        <Grid Margin="0,0,0,6"
-                              Visibility="{Binding CustomPriceLocalDisplay, Converter={StaticResource StringToVis}}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12.5" Foreground="#64748B"
-                                       Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Precio {0}'}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding CustomPriceLocalDisplay}"
-                                       FontSize="13" FontWeight="SemiBold" Foreground="#475569"
-                                       Typography.NumeralAlignment="Tabular"/>
-                        </Grid>
+                            <Grid Margin="0,0,0,6"
+                                  Visibility="{Binding CustomPriceLocalDisplay, Converter={StaticResource StringToVis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock FontSize="12.5" Foreground="#64748B"
+                                           Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Precio {0}'}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding CustomPriceLocalDisplay}"
+                                           FontSize="13" FontWeight="SemiBold" Foreground="#475569"
+                                           Typography.NumeralAlignment="Tabular"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Comparativa base vs manual solicitado: misma geometria que ManualPriceDialog. -->
+                        <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10"
+                                Margin="0,4,0,0"
+                                Visibility="{Binding ShowPriceComparison, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="AuthorizationWait_ComparisonPanel">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Izquierda: precio base del catalogo, atenuado -->
+                                <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,1,0"
+                                        CornerRadius="10,0,0,10" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="PRECIO BASE" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                                        <TextBlock Text="{Binding BasePriceUsdDisplay}" FontSize="16.5" FontWeight="Bold"
+                                                   Foreground="#64748B" Margin="0,4,0,0"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding BasePriceUsdDisplay, Converter={StaticResource StringToVis}}"
+                                                   AutomationProperties.AutomationId="AuthorizationWait_BaseUsd"/>
+                                        <TextBlock Text="{Binding BasePriceLocalDisplay}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="#64748B" Margin="0,2,0,0"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding BasePriceLocalDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}"
+                                                   AutomationProperties.AutomationId="AuthorizationWait_BaseLocal"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Derecha: precio manual solicitado, destacado en violeta -->
+                                <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="0,10,10,0" Padding="14,12">
+                                    <StackPanel>
+                                        <TextBlock Text="PRECIO MANUAL SOLICITADO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                                        <TextBlock Text="{Binding RequestedPriceUsdDisplay}" FontSize="16.5" FontWeight="Bold"
+                                                   Foreground="#6D28D9" Margin="0,4,0,0"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding RequestedPriceUsdDisplay, Converter={StaticResource StringToVis}}"
+                                                   AutomationProperties.AutomationId="AuthorizationWait_RequestedUsd"/>
+                                        <TextBlock Text="{Binding RequestedPriceLocalDisplay}" FontSize="13" FontWeight="Bold"
+                                                   Foreground="#6D28D9" Margin="0,2,0,0"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding RequestedPriceLocalDisplay, Converter={StaticResource DualOnlyStringVisibilityConverter}}"
+                                                   AutomationProperties.AutomationId="AuthorizationWait_RequestedLocal"/>
+
+                                        <Border CornerRadius="10" Padding="8,2" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                BorderThickness="1"
+                                                Visibility="{Binding PriceDeltaText, Converter={StaticResource StringToVis}}"
+                                                AutomationProperties.AutomationId="AuthorizationWait_DeltaBadge">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#F1F5F9"/>
+                                                    <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsPriceDiscountTone}" Value="True">
+                                                            <Setter Property="Background" Value="#FFF7ED"/>
+                                                            <Setter Property="BorderBrush" Value="#FED7AA"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsPriceIncreaseTone}" Value="True">
+                                                            <Setter Property="Background" Value="#EFF6FF"/>
+                                                            <Setter Property="BorderBrush" Value="#BFDBFE"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding PriceDeltaText}" FontSize="11.5" FontWeight="SemiBold"
+                                                       Typography.NumeralAlignment="Tabular">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#64748B"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPriceDiscountTone}" Value="True">
+                                                                <Setter Property="Foreground" Value="#C2410C"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsPriceIncreaseTone}" Value="True">
+                                                                <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
 
                         <Grid Margin="0,0,0,6"
                               Visibility="{Binding PettyCashCategoryDisplay, Converter={StaticResource StringToVis}}">

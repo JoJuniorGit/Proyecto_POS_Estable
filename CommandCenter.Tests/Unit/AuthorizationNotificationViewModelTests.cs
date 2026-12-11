@@ -785,6 +785,98 @@ public class AuthorizationNotificationViewModelTests
     }
 
     [Fact]
+    public void BuildStructuredDetail_ManualPriceOverride_WithBase_ShowsComparisonAndHidesDuplicateMetrics()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"productName":"Harina PAN 1kg","quantity":2,"customUnitPriceUsd":3.5,"customUnitPriceLocal":175,"basePriceUsd":1.5,"basePriceLocal":75}""");
+
+        var item = new AuthorizationNotificationItem
+        {
+            RequestId = 103,
+            ActionType = "ManualPriceOverride",
+            Context = doc.RootElement.Clone(),
+            Message = "fallback"
+        };
+
+        var detail = AuthorizationNotificationViewModel.BuildStructuredDetail(item);
+
+        Assert.True(detail.HasPriceComparison);
+        Assert.False(detail.ShowMetrics);
+        var comparison = Assert.IsType<ManualPriceComparisonDisplay>(detail.PriceComparison);
+        Assert.Equal("$ 1,50", comparison.BasePriceUsdDisplay);
+        Assert.Equal("Bs.S 75,00", comparison.BasePriceLocalDisplay);
+        Assert.Equal("$ 3,50", comparison.RequestedPriceUsdDisplay);
+        Assert.Equal("Bs.S 175,00", comparison.RequestedPriceLocalDisplay);
+        Assert.Equal("+133,3% · +$ 2,00", comparison.PriceDeltaText);
+        Assert.True(comparison.IsPriceIncreaseTone);
+        Assert.False(comparison.IsPriceDiscountTone);
+        Assert.Equal("Total línea (× 2): $ 7,00 · Bs.S 350,00", detail.FooterCalloutText);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_ManualPriceOverride_HistoricalWithoutBase_KeepsLegacyMetrics()
+    {
+        using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"productName":"Harina PAN 1kg","quantity":2,"customUnitPriceUsd":3.5,"customUnitPriceLocal":175}""");
+
+        var item = new AuthorizationNotificationItem
+        {
+            RequestId = 104,
+            ActionType = "ManualPriceOverride",
+            Context = doc.RootElement.Clone(),
+            Message = "fallback"
+        };
+
+        var detail = AuthorizationNotificationViewModel.BuildStructuredDetail(item);
+
+        Assert.False(detail.HasPriceComparison);
+        Assert.Null(detail.PriceComparison);
+        Assert.True(detail.ShowMetrics);
+        Assert.Equal(2, detail.Metrics.Count);
+        Assert.Equal("PRECIO USD", detail.Metrics[0].Label);
+        Assert.Equal("$ 3,50", detail.Metrics[0].Value);
+        Assert.Equal("PRECIO BS.S", detail.Metrics[1].Label);
+        Assert.Equal("Bs.S 175,00", detail.Metrics[1].Value);
+    }
+
+    [Fact]
+    public void BuildStructuredDetail_ManualPriceOverride_WithBase_SingleModeShowsOnlyPrimaryCurrency()
+    {
+        var singleCop = new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Single,
+            PrimaryCurrencyCode = "COP",
+            PrimaryCurrencySymbol = "COP",
+            SecondaryCurrencyCode = null,
+            SecondaryCurrencySymbol = null,
+            IsConfigured = true
+        };
+        using var _ = WithCurrencyProfile(singleCop, MoneyDisplayFormat.Venezuelan);
+        using var doc = JsonDocument.Parse(
+            """{"productName":"Harina PAN 1kg","quantity":2,"customUnitPriceUsd":3.5,"customUnitPriceLocal":175,"basePriceUsd":1.5,"basePriceLocal":75}""");
+
+        var item = new AuthorizationNotificationItem
+        {
+            RequestId = 105,
+            ActionType = "ManualPriceOverride",
+            Context = doc.RootElement.Clone(),
+            Message = "fallback"
+        };
+
+        var detail = AuthorizationNotificationViewModel.BuildStructuredDetail(item);
+
+        Assert.True(detail.HasPriceComparison);
+        var comparison = Assert.IsType<ManualPriceComparisonDisplay>(detail.PriceComparison);
+        Assert.Equal("COP 1,50", comparison.BasePriceUsdDisplay);
+        Assert.Equal(string.Empty, comparison.BasePriceLocalDisplay);
+        Assert.Equal("COP 3,50", comparison.RequestedPriceUsdDisplay);
+        Assert.Equal(string.Empty, comparison.RequestedPriceLocalDisplay);
+        Assert.Equal("+133,3% · +COP 2,00", comparison.PriceDeltaText);
+    }
+
+    [Fact]
     public void BuildStructuredDetail_CreditOverLimit_ShowsMetricsAndExcessCallout()
     {
         using var _ = WithCurrencyProfile(null, MoneyDisplayFormat.Venezuelan);

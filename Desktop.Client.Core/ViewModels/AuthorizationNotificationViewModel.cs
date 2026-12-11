@@ -69,6 +69,14 @@ public sealed record AuthorizationDetailModel(
     public bool HasMetadataLines => MetadataLines.Count > 0;
     public bool HasMetrics => Metrics.Count > 0;
 
+    /// <summary>Comparativa base vs manual solicitado; null conserva el render legacy.</summary>
+    public ManualPriceComparisonDisplay? PriceComparison { get; init; }
+
+    public bool HasPriceComparison => PriceComparison is not null;
+
+    /// <summary>Las métricas de precio solicitado se ocultan cuando la comparativa las reemplaza.</summary>
+    public bool ShowMetrics => HasMetrics && !HasPriceComparison;
+
     public static AuthorizationDetailModel FromFallback(string message) => new(
         PrimaryHeading: null,
         PrimaryBadgeText: null,
@@ -1197,6 +1205,14 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
             return null;
         }
 
+        // Display-only resuelto por el backend; las solicitudes historicas sin base conservan el
+        // detalle plano de metricas sin inventar montos.
+        var comparison = ManualPriceComparisonDisplay.Create(
+            TryGetDecimal(element, "basePriceUsd", out var baseUsd) ? baseUsd : null,
+            TryGetDecimal(element, "basePriceLocal", out var baseLocal) ? baseLocal : null,
+            hasUsd ? usd : null,
+            hasLocal ? local : null);
+
         var metrics = new List<AuthorizationMetricItem>();
         if (hasUsd)
         {
@@ -1252,7 +1268,10 @@ public partial class AuthorizationNotificationViewModel : ObservableObject, IDis
             FooterCalloutText: footerText,
             FooterCalloutBgHex: "#F1F5F9",
             FooterCalloutFgHex: "#334155",
-            FallbackMessage: null);
+            FallbackMessage: null)
+        {
+            PriceComparison = comparison
+        };
     }
 
     private static AuthorizationDetailModel? BuildCreditOverLimitDetail(JsonElement element)

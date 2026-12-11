@@ -118,6 +118,62 @@ public class AuthorizationWaitViewModelTests
         }
     }
 
+    private static MonetaryProfileDto DualProfile() => new()
+    {
+        Mode = MonetaryMode.Dual,
+        PrimaryCurrencyCode = "USD",
+        PrimaryCurrencySymbol = "$",
+        SecondaryCurrencyCode = "VES",
+        SecondaryCurrencySymbol = "Bs.S",
+        IsConfigured = true
+    };
+
+    private static MonetaryProfileDto SingleProfile() => new()
+    {
+        Mode = MonetaryMode.Single,
+        PrimaryCurrencyCode = "COP",
+        PrimaryCurrencySymbol = "COP",
+        SecondaryCurrencyCode = null,
+        SecondaryCurrencySymbol = null,
+        IsConfigured = true
+    };
+
+    private static IDisposable WithCurrencyProfile(MonetaryProfileDto? profile = null)
+    {
+        var previousFormat = CurrencyDisplay.Current;
+        CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
+        CurrencyDisplay.SetMonetaryProfile(profile);
+        return new ActionDisposable(() =>
+        {
+            CurrencyDisplay.Current = previousFormat;
+            CurrencyDisplay.SetMonetaryProfile(null);
+        });
+    }
+
+    private sealed class ActionDisposable : IDisposable
+    {
+        private readonly Action _onDispose;
+        public ActionDisposable(Action onDispose) => _onDispose = onDispose;
+        public void Dispose() => _onDispose();
+    }
+
+    private static AuthorizationRequestContext PricedContext(
+        decimal? baseUsd,
+        decimal? baseLocal,
+        decimal? requestedUsd,
+        decimal? requestedLocal) => new()
+    {
+        SaleId = 77,
+        ProductId = 5,
+        ProductName = "Café 1kg",
+        Quantity = 2m,
+        CustomUnitPriceUsd = requestedUsd,
+        CustomUnitPriceLocal = requestedLocal,
+        BasePriceUsd = baseUsd,
+        BasePriceLocal = baseLocal,
+        Terminal = "Caja-01"
+    };
+
     // ── Bloqueo activo y countdown ─────────────────────────────────────────
 
     [Fact]
@@ -560,6 +616,102 @@ public class AuthorizationWaitViewModelTests
 
         Assert.Contains("Producto", summary);
         Assert.Contains("#5", summary);
+    }
+
+    // ── Comparativa base vs precio manual solicitado ──────────────────────
+
+    [Fact]
+    public void PriceComparison_DualBaseAndRequested_ShowsBothCurrenciesAndDiscountDelta()
+    {
+        using var _ = WithCurrencyProfile(DualProfile());
+        var h = new Harness(context: PricedContext(
+            baseUsd: 2m, baseLocal: 200m, requestedUsd: 1.5m, requestedLocal: 150m));
+
+        var vm = h.Vm;
+
+        Assert.True(vm.HasPriceComparison);
+        Assert.True(vm.ShowPriceComparison);
+        Assert.False(vm.ShowLegacyCustomPriceRows);
+        Assert.Equal("$ 2,00", vm.BasePriceUsdDisplay);
+        Assert.Equal("Bs.S 200,00", vm.BasePriceLocalDisplay);
+        Assert.Equal("$ 1,50", vm.RequestedPriceUsdDisplay);
+        Assert.Equal("Bs.S 150,00", vm.RequestedPriceLocalDisplay);
+        Assert.Equal("-25,0% · -$ 0,50", vm.PriceDeltaText);
+        Assert.True(vm.IsPriceDiscountTone);
+        Assert.False(vm.IsPriceIncreaseTone);
+    }
+
+    [Fact]
+    public void PriceComparison_Increase_ShowsPlusDelta()
+    {
+        using var _ = WithCurrencyProfile(DualProfile());
+        var h = new Harness(context: PricedContext(
+            baseUsd: 1.5m, baseLocal: 75m, requestedUsd: 3.5m, requestedLocal: 175m));
+
+        Assert.Equal("+133,3% · +$ 2,00", h.Vm.PriceDeltaText);
+        Assert.True(h.Vm.IsPriceIncreaseTone);
+        Assert.False(h.Vm.IsPriceDiscountTone);
+    }
+
+    [Fact]
+    public void PriceComparison_EqualPrices_HidesNeutralZeroDelta()
+    {
+        using var _ = WithCurrencyProfile(DualProfile());
+        var h = new Harness(context: PricedContext(
+            baseUsd: 1.5m, baseLocal: 75m, requestedUsd: 1.5m, requestedLocal: 75m));
+
+        Assert.True(h.Vm.HasPriceComparison);
+        Assert.Equal(string.Empty, h.Vm.PriceDeltaText);
+        Assert.False(h.Vm.IsPriceDiscountTone);
+        Assert.False(h.Vm.IsPriceIncreaseTone);
+    }
+
+    [Fact]
+    public void PriceComparison_HistoricalRequestWithoutBase_KeepsLegacyPriceRows()
+    {
+        using var _ = WithCurrencyProfile(DualProfile());
+        var h = new Harness();
+
+        var vm = h.Vm;
+
+        Assert.False(vm.HasPriceComparison);
+        Assert.False(vm.ShowPriceComparison);
+        Assert.True(vm.ShowLegacyCustomPriceRows);
+        Assert.Equal(string.Empty, vm.BasePriceUsdDisplay);
+        Assert.Equal(string.Empty, vm.BasePriceLocalDisplay);
+        Assert.Equal(string.Empty, vm.RequestedPriceUsdDisplay);
+        Assert.Equal(string.Empty, vm.PriceDeltaText);
+        Assert.Equal("$ 3,50", vm.CustomPriceUsdDisplay);
+        Assert.Equal("Bs.S 35,00", vm.CustomPriceLocalDisplay);
+    }
+
+    [Fact]
+    public void PriceComparison_NonManualContext_KeepsLegacyRender()
+    {
+        using var _ = WithCurrencyProfile(DualProfile());
+        var h = new Harness(context: CreditContext());
+
+        Assert.False(h.Vm.HasPriceComparison);
+        Assert.True(h.Vm.ShowLegacyCustomPriceRows);
+        Assert.Equal(string.Empty, h.Vm.BasePriceUsdDisplay);
+        Assert.Equal(string.Empty, h.Vm.RequestedPriceLocalDisplay);
+    }
+
+    [Fact]
+    public void PriceComparison_SingleMode_ShowsOnlyPrimaryCurrency()
+    {
+        using var _ = WithCurrencyProfile(SingleProfile());
+        var h = new Harness(context: PricedContext(
+            baseUsd: 1.5m, baseLocal: 75m, requestedUsd: 3.5m, requestedLocal: 175m));
+
+        var vm = h.Vm;
+
+        Assert.True(vm.HasPriceComparison);
+        Assert.Equal("COP 1,50", vm.BasePriceUsdDisplay);
+        Assert.Equal(string.Empty, vm.BasePriceLocalDisplay);
+        Assert.Equal("COP 3,50", vm.RequestedPriceUsdDisplay);
+        Assert.Equal(string.Empty, vm.RequestedPriceLocalDisplay);
+        Assert.Equal("+133,3% · +COP 2,00", vm.PriceDeltaText);
     }
 
     // ── Contexto CreditOverLimit (T4-prep, Paso 11 S4) ───────────────────

@@ -3,6 +3,7 @@ using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Common;
+using Core.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -15,6 +16,76 @@ public enum AuthorizationWaitPhase
     Granted,
     Rejected,
     Expired
+}
+
+/// <summary>
+/// Comparativa display-only del override manual: precio base del catálogo contra el precio
+/// solicitado. Solo se construye cuando ambas partes son válidas; sin base (solicitudes
+/// historicas) la UI conserva el render plano y nunca inventa ceros.
+/// </summary>
+public sealed record ManualPriceComparisonDisplay(
+    string BasePriceUsdDisplay,
+    string BasePriceLocalDisplay,
+    string RequestedPriceUsdDisplay,
+    string RequestedPriceLocalDisplay,
+    string PriceDeltaText,
+    bool IsPriceDiscountTone,
+    bool IsPriceIncreaseTone)
+{
+    public static ManualPriceComparisonDisplay? Create(
+        decimal? basePriceUsd,
+        decimal? basePriceLocal,
+        decimal? requestedPriceUsd,
+        decimal? requestedPriceLocal)
+    {
+        var baseUsd = basePriceUsd is > 0m ? basePriceUsd : null;
+        var baseLocal = basePriceLocal is > 0m ? basePriceLocal : null;
+        var requestedUsd = requestedPriceUsd is > 0m ? requestedPriceUsd : null;
+        var requestedLocal = requestedPriceLocal is > 0m ? requestedPriceLocal : null;
+
+        if ((baseUsd is null && baseLocal is null) || (requestedUsd is null && requestedLocal is null))
+        {
+            return null;
+        }
+
+        // Single no tiene segunda moneda: si el monto solo llego por el campo local, se presenta
+        // como la moneda activa y nunca se pinta una fila vacia.
+        var isSingle = CurrencyDisplay.IsSingle;
+        var basePrimary = baseUsd ?? (isSingle ? baseLocal : null);
+        var requestedPrimary = requestedUsd ?? (isSingle ? requestedLocal : null);
+
+        var deltaBase = isSingle ? basePrimary : baseUsd;
+        var deltaRequested = isSingle ? requestedPrimary : requestedUsd;
+
+        string deltaText = string.Empty;
+        var isDiscount = false;
+        var isIncrease = false;
+        if (deltaBase is { } baseValue && deltaRequested is { } requestedValue)
+        {
+            // Misma regla que ManualPriceDialogViewModel: variacion en USD, redondeo 4dp y un
+            // 0% redondeado no se muestra para no sugerir un cambio inexistente.
+            var deltaUsd = Math.Round(requestedValue - baseValue, 4, MidpointRounding.AwayFromZero);
+            if (Math.Abs(deltaUsd) >= 0.0001m)
+            {
+                var deltaPercent = ((requestedValue - baseValue) / baseValue) * 100m;
+                var sign = deltaUsd > 0m ? "+" : "-";
+                var absolutePercent = Math.Abs(deltaPercent).ToString("N1", MoneyFormat.Culture);
+                var absoluteUsd = Math.Abs(deltaUsd).ToString("N2", MoneyFormat.Culture);
+                deltaText = $"{sign}{absolutePercent}% · {sign}{CurrencyDisplay.PrimaryCurrencySymbol} {absoluteUsd}";
+                isIncrease = deltaUsd > 0m;
+                isDiscount = deltaUsd < 0m;
+            }
+        }
+
+        return new ManualPriceComparisonDisplay(
+            basePrimary is { } basePrimaryValue ? CurrencyDisplay.FormatPrimary(basePrimaryValue) : string.Empty,
+            !isSingle && baseLocal is { } baseLocalValue ? CurrencyDisplay.FormatSecondary(baseLocalValue) : string.Empty,
+            requestedPrimary is { } requestedPrimaryValue ? CurrencyDisplay.FormatPrimary(requestedPrimaryValue) : string.Empty,
+            !isSingle && requestedLocal is { } requestedLocalValue ? CurrencyDisplay.FormatSecondary(requestedLocalValue) : string.Empty,
+            deltaText,
+            isDiscount,
+            isIncrease);
+    }
 }
 
 /// <summary>
@@ -143,6 +214,37 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
     public string CustomPriceLocalDisplay => ManualContext?.CustomUnitPriceLocal is { } customLocal
         ? CurrencyDisplay.FormatSecondary(customLocal)
         : string.Empty;
+
+    /// <summary>Comparativa base vs manual solicitado (solo con base resuelta por el backend).</summary>
+    public bool HasPriceComparison => BuildPriceComparison() is not null;
+
+    /// <summary>La tarjeta comparativa reemplaza las filas planas solo cuando hay base válida.</summary>
+    public bool ShowPriceComparison => HasPriceComparison;
+
+    /// <summary>Históricos sin base, caja chica y crédito conservan sus filas planas actuales.</summary>
+    public bool ShowLegacyCustomPriceRows => !HasPriceComparison;
+
+    public string BasePriceUsdDisplay => BuildPriceComparison()?.BasePriceUsdDisplay ?? string.Empty;
+
+    public string BasePriceLocalDisplay => BuildPriceComparison()?.BasePriceLocalDisplay ?? string.Empty;
+
+    public string RequestedPriceUsdDisplay => BuildPriceComparison()?.RequestedPriceUsdDisplay ?? string.Empty;
+
+    public string RequestedPriceLocalDisplay => BuildPriceComparison()?.RequestedPriceLocalDisplay ?? string.Empty;
+
+    public string PriceDeltaText => BuildPriceComparison()?.PriceDeltaText ?? string.Empty;
+
+    public bool IsPriceDiscountTone => BuildPriceComparison()?.IsPriceDiscountTone ?? false;
+
+    public bool IsPriceIncreaseTone => BuildPriceComparison()?.IsPriceIncreaseTone ?? false;
+
+    private ManualPriceComparisonDisplay? BuildPriceComparison() => ManualContext is { } manual
+        ? ManualPriceComparisonDisplay.Create(
+            manual.BasePriceUsd,
+            manual.BasePriceLocal,
+            manual.CustomUnitPriceUsd,
+            manual.CustomUnitPriceLocal)
+        : null;
 
     public string FinancedAmountDisplay => CreditContext is { } credit
         ? $"$ {credit.FinancedUSD.ToString("N2", CultureInfo.InvariantCulture)}"
@@ -594,12 +696,28 @@ public partial class AuthorizationWaitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowLocalFormPanel));
         OnPropertyChanged(nameof(ShowRetryExecutionPanel));
         OnPropertyChanged(nameof(ShowExecutionProgress));
+        NotifyPriceComparisonChanged();
 
         CancelCommand.NotifyCanExecuteChanged();
         OpenLocalAuthorizationCommand.NotifyCanExecuteChanged();
         SubmitLocalAuthorizationCommand.NotifyCanExecuteChanged();
         RetryCommand.NotifyCanExecuteChanged();
         RetryExecutionCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>La comparativa se repinta junto con la fase (mismos puntos de notificación).</summary>
+    private void NotifyPriceComparisonChanged()
+    {
+        OnPropertyChanged(nameof(HasPriceComparison));
+        OnPropertyChanged(nameof(ShowPriceComparison));
+        OnPropertyChanged(nameof(ShowLegacyCustomPriceRows));
+        OnPropertyChanged(nameof(BasePriceUsdDisplay));
+        OnPropertyChanged(nameof(BasePriceLocalDisplay));
+        OnPropertyChanged(nameof(RequestedPriceUsdDisplay));
+        OnPropertyChanged(nameof(RequestedPriceLocalDisplay));
+        OnPropertyChanged(nameof(PriceDeltaText));
+        OnPropertyChanged(nameof(IsPriceDiscountTone));
+        OnPropertyChanged(nameof(IsPriceIncreaseTone));
     }
 
     partial void OnRemainingSecondsChanged(int value)
