@@ -149,12 +149,13 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
       )
     );
 
-    assert.match(html, /Total anterior:/);
-    assert.match(html, /Nuevo total:/);
+    assert.match(html, /Agregar producto al pedido(?!:)/);
+    assert.match(html, /Total anterior(?!:)/);
+    assert.match(html, /Nuevo total(?!:)/);
     assert.match(html, /Bs\.S 2\.800,00/);
     assert.match(html, /Bs\.S 3\.000,00/);
     assert.match(html, /is-changed/);
-    assert.match(html, /Saldo restante:/);
+    assert.match(html, /Saldo restante(?!:)/);
     assert.doesNotMatch(html, /Total Ya Abonado/);
     assert.match(html, /\(\$ 56,00\)/);
     assert.doesNotMatch(html, /Bs\.S 1\.000,00/);
@@ -179,7 +180,7 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
       )
     );
 
-    assert.match(html, /Nuevo total:/);
+    assert.match(html, /Nuevo total(?!:)/);
     assert.match(html, /Bs\.S 3\.000,00/);
     assert.doesNotMatch(html, /is-changed/);
   });
