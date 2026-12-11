@@ -465,7 +465,7 @@
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Background" Value="#F8FAFC"/>
                 <Setter Property="Foreground" Value="#475569"/>
-                <Setter Property="FontSize" Value="10.5"/>
+                <Setter Property="FontSize" Value="11"/>
                 <Setter Property="FontWeight" Value="Bold"/>
                 <Setter Property="Padding" Value="14,0"/>
                 <Setter Property="BorderBrush" Value="#E2E8F0"/>
@@ -647,7 +647,8 @@
                         <WrapPanel Margin="0,4,0,0">
                             <Border Height="24" CornerRadius="12" Padding="8,0" Margin="0,0,8,0"
                                     Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                    VerticalAlignment="Center">
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding CustomerBadgeDisplay, Converter={StaticResource StringToVis}}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="11"
                                                Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
@@ -725,7 +726,7 @@
                         <Style TargetType="ScrollBar" BasedOn="{StaticResource ReturnScrollBarStyle}"/>
                     </DataGrid.Resources>
                     <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="PRODUCTO / PRECIO HIST." Width="*"
+                        <DataGridTemplateColumn Header="PRODUCTO" Width="*" MinWidth="240"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -752,7 +753,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="DISP." Width="68"
+                        <DataGridTemplateColumn Header="DISP." Width="0.25*" MinWidth="64"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderCenterStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -769,7 +770,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="REINGRESO (+STOCK)" Width="132"
+                        <DataGridTemplateColumn Header="REINGRESO (+STOCK)" Width="0.55*" MinWidth="144"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderGoodStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -794,7 +795,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="MERMA (SIN STOCK)" Width="132"
+                        <DataGridTemplateColumn Header="MERMA (SIN STOCK)" Width="0.55*" MinWidth="144"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderMermaStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -819,7 +820,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="CUSTODIA" Width="118"
+                        <DataGridTemplateColumn Header="CUSTODIA" Width="0.42*" MinWidth="118"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderCustodyStyle}"
                                                 Visibility="{Binding Data.HasAnyCustodyLines, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}">
                             <DataGridTemplateColumn.CellTemplate>
@@ -851,7 +852,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="SUBTOTAL HIST." Width="128"
+                        <DataGridTemplateColumn Header="SUBTOTAL HIST." Width="0.45*" MinWidth="128"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderRightStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -860,7 +861,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="ACCIÓN" Width="72"
+                        <DataGridTemplateColumn Header="ACCIÓN" Width="0.24*" MinWidth="68"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderCenterStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -1086,7 +1087,7 @@
                         <materialDesign:PackIcon Kind="InformationOutline" Width="15" Height="15"
                                                  Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,6,0"
                                                  DockPanel.Dock="Left"/>
-                        <TextBlock Text="Indique al menos 1 artículo en buen estado, merma o custodia para devolver."
+                        <TextBlock Text="Indique al menos 1 artículo para devolver."
                                    FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
 

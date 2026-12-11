@@ -305,4 +305,128 @@ public class SalesReturnWpfTests
         Assert.Equal("Devolucion_DEV-00055.pdf", openedName);
         Assert.Equal(3, openedBytes!.Length);
     }
+
+    [Fact]
+    public void ReturnReasonChoice_ToString_ReturnsLabel()
+    {
+        var choice = new ReturnReasonChoice(SalesReturnReasonCategory.DefectiveOrDamaged, "Producto defectuoso o dañado");
+
+        Assert.Equal("Producto defectuoso o dañado", choice.ToString());
+    }
+
+    [Fact]
+    public void ReturnResolutionChoice_ToString_ReturnsLabel()
+    {
+        var choice = new ReturnResolutionChoice(
+            SalesReturnResolutionType.StoreCredit,
+            "Acreditar a Saldo a Favor (Bs.S)",
+            "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC.");
+
+        Assert.Equal("Acreditar a Saldo a Favor (Bs.S)", choice.ToString());
+    }
+
+    [Fact]
+    public async Task RegisterReturnViewModel_CustomerBadgeDisplay_ComposesCustomerIdentity()
+    {
+        var returns = ReturnableService(new ReturnableSaleDto
+        {
+            SaleId = 15,
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12.345.678",
+            OriginalExchangeRate = 50m,
+            IsEligible = true
+        });
+        using var vm = new RegisterReturnViewModel(15, returns.Object, new Mock<IDialogService>().Object);
+
+        await vm.InitializeAsync();
+
+        Assert.Equal("María Rodríguez · V-12.345.678", vm.CustomerBadgeDisplay);
+    }
+
+    [Fact]
+    public async Task RegisterReturnViewModel_CustomerBadgeDisplay_HidesWhenCustomerDataIsEmpty()
+    {
+        var returns = ReturnableService(new ReturnableSaleDto
+        {
+            SaleId = 15,
+            CustomerName = string.Empty,
+            CustomerCedula = string.Empty,
+            OriginalExchangeRate = 50m,
+            IsEligible = true
+        });
+        using var vm = new RegisterReturnViewModel(15, returns.Object, new Mock<IDialogService>().Object);
+
+        await vm.InitializeAsync();
+
+        Assert.Equal(string.Empty, vm.CustomerBadgeDisplay);
+    }
+
+    [Fact]
+    public async Task RegisterReturnViewModel_EmptySelection_UsesConciseFooterGuidance()
+    {
+        var returns = ReturnableService(new ReturnableSaleDto
+        {
+            SaleId = 15,
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12.345.678",
+            OriginalExchangeRate = 50m,
+            IsEligible = true
+        });
+        using var vm = new RegisterReturnViewModel(15, returns.Object, new Mock<IDialogService>().Object);
+
+        await vm.InitializeAsync();
+
+        Assert.Equal("Indique al menos 1 artículo para devolver.", vm.ValidationMessage);
+    }
+
+    [Fact]
+    public void ReturnLineEntryViewModel_UnitProduct_TruncatesFractionalInputToWholeUnits()
+    {
+        var line = new ReturnLineEntryViewModel(
+            new ReturnableSaleItemDto
+            {
+                OriginalOrderItemId = 1,
+                ProductId = 1,
+                ProductName = "Harina PAN 1kg",
+                IsFractional = false,
+                AvailableDeliveredQuantity = 5m,
+                TotalAvailableToReturnQuantity = 5m,
+                OriginalUnitPriceBsS = 75m
+            },
+            () => { });
+
+        line.GoodConditionQtyText = "1,5";
+
+        // Backend rechaza fracciones para productos por unidad; el cliente nunca debe enviarlas.
+        Assert.Equal(1m, line.GoodConditionQty);
+    }
+
+    [Fact]
+    public void ReturnLineEntryViewModel_FractionalProduct_AcceptsDecimalInput()
+    {
+        var line = new ReturnLineEntryViewModel(
+            new ReturnableSaleItemDto
+            {
+                OriginalOrderItemId = 1,
+                ProductId = 1,
+                ProductName = "Queso al peso",
+                IsFractional = true,
+                AvailableDeliveredQuantity = 5m,
+                TotalAvailableToReturnQuantity = 5m,
+                OriginalUnitPriceBsS = 75m
+            },
+            () => { });
+
+        line.GoodConditionQtyText = "1,5";
+
+        Assert.Equal(1.5m, line.GoodConditionQty);
+    }
+
+    private static Mock<ISalesReturnClientService> ReturnableService(ReturnableSaleDto sale)
+    {
+        var returns = new Mock<ISalesReturnClientService>();
+        returns.Setup(r => r.GetReturnableSaleAsync(15, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sale);
+        return returns;
+    }
 }

@@ -16,9 +16,16 @@ using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
 
-public sealed record ReturnReasonChoice(SalesReturnReasonCategory Category, string Label);
+public sealed record ReturnReasonChoice(SalesReturnReasonCategory Category, string Label)
+{
+    // Records print their structure by default; every ItemsControl/ComboBox must show the readable label.
+    public override string ToString() => Label;
+}
 
-public sealed record ReturnResolutionChoice(SalesReturnResolutionType ResolutionType, string Label, string Description);
+public sealed record ReturnResolutionChoice(SalesReturnResolutionType ResolutionType, string Label, string Description)
+{
+    public override string ToString() => Label;
+}
 
 public sealed record RegisterReturnDialogResult(
     SalesReturnResultDto? CompletedReturn,
@@ -284,11 +291,26 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         ? $"Registrar Devolución · Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
         : $"Registrar Devolución · Venta #{_saleId}";
 
-    public string CustomerBadgeDisplay => ReassignedCustomer != null
-        ? $"Reasignado: {ReassignedCustomer.Name} ({ReassignedCustomer.CedulaOrRif})"
-        : ReturnableSale != null
-            ? $"{ReturnableSale.CustomerName} · {ReturnableSale.CustomerCedula}"
-            : "Cargando cliente...";
+    public string CustomerBadgeDisplay
+    {
+        get
+        {
+            if (ReassignedCustomer != null)
+            {
+                string name = ReassignedCustomer.Name?.Trim() ?? string.Empty;
+                string cedula = ReassignedCustomer.CedulaOrRif?.Trim() ?? string.Empty;
+                if (name.Length == 0 && cedula.Length == 0) return string.Empty;
+                return name.Length == 0 ? $"Reasignado: {cedula}" : $"Reasignado: {name} ({cedula})";
+            }
+
+            if (ReturnableSale == null) return string.Empty;
+
+            string customerName = ReturnableSale.CustomerName?.Trim() ?? string.Empty;
+            string customerCedula = ReturnableSale.CustomerCedula?.Trim() ?? string.Empty;
+            if (customerName.Length == 0) return customerCedula;
+            return customerCedula.Length == 0 ? customerName : $"{customerName} · {customerCedula}";
+        }
+    }
 
     public string InvoiceBadgeDisplay => ReturnableSale?.InvoiceNumber.HasValue == true
         ? $"Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
@@ -385,7 +407,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             if (ReturnableSale == null) return null;
             if (!ReturnableSale.IsEligible) return ReturnableSale.IneligibilityReason ?? "La factura no es elegible para devolución.";
             if (Lines.Any(l => l.HasLineValidationError)) return Lines.First(l => l.HasLineValidationError).LineValidationError;
-            if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo en buen estado, merma o custodia para devolver.";
+            if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo para devolver.";
             if (RequiresMandatoryNotes && string.IsNullOrWhiteSpace(Notes))
                 return "La observación es obligatoria cuando el motivo es 'Otro' o incluye unidades en merma.";
             if (NeedsRegisteredCustomerForStoreCredit)
