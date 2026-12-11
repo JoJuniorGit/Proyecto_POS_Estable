@@ -37,6 +37,80 @@ const STATUS_OPTIONS = [
   { value: 'All', label: 'Todos los clientes' },
 ];
 
+// S1: aliases tolerantes del DTO real y de fixtures dev; la prioridad conserva el conteo del
+// backend (`activeLotCount`) sin dejar la celda vacía cuando llega otra forma del payload.
+export function resolveActiveLotCount(item) {
+  if (!item || typeof item !== 'object') return 0;
+
+  if (item.activeLotsCount != null) {
+    const count = Number(item.activeLotsCount);
+    if (Number.isFinite(count) && count >= 0) return Math.trunc(count);
+  }
+
+  if (Array.isArray(item.activeLots)) return item.activeLots.length;
+
+  if (item.lotCount != null) {
+    const count = Number(item.lotCount);
+    if (Number.isFinite(count) && count >= 0) return Math.trunc(count);
+  }
+
+  if (item.activeLotCount != null) {
+    const count = Number(item.activeLotCount);
+    if (Number.isFinite(count) && count >= 0) return Math.trunc(count);
+  }
+
+  return 0;
+}
+
+export function formatActiveLotCount(count) {
+  const value = Number(count);
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  return value === 1 ? '1 lote' : `${value} lotes`;
+}
+
+export function resolveAdvanceStatus(item = {}) {
+  const statusText = String(item.statusLabel ?? item.status ?? '').trim().toLowerCase();
+  const balanceLocal = Number(item.balanceLocal);
+  const balanceUsd = Number(item.balanceUsd);
+  const hasMoney = (Number.isFinite(balanceLocal) && balanceLocal > 0)
+    || (Number.isFinite(balanceUsd) && balanceUsd > 0);
+  const textSaysActive = statusText.includes('activo') || statusText.includes('con saldo');
+  // `hasActiveBalance` explícito manda sobre los aliases; sin él, cualquier señal de saldo activa
+  // (incluido un lote próximo a vencer, que por definición sigue vigente).
+  const hasActiveBalance = typeof item.hasActiveBalance === 'boolean'
+    ? item.hasActiveBalance
+    : item.hasExpiringSoon === true || resolveActiveLotCount(item) > 0 || hasMoney || textSaysActive;
+
+  if (!hasActiveBalance) return { label: 'Sin saldo', tone: 'slate' };
+  if (item.hasExpiringSoon === true || statusText.includes('por vencer')) {
+    return { label: 'Por vencer', tone: 'amber' };
+  }
+  return { label: 'Activo', tone: 'emerald' };
+}
+
+/**
+ * S3: en `Single` solo existe la moneda primaria. Si no es USD, la columna USD y el filtro de
+ * monedas desaparecen y el saldo local se pinta con el bolsillo primario.
+ */
+export function resolveAdvanceCurrencyView(profile = {}) {
+  const isDual = profile?.mode === MONETARY_MODE_DUAL;
+  const primaryCode = displayCurrencyCode(profile?.primaryCurrencyCode) || 'USD';
+  const singleCode = isDual ? null : primaryCode;
+  const singleIsUsd = !isDual && primaryCode === 'USD';
+  // El backend solo proyecta el bolsillo USD cuando la primaria es USD; el local cubre
+  // la moneda secundaria en Dual. Así un Dual COP no pinta una columna USD en cero.
+  const primaryIsUsd = primaryCode === 'USD';
+
+  return {
+    isDual,
+    singleCode,
+    singleIsUsd,
+    showLocalColumn: isDual || !primaryIsUsd,
+    showUsdColumn: primaryIsUsd,
+    showCurrencyFilter: isDual,
+  };
+}
+
 export default function CreditReceivablesAdvancesSection({
   isActive,
   isAdmin = false,
@@ -44,11 +118,17 @@ export default function CreditReceivablesAdvancesSection({
   onKpisChange,
 }) {
   const { mode, primaryCurrencyCode, primaryCurrencySymbol, secondaryCurrencyCode, secondaryCurrencySymbol } = useMonetaryProfile();
-  const isDualProfile = mode === MONETARY_MODE_DUAL;
+  const { isDual: isDualProfile, showLocalColumn, showUsdColumn, showCurrencyFilter } = resolveAdvanceCurrencyView({
+    mode,
+    primaryCurrencyCode,
+  });
   const primaryLabel = displayCurrencyCode(primaryCurrencyCode) || primaryCurrencyCode || 'USD';
   const localLabel = displayCurrencyCode(secondaryCurrencyCode) || secondaryCurrencySymbol || 'Bs.S';
   const primarySym = primaryCurrencySymbol || primaryLabel;
   const localSym = secondaryCurrencySymbol || localLabel;
+  // En Single el bolsillo local es la moneda primaria: encabezado y símbolo salen de ella.
+  const localHeaderLabel = isDualProfile ? localLabel : primaryLabel;
+  const localRowSymbol = isDualProfile ? localSym : primarySym;
 
   const [items, setItems] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -152,8 +232,10 @@ export default function CreditReceivablesAdvancesSection({
 
   if (!isActive) return null;
 
+  const columnCount = 5 + (showLocalColumn ? 1 : 0) + (showUsdColumn ? 1 : 0);
+
   return (
-    <div>
+    <div className="cxc-adv-section">
       {notice && (
         <div className="credit-alert-inline credit-alert-inline--success">
           <span>{notice}</span>
@@ -192,7 +274,7 @@ export default function CreditReceivablesAdvancesSection({
             {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
 
-          {isDualProfile && (
+          {showCurrencyFilter && (
             <select
               className="ent-select"
               value={currencyFilter}
@@ -205,9 +287,6 @@ export default function CreditReceivablesAdvancesSection({
           )}
 
           <div className="cxc-toolbar-actions">
-            <button type="button" className="ent-btn ent-btn-secondary" onClick={loadAdvances} disabled={isLoading}>
-              Actualizar
-            </button>
             <button
               type="button"
               className="ent-btn ent-btn-primary"
@@ -218,73 +297,93 @@ export default function CreditReceivablesAdvancesSection({
           </div>
         </div>
 
-        <div className="ent-table-wrap">
-          <table className="ent-table">
+        <div className="ent-table-scroll cxc-adv-table-scroll">
+          <table className="ent-table ent-table--caps cxc-adv-table">
             <thead>
               <tr>
                 <th>Cliente</th>
-                {isDualProfile && <th className="text-right">Saldo {localLabel}</th>}
-                <th className="text-right">Saldo {primaryLabel}</th>
-                <th className="text-center">Lotes Activos</th>
+                {showLocalColumn && <th className="is-right">Saldo {localHeaderLabel}</th>}
+                {showUsdColumn && <th className="is-right">Saldo {primaryLabel}</th>}
+                <th className="is-center">Lotes Activos</th>
                 <th>Próx. Vencimiento</th>
                 <th>Estado</th>
-                <th className="text-right" />
+                <th className="is-right" />
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={isDualProfile ? 7 : 6} className="text-center py-4"><Loader2 className="animate-spin" size={18} /> Cargando anticipos...</td></tr>
+                <tr><td colSpan={columnCount} className="text-center py-4"><Loader2 className="animate-spin" size={18} /> Cargando anticipos...</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={isDualProfile ? 7 : 6} className="text-center py-4 text-muted">Sin clientes registrados bajo este filtro.</td></tr>
+                <tr><td colSpan={columnCount} className="text-center py-4 text-muted">Sin clientes registrados bajo este filtro.</td></tr>
               ) : (
-                items.map((item) => (
-                  <tr key={item.customerId}>
-                    <td>
-                      <strong>{item.customerName}</strong>
-                      <div className="text-xs text-muted">{item.cedulaOrRif} {item.phone ? `· ${item.phone}` : ''}</div>
-                    </td>
-                    {isDualProfile && (
-                      <td className="text-right font-bold" style={{ color: '#059669' }}>{localSym} {formatNumberEs(item.balanceLocal)}</td>
-                    )}
-                    <td className="text-right font-bold" style={{ color: '#6D28D9' }}>{primarySym} {formatNumberEs(item.balanceUsd)}</td>
-                    <td className="text-center">{item.activeLotCount}</td>
-                    <td>{item.nextExpirationAtUtc ? formatDateVe(item.nextExpirationAtUtc) : 'Sin vencimiento'}</td>
-                    <td>{item.statusLabel}</td>
-                    <td className="text-right">
-                      <div style={{ display: 'inline-flex', gap: '6px' }}>
-                        <button
-                          type="button"
-                          className="ent-btn ent-btn-secondary ent-btn-sm"
-                          onClick={() => {
-                            setRegisterCustomer({ id: item.customerId, name: item.customerName, cedulaOrRif: item.cedulaOrRif });
-                            setRegisterModalOpen(true);
-                          }}
-                        >
-                          + Anticipo
-                        </button>
-                        <button
-                          type="button"
-                          className="ent-btn ent-btn-primary ent-btn-sm"
-                          onClick={() => openDrawer(item.customerId)}
-                        >
-                          <Wallet size={14} /> Billetera
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                items.map((item) => {
+                  const activeLotCount = resolveActiveLotCount(item);
+                  const statusPill = resolveAdvanceStatus(item);
+                  return (
+                    <tr key={item.customerId}>
+                      <td>
+                        <strong>{item.customerName}</strong>
+                        <div className="text-xs text-muted">{item.cedulaOrRif} {item.phone ? `· ${item.phone}` : ''}</div>
+                      </td>
+                      {showLocalColumn && (
+                        <td className="is-right">
+                          <span className="cxc-adv-balance cxc-adv-balance--local">
+                            {localRowSymbol} {formatNumberEs(item.balanceLocal)}
+                          </span>
+                        </td>
+                      )}
+                      {showUsdColumn && (
+                        <td className="is-right">
+                          <span className="cxc-adv-balance cxc-adv-balance--usd">
+                            {primarySym} {formatNumberEs(item.balanceUsd)}
+                          </span>
+                        </td>
+                      )}
+                      <td className="is-center">{formatActiveLotCount(activeLotCount)}</td>
+                      <td>{item.nextExpirationAtUtc ? formatDateVe(item.nextExpirationAtUtc) : 'Sin vencimiento'}</td>
+                      <td>
+                        <span className={`ent-pill cxc-adv-pill cxc-adv-pill--${statusPill.tone}`}>
+                          • {statusPill.label}
+                        </span>
+                      </td>
+                      <td className="is-right">
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="ent-btn ent-btn-secondary ent-btn-sm"
+                            onClick={() => {
+                              setRegisterCustomer({ id: item.customerId, name: item.customerName, cedulaOrRif: item.cedulaOrRif });
+                              setRegisterModalOpen(true);
+                            }}
+                          >
+                            + Anticipo
+                          </button>
+                          <button
+                            type="button"
+                            className="ent-btn ent-btn-primary ent-btn-sm"
+                            onClick={() => openDrawer(item.customerId)}
+                          >
+                            <Wallet size={14} /> Billetera
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
         <EnterprisePagination
-          page={page}
-          pageSize={pageSize}
+          currentPage={page}
+          totalPages={Math.max(1, Math.ceil(totalCount / pageSize))}
           totalCount={totalCount}
           onPageChange={setPage}
-          nounSingular="cliente"
-          nounPlural="clientes"
+          loading={isLoading}
+          itemLabel="registros"
+          itemLabelSingular="registro"
+          pageSize={pageSize}
         />
       </section>
 
@@ -300,10 +399,10 @@ export default function CreditReceivablesAdvancesSection({
         ) : drawerDetail && (
           <div>
             <div className="adv-pocket-grid mb-3">
-              {drawerDetail.isDual && (
+              {showLocalColumn && (
                 <div className="adv-pocket-box">
                   <div className="adv-pocket-meta">
-                    <span className="adv-pocket-label">Bolsillo Bs.S (Local)</span>
+                    <span className="adv-pocket-label">Bolsillo {localHeaderLabel} (Local)</span>
                     <span className="adv-pocket-val" style={{ color: '#059669' }}>
                       {drawerDetail.localCurrencySymbol} {formatNumberEs(drawerDetail.balanceLocal)}
                     </span>
@@ -318,22 +417,24 @@ export default function CreditReceivablesAdvancesSection({
                   </button>
                 </div>
               )}
-              <div className="adv-pocket-box">
-                <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo USD</span>
-                  <span className="adv-pocket-val" style={{ color: '#6D28D9' }}>
-                    {drawerDetail.primaryCurrencySymbol} {formatNumberEs(drawerDetail.balanceUsd)}
-                  </span>
+              {showUsdColumn && (
+                <div className="adv-pocket-box">
+                  <div className="adv-pocket-meta">
+                    <span className="adv-pocket-label">Bolsillo {primaryLabel}</span>
+                    <span className="adv-pocket-val" style={{ color: '#6D28D9' }}>
+                      {drawerDetail.primaryCurrencySymbol} {formatNumberEs(drawerDetail.balanceUsd)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="ent-btn ent-btn-secondary ent-btn-sm"
+                    disabled={drawerDetail.balanceUsd <= 0}
+                    onClick={() => setRefundCurrency('USD')}
+                  >
+                    Devolver Efec.
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="ent-btn ent-btn-secondary ent-btn-sm"
-                  disabled={drawerDetail.balanceUsd <= 0}
-                  onClick={() => setRefundCurrency('USD')}
-                >
-                  Devolver Efec.
-                </button>
-              </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>

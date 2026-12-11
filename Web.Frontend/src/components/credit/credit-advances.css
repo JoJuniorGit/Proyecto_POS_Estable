@@ -882,3 +882,104 @@
 [data-theme="dark"] .adv-ticket-total strong {
   color: #f8fafc;
 }
+
+/* ==========================================================================
+   Anticipos de cliente — tarjeta a altura completa, encabezado compacto y pills WCAG
+   ========================================================================== */
+
+/* El wrapper de la sección debe ser flex para que la tarjeta llene la altura de `.cxc-page`
+   y el paginador quede anclado al pie, igual que las subsecciones 04/05. */
+.cxc-adv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.cxc-adv-table {
+  min-width: 860px;
+}
+
+/* Encabezado compacto de 11px/600: la regla base de `.ent-table` usa 12.5px/700. */
+.ent-table.cxc-adv-table thead th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+:root[data-theme="dark"] .ent-table.cxc-adv-table thead th {
+  color: #94A3B8;
+}
+
+.cxc-adv-balance {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cxc-adv-balance--local {
+  color: #047857;
+}
+
+.cxc-adv-balance--usd {
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .cxc-adv-balance--local {
+  color: #34D399;
+}
+
+:root[data-theme="dark"] .cxc-adv-balance--usd {
+  color: #C4B5FD;
+}
+
+.ent-pill.cxc-adv-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Claro: bg-emerald-50 / border-emerald-200 / text-emerald-700.
+   Oscuro: bg-emerald-500/15 / border-emerald-500/30 / text-emerald-300. */
+.ent-pill.cxc-adv-pill--emerald {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
+}
+
+:root[data-theme="dark"] .ent-pill.cxc-adv-pill--emerald {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #6EE7B7;
+}
+
+/* Claro: bg-amber-50 / border-amber-200 / text-amber-700.
+   Oscuro: bg-amber-500/15 / border-amber-500/30 / text-amber-300. */
+.ent-pill.cxc-adv-pill--amber {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  color: #B45309;
+}
+
+:root[data-theme="dark"] .ent-pill.cxc-adv-pill--amber {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #FCD34D;
+}
+
+/* Claro: bg-slate-50 / border-slate-200 / text-slate-600.
+   Oscuro: bg-slate-500/15 / border-slate-500/30 / text-slate-300. */
+.ent-pill.cxc-adv-pill--slate {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #475569;
+}
+
+:root[data-theme="dark"] .ent-pill.cxc-adv-pill--slate {
+  background: rgba(100, 116, 139, 0.15);
+  border-color: rgba(100, 116, 139, 0.3);
+  color: #CBD5E1;
+}
