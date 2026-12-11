@@ -724,6 +724,9 @@ internal sealed class Gallery
             var height = double.IsNaN(window.Height) ? double.PositiveInfinity : window.Height;
 
             root.Measure(new Size(width, autoHeight ? double.PositiveInfinity : height));
+            // The first pass applies the bindings/templates from DataContext; read DesiredSize after
+            // it so collapsed panels no longer inflate the final height (dead white space at the bottom).
+            root.UpdateLayout();
             var desired = root.DesiredSize;
             if (desired.Width > width)
             {
