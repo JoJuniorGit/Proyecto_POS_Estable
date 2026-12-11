@@ -165,7 +165,11 @@ export async function getPendingSalesPage({ limit = 200, offset = 0, search = ''
   }
 
   const { data, totalCount } = await api.getWithMeta(`/api/sales/pending?${params.join('&')}`);
-  return { items: Array.isArray(data) ? data : [], totalCount };
+  const items = Array.isArray(data) ? data : [];
+  // Algunos hosts/proxies no exponen X-Total-Count. Nunca se reporta 0 con filas visibles:
+  // el mínimo comprobable es el final de la página solicitada.
+  const fallbackTotal = items.length > 0 ? (Number(offset) || 0) + items.length : 0;
+  return { items, totalCount: totalCount > 0 ? totalCount : fallbackTotal };
 }
 
 /**

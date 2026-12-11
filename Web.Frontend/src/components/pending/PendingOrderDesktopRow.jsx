@@ -1,5 +1,5 @@
 import { Eye } from 'lucide-react';
-import { effectiveTotalUsd } from '../../utils/formatters';
+import { effectiveTotalUsd, formatDate, formatTime } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import PendingOrderLockBadge from './PendingOrderLockBadge';
@@ -31,7 +31,6 @@ export default function PendingOrderDesktopRow({
 
   const customerName = sale.customerName || sale.customer?.name || 'Consumidor Final';
   const hasCustomerName = Boolean(sale.customerName || sale.customer?.name);
-  const rowDate = new Date(sale.date);
 
   return (
     <tr className={`ppo-row${isSelected ? ' is-selected' : ''}`}>
@@ -40,7 +39,7 @@ export default function PendingOrderDesktopRow({
           <div className="ppo-order-body">
             <strong className="ppo-order-id">Pedido #{sale.id}</strong>
             <span className="ent-cell-meta">
-              {rowDate.toLocaleDateString()} · {rowDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {formatDate(sale.date)} · {formatTime(sale.date)}
             </span>
             <PendingOrderLockBadge lockInfo={lockInfo} />
           </div>

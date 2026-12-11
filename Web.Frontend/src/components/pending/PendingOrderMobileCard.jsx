@@ -1,5 +1,5 @@
 import { Eye, User } from 'lucide-react';
-import { effectiveTotalUsd } from '../../utils/formatters';
+import { effectiveTotalUsd, formatDate, formatTime } from '../../utils/formatters';
 import { bsToUsd, roundUsd, usdToBs } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -34,7 +34,7 @@ export default function PendingOrderMobileCard({ sale, lockInfo, exchangeRate, o
         <div>
           <div className="ppo-mobile-order-id">Pedido #{sale.id}</div>
           <div className="ent-cell-meta ppo-mobile-date">
-            {new Date(sale.date).toLocaleDateString()} {new Date(sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {formatDate(sale.date)} · {formatTime(sale.date)}
           </div>
           <PendingOrderLockBadge lockInfo={lockInfo} />
         </div>
