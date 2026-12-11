@@ -1,6 +1,6 @@
 // F4-WU2 (Paso 14): tarjeta de reglas de comisión de medios de pago. Vive dentro del apartado
 // "Métodos de Pago y Caja" de Configuración y es exclusiva de Admin (el endpoint F3 también lo es).
-// La comisión es costo del negocio: nunca se agrega al checkout ni al cliente.
+// La comisión es costo del negocio: nunca se suma al cliente ni al cobro.
 //
 // El método de pago se escribe libremente con sugerencias. Un nombre ya configurado usa los
 // endpoints de reglas; un nombre nuevo se crea con el POST atómico de métodos + comisión, sin
@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, Percent, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { MONETARY_MODE_SINGLE, MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
 import { formatAmount, parseAmount } from '../../utils/formatters';
 import {
@@ -438,6 +439,7 @@ export default function PaymentMethodFeeRules(props) {
 
 function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
   const { profile } = useMonetaryProfile();
+  const isSingle = profile?.mode === MONETARY_MODE_SINGLE;
   const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState(null);
@@ -451,11 +453,24 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
   const deleteGuardRef = useRef(createDoubleSubmitGuard());
 
   const currencyOptions = useMemo(() => {
-    const localCode = profile?.mode === 'Dual'
+    if (profile?.mode === MONETARY_MODE_SINGLE) {
+      return [profile?.primaryCurrencyCode].filter(Boolean);
+    }
+    const localCode = profile?.mode === MONETARY_MODE_DUAL
       ? profile?.secondaryCurrencyCode
       : profile?.primaryCurrencyCode;
     return [...new Set(['USD', localCode].filter(Boolean))];
   }, [profile]);
+
+  // Single has no secondary currency: the hidden selector must not keep a stale code in the payload.
+  useEffect(() => {
+    if (!isSingle || !profile?.primaryCurrencyCode) return;
+    setForm((previous) => (
+      previous.currencyCode === profile.primaryCurrencyCode
+        ? previous
+        : { ...previous, currencyCode: profile.primaryCurrencyCode }
+    ));
+  }, [isSingle, profile?.primaryCurrencyCode]);
 
   const methodSuggestions = useMemo(
     () => buildPaymentMethodSuggestions(methods, rules),
@@ -526,7 +541,9 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
       feeType: Number(rule.feeType) || FEE_TYPE_PERCENTAGE,
       percentage: editableDecimal(rule.percentage),
       fixedAmount: editableDecimal(rule.fixedAmount),
-      currencyCode: rule.currencyCode || currencyOptions[0] || 'USD',
+      currencyCode: isSingle
+        ? (profile?.primaryCurrencyCode || rule.currencyCode || 'USD')
+        : (rule.currencyCode || currencyOptions[0] || 'USD'),
       effectiveFrom: toFeeRuleDateInput(rule.effectiveFromUtc) || todayInputValue(),
       effectiveTo: toFeeRuleDateInput(rule.effectiveToUtc),
       isActive: rule.isActive !== false,
@@ -645,7 +662,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
         <div className="set-card-heading">
           <h3 className="set-card-title">Comisiones de Medios de Pago</h3>
           <p className="set-card-subtitle">
-            Costo del negocio por cobros electrónicos. Nunca se suma al cliente ni al checkout.
+            Costo del negocio por cobros electrónicos. Nunca se suma al cliente ni al cobro.
           </p>
         </div>
         <div className="set-card-head-actions">
@@ -655,7 +672,7 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
           {!formOpen && (
             <button
               type="button"
-              className="ent-btn ent-btn-primary"
+              className="ent-btn ent-btn-secondary"
               onClick={startNewRule}
             >
               <Plus size={15} aria-hidden="true" /> Nueva Regla
@@ -787,23 +804,25 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
               </div>
             </div>
 
-            <div className="pmf-form-row pmf-form-row--bottom">
-              <div className="form-group pmf-field">
-                <label className="form-label" htmlFor="pmf-currency">Moneda</label>
-                <select
-                  id="pmf-currency"
-                  className="ent-select set-control"
-                  value={form.currencyCode}
-                  onChange={updateField('currencyCode')}
-                >
-                  {currencyOptions.map((code) => (
-                    <option key={code} value={code}>{code}</option>
-                  ))}
-                </select>
-                {formErrors.currencyCode && (
-                  <p className="pmf-field-error">{formErrors.currencyCode}</p>
-                )}
-              </div>
+            <div className={`pmf-form-row pmf-form-row--bottom${isSingle ? ' is-single' : ''}`}>
+              {!isSingle && (
+                <div className="form-group pmf-field">
+                  <label className="form-label" htmlFor="pmf-currency">Moneda</label>
+                  <select
+                    id="pmf-currency"
+                    className="ent-select set-control"
+                    value={form.currencyCode}
+                    onChange={updateField('currencyCode')}
+                  >
+                    {currencyOptions.map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </select>
+                  {formErrors.currencyCode && (
+                    <p className="pmf-field-error">{formErrors.currencyCode}</p>
+                  )}
+                </div>
+              )}
 
               <div className="form-group pmf-field">
                 <label className="form-label" htmlFor="pmf-from">Vigente desde</label>

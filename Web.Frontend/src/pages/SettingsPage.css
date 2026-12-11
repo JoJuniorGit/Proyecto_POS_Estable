@@ -24,9 +24,9 @@
   --set-accent-soft-2: #F5F3FF;
   --set-accent-contrast: #FFFFFF;
   --set-icon-bg: #F5F3FF;
-  --set-success: #15803D;
-  --set-success-soft: #DCFCE7;
-  --set-success-border: #BBF7D0;
+  --set-success: #065F46;
+  --set-success-soft: #D1FAE5;
+  --set-success-border: #6EE7B7;
   --set-danger: #DC2626;
   --set-danger-text: #B91C1C;
   --set-danger-soft: #FEE2E2;
@@ -69,9 +69,9 @@
   --set-accent-soft-2: rgba(167, 139, 250, 0.09);
   --set-accent-contrast: #0F172A;
   --set-icon-bg: rgba(167, 139, 250, 0.14);
-  --set-success: #4ADE80;
-  --set-success-soft: rgba(74, 222, 128, 0.12);
-  --set-success-border: rgba(74, 222, 128, 0.35);
+  --set-success: #6EE7B7;
+  --set-success-soft: rgba(16, 185, 129, 0.12);
+  --set-success-border: rgba(16, 185, 129, 0.35);
   --set-danger: #F87171;
   --set-danger-text: #F87171;
   --set-danger-soft: rgba(248, 113, 113, 0.1);
@@ -269,7 +269,7 @@
   border: 1px solid var(--set-border);
   border-radius: 12px;
   background: var(--set-surface);
-  box-shadow: var(--set-shadow);
+  box-shadow: none;
   color: var(--set-text);
 }
 
@@ -380,6 +380,16 @@
   margin-top: 12px;
 }
 
+.set-form-grid--commission.is-single {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.set-form-grid--identity {
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  align-items: end;
+  margin-top: 12px;
+}
+
 .set-form-grid--name {
   grid-template-columns: minmax(200px, 2fr) auto auto auto;
   align-items: end;
@@ -393,9 +403,26 @@
   margin-top: 12px;
 }
 
+/* Single mode hides the secondary-rounding field and the remaining column spans the row. */
+.set-form-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .set-form-grid--fees {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   margin-top: 12px;
+}
+
+.set-required {
+  color: var(--set-danger);
+}
+
+.set-method-add-btn:not(:disabled) {
+  background: #7C3AED;
+}
+
+.set-method-add-btn:not(:disabled):hover {
+  background: #6D28D9;
 }
 
 .set-form-panel {
@@ -460,7 +487,7 @@
 .set-check-label input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: var(--set-accent);
+  accent-color: #7C3AED;
 }
 
 .set-check-row {
@@ -631,6 +658,7 @@
 /* ── Tablas ── */
 .set-page .ent-table-card {
   border-color: var(--set-border);
+  box-shadow: none;
 }
 
 .set-page .ent-table-scroll {
@@ -760,7 +788,6 @@
 
 .set-preview-value {
   color: var(--set-text);
-  font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1217,6 +1244,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .set-form-grid--commission.is-single {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .set-form-grid--name {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1273,6 +1304,8 @@
   }
 
   .set-form-grid--commission,
+  .set-form-grid--commission.is-single,
+  .set-form-grid--identity,
   .set-form-grid--name,
   .set-form-grid--fields,
   .set-form-grid--fees {

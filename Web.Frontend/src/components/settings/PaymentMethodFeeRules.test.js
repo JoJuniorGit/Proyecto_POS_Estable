@@ -38,6 +38,11 @@ const METHODS = [
   { id: 6, name: 'Efectivo Bs.S', isCash: true, isDeleted: false },
 ];
 
+const feeRulesSource = readFileSync(
+  new URL('./PaymentMethodFeeRules.jsx', import.meta.url),
+  'utf8'
+);
+
 const VALID_FORM = {
   paymentMethodName: 'Punto de Venta',
   feeType: 0,
@@ -378,5 +383,24 @@ describe('PaymentMethodFeeRules — manual method name save path', () => {
 
     assert.strictEqual(plan.mode, 'blocked');
     assert.match(plan.error, /efectivo no admiten comisión/);
+  });
+});
+
+describe('PaymentMethodFeeRules — Bloque 6: jerarquía y Single (S7/S8/S9)', () => {
+  it('25. deja Nueva Regla como acción secundaria', () => {
+    const newRuleIndex = feeRulesSource.indexOf('Nueva Regla');
+    const buttonStart = feeRulesSource.lastIndexOf('<button', newRuleIndex);
+    const buttonTag = feeRulesSource.slice(
+      buttonStart,
+      feeRulesSource.indexOf('>', buttonStart) + 1
+    );
+
+    assert.ok(buttonStart >= 0, 'debe existir el botón Nueva Regla');
+    assert.match(buttonTag, /ent-btn ent-btn-secondary/);
+  });
+
+  it('26. oculta el selector de moneda en Single y condiciona la fila inferior', () => {
+    assert.ok(feeRulesSource.includes('{!isSingle && ('));
+    assert.ok(feeRulesSource.includes("pmf-form-row--bottom${isSingle ? ' is-single' : ''}"));
   });
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Tag } from 'lucide-react';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import {
   CASH_ROUNDING_OPTIONS,
   DEFAULT_PRICING_POLICIES,
@@ -9,6 +11,8 @@ import {
 } from '../../services/settingsApi';
 
 export default function SettingsPricingPolicies({ isAdmin, setMessage }) {
+  const { mode } = useMonetaryProfile();
+  const isSingle = mode === MONETARY_MODE_SINGLE;
   const [policies, setPolicies] = useState(DEFAULT_PRICING_POLICIES);
   const [saving, setSaving] = useState(false);
   const [savedOnce, setSavedOnce] = useState(false);
@@ -53,28 +57,30 @@ export default function SettingsPricingPolicies({ isAdmin, setMessage }) {
         </div>
         <div className="set-card-head-actions">
           <span className={`ent-pill${savedOnce ? ' is-success' : ''}`}>
-            {savedOnce ? '✓ Guardado' : 'Auto-guardado'}
+            {savedOnce ? '✓ Guardado' : 'Autoguardado'}
           </span>
         </div>
       </header>
 
-      <div className="set-form-grid set-form-grid--fields">
-        <div className="set-form-field">
-          <label className="form-label" htmlFor="settings-usd-rounding">
-            Redondeo divisa (Detal/Mayor)
-          </label>
-          <select
-            id="settings-usd-rounding"
-            className="ent-select set-control"
-            value={policies.usdRoundingRule}
-            disabled={!isAdmin || saving}
-            onChange={(event) => applyChange({ usdRoundingRule: event.target.value })}
-          >
-            {USD_ROUNDING_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </div>
+      <div className={`set-form-grid set-form-grid--fields${isSingle ? ' set-form-grid--single' : ''}`}>
+        {!isSingle && (
+          <div className="set-form-field">
+            <label className="form-label" htmlFor="settings-usd-rounding">
+              Redondeo divisa (Detal/Mayor)
+            </label>
+            <select
+              id="settings-usd-rounding"
+              className="ent-select set-control"
+              value={policies.usdRoundingRule}
+              disabled={!isAdmin || saving}
+              onChange={(event) => applyChange({ usdRoundingRule: event.target.value })}
+            >
+              {USD_ROUNDING_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="set-form-field">
           <label className="form-label" htmlFor="settings-cash-rounding">

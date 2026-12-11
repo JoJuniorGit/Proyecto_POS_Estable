@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CreditCard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CreditCard, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { createPaymentMethod, updatePaymentMethod, deletePaymentMethod } from '../services/paymentApi';
 import { PAYMENT_METHOD_FEE_TYPE } from '../services/profitabilityApi';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 import { parseAmount } from '../utils/formatters';
 import ConfirmModal from '../components/ui/ConfirmModal';
 
@@ -53,6 +54,59 @@ export function buildPaymentMethodCommission({
   };
 }
 
+/**
+ * Client-side gate for the create CTA and form submit. Mirrors the numeric checks that used to
+ * live inline so the button can stay neutral/disabled until the draft is viable.
+ */
+export function evaluatePaymentMethodDraft({
+  name,
+  isCash,
+  feeType,
+  percentage,
+  fixedAmount,
+  currencyCode,
+}) {
+  if (String(name ?? '').trim().length === 0) {
+    return { valid: false, error: null };
+  }
+
+  const {
+    feeType: normalizedFeeType,
+    percentage: parsedPercentage,
+    fixedAmount: parsedFixedAmount,
+    hasPositiveAmount,
+  } = buildPaymentMethodCommission({ isCash, feeType, percentage, fixedAmount, currencyCode });
+
+  if (isCash && hasPositiveAmount) {
+    return { valid: false, error: 'Un método de efectivo no puede tener comisión mayor que cero.' };
+  }
+
+  if (parsedPercentage !== null) {
+    if (parsedPercentage < 0 || parsedPercentage > 100) {
+      return { valid: false, error: 'El porcentaje de comisión debe ser mayor que 0 y menor o igual a 100.' };
+    }
+    if (normalizedFeeType === FEE_TYPE_COMBINED
+      && (parsedFixedAmount ?? 0) > 0
+      && !(parsedPercentage > 0)) {
+      return { valid: false, error: 'El porcentaje de comisión debe ser mayor que 0 y menor o igual a 100.' };
+    }
+  }
+
+  if (normalizedFeeType === FEE_TYPE_FIXED && !(parsedFixedAmount > 0)) {
+    return { valid: false, error: 'El monto fijo por transacción debe ser mayor que 0.' };
+  }
+
+  if (parsedFixedAmount !== null && parsedFixedAmount < 0) {
+    return { valid: false, error: 'El monto fijo por transacción debe ser mayor que 0.' };
+  }
+
+  if (hasPositiveAmount && !String(currencyCode ?? '').trim()) {
+    return { valid: false, error: 'La moneda de la comisión es obligatoria.' };
+  }
+
+  return { valid: true, error: null };
+}
+
 function currencyPillClass(currency) {
   return currency === 'USD' ? 'ent-pill' : 'ent-pill is-accent';
 }
@@ -71,9 +125,21 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
   const [newMethodPercentage, setNewMethodPercentage] = useState('');
   const [newMethodFixedAmount, setNewMethodFixedAmount] = useState('');
   const [newMethodFeeCurrency, setNewMethodFeeCurrency] = useState('USD');
+  const [formOpen, setFormOpen] = useState(true);
   const [methodToDelete, setMethodToDelete] = useState(null);
   const [reorderingId, setReorderingId] = useState(null);
   const nameInputRef = useRef(null);
+
+  const isSingle = profile?.mode === MONETARY_MODE_SINGLE;
+  const commissionCurrency = isSingle ? (profile?.primaryCurrencyCode || 'USD') : newMethodFeeCurrency;
+  const draft = evaluatePaymentMethodDraft({
+    name: newMethodName,
+    isCash: newMethodIsCash,
+    feeType: newMethodFeeType,
+    percentage: newMethodPercentage,
+    fixedAmount: newMethodFixedAmount,
+    currencyCode: commissionCurrency,
+  });
 
   const handleToggleCash = async (method) => {
     const updated = { ...method, isCash: !method.isCash };
@@ -169,43 +235,28 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
 
   const handleAddMethod = async (e) => {
     e.preventDefault();
-    if (!newMethodName.trim()) return;
 
-    const {
-      feeType,
-      percentage,
-      fixedAmount,
-      hasPositiveAmount,
-      hasPositiveCommission,
-      commission,
-    } = buildPaymentMethodCommission({
+    const evaluation = evaluatePaymentMethodDraft({
+      name: newMethodName,
       isCash: newMethodIsCash,
       feeType: newMethodFeeType,
       percentage: newMethodPercentage,
       fixedAmount: newMethodFixedAmount,
-      currencyCode: newMethodFeeCurrency,
+      currencyCode: commissionCurrency,
     });
 
-    if (newMethodIsCash && hasPositiveAmount) {
-      setMessage({ type: 'danger', text: 'Un método de efectivo no puede tener comisión mayor que cero.' });
+    if (!evaluation.valid) {
+      if (evaluation.error) setMessage({ type: 'danger', text: evaluation.error });
       return;
     }
 
-    if (!newMethodIsCash && hasPositiveCommission) {
-      if ((feeType === FEE_TYPE_PERCENTAGE || feeType === FEE_TYPE_COMBINED)
-        && !(percentage > 0 && percentage <= 100)) {
-        setMessage({ type: 'danger', text: 'El porcentaje de comisión debe ser mayor que 0 y menor o igual a 100.' });
-        return;
-      }
-      if (feeType === FEE_TYPE_FIXED && !(fixedAmount > 0)) {
-        setMessage({ type: 'danger', text: 'El monto fijo por transacción debe ser mayor que 0.' });
-        return;
-      }
-      if (!newMethodFeeCurrency) {
-        setMessage({ type: 'danger', text: 'La moneda de la comisión es obligatoria.' });
-        return;
-      }
-    }
+    const { commission } = buildPaymentMethodCommission({
+      isCash: newMethodIsCash,
+      feeType: newMethodFeeType,
+      percentage: newMethodPercentage,
+      fixedAmount: newMethodFixedAmount,
+      currencyCode: commissionCurrency,
+    });
 
     try {
       const nextDisplayOrder = methods.reduce(
@@ -242,6 +293,13 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
     nameInputRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     nameInputRef.current?.focus();
   };
+
+  const openCreateForm = () => {
+    setFormOpen(true);
+    window.setTimeout(focusCreateForm, 0);
+  };
+
+  const closeCreateForm = () => setFormOpen(false);
 
   const renderOrderButtons = (method, index) => (
     <div className="set-order-group">
@@ -286,12 +344,14 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
           </span>
           <button
             type="button"
-            className="ent-btn ent-btn-primary"
-            onClick={focusCreateForm}
+            className="ent-btn ent-btn-secondary"
+            onClick={formOpen ? closeCreateForm : openCreateForm}
             disabled={loadingMethods}
           >
-            <Plus size={15} aria-hidden="true" />
-            Nuevo Método
+            {formOpen
+              ? <X size={15} aria-hidden="true" />
+              : <Plus size={15} aria-hidden="true" />}
+            {formOpen ? 'Cerrar formulario' : 'Nuevo método'}
           </button>
           <button
             type="button"
@@ -471,129 +531,143 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
         </>
       )}
 
-      <form onSubmit={handleAddMethod} className="set-form-panel">
-        <div className="set-form-head">
-          <h4 className="set-form-title">Nuevo Método de Pago</h4>
-          <p className="set-form-subtitle">
-            Registre el medio de cobro y, si corresponde, la comisión que asume el negocio por su uso.
-          </p>
-        </div>
-
-        <div className="set-callout set-callout--info">
-          <div>
-            <span className="set-callout-title">Comisión del método (opcional)</span>
-            <p>
-              Es un costo del negocio y no se suma al cliente. El mantenimiento de cuenta y los gastos
-              mensuales del POS no se ingresan acá: se registran como gasto operativo del período.
+      {formOpen && (
+        <form onSubmit={handleAddMethod} className="set-form-panel">
+          <div className="set-form-head">
+            <h4 className="set-form-title">Nuevo método de pago</h4>
+            <p className="set-form-subtitle">
+              Registre el medio de cobro y, si corresponde, la comisión que asume el negocio por su uso.
             </p>
           </div>
-        </div>
 
-        <div className="set-form-grid set-form-grid--commission">
-          <div className="form-group">
-            <label className="form-label" htmlFor="pm-new-fee-type">Tipo de comisión</label>
-            <select
-              id="pm-new-fee-type"
-              className="ent-select set-control"
-              value={newMethodFeeType}
-              onChange={(e) => setNewMethodFeeType(Number(e.target.value))}
-              disabled={newMethodIsCash}
-            >
-              {FEE_TYPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
+          <div className="set-form-grid set-form-grid--identity">
+            <div className="form-group">
+              <label className="form-label" htmlFor="pm-new-name">
+                Nombre del método <span className="set-required" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="pm-new-name"
+                ref={nameInputRef}
+                type="text"
+                className="ent-input set-control"
+                placeholder="Ej. Pago Móvil Banesco"
+                value={newMethodName}
+                onChange={(e) => setNewMethodName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="set-check-field">
+              <label className="set-check-label" title="Desmarcado por defecto: se creará como Digital">
+                <input
+                  type="checkbox"
+                  checked={newMethodIsCash}
+                  onChange={(e) => {
+                    setNewMethodIsCash(e.target.checked);
+                    if (e.target.checked) {
+                      setNewMethodPercentage('');
+                      setNewMethodFixedAmount('');
+                    }
+                  }}
+                />
+                <span>Es efectivo (físico)</span>
+              </label>
+            </div>
+            <div className="set-check-field">
+              <label className="set-check-label">
+                <input
+                  type="checkbox"
+                  checked={newMethodRequiresRef}
+                  onChange={(e) => setNewMethodRequiresRef(e.target.checked)}
+                />
+                <span>Requiere referencia</span>
+              </label>
+            </div>
           </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="pm-new-percentage">Porcentaje (%)</label>
-            <input
-              id="pm-new-percentage"
-              type="number"
-              className="ent-input set-control"
-              min="0"
-              max="100"
-              step="0.01"
-              placeholder="0.75"
-              value={newMethodPercentage}
-              onChange={(e) => setNewMethodPercentage(e.target.value)}
-              disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_FIXED}
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="pm-new-fixed">Fijo por transacción</label>
-            <input
-              id="pm-new-fixed"
-              type="number"
-              className="ent-input set-control"
-              min="0"
-              step="0.01"
-              placeholder="0.00"
-              value={newMethodFixedAmount}
-              onChange={(e) => setNewMethodFixedAmount(e.target.value)}
-              disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_PERCENTAGE}
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="pm-new-currency">Moneda de la comisión</label>
-            <select
-              id="pm-new-currency"
-              className="ent-select set-control"
-              value={newMethodFeeCurrency}
-              onChange={(e) => setNewMethodFeeCurrency(e.target.value)}
-              disabled={newMethodIsCash}
-            >
-              {feeCurrencyOptions.map((code) => (
-                <option key={code} value={code}>{code}</option>
-              ))}
-            </select>
-          </div>
-        </div>
 
-        <div className="set-form-grid set-form-grid--name">
-          <div className="form-group">
-            <label className="form-label" htmlFor="pm-new-name">Nombre del Método</label>
-            <input
-              id="pm-new-name"
-              ref={nameInputRef}
-              type="text"
-              className="ent-input set-control"
-              placeholder="Ej. Pago Móvil Banesco"
-              value={newMethodName}
-              onChange={(e) => setNewMethodName(e.target.value)}
-              required
-            />
+          <div className="set-callout set-callout--info set-form-margin">
+            <div>
+              <span className="set-callout-title">Comisión del método (opcional)</span>
+              <p>
+                Es un costo del negocio. Nunca se suma al cliente ni al cobro. El mantenimiento de
+                cuenta y los gastos mensuales del POS no se ingresan acá: se registran como gasto
+                operativo del período.
+              </p>
+            </div>
           </div>
-          <div className="set-check-field">
-            <label className="set-check-label" title="Desmarcado por defecto: se creará como Digital">
+
+          <div className={`set-form-grid set-form-grid--commission${isSingle ? ' is-single' : ''}`}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="pm-new-fee-type">Tipo de comisión</label>
+              <select
+                id="pm-new-fee-type"
+                className="ent-select set-control"
+                value={newMethodFeeType}
+                onChange={(e) => setNewMethodFeeType(Number(e.target.value))}
+                disabled={newMethodIsCash}
+              >
+                {FEE_TYPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="pm-new-percentage">Porcentaje (%)</label>
               <input
-                type="checkbox"
-                checked={newMethodIsCash}
-                onChange={(e) => {
-                  setNewMethodIsCash(e.target.checked);
-                  if (e.target.checked) {
-                    setNewMethodPercentage('');
-                    setNewMethodFixedAmount('');
-                  }
-                }}
+                id="pm-new-percentage"
+                type="number"
+                className="ent-input set-control"
+                min="0"
+                max="100"
+                step="0.01"
+                placeholder="0,75"
+                value={newMethodPercentage}
+                onChange={(e) => setNewMethodPercentage(e.target.value)}
+                disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_FIXED}
               />
-              <span>Es Efectivo (Físico)</span>
-            </label>
-          </div>
-          <div className="set-check-field">
-            <label className="set-check-label">
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="pm-new-fixed">Fijo por transacción</label>
               <input
-                type="checkbox"
-                checked={newMethodRequiresRef}
-                onChange={(e) => setNewMethodRequiresRef(e.target.checked)}
+                id="pm-new-fixed"
+                type="number"
+                className="ent-input set-control"
+                min="0"
+                step="0.01"
+                placeholder="0,00"
+                value={newMethodFixedAmount}
+                onChange={(e) => setNewMethodFixedAmount(e.target.value)}
+                disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_PERCENTAGE}
               />
-              <span>Req. Referencia</span>
-            </label>
+            </div>
+            {!isSingle && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="pm-new-currency">Moneda de la comisión</label>
+                <select
+                  id="pm-new-currency"
+                  className="ent-select set-control"
+                  value={newMethodFeeCurrency}
+                  onChange={(e) => setNewMethodFeeCurrency(e.target.value)}
+                  disabled={newMethodIsCash}
+                >
+                  {feeCurrencyOptions.map((code) => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-          <button type="submit" className="ent-btn ent-btn-primary set-submit">
-            <Plus size={16} /> Agregar
-          </button>
-        </div>
-      </form>
+
+          <div className="set-form-actions">
+            <button
+              type="submit"
+              className="ent-btn ent-btn-primary set-method-add-btn"
+              disabled={!draft.valid || loadingMethods}
+            >
+              <Plus size={16} aria-hidden="true" /> Agregar
+            </button>
+          </div>
+        </form>
+      )}
 
       <ConfirmModal
         isOpen={!!methodToDelete}

@@ -8,21 +8,33 @@ import {
 
 const EMPTY_FORM = { transferCommissionPct: '0', cashCommissionPct: '0' };
 
+export function isCashAdvanceCommissionDirty(form, saved) {
+  return String(form?.transferCommissionPct ?? '') !== String(saved?.transferCommissionPct ?? '')
+    || String(form?.cashCommissionPct ?? '') !== String(saved?.cashCommissionPct ?? '');
+}
+
 export default function SettingsCashAdvanceCommission({ isAdmin, setMessage }) {
   const [form, setForm] = useState(EMPTY_FORM);
+  const [savedForm, setSavedForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
     getCashAdvanceCommission(controller.signal)
-      .then((data) => setForm({
-        transferCommissionPct: String(data.transferCommissionPct),
-        cashCommissionPct: String(data.cashCommissionPct),
-      }))
+      .then((data) => {
+        const loaded = {
+          transferCommissionPct: String(data.transferCommissionPct),
+          cashCommissionPct: String(data.cashCommissionPct),
+        };
+        setForm(loaded);
+        setSavedForm(loaded);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, []);
+
+  const dirty = isCashAdvanceCommissionDirty(form, savedForm);
 
   const handleSave = async (event) => {
     event.preventDefault();
@@ -39,10 +51,12 @@ export default function SettingsCashAdvanceCommission({ isAdmin, setMessage }) {
         transferCommissionPct: transfer,
         cashCommissionPct: cash,
       });
-      setForm({
+      const savedValues = {
         transferCommissionPct: String(saved.transferCommissionPct),
         cashCommissionPct: String(saved.cashCommissionPct),
-      });
+      };
+      setForm(savedValues);
+      setSavedForm(savedValues);
       setMessage?.({ type: 'success', text: 'Comisiones de adelanto actualizadas.' });
     } catch (err) {
       setMessage?.({ type: 'danger', text: err?.message || 'No se pudieron guardar las comisiones de adelanto.' });
@@ -104,7 +118,11 @@ export default function SettingsCashAdvanceCommission({ isAdmin, setMessage }) {
           />
         </div>
 
-        <button type="submit" className="btn btn-primary set-submit" disabled={!isAdmin || saving}>
+        <button
+          type="submit"
+          className={`btn ${dirty ? 'btn-primary' : 'btn-outline'} set-submit`}
+          disabled={!isAdmin || saving || !dirty}
+        >
           {saving ? 'Guardando...' : 'Guardar comisiones'}
         </button>
       </form>
