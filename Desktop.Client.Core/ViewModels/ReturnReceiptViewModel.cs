@@ -58,7 +58,7 @@ public partial class ReturnReceiptViewModel : ObservableObject
             sb.AppendLine(string.IsNullOrWhiteSpace(Ticket.CompanyName) ? "COMMANDCENTER POS" : Ticket.CompanyName);
             if (!string.IsNullOrWhiteSpace(Ticket.CompanyRif)) sb.AppendLine($"RIF: {Ticket.CompanyRif}");
             sb.AppendLine("========================================");
-            sb.AppendLine($"COMPROBANTE DE DEVOLUCION: {Ticket.ReturnNumber}");
+            sb.AppendLine($"COMPROBANTE DE DEVOLUCIÓN: {Ticket.ReturnNumber}");
             sb.AppendLine(InvoiceReferenceDisplay);
             sb.AppendLine($"Fecha: {Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Ticket.CreatedAtUtc):dd/MM/yyyy hh:mm tt}");
             sb.AppendLine($"Cliente: {Ticket.CustomerName} ({Ticket.CustomerCedula})");
@@ -91,9 +91,9 @@ public partial class ReturnReceiptViewModel : ObservableObject
             {
                 sb.AppendLine($"Cambio Factura: N° {Ticket.ExchangeInvoiceNumber.Value:D6}");
             }
-            sb.AppendLine($"Resolucion: {Ticket.ResolutionLabel}");
+            sb.AppendLine($"Resolución: {Ticket.ResolutionLabel}");
             sb.AppendLine("========================================");
-            sb.AppendLine("Politica: Cero reembolso en efectivo.");
+            sb.AppendLine("Política: Cero reembolso en efectivo.");
             return sb.ToString().TrimEnd();
         }
     }
