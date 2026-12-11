@@ -28,6 +28,42 @@ public sealed class CreditPaymentDialogUiTests
         Assert.True(selectedTags >= 2, "Both allocation triggers must mark their selected segment.");
     }
 
+    [Fact]
+    public void Footer_GroupsCancelLeftOfConfirmOnTheRight_WithTenPixelGap()
+    {
+        var source = File.ReadAllText(ResolveViewPath());
+
+        var footerStart = source.IndexOf("<!-- BANDA 6b: PIE FIJO -->", StringComparison.Ordinal);
+        var footerEnd = source.IndexOf("<shared:OrderDetailSlideOverControl", StringComparison.Ordinal);
+        Assert.True(footerStart >= 0 && footerEnd > footerStart, "No se pudo aislar el pie del diálogo.");
+
+        var footer = source[footerStart..footerEnd];
+
+        Assert.Contains("<StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\">", footer, StringComparison.Ordinal);
+        Assert.DoesNotContain("HorizontalAlignment=\"Left\"", footer, StringComparison.Ordinal);
+
+        var cancelIndex = footer.IndexOf("AutomationProperties.AutomationId=\"CreditPayment_CancelButton\"", StringComparison.Ordinal);
+        var confirmIndex = footer.IndexOf("AutomationProperties.AutomationId=\"CreditPayment_ConfirmButton\"", StringComparison.Ordinal);
+        Assert.True(cancelIndex >= 0 && confirmIndex > cancelIndex, "Cancelar debe quedar inmediatamente a la izquierda de Registrar Abono.");
+
+        var cancelButton = footer[cancelIndex..confirmIndex];
+        Assert.Contains("Margin=\"0,0,10,0\"", cancelButton, StringComparison.Ordinal);
+
+        Assert.Contains("Command=\"{Binding CloseCommand}\"", footer, StringComparison.Ordinal);
+        Assert.Contains("Command=\"{Binding ConfirmCommand}\"", footer, StringComparison.Ordinal);
+        Assert.Contains("IsEnabled=\"{Binding CanConfirm}\"", footer, StringComparison.Ordinal);
+        Assert.Contains("IsEnabled=\"{Binding IsProcessing, Converter={StaticResource InverseBooleanConverter}}\"", footer, StringComparison.Ordinal);
+        Assert.Contains("materialDesign:ButtonProgressAssist.IsIndicatorVisible=\"{Binding IsProcessing}\"", footer, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void View_KeepsZeroDropShadowEffects()
+    {
+        var source = File.ReadAllText(ResolveViewPath());
+        var count = source.Split("DropShadowEffect", StringSplitOptions.None).Length - 1;
+        Assert.Equal(0, count);
+    }
+
     private static string ResolveViewPath()
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);

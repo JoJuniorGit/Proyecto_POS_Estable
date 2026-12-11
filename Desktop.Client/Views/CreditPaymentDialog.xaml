@@ -782,21 +782,24 @@
             <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0"
                     BorderThickness="0,1,0,0" CornerRadius="0,0,16,16" Padding="24,14">
                 <Grid>
-                    <Button Content="Cancelar"
-                            Command="{Binding CloseCommand}"
-                            AutomationProperties.AutomationId="CreditPayment_CancelButton"
-                            Style="{StaticResource CxcDialogSecondaryButtonStyle}"
-                            HorizontalAlignment="Left"
-                            IsEnabled="{Binding IsProcessing, Converter={StaticResource InverseBooleanConverter}}"/>
-                    <Button Content="Registrar Abono"
-                            AutomationProperties.AutomationId="CreditPayment_ConfirmButton"
-                            Command="{Binding ConfirmCommand}"
-                            Style="{StaticResource CxcDialogPrimaryButtonStyle}"
-                            HorizontalAlignment="Right"
-                            IsEnabled="{Binding CanConfirm}"
-                            materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
-                            materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                            materialDesign:ButtonProgressAssist.Value="-1"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Cancelar"
+                                Command="{Binding CloseCommand}"
+                                AutomationProperties.AutomationId="CreditPayment_CancelButton"
+                                Style="{StaticResource CxcDialogSecondaryButtonStyle}"
+                                FocusVisualStyle="{x:Null}"
+                                Margin="0,0,10,0"
+                                IsEnabled="{Binding IsProcessing, Converter={StaticResource InverseBooleanConverter}}"/>
+                        <Button Content="Registrar Abono"
+                                AutomationProperties.AutomationId="CreditPayment_ConfirmButton"
+                                Command="{Binding ConfirmCommand}"
+                                Style="{StaticResource CxcDialogPrimaryButtonStyle}"
+                                FocusVisualStyle="{x:Null}"
+                                IsEnabled="{Binding CanConfirm}"
+                                materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
+                                materialDesign:ButtonProgressAssist.IsIndeterminate="True"
+                                materialDesign:ButtonProgressAssist.Value="-1"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
