@@ -104,6 +104,32 @@
   border-radius: var(--radius-sm, 6px);
 }
 
+/* Alto mínimo de la tabla: la tarjeta no salta con pocos gastos o sin ninguno. */
+.pc-table-region {
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+}
+
+.pc-table-region > .pc-table-wrapper {
+  flex: 1;
+}
+
+.pc-table-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* Pie estándar integrado al panel (mismo lenguaje que Catálogo/Historial). */
+.pc-panel .ent-pagination {
+  margin-top: 10px;
+  border: 1px solid var(--border, #CBD5E1);
+  border-radius: var(--radius-sm, 6px);
+}
+
 .pc-table {
   width: 100%;
   min-width: 980px;

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   HandCoins,
   Plus,
@@ -25,7 +25,10 @@ import {
   resolveLocalCurrencyProfile,
   summarizePettyCashExpenses,
 } from './registerFormLogic';
+import EnterprisePagination from '../ui/enterprise/EnterprisePagination';
 import './PettyCashPanel.css';
+
+const PAGE_SIZE = 25;
 
 /**
  * T5 (Paso 13 / 8.188, S1/S2/S5/S7): panel de caja chica del turno (paridad con el panel WPF).
@@ -55,6 +58,7 @@ export default function PettyCashPanel({
   const [downloadingId, setDownloadingId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const summary = summarizePettyCashExpenses(expenses);
   const filteredExpenses = useMemo(() => {
@@ -78,6 +82,23 @@ export default function PettyCashPanel({
       return haystack.includes(term);
     });
   }, [expenses, search, statusFilter]);
+
+  // Paginación estándar del sistema (25 por página) sobre el listado ya filtrado.
+  const totalPages = Math.ceil(filteredExpenses.length / PAGE_SIZE) || 1;
+  const pagedExpenses = useMemo(
+    () => filteredExpenses.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredExpenses, currentPage]
+  );
+
+  // Cambiar filtro o búsqueda vuelve a la primera página y recorta la página si el listado mengua.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
   const balanceBsSDisplay = canViewBalances && balances ? formatSecondary(balances.bsS) : '—';
   const balanceUsdDisplay = canViewBalances && balances ? formatPrimary(balances.usd) : '—';
   const expenseCurrencyLabel = (currency) => (
@@ -217,14 +238,15 @@ export default function PettyCashPanel({
         <div className="alert alert-danger text-xs p-2 mb-2">{voucherError}</div>
       )}
 
-      {filteredExpenses.length === 0 ? (
-        <div className="p-4 text-center text-muted border border-dashed rounded">
-          {expenses.length === 0
-            ? 'No hay gastos de caja chica registrados en este turno.'
-            : 'No hay gastos que coincidan con el filtro o la búsqueda.'}
-        </div>
-      ) : (
-        <div className="pc-table-wrapper custom-scrollbar">
+      <div className="pc-table-region">
+        {filteredExpenses.length === 0 ? (
+          <div className="pc-table-empty text-center text-muted border border-dashed rounded">
+            {expenses.length === 0
+              ? 'No hay gastos de caja chica registrados en este turno.'
+              : 'No hay gastos que coincidan con el filtro o la búsqueda.'}
+          </div>
+        ) : (
+          <div className="pc-table-wrapper custom-scrollbar">
           <table className="pc-table">
             <thead>
               <tr>
@@ -240,7 +262,7 @@ export default function PettyCashPanel({
               </tr>
             </thead>
             <tbody>
-              {filteredExpenses.map((expense) => {
+              {pagedExpenses.map((expense) => {
                 const isCancelled = Number(expense.status) === PettyCashStatus.Cancelled;
 
                 return (
@@ -302,8 +324,21 @@ export default function PettyCashPanel({
               })}
             </tbody>
           </table>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+
+      {/* Pie estándar del sistema, también visible con 0 gastos. */}
+      <EnterprisePagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalCount={filteredExpenses.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={setCurrentPage}
+        loading={loading}
+        itemLabel="gastos"
+        itemLabelSingular="gasto"
+      />
     </section>
   );
 }

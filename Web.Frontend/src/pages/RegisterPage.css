@@ -257,6 +257,32 @@
   min-width: 780px;
 }
 
+/* Alto mínimo del cuerpo: la tarjeta no salta entre páginas ni al quedar sin movimientos. */
+:root .reg-movements-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 360px;
+}
+
+:root .reg-movements-body > .reg-table-scroll {
+  flex: 1;
+}
+
+:root .reg-movements-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* Pie estándar integrado a la tarjeta (mismo lenguaje que Catálogo/Historial). */
+:root .reg-movements-card .ent-pagination {
+  margin-top: 12px;
+  border: 1px solid var(--ent-border-soft);
+  border-radius: var(--ent-radius-control);
+}
+
 :root .reg-th-date {
   width: 125px;
   white-space: nowrap;

@@ -35,6 +35,7 @@ import RoleGuard from '../navigation/RoleGuard';
 import BarcodeScannerModal from '../components/pos/BarcodeScannerModal';
 import { useTopbarConfig } from '../context/TopbarContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import ProductPickerModal from '../components/stockcount/ProductPickerModal';
 import { formatDate, formatQuantity, formatTime, formatUSD } from '../utils/formatters';
 import { resolveUserFacingError } from '../utils/userFacingError';
@@ -70,6 +71,9 @@ const STATUS_FILTERS = Object.freeze([
   { value: 'Applied', label: 'Aplicadas' },
   { value: 'Cancelled', label: 'Canceladas' },
 ]);
+
+/** Paginación estándar del sistema (misma densidad que Catálogo/Historial). */
+export const PAGE_SIZE = 25;
 
 /** El backend serializa `StockCountStatus` como numérico (0=Open … 3=Cancelled); tolera nombres. */
 export function getStatusMeta(status) {
@@ -198,6 +202,8 @@ function StockCountPageContent() {
   const [sessionsError, setSessionsError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionPage, setSessionPage] = useState(1);
+  const [itemsPage, setItemsPage] = useState(1);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [items, setItems] = useState([]);
@@ -237,6 +243,36 @@ function StockCountPageContent() {
     if (!normalizedSessionSearch) return list;
     return list.filter((session) => String(session?.name || '').toLowerCase().includes(normalizedSessionSearch));
   }, [sessions, normalizedSessionSearch]);
+
+  // Paginación estándar del sistema: sesiones e ítems contados, 25 por página.
+  const sessionTotalPages = Math.ceil(visibleSessions.length / PAGE_SIZE) || 1;
+  const pagedSessions = useMemo(
+    () => visibleSessions.slice((sessionPage - 1) * PAGE_SIZE, sessionPage * PAGE_SIZE),
+    [visibleSessions, sessionPage]
+  );
+  const itemsTotalPages = Math.ceil(items.length / PAGE_SIZE) || 1;
+  const pagedItems = useMemo(
+    () => items.slice((itemsPage - 1) * PAGE_SIZE, itemsPage * PAGE_SIZE),
+    [items, itemsPage]
+  );
+
+  // Filtrar/buscar vuelve a la primera página; si el listado mengua, la página se recorta.
+  useEffect(() => {
+    setSessionPage(1);
+  }, [statusFilter, normalizedSessionSearch]);
+
+  useEffect(() => {
+    if (sessionPage > sessionTotalPages) setSessionPage(sessionTotalPages);
+  }, [sessionPage, sessionTotalPages]);
+
+  // Cada sesión arranca en la primera página de ítems del detalle.
+  useEffect(() => {
+    setItemsPage(1);
+  }, [selectedSessionId]);
+
+  useEffect(() => {
+    if (itemsPage > itemsTotalPages) setItemsPage(itemsTotalPages);
+  }, [itemsPage, itemsTotalPages]);
 
   const loadSessions = useCallback(async (filter) => {
     setSessionsLoading(true);
@@ -857,7 +893,7 @@ function StockCountPageContent() {
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleSessions.map((session) => {
+                    {pagedSessions.map((session) => {
                       const meta = buildStatusMeta(session);
                       const scope = resolveStockCountScopeDisplay(session);
                       return (
@@ -915,13 +951,16 @@ function StockCountPageContent() {
               </div>
             )}
 
-            <div className="ent-pagination sc-table-footer">
-              <div className="ent-pagination-info">
-                <span className="ent-pagination-count">
-                  Mostrando {formatSessionsCount(visibleSessions.length)}
-                </span>
-              </div>
-            </div>
+            <EnterprisePagination
+              currentPage={sessionPage}
+              totalPages={sessionTotalPages}
+              totalCount={visibleSessions.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setSessionPage}
+              loading={sessionsLoading}
+              itemLabel="sesiones"
+              itemLabelSingular="sesión"
+            />
           </section>
         </>
       ) : (
@@ -1031,7 +1070,7 @@ function StockCountPageContent() {
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((item) => {
+                        {pagedItems.map((item) => {
                           const busy = itemPendingId === item.productId;
                           const isOpen = selectedSession?.status === 0;
                           return (
@@ -1091,6 +1130,18 @@ function StockCountPageContent() {
                     </table>
                   </div>
                 )}
+
+                {/* Pie estándar del sistema, también visible con 0 ítems. */}
+                <EnterprisePagination
+                  currentPage={itemsPage}
+                  totalPages={itemsTotalPages}
+                  totalCount={items.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setItemsPage}
+                  loading={detailLoading}
+                  itemLabel="ítems"
+                  itemLabelSingular="ítem"
+                />
               </section>
 
               {selectedSession && selectedSession.status !== 0 && (

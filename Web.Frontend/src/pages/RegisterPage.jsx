@@ -40,7 +40,7 @@ import {
   buildCashDrawerSessionSummary,
   summarizePettyCashExpenses,
 } from '../components/register/registerFormLogic';
-import Pagination from '../components/ui/Pagination';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RoleGuard from '../navigation/RoleGuard';
 import { normalizeRole } from '../navigation/roleViews';
 import { CashTransactionSource, getSourceLabel, matchesSourceFilter } from '../constants/cashTransactionSource';
@@ -309,6 +309,11 @@ function RegisterPageContent() {
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
   const paginatedTransactions = useMemo(() => filteredTransactions.slice(startIndex, startIndex + ITEMS_PER_PAGE), [filteredTransactions, startIndex]);
 
+  // Tras recargar el historial la página actual puede quedar fuera de rango: se ancla al último.
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
   function formatTime(timeStr) {
     if (!timeStr) return '-';
     try {
@@ -571,7 +576,7 @@ function RegisterPageContent() {
             </div>
 
             {/* ── ÁREA 3: TABLA DE MOVIMIENTOS FÍSICOS ── */}
-            <div className="card shadow-sm p-4 bg-surface overflow-hidden w-100 max-w-100 reg-fullwidth">
+            <div className="card shadow-sm p-4 bg-surface overflow-hidden w-100 max-w-100 reg-fullwidth reg-movements-card">
               
               {/* ── Requisito 4: Cabecera en 2 Niveles para Móvil (Título arriba, Selectores 50% abajo) ── */}
               <div className="register-table-header-container mb-3">
@@ -629,14 +634,14 @@ function RegisterPageContent() {
               </div>
 
               {/* ── Requisito 5: Rescate de Tabla de Movimientos (Scroll Horizontal + whitespace-nowrap) ── */}
-              {filteredTransactions.length === 0 ? (
-                <div className="p-4 text-center text-muted border border-dashed rounded">
-                  {orderedTransactions.length === 0 
-                    ? 'No se registran movimientos de caja.'
-                    : 'No se encontraron movimientos con los filtros seleccionados.'}
-                </div>
-              ) : (
-                <>
+              <div className="reg-movements-body">
+                {filteredTransactions.length === 0 ? (
+                  <div className="reg-movements-empty text-center text-muted border border-dashed rounded">
+                    {orderedTransactions.length === 0
+                      ? 'No se registran movimientos de caja.'
+                      : 'No se encontraron movimientos con los filtros seleccionados.'}
+                  </div>
+                ) : (
                   <div className="w-100 overflow-x-auto custom-scrollbar border rounded history-table-wrapper reg-table-scroll">
                     <table className="table table-hover w-100 m-0 cart-table history-main-table reg-table-min">
                       <thead className="sticky-header">
@@ -716,22 +721,20 @@ function RegisterPageContent() {
                       </tbody>
                     </table>
                   </div>
+                )}
+              </div>
 
-                  {/* Pie de Paginación Estandarizado (Igual a Historial de Ventas) */}
-                  {filteredTransactions.length > 0 && (
-                    <div className="mt-3">
-                      <Pagination
-                        currentPage={currentPage}
-                        totalPages={totalPages}
-                        totalCount={filteredTransactions.length}
-                        onPageChange={(page) => setCurrentPage(page)}
-                        loading={loading}
-                        itemLabel="movimientos"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
+              {/* Pie estándar del sistema: visible también con 0 movimientos. */}
+              <EnterprisePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalCount={filteredTransactions.length}
+                pageSize={ITEMS_PER_PAGE}
+                onPageChange={(page) => setCurrentPage(page)}
+                loading={loading}
+                itemLabel="movimientos"
+                itemLabelSingular="movimiento"
+              />
             </div>
 
           </div>

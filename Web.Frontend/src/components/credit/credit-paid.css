@@ -7,6 +7,7 @@
 .credit-paid {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 14px;
   min-height: 0;
 }
@@ -18,6 +19,10 @@
 
 /* ── Tarjeta: filtros + tabla + paginación ─────────────────── */
 .cxc-paid-card {
+  /* Misma cadena que 04: la tarjeta llena el alto restante y su paginador
+     (.ent-pagination con margin-top:auto) queda anclado al pie. */
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -582,7 +587,10 @@
 }
 
 .credit-paid-section {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 /* ── Responsive ────────────────────────────────────────────── */
