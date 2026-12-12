@@ -21676,3 +21676,63 @@ D3. npm --prefix Web.Frontend test -> 1425/1425.
 E. RESIDUAL
 E1. El resumen WPF rotula TOTAL sobre el saldo restante por pedido explicito del mantenedor;
     si el pedido tiene abonos parciales, el monto mostrado es el saldo, no el total bruto.
+
+ANEXO CXXXVIII: PRECIO MAYOR AL EDITAR PEDIDOS GUARDADOS (2026-12-12)
+
+A. ALCANCE
+A1. Backend: al editar un pedido guardado la tarifa se resuelve por linea; bajar del minimo
+    exigido revierte a Detal y volver al minimo reaplica Mayor, aunque el request envie el
+    precio mayor anterior o un rol autorizado de override.
+A2. SaleItemDto expone las referencias de catalogo por linea (retailUnitPrice,
+    wholesaleUnitPrice, minWholesaleQuantity, hasWholesale) y priceSource
+    (Retail|Wholesale|Manual); contrato aditivo, compatible con llamadas existentes.
+A3. Web (13-edit-sale) y WPF: al cambiar la cantidad se recalculan en vivo precio unitario,
+    subtotal y Total con la regla del backend; la fila bajo el minimo muestra la micro-etiqueta
+    "Aplico Detal - min. mayor: n".
+A4. scripts/start.bat aborta con mensaje accionable si el puerto 5000 sigue ocupado (servicio
+    PosBackendService con otra cuenta) en lugar de lanzar un segundo backend que muere con
+    "address already in use".
+A5. CustomDialogWindow: el owner se aplica solo si el hilo actual tiene acceso al dispatcher de
+    Application.Current (Application es estatico por proceso).
+
+B. REGLA DE MAYOR ENCONTRADA
+B1. Elegibilidad: sale.PriceListType == "Wholesale" && product.HasWholesale && cantidad de la
+    linea >= product.MinWholesaleQuantity (6 por defecto cuando el producto no define uno).
+    La lista de precios es del pedido; no hay lista Detal/Mayor por producto.
+B2. Tarifas: Mayor = PriceWholesaleUSD (> 0; si no, cae a Detal); Detal = PriceRetailUSD
+    (> 0; si no, PriceUSD).
+B3. Causa raiz: UpdateSaleItemsAsync comparaba el precio enviado contra el precio efectivo y,
+    si diferian con autorizacion, guardaba la linea como precio manual. Un precio mayor stale
+    se convertia en un "manual" autorizado y sobrevivia al cobro.
+B4. Criterio de precio manual: solo un monto fuera de ambas tarifas de catalogo exige
+    Admin/Manager. Igualar una tarifa de catalogo se trata como cotizacion vieja y manda el
+    servidor. CompleteSaleAsync recalcula con RecalculateTotalAsync (segunda barrera).
+
+C. ARCHIVOS
+C1. Core/DTOs/SaleDto.cs; Sales.Module/Entities/SaleItem.cs;
+    Sales.Module/Services/{SalesService.HoldOrders.cs, SalesService.Pricing.cs,
+    SalesService.Mapping.cs, SalesService.Checkout.cs};
+    CommandCenter.Tests/{WholesaleEditRepricingTests.cs, HoldSalePaymentRemediationTests.cs}.
+C2. Web.Frontend/src/components/pos/{EditSaleModal.jsx, EditSaleModal.css,
+    EditSaleModal.wholesalePricing.test.js}.
+C3. Desktop.Client.Core/ViewModels/{EditSaleDialogViewModel.cs, EditableSaleItemVm.cs};
+    Desktop.Client/Views/{EditSaleDialog.xaml, CustomDialogWindow.xaml.cs};
+    CommandCenter.Tests/Unit/EditSaleDialogViewModelTests.cs.
+C4. scripts/start.bat.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5746/5746 (10 lotes); Lane WpfUi -> 93/93.
+D3. npm --prefix Web.Frontend test -> 1432/1432; lint -> 0 warnings / 0 errores; build OK.
+D4. Backend.API/wwwroot/index.html -> 1070 bytes, 0 bytes CR.
+D5. Focalizadas: WholesaleEditRepricingTests 7/7; EditSaleDialogViewModelTests 15/15;
+    HoldSalePaymentRemediationTests 10/10; CustomDialogWindowUiTests 16/16.
+
+E. RESIDUAL
+E1. Un precio manual igual a una tarifa de catalogo ya no se distingue de una cotizacion
+    vieja: manda el servidor. Para vender al mayor se cambia la lista de precios del pedido.
+E2. Una linea con precio manual editada por un Cashier sigue exigiendo nueva autorizacion
+    (regla vigente); Admin/Manager conservan el monto aprobado al cambiar la cantidad.
+E3. Carril Postgres no ejecutado en esta sesion: requiere TEST_POSTGRES_CONNECTION a un
+    cluster descartable; el gate NoDocker/WpfUi y la suite web quedaron verdes.
+
