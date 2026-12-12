@@ -19,13 +19,13 @@
 
 ## Tasks
 
-- **T0** (S1) — README de ejemplos, `.gitignore`, fixtures sintéticos. Route: inline. Status: done.
-- **T1** (S2) — Parser hub + endpoint preview + tests. Route: inline. Status: pending.
-- **T2** (S3,S4) — Apply con máximo/piso, versiones, idempotencia, RBAC + tests. Route: inline. Status: pending.
-- **T3** (S5) — Dependencias móvil, tabla/cola `document_uploads`, API multipart, pantalla base. Route: inline. Status: pending.
-- **T4** (S6) — OCR, preview de líneas, enlace/creación y stage/confirm móvil. Route: inline. Status: pending.
-- **T5** (S7) — Preview comparativo y apply de listas en móvil. Route: inline. Status: pending.
-- **T6** (S8,S9) — Tests, typecheck, build, ANEXO, commits. Route: inline. Status: pending.
+- **T0** (S1) — README de ejemplos, `.gitignore`, fixtures sintéticos. Route: inline. Status: done. Commit `768ca96c`.
+- **T1** (S2) — Parser hub + endpoint preview + tests. Route: inline. Status: done. Commit `36e3b5fe`.
+- **T2** (S3,S4) — Apply con máximo/piso, versiones, idempotencia, RBAC + tests. Route: inline. Status: done. Commit `36e3b5fe`.
+- **T3** (S5) — Dependencias móvil, tabla/cola `document_uploads`, API multipart, pantalla base. Route: inline. Status: done. Commit `3568bdfd`.
+- **T4** (S6) — OCR, preview de líneas, enlace/creación y stage/confirm móvil. Route: inline. Status: done. Commit `3568bdfd`.
+- **T5** (S7) — Preview comparativo y apply de listas en móvil. Route: inline. Status: done. Commit `3568bdfd`.
+- **T6** (S8,S9) — Tests, typecheck, build, ANEXO, commits. Route: inline. Status: done; E2E hardware pendiente.
 
 ## Log
 
@@ -33,3 +33,5 @@
 - **L2:** Inspección de `docs/ejemplos` (solo lectura, sin copiar datos al repo): DROMEGA hoja `Listado`, encabezado fila 10, `COD BARRAS/CODIGO/DESCRIPCION/PRECIO UNIT/PRECIOUSD` (USD 20.96 en fila 12); MD LLANOS hoja `Lista de Precios`, encabezado fila 3, `Codigo/Nombre/Precio` (3.00); TRUJILLO hoja `Hoja1`, encabezado fila 6, `CODIGO/PRODUCTO/PRECIO VENTA $/.../CODIGO DE BARRAS` (24.6446). El parser debe detectar encabezado y columna de precio, no asumir layout.
 - **L3 (decisiones):** D2 = A (parser en hub, reutiliza ClosedXML ya presente). D3 = `.xls` rechazado; múltiples hojas se escanean y gana el mejor encabezado. D5 = Bs.S se convierte a USD con la tasa efectiva al previsualizar; el USD normalizado es el snapshot que se aplica. Precio de venta elegido: primera columna clara de precio de venta, prefiriendo USD/$ sobre Bs.S y sin columnas de descuento. El actual es piso (D1 resuelto).
 - **L4:** Los ejemplos reales no se versionan; se agrega `docs/ejemplos/` al `.gitignore` y los fixtures de test se construyen con ClosedXML/CSV en memoria.
+
+- **L5 (2026-12-12):** Implementación completada. Backend: parser tolerante (3 layouts, CSV, Bs.S con tasa, duplicados, filas inválidas), preview y apply con piso/máximo, `ProductPriceVersion` con `Source=PriceList`/`BatchSyncId`, journal y audit log con hash SHA-256, idempotencia por lote y advisory lock PostgreSQL. Móvil: cola SQLite `document_uploads`, cámara/selector, OCR con staging/confirm/enlace/creación, preview comparativo y apply con confirmación. Evidencia: build Release 0/0; 22 tests nuevos backend 22/22; suite 4838/4905 (67 fallos exclusivos del carril PostgreSQL real sin conexión); `npm test` 35/35, typecheck 0, bundle Android 699 módulos/2.1 MB. Commits `768ca96c`, `36e3b5fe`, `3568bdfd` + cierre documental. Límites: E2E hardware/APK, OCR manuscrito real y regeneración OpenAPI pendientes; `.xls` rechazado.

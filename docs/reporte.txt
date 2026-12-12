@@ -21228,3 +21228,80 @@ D5. /LOCALPG=0 en silencioso usa la conexion por defecto
 E. RISK
 Risk: items 1, 2, 5 (instalador, credenciales del superusuario y datos de PostgreSQL;
 verificacion estructural y live local, VM limpia pendiente).
+
+
+ANEXO CXXIV - FACTURAS Y LISTAS DE PRECIO EN LA APP MOVIL (HANDOFF 06-E) - 2026-12-12
+
+A. ALCANCE Y DECISIONES
+A1. D2 = A: el parser de listas vive en el hub (ClosedXML ya presente) y el movil
+    solo sube el archivo. Endpoints nuevos `POST /api/price-lists/preview` (multipart)
+    y `POST /api/price-lists/apply` (JSON), Admin/Manager.
+A2. Deteccion de layout sin asumir hoja/fila: se escanean las primeras 40 filas de
+    cada hoja y se puntua el encabezado por keywords. Los tres ejemplos reales
+    (encabezados en filas 10, 3 y 6) son reconocidos; se elige la columna de precio
+    de venta prefiriendo USD/$ sobre Bs.S y evitando columnas de costo/descuento/IVA.
+A3. D3: `.xls` antiguo se rechaza con mensaje claro; `.xlsx`/`.csv` <= 10 MB. Hojas
+    multiples: gana el mejor encabezado. Filas invalidas o sin match se marcan, no
+    rompen el archivo. Tope de 20.000 filas de datos.
+A4. D5: si la lista esta en Bs.S se normaliza a USD con la tasa efectiva del hub al
+    previsualizar; el USD normalizado es el snapshot que se aplica. El historial no
+    se recalcula.
+A5. D1: el precio activo actual es piso. El apply revalida en el servidor y solo
+    escribe si el candidato es mayor; si el actual es igual o mayor no crea version
+    (no-op reportado). Nunca se hace UPDATE de una version anterior.
+A6. Version nueva `ProductPriceVersion` con `Source=PriceList` y `BatchSyncId`; se
+    mueve el puntero activo, se alinean `PriceRetailUSD`/`PriceUSD` y el Bs.S canonico
+    con la tasa vigente. El mayorista no cambia. El journal `SyncChange` y el log de
+    seguridad registran usuario, lote, archivo, hash SHA-256, proveedor, precios y
+    version creada. Reintentar el mismo `BatchId` devuelve el resultado sin duplicar;
+    en PostgreSQL un advisory lock por lote cubre dos apply concurrentes.
+A7. Movil: `expo-camera` (foto), `expo-document-picker` (imagen/PDF, XLSX/CSV) y
+    `expo-file-system/legacy` (copia al almacenamiento de la app). La cola vive en
+    SQLite (`document_uploads`): pending/uploading/preview/staged/confirmed/applied/
+    error. Al sincronizar se suben los pendientes y se guarda el preview; staging,
+    confirmacion y apply exigen accion explicita y hub. La app no parsea Excel ni
+    aplica precios localmente.
+A8. Facturas movil: OCR existente (`/api/supplier-invoices/ocr-extract`), preview de
+    lineas con confianza, seleccion de proveedor, staging (`POST /api/supplier-
+    invoices` con `ocrSourced=true`), enlace a producto del catalogo local o creacion
+    desde la linea, y confirmacion solo de lineas resueltas. Costos/precios/stock se
+    aplican en el hub.
+
+B. EVIDENCIA
+B1. Backend: `dotnet build CommandCenter.slnx -c Release -p:NuGetAudit=false`:
+    0 errores / 0 advertencias.
+B2. Tests nuevos: PriceListParserTests (7), PriceListServiceTests (8),
+    PriceListsControllerTests (7) = 22/22 verdes. Cubren los 3 layouts, CSV, Bs.S con
+    tasa, duplicados por SKU (se conserva el mayor), filas invalidas, match por
+    SKU/barcode/codigo de proveedor, actual mayor/igual/menor, version nueva, puntero,
+    journal, replay idempotente, RBAC y validaciones de archivo/precio.
+B3. Suite backend completa: 4838/4905; 67 fallos exclusivamente del carril PostgreSQL
+    real sin `TEST_POSTGRES_CONNECTION` (misma linea base de CXXI-CXXIII). No se
+    ocultaron fallos ambientales.
+B4. Movil: `npm test` 35/35 (incluye cola, estados, validacion y upload de previews),
+    `npm run typecheck` 0 errores, `expo export --platform android` 699 modulos,
+    2.1 MB.
+B5. T0: `docs/ejemplos/README.md` documenta los 3 Excel (hojas, filas de encabezado,
+    columnas y valores esperados) y las 11 imagenes. `.gitignore` excluye los datos
+    reales; los fixtures de test son sinteticos y se generan en codigo.
+
+C. LIMITES
+C1. No se ejecuto E2E en telefono real ni APK firmado: la camara, el selector nativo y
+    la reconexion real quedan pendientes (misma deuda del handoff 06).
+C2. El OCR de la factura manuscrita no se valido contra la foto real; el flujo tolera
+    manuscrito, foto inclinada y montos en Bs.S/USD, pero la revision humana sigue
+    siendo obligatoria.
+C3. `.xls` viejo no soportado. Hojas con formato hasta filas lejanas pueden exceder el
+    tope de 20.000 filas y rechazarse; el mensaje es claro.
+C4. El JSON OpenAPI versionado no se regenero (el hub actualizado no estaba corriendo);
+    los tipos moviles de las listas se declararon a mano contra los DTOs y deben
+    regenerarse con `npm run api:types` en la proxima corrida del hub.
+C5. El OCR y el preview de listas se procesan automaticamente al sincronizar, pero el
+    staging/confirm/apply no: requieren operador. Un archivo en error no se reintenta
+    solo; el boton Reintentar lo reencola.
+C6. La factura de proveedor no guarda hash del archivo en este flujo (el OCR es
+    efimero); la auditoria con hash aplica a las listas de precio.
+
+D. RISK
+Risk: items 1, 2, 3 (precios/versiones persistidas, RBAC de importacion y contrato
+HTTP nuevo; tests sinteticos, PostgreSQL real y E2E hardware pendientes).

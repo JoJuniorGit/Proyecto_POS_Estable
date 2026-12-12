@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-12
 **Sesiones:** 2–3
-**Estado:** listo para implementar; `docs/ejemplos` está vacío (T0)
+**Estado:** implementado (2026-12-12); E2E hardware/APK y OCR manuscrito real pendientes
 **Alcance:** Mobile.Client + un endpoint/file-parse del hub si hace falta. No cambia la app desktop ni el backend de ventas.
 **Lee primero:** handoffs 06, 04-C, 06-B/06-C, 07-C y `docs/MOBILE-DISTRIBUTION.md`.
 
@@ -114,7 +114,16 @@ Reglas de comparación:
 
 ## 7. Checklist
 
-- [ ] T0 fixtures cargados y revisados.
-- [ ] Decidir A/B y D1.
-- [ ] Implementar T1–T5; tests con fixtures.
-- [ ] ANEXO + commits en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [x] T0 fixtures cargados y revisados.
+- [x] Decidir A/B y D1.
+- [x] Implementar T1–T5; tests con fixtures.
+- [x] ANEXO + commits en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [ ] E2E en teléfono real (hardware/APK) — pendiente, ver sección 8.
+
+## 8. Cierre (2026-12-12)
+
+- Estado: implementado en `V0.20-mobile-remoto`; ANEXO CXXIV.
+- Commits: `768ca96c` (T0 ejemplos/fixtures), `36e3b5fe` (parser/apply del hub), `3568bdfd` (movil), commit de cierre documental.
+- D2: A (parser en el hub). D3: `.xls` rechazado, hojas multiples por mejor encabezado, tope 20.000 filas. D5: Bs.S a USD con la tasa efectiva al previsualizar. D1: actual es piso.
+- Evidencia: build Release 0/0; 22 tests nuevos backend verdes; suite 4838/4905 con los 67 fallos del carril PostgreSQL real sin conexion; movil 35/35, typecheck 0, bundle Android 699 modulos/2.1 MB.
+- Limites: E2E en telefono real/APK pendiente, OCR manuscrito sin validar contra la foto, JSON OpenAPI versionado sin regenerar (tipos moviles manuales), factura sin hash de archivo en la auditoria.
