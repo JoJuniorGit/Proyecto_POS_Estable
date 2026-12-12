@@ -152,7 +152,49 @@
 /* Indicador compacto de tarifa: solo aparece cuando la línea al mayor bajó del mínimo y el
    servidor reaplicará Detal. --text-muted cumple AA en ambos temas (7.5:1 claro, ≥4.5:1 oscuro). */
 .es-product-name {
-  display: block;
+  display: inline;
+}
+
+.es-manual-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid #DDD6FE;
+  background: #F5F3FF;
+  color: #5B21B6;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+:root[data-theme="dark"] .es-manual-badge {
+  border-color: #4C1D95;
+  background: #2E1065;
+  color: #DDD6FE;
+}
+
+/* Cantidad fija de una línea con precio manual: reemplaza al stepper, sin perder la métrica. */
+.es-qty-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .es-qty-locked {
+  border-color: #334155;
+  background: #1E293B;
 }
 
 .es-price-source {

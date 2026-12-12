@@ -44,9 +44,9 @@ import {
   customer,
   orderDetail,
   parentProduct,
+  partialDeliveryPickup,
   pettyCashExpense,
   physicalMethods,
-  pickup,
   product,
   receivable,
   returnTicket,
@@ -178,7 +178,7 @@ function renderModal(slug) {
         />
       );
     case 'partial-delivery':
-      return <PartialDeliveryModal pickup={pickup} onClose={noop} onConfirm={noop} onRejected={noop} />;
+      return <PartialDeliveryModal pickup={partialDeliveryPickup} onClose={noop} onConfirm={noop} onRejected={noop} />;
     case 'order-detail':
       return <OrderDetailModal isOpen onClose={noop} detail={orderDetail} />;
     case 'edit-sale':

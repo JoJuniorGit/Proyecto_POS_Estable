@@ -5,11 +5,14 @@ import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
 import { formatNumberEs, formatQuantity } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil } from 'lucide-react';
+import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil, Lock } from 'lucide-react';
 import '../register/RegisterModals.css';
 import './EditSaleModal.css';
 
 const toBsSCeiling = (usd, rate) => (usd > 0 && rate > 0 ? Math.ceil(usd * rate * 100) / 100 : 0);
+
+/** Conversión exacta a 2dp (sin techo ni regla de efectivo): USD × tasa. */
+const toBsSExact = (usd, rate) => (usd > 0 && rate > 0 ? Math.round(usd * rate * 100) / 100 : 0);
 
 /**
  * 8.186-T7b (S2 ext. cuentas abiertas): tasa anclada de la cuenta — la MISMA que el server
@@ -30,6 +33,20 @@ export function resolveUnitPriceBsS(unitPriceBsS, unitPriceUSD, rate) {
   const stored = Number(unitPriceBsS);
   if (stored > 0) return stored;
   return toBsSCeiling(Number(unitPriceUSD) || 0, rate);
+}
+
+/**
+ * Bs.S unitario de una línea DENTRO del modal de edición. Una línea con precio manual autorizado
+ * no pasa por el helper de redondeo de efectivo (enteros/psicológicos) ni por el snapshot que
+ * ese helper pudo escribir: se usa el valor exacto USD × tasa a 2 decimales. Las líneas de
+ * catálogo conservan su snapshots/techo canónico.
+ */
+export function resolveEditUnitPriceBsS(item, rate) {
+  if (item?.isManualPrice || item?.isCustomPrice) {
+    return toBsSExact(Number(item?.unitPrice) || 0, rate);
+  }
+
+  return resolveUnitPriceBsS(item?.unitPriceBsS, item?.unitPrice, rate);
 }
 
 /**
@@ -80,7 +97,7 @@ function repriceLine(item, rate) {
   const priceChanged = Math.round(unitPrice * 10000) !== Math.round(currentPrice * 10000);
   const unitPriceBsS = priceChanged
     ? toBsSCeiling(unitPrice, rate)
-    : resolveUnitPriceBsS(item?.unitPriceBsS, unitPrice, rate);
+    : resolveEditUnitPriceBsS({ ...item, unitPrice }, rate);
   const quantity = Number(item?.quantity) || 0;
 
   return {
@@ -99,6 +116,9 @@ function repriceLine(item, rate) {
 export function updateItemQuantity(items, idx, newQty, rate) {
   const current = items[idx];
   if (!current) return items;
+
+  // Precio manual autorizado: la cantidad no se edita; solo se permite eliminar la fila.
+  if (isLineQuantityLocked(current)) return items;
 
   if (newQty === '') {
     const updated = [...items];
@@ -121,6 +141,60 @@ export function updateItemQuantity(items, idx, newQty, rate) {
 }
 
 /**
+ * Agrega un producto desde el buscador. Si ya existe una línea del mismo SKU a precio de
+ * catálogo la incrementa; si la única línea existente tiene precio manual autorizado, agrega
+ * una línea NUEVA a catálogo y deja la bloqueada intacta (jamás se fusiona con ella).
+ */
+export function addOrIncrementProduct(items, prod, accountRate, isWholesaleSale = false) {
+  if (!prod) return items;
+
+  const retailUnitPrice = Number(prod.priceRetailUSD) > 0
+    ? Number(prod.priceRetailUSD)
+    : Number(prod.priceUSD || prod.unitPriceUSD || 0);
+  const wholesaleUnitPrice = Number(prod.priceWholesaleUSD) || 0;
+  const minWholesaleQuantity = Number(prod.minWholesaleQuantity) || 0;
+  const isFrac = Boolean(
+    prod.isFractional ||
+    prod.isFractionable ||
+    (prod.unitOfMeasure && prod.unitOfMeasure !== 'Und' && prod.unitOfMeasure !== 0)
+  );
+  const unitOfMeasure = prod.unitOfMeasure || 'Und';
+
+  const existingIdx = items.findIndex(i => i.productId === prod.id && !isLineQuantityLocked(i));
+  if (existingIdx >= 0) {
+    const updated = [...items];
+    const current = updated[existingIdx];
+    const step = !current.isFractional ? 1 : (current.unitOfMeasure === 'Grs' || current.unitOfMeasure === 'Ml' ? 100 : current.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+    const newQty = Math.round(((Number(current.quantity) || 0) + step) * 1000) / 1000;
+
+    updated[existingIdx] = repriceLine({ ...current, quantity: newQty }, accountRate);
+    return updated;
+  }
+
+  const initialQty = isFrac && (unitOfMeasure === 'Grs' || unitOfMeasure === 'Ml') ? 100 : (isFrac && unitOfMeasure === 'Lb' ? 0.25 : (isFrac ? 0.100 : 1));
+  const newItem = {
+    saleItemId: 0,
+    productId: prod.id,
+    productName: prod.name,
+    displayProductName: prod.displayProductName || (unitOfMeasure !== 'Und' ? `${prod.name} (${unitOfMeasure})` : prod.name),
+    isFractional: isFrac,
+    unitOfMeasure: unitOfMeasure,
+    quantity: initialQty,
+    unitPrice: retailUnitPrice,
+    unitPriceBsS: toBsSCeiling(retailUnitPrice, accountRate),
+    retailUnitPrice,
+    wholesaleUnitPrice,
+    minWholesaleQuantity,
+    hasWholesale: Boolean(prod.hasWholesale),
+    isManualPrice: false,
+    isCustomPrice: false,
+    isWholesaleSale
+  };
+
+  return [...items, repriceLine(newItem, accountRate)];
+}
+
+/**
  * Resumen financiero reactivo del modal de edición. Toda la matemática de la cuenta ancla a su
  * tasa (`accountRate`): fallback Bs.S de ítems sin snapshot, abonos sin `amountBsS` e inversas
  * de display. "Total Ya Abonado" consume el Bs.S REAL ya registrado (`totalPaidBsS`), nunca una
@@ -133,7 +207,7 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
   const totalPaidUSD = Number(sale?.totalPaidUSD || (sale?.payments?.reduce((acc, p) => acc + (Number(p.amount) || 0), 0)) || 0);
   const newTotalUSD = items.reduce((acc, i) => acc + ((Number(i.quantity) || 0) * (Number(i.unitPrice) || 0)), 0);
   const newTotalBsS = Math.round(items.reduce((acc, i) => {
-    const unitBsS = resolveUnitPriceBsS(i.unitPriceBsS, i.unitPrice, accountRate);
+    const unitBsS = resolveEditUnitPriceBsS(i, accountRate);
     return acc + ((Number(i.quantity) || 0) * unitBsS);
   }, 0) * 100) / 100;
   const newRemainingBalanceUSD = Math.max(0, newTotalUSD - totalPaidUSD);
@@ -150,7 +224,7 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
   const previousTotalBsS = Number(sale?.totalBsS) > 0
     ? Number(sale.totalBsS)
     : Math.round((sale?.items || []).reduce((acc, item) => {
-        const unitBsS = resolveUnitPriceBsS(item.unitPriceBsS, item.unitPrice, accountRate);
+        const unitBsS = resolveEditUnitPriceBsS(item, accountRate);
         return acc + ((Number(item.quantity) || 0) * unitBsS);
       }, 0) * 100) / 100;
   const previousTotalUsd = Number(sale?.effectiveTotalUSD) > 0
@@ -181,14 +255,17 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
  * matemática del modal (snapshot Bs.S o techo a la tasa anclada) para que el primer render
  * muestre el pedido real, sin esperar al efecto.
  */
-function buildEditableItems(sale, accountRate) {
-  if (!sale?.items) return [];
+export function buildEditableItems(sale, accountRate) {  if (!sale?.items) return [];
   const isWholesaleSale = String(sale.priceListType || '').toLowerCase() === 'wholesale';
 
   return sale.items.map(i => {
     const unitPriceUSD = Number(i.unitPrice ?? i.unitPriceUSD ?? 0);
     const qty = Number(i.quantity) || 1;
-    const unitPriceBsS = resolveUnitPriceBsS(i.unitPriceBsS, unitPriceUSD, accountRate);
+    const isManualPrice = Boolean(i.isManualPrice || i.isCustomPrice || i.priceSource === 'Manual');
+    const unitPriceBsS = resolveEditUnitPriceBsS(
+      { unitPrice: unitPriceUSD, unitPriceBsS: i.unitPriceBsS, isManualPrice },
+      accountRate
+    );
     const isFractional = Boolean(
       i.isFractional ||
       i.isFractionable ||
@@ -196,6 +273,7 @@ function buildEditableItems(sale, accountRate) {
     );
 
     return {
+      saleItemId: Number(i.id) || 0,
       productId: i.productId,
       productName: i.productName,
       displayProductName: i.displayProductName || (i.unitOfMeasure && i.unitOfMeasure !== 'Und' ? `${i.productName} (${i.unitOfMeasure})` : i.productName),
@@ -211,10 +289,31 @@ function buildEditableItems(sale, accountRate) {
       wholesaleUnitPrice: Number(i.wholesaleUnitPrice) || 0,
       minWholesaleQuantity: Number(i.minWholesaleQuantity) || 0,
       hasWholesale: Boolean(i.hasWholesale),
-      isCustomPrice: Boolean(i.isCustomPrice),
-      isWholesaleSale
+      isManualPrice: Boolean(i.isManualPrice || i.isCustomPrice || i.priceSource === 'Manual'),
+      isCustomPrice: Boolean(i.isCustomPrice),      isWholesaleSale
     };
   });
+}
+
+/**
+ * Las líneas con precio manual autorizado solo se pueden eliminar: su cantidad y su precio
+ * quedan bloqueados, así que el stepper nunca debe disparar un recálculo sobre ellas.
+ */
+function isLineQuantityLocked(item) {
+  return Boolean(item?.isManualPrice || item?.isCustomPrice);
+}
+
+/**
+ * Firma de las líneas bloqueadas (producto + cantidad) para que "Guardar cambios" detecte la
+ * eliminación de una línea manual aunque el producto vuelva a entrar a catálogo con la misma
+ * cantidad, y para no marcar cambios cuando el pedido queda intacto.
+ */
+function manualLinesSignature(list = []) {
+  return list
+    .filter(item => isLineQuantityLocked(item))
+    .map(item => `${item?.productId}:${Math.round((Number(item?.quantity) || 0) * 1000)}`)
+    .sort()
+    .join('|');
 }
 
 /**
@@ -225,6 +324,7 @@ function buildEditableItems(sale, accountRate) {
 export function hasEditSaleChanges(items = [], sale = null, accountRate) {
   const originalItems = buildEditableItems(sale, accountRate);
   if (items.length !== originalItems.length) return true;
+  if (manualLinesSignature(items) !== manualLinesSignature(originalItems)) return true;
 
   const sumByProduct = (list) => {
     const quantities = new Map();
@@ -262,50 +362,8 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
 
   const handleAddProduct = (prod) => {
     if (!prod) return;
-    const retailUnitPrice = Number(prod.priceRetailUSD) > 0
-      ? Number(prod.priceRetailUSD)
-      : Number(prod.priceUSD || prod.unitPriceUSD || 0);
-    const wholesaleUnitPrice = Number(prod.priceWholesaleUSD) || 0;
-    const minWholesaleQuantity = Number(prod.minWholesaleQuantity) || 0;
-    const isFrac = Boolean(
-      prod.isFractional ||
-      prod.isFractionable ||
-      (prod.unitOfMeasure && prod.unitOfMeasure !== 'Und' && prod.unitOfMeasure !== 0)
-    );
-    const unitOfMeasure = prod.unitOfMeasure || 'Und';
-
-    setItems(prev => {
-      const existingIdx = prev.findIndex(i => i.productId === prod.id);
-      if (existingIdx >= 0) {
-        const updated = [...prev];
-        const current = updated[existingIdx];
-        const step = !current.isFractional ? 1 : (current.unitOfMeasure === 'Grs' || current.unitOfMeasure === 'Ml' ? 100 : current.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
-        const newQty = Math.round(((Number(current.quantity) || 0) + step) * 1000) / 1000;
-
-        updated[existingIdx] = repriceLine({ ...current, quantity: newQty }, accountRate);
-        return updated;
-      } else {
-        const initialQty = isFrac && (unitOfMeasure === 'Grs' || unitOfMeasure === 'Ml') ? 100 : (isFrac && unitOfMeasure === 'Lb' ? 0.25 : (isFrac ? 0.100 : 1));
-        const newItem = {
-          productId: prod.id,
-          productName: prod.name,
-          displayProductName: prod.displayProductName || (unitOfMeasure !== 'Und' ? `${prod.name} (${unitOfMeasure})` : prod.name),
-          isFractional: isFrac,
-          unitOfMeasure: unitOfMeasure,
-          quantity: initialQty,
-          unitPrice: retailUnitPrice,
-          unitPriceBsS: toBsSCeiling(retailUnitPrice, accountRate),
-          retailUnitPrice,
-          wholesaleUnitPrice,
-          minWholesaleQuantity,
-          hasWholesale: Boolean(prod.hasWholesale),
-          isCustomPrice: false,
-          isWholesaleSale: String(sale?.priceListType || '').toLowerCase() === 'wholesale'
-        };
-
-        return [...prev, repriceLine(newItem, accountRate)];
-      }
-    });
+    const isWholesaleSale = String(sale?.priceListType || '').toLowerCase() === 'wholesale';
+    setItems(prev => addOrIncrementProduct(prev, prod, accountRate, isWholesaleSale));
   };
 
   const handleUpdateQuantity = (idx, newQty) => {
@@ -346,6 +404,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
     setError(null);
     try {
       const payloadItems = items.map(i => ({
+        saleItemId: i.saleItemId || 0,
         productId: i.productId,
         quantity: i.quantity,
         unitPrice: i.unitPrice
@@ -445,7 +504,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
             <tbody>
               {items.map((item, idx) => {
                 const qty = Number(item.quantity) || 0;
-                const unitBsS = resolveUnitPriceBsS(item.unitPriceBsS, item.unitPrice, accountRate);
+                const unitBsS = resolveEditUnitPriceBsS(item, accountRate);
                 const subtotalBsS = Math.round(qty * unitBsS * 100) / 100;
                 const isFrac = Boolean(
                   item.isFractional ||
@@ -455,9 +514,14 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                 const step = !isFrac ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
 
                 return (
-                  <tr key={item.productId != null ? item.productId : item.productName} className="cart-row">
+                  <tr key={`${item.saleItemId || 'new'}-${item.productId}-${idx}`} className="cart-row">
                     <td className="font-medium">
                       <span className="es-product-name">{item.displayProductName || item.productName}</span>
+                      {isLineQuantityLocked(item) && (
+                        <span className="es-manual-badge" title="Precio manual autorizado">
+                          Precio manual
+                        </span>
+                      )}
                       {showsRetailFallback(item) && (
                         <span className="es-price-source">
                           {`Aplicó Detal · mín. mayor: ${formatQuantity(item.minWholesaleQuantity)}`}
@@ -466,40 +530,51 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                     </td>
 
                     <td className="text-center">
-                      <div className="qty-controls">
-                        <button
-                          type="button"
-                          className="qty-btn"
-                          disabled={item.quantity <= step}
-                          onClick={() => {
-                            const newQty = Math.max(step, Math.round(((Number(item.quantity) || 0) - step) * 1000) / 1000);
-                            handleUpdateQuantity(idx, newQty);
-                          }}
-                          title={item.quantity <= step ? "Cantidad mínima" : "Disminuir cantidad"}
+                      {isLineQuantityLocked(item) ? (
+                        <span
+                          className="es-qty-locked"
+                          title="Cantidad bloqueada por precio manual autorizado"
+                          aria-label={`Cantidad bloqueada por precio manual autorizado: ${formatQuantity(item.quantity)}`}
                         >
-                          <Minus size={14} />
-                        </button>
-                        <QuantityInput
-                          className="es-qty-input"
-                          item={{ ...item, isFractional: isFrac }}
-                          value={item.quantity}
-                          isFractional={isFrac}
-                          unitOfMeasure={item.unitOfMeasure}
-                          onChange={(newQty) => handleUpdateQuantity(idx, newQty)}
-                          onUpdateQty={(_, newQty) => handleUpdateQuantity(idx, newQty)}
-                        />
-                        <button
-                          type="button"
-                          className="qty-btn"
-                          onClick={() => {
-                            const newQty = Math.round(((Number(item.quantity) || 0) + step) * 1000) / 1000;
-                            handleUpdateQuantity(idx, newQty);
-                          }}
-                          title="Aumentar cantidad"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
+                          <Lock size={12} aria-hidden="true" />
+                          <span>{formatQuantity(item.quantity)}</span>
+                        </span>
+                      ) : (
+                        <div className="qty-controls">
+                          <button
+                            type="button"
+                            className="qty-btn"
+                            disabled={item.quantity <= step}
+                            onClick={() => {
+                              const newQty = Math.max(step, Math.round(((Number(item.quantity) || 0) - step) * 1000) / 1000);
+                              handleUpdateQuantity(idx, newQty);
+                            }}
+                            title={item.quantity <= step ? "Cantidad mínima" : "Disminuir cantidad"}
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <QuantityInput
+                            className="es-qty-input"
+                            item={{ ...item, isFractional: isFrac }}
+                            value={item.quantity}
+                            isFractional={isFrac}
+                            unitOfMeasure={item.unitOfMeasure}
+                            onChange={(newQty) => handleUpdateQuantity(idx, newQty)}
+                            onUpdateQty={(_, newQty) => handleUpdateQuantity(idx, newQty)}
+                          />
+                          <button
+                            type="button"
+                            className="qty-btn"
+                            onClick={() => {
+                              const newQty = Math.round(((Number(item.quantity) || 0) + step) * 1000) / 1000;
+                              handleUpdateQuantity(idx, newQty);
+                            }}
+                            title="Aumentar cantidad"
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                      )}
                     </td>
 
                     <td className="text-right">{formatNumberEs(unitBsS)}</td>

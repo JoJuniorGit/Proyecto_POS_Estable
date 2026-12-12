@@ -396,6 +396,49 @@ export const pickup = {
   ],
 };
 
+// Dense scenario for the partial-delivery modal: proves the product table keeps the
+// vertical budget and scrolls under the sticky header instead of growing the modal.
+const densePickupProductNames = [
+  'Aceite Vatel 1L',
+  'Leche Santa Bárbara 1L',
+  'Café Fama de América 500g',
+  'Azúcar Refinada 1kg',
+  'Pasta Primor 1kg',
+  'Atún Margarita 140g',
+  'Sal Refinada 1kg',
+  'Mayonesa Kraft 445g',
+  'Salsa de Tomate Pampero 400g',
+  'Jabón Las Llaves 250g',
+  'Arroz Mary 1kg',
+  'Caraotas Negras 1kg',
+  'Harina de Maíz 1kg',
+  'Galletas María 200g',
+  'Jugo Yukery 1L',
+  'Agua Minalba 5L',
+];
+
+const densePickupItems = densePickupProductNames.map((productName, index) => {
+  const pendingQuantity = (index % 4) + 1;
+  const unitPriceBsS = 50 + index * 5;
+  return {
+    saleItemId: 1031 + index,
+    id: 1031 + index,
+    productId: 31 + index,
+    productName,
+    quantity: pendingQuantity,
+    deliveredQuantity: 0,
+    pendingQuantity,
+    unitPriceBsS,
+    subtotalBsS: unitPriceBsS * pendingQuantity,
+    isFractional: index % 6 === 0,
+  };
+});
+
+export const partialDeliveryPickup = {
+  ...pickup,
+  items: [...pickup.items, ...densePickupItems],
+};
+
 export const orderDetail = {
   ...pickup,
   title: 'Detalle de pedido',

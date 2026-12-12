@@ -128,13 +128,14 @@ describe('EditSaleModal — recálculo en vivo de la tarifa al mayor', () => {
     assert.strictEqual(summary.newTotalBsS, WHOLESALE * MIN_WHOLESALE * RATE);
   });
 
-  it('3. Una línea con precio manual conserva su monto aprobado al cambiar la cantidad', () => {
-    const manual = wholesaleLine({ quantity: 6, unitPrice: 7, unitPriceBsS: 7 * RATE, isCustomPrice: true });
-    const items = updateItemQuantity([manual], 0, 2, RATE);
+  it('3. Una línea con precio manual ignora el cambio de cantidad (cantidad bloqueada)', () => {
+    const manual = wholesaleLine({ quantity: 6, unitPrice: 7, unitPriceBsS: 7 * RATE, isCustomPrice: true, isManualPrice: true });
+    const result = updateItemQuantity([manual], 0, 2, RATE);
 
-    assert.strictEqual(items[0].unitPrice, 7);
-    assert.strictEqual(items[0].subtotal, 14);
-    assert.strictEqual(showsRetailFallback(items[0]), false);
+    assert.strictEqual(result[0], manual);
+    assert.strictEqual(result[0].quantity, 6);
+    assert.strictEqual(result[0].unitPrice, 7);
+    assert.strictEqual(showsRetailFallback(result[0]), false);
   });
 
   it('4. Sin referencias de catálogo (payload previo) la línea conserva su precio', () => {
