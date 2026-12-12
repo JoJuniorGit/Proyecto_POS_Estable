@@ -26,6 +26,17 @@ public partial class EditableSaleItemVm : ObservableObject
     public bool IsCustomPrice { get; set; }
     public decimal ManualUnitPrice { get; set; }
 
+    /// <summary>
+    /// Línea con precio manual autorizado: cantidad y precio bloqueados; solo se permite
+    /// eliminar la fila. El indicador es explícito para las vistas y los tests.
+    /// </summary>
+    public bool IsManualPrice => IsCustomPrice;
+
+    public bool IsQuantityLocked => IsManualPrice;
+
+    /// <summary>Cantidad fija que reemplaza al stepper cuando la línea está bloqueada.</summary>
+    public string LockedQuantityText => Validation.QuantityInputParser.Format(Quantity);
+
     public decimal ExchangeRate { get; set; } = 1m;
 
     // Regla cash del artículo (snapshot de la línea) y toggle vigente: el Bs.S mostrado en el
@@ -71,6 +82,7 @@ public partial class EditableSaleItemVm : ObservableObject
                 OnPropertyChanged(nameof(CanDecrease));
                 OnPropertyChanged(nameof(ShowsRetailFallback));
                 OnPropertyChanged(nameof(RetailFallbackHint));
+                OnPropertyChanged(nameof(LockedQuantityText));
                 OnQuantityChangedAction?.Invoke();
             }
         }
@@ -112,11 +124,15 @@ public partial class EditableSaleItemVm : ObservableObject
         ? $"Aplicó Detal · mín. mayor: {Validation.QuantityInputParser.Format(MinWholesaleQuantity)}"
         : string.Empty;
 
-    public decimal UnitPriceBsS => Helpers.EffectivePriceVesHelper.EffectiveBsS(
-        UnitPrice,
-        ExchangeRate,
-        RoundingRuleCashBs,
-        NeverRoundDownCashBs);
+    public decimal UnitPriceBsS => IsManualPrice
+        // Precio manual autorizado: el helper de redondeo de efectivo (enteros/psicológicos) no
+        // aplica; se respeta el valor exacto USD × tasa a 2dp de la vista previa al guardado.
+        ? Helpers.PricingHelper.RoundToDigital(UnitPrice * ExchangeRate)
+        : Helpers.EffectivePriceVesHelper.EffectiveBsS(
+            UnitPrice,
+            ExchangeRate,
+            RoundingRuleCashBs,
+            NeverRoundDownCashBs);
     public decimal Subtotal => Quantity * UnitPrice;
     public decimal SubtotalBsS => Helpers.PricingHelper.RoundToDigital(Quantity * UnitPriceBsS);
 

@@ -27,6 +27,36 @@ public class EditSaleDialogUiTests
         Assert.DoesNotContain("TotalPaidUsd", xaml, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void EditTable_ShowsLocalAmountsOnlyInSuggestionsAndSubtotal()
+    {
+        var xaml = File.ReadAllText(ResolveFile("EditSaleDialog.xaml"));
+
+        // Sugerencias de búsqueda: solo el precio local, sin la línea USD debajo.
+        Assert.DoesNotContain("{Binding PriceUSD", xaml, StringComparison.Ordinal);
+        // P. UNIT. y SUBTOTAL: únicamente el monto en Bs.S de cada línea.
+        Assert.Contains("{Binding UnitPriceBsS", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding SubtotalBsS", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("{Binding Subtotal,", xaml, StringComparison.Ordinal);
+        // El TOTAL general conserva el equivalente USD en modo Dual.
+        Assert.Contains("{Binding RemainingUsd", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManualPriceLines_LockQuantityAndKeepDeleteAvailable()
+    {
+        var xaml = File.ReadAllText(ResolveFile("EditSaleDialog.xaml"));
+
+        Assert.Contains("Precio manual", xaml, StringComparison.Ordinal);
+        Assert.Contains("Cantidad bloqueada por precio manual autorizado", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding IsManualPrice", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding LockedQuantityText", xaml, StringComparison.Ordinal);
+        Assert.Contains("EditSale_ManualQuantityLock", xaml, StringComparison.Ordinal);
+        Assert.Contains("EditSale_ManualPriceBadge", xaml, StringComparison.Ordinal);
+        // Eliminar la fila sigue disponible para toda línea (incluidas las bloqueadas).
+        Assert.Contains("{Binding RemoveItemCommand}", xaml, StringComparison.Ordinal);
+    }
+
     private static string ResolveFile(string fileName)
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);

@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Core.DTOs;
 using Desktop.Client.Services;
@@ -86,8 +83,8 @@ public partial class EditSaleDialog : Window
     {
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            SearchTextBox.Focus();
-            SearchTextBox.SelectAll();
+            ProductSearch.FocusInput();
+            ProductSearch.SelectAll();
         }), DispatcherPriority.Input);
     }
 
@@ -95,71 +92,8 @@ public partial class EditSaleDialog : Window
     {
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            SearchTextBox.Focus();
+            ProductSearch.FocusInput();
         }), DispatcherPriority.Input);
-    }
-
-    private async void SearchTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        switch (e.Key)
-        {
-            case Key.Down:
-                if (_viewModel.IsSuggestionsOpen && LstSuggestions.Items.Count > 0)
-                {
-                    int nextIndex = Math.Min(LstSuggestions.SelectedIndex + 1, LstSuggestions.Items.Count - 1);
-                    LstSuggestions.SelectedIndex = nextIndex < 0 ? 0 : nextIndex;
-                    LstSuggestions.ScrollIntoView(LstSuggestions.SelectedItem);
-                    e.Handled = true;
-                }
-                break;
-
-            case Key.Up:
-                if (_viewModel.IsSuggestionsOpen && LstSuggestions.Items.Count > 0)
-                {
-                    int prevIndex = LstSuggestions.SelectedIndex <= 0 ? 0 : LstSuggestions.SelectedIndex - 1;
-                    LstSuggestions.SelectedIndex = prevIndex;
-                    LstSuggestions.ScrollIntoView(LstSuggestions.SelectedItem);
-                    e.Handled = true;
-                }
-                break;
-
-            case Key.Enter:
-                if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-                {
-                    return;
-                }
-
-                e.Handled = true;
-                await _viewModel.SubmitSearchOrScanAsync();
-                break;
-        }
-    }
-
-    private void LstSuggestions_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is not DependencyObject source) return;
-
-        var container = FindAncestor<ListBoxItem>(source);
-        if (container?.DataContext is ProductQuickInfoDto product)
-        {
-            _viewModel.SelectedSuggestion = product;
-            if (_viewModel.SelectSuggestionCommand.CanExecute(null))
-            {
-                _viewModel.SelectSuggestionCommand.Execute(null);
-            }
-            e.Handled = true;
-        }
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
-    {
-        while (current is not null)
-        {
-            if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
-        }
-
-        return null;
     }
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e)

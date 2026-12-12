@@ -377,6 +377,259 @@ public class EditSaleDialogViewModelTests
     }
 
     [Fact]
+    public void ManualPriceLine_ExposesLockBadgeAndFixedQuantity()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateManualSale(), exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        Assert.True(item.IsManualPrice);
+        Assert.True(item.IsQuantityLocked);
+        Assert.Equal("3", item.LockedQuantityText);
+        Assert.Equal(7m, item.UnitPrice);
+        Assert.Equal(21m, item.Subtotal);
+        Assert.Equal(1050m, vm.NewTotalBsS);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void AddingSameSku_WhenOnlyManualLineExists_AppendsSeparateCatalogLine()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateManualSale(), exchangeRate: 50m);
+
+        vm.Suggestions = new List<ProductQuickInfoDto>
+        {
+            new() { Id = 700, Name = "Harina Mayorista", PriceRetailUSD = 10m, PriceWholesaleUSD = 8m, MinWholesaleQuantity = 6m, HasWholesale = true }
+        };
+        vm.SelectedSuggestion = vm.Suggestions[0];
+        vm.SelectSuggestionCommand.Execute(null);
+
+        Assert.Equal(2, vm.Items.Count);
+        var manual = vm.Items[0];
+        Assert.Equal(3m, manual.Quantity);
+        Assert.Equal(7m, manual.UnitPrice);
+
+        var catalog = vm.Items[1];
+        Assert.False(catalog.IsManualPrice);
+        Assert.Equal(0, catalog.SaleItemId);
+        Assert.Equal(1m, catalog.Quantity);
+        Assert.Equal(10m, catalog.UnitPrice);
+        Assert.True(vm.IsDirty);
+        Assert.Equal(1550m, vm.NewTotalBsS);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void AddingSameSku_WhenCatalogLineExists_IncrementsCatalogLineAndLeavesManualUntouched()
+    {
+        var sale = CreateManualSale();
+        sale.Items.Add(new SaleItemDto
+        {
+            Id = 11,
+            ProductId = 700,
+            ProductName = "Harina Mayorista",
+            Quantity = 1m,
+            UnitPrice = 10m,
+            UnitPriceBsS = 500m,
+            Subtotal = 10m,
+            SubtotalBsS = 500m,
+            RetailUnitPrice = 10m,
+            WholesaleUnitPrice = 8m,
+            MinWholesaleQuantity = 6m,
+            HasWholesale = true
+        });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(sale, exchangeRate: 50m);
+
+        vm.Suggestions = new List<ProductQuickInfoDto>
+        {
+            new() { Id = 700, Name = "Harina Mayorista", PriceRetailUSD = 10m, PriceWholesaleUSD = 8m, MinWholesaleQuantity = 6m, HasWholesale = true }
+        };
+        vm.SelectedSuggestion = vm.Suggestions[0];
+        vm.SelectSuggestionCommand.Execute(null);
+
+        Assert.Equal(2, vm.Items.Count);
+        Assert.Equal(3m, vm.Items[0].Quantity);
+        Assert.Equal(7m, vm.Items[0].UnitPrice);
+        Assert.Equal(2m, vm.Items[1].Quantity);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void DeletingManualLine_IsAllowed()
+    {
+        var sale = CreateManualSale();
+        sale.Items.Add(new SaleItemDto
+        {
+            Id = 11,
+            ProductId = 800,
+            ProductName = "Arroz Primor",
+            Quantity = 2m,
+            UnitPrice = 10m,
+            UnitPriceBsS = 500m,
+            Subtotal = 20m,
+            SubtotalBsS = 1000m,
+            RetailUnitPrice = 10m
+        });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(sale, exchangeRate: 50m);
+
+        vm.Items[0].RemoveItemCommand.Execute(null);
+
+        var remaining = Assert.Single(vm.Items);
+        Assert.Equal(800, remaining.ProductId);
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.SaveCommand.CanExecute(null));
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void Save_SendsManualIdentityAndSeparateCatalogLine()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateManualSale(), exchangeRate: 50m);
+
+        vm.Suggestions = new List<ProductQuickInfoDto>
+        {
+            new() { Id = 700, Name = "Harina Mayorista", PriceRetailUSD = 10m, PriceWholesaleUSD = 8m, MinWholesaleQuantity = 6m, HasWholesale = true }
+        };
+        vm.SelectedSuggestion = vm.Suggestions[0];
+        vm.SelectSuggestionCommand.Execute(null);
+
+        vm.SaveCommand.Execute(null);
+
+        Assert.True(vm.HasChanges);
+        var sent = vm.ModifiedItems!.ToList();
+        Assert.Equal(2, sent.Count);
+        var manual = Assert.Single(sent, i => i.SaleItemId == 10);
+        Assert.Equal(3m, manual.Quantity);
+        Assert.Equal(7m, manual.UnitPrice);
+        var catalog = Assert.Single(sent, i => i.SaleItemId == 0);
+        Assert.Equal(1m, catalog.Quantity);
+        Assert.Equal(10m, catalog.UnitPrice);
+        vm.Dispose();
+    }
+
+    private static SaleDto CreateManualSale(decimal quantity = 3m, decimal manualPrice = 7m)
+    {
+        return new SaleDto
+        {
+            Id = 1,
+            Status = "OnHold",
+            PriceListType = "Retail",
+            AppliedRate = 50m,
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12354444",
+            Items = new List<SaleItemDto>
+            {
+                new()
+                {
+                    Id = 10,
+                    ProductId = 700,
+                    ProductName = "Harina Mayorista",
+                    Quantity = quantity,
+                    UnitPrice = manualPrice,
+                    UnitPriceBsS = manualPrice * 50m,
+                    Subtotal = quantity * manualPrice,
+                    SubtotalBsS = quantity * manualPrice * 50m,
+                    RetailUnitPrice = 10m,
+                    WholesaleUnitPrice = 8m,
+                    MinWholesaleQuantity = 6m,
+                    HasWholesale = true,
+                    IsCustomPrice = true,
+                    PriceSource = "Manual"
+                }
+            },
+            Payments = new List<Core.DTOs.SalePaymentDto>()
+        };
+    }
+
+    [Fact]
+    public void ManualPriceLine_BypassesCashRoundingHelper()
+    {
+        var sale = CreateRoundingSale(
+            new SaleItemDto
+            {
+                Id = 10,
+                ProductId = 700,
+                ProductName = "Harina Manual",
+                Quantity = 5m,
+                UnitPrice = 1m,
+                UnitPriceBsS = 940m,
+                RetailUnitPrice = 1m,
+                IsCustomPrice = true,
+                RoundingRuleCashBs = RoundingRuleType.VesCashFriendlyInteger
+            });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(sale, exchangeRate: 939.56m);
+
+        var item = Assert.Single(vm.Items);
+        Assert.Equal(939.56m, item.UnitPriceBsS);
+        Assert.Equal(4697.80m, item.SubtotalBsS);
+        Assert.Equal(4697.80m, vm.NewTotalBsS);
+        Assert.Equal(5m, vm.NewTotalUsd);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void MixedOrder_KeepsCashRoundingOnlyOnCatalogLines()
+    {
+        var sale = CreateRoundingSale(
+            new SaleItemDto
+            {
+                Id = 10,
+                ProductId = 700,
+                ProductName = "Harina Manual",
+                Quantity = 5m,
+                UnitPrice = 1m,
+                UnitPriceBsS = 940m,
+                RetailUnitPrice = 1m,
+                IsCustomPrice = true,
+                RoundingRuleCashBs = RoundingRuleType.VesCashFriendlyInteger
+            },
+            new SaleItemDto
+            {
+                Id = 11,
+                ProductId = 800,
+                ProductName = "Arroz Detal",
+                Quantity = 1m,
+                UnitPrice = 2m,
+                UnitPriceBsS = 1880m,
+                RetailUnitPrice = 2m,
+                RoundingRuleCashBs = RoundingRuleType.VesCashFriendlyInteger
+            });
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(sale, exchangeRate: 939.56m);
+
+        Assert.Equal(939.56m, vm.Items[0].UnitPriceBsS);
+        Assert.Equal(4697.80m, vm.Items[0].SubtotalBsS);
+        // 2,00 × 939,56 = 1.879,12; regla de enteros nunca-hacia-abajo → 1.880.
+        Assert.Equal(1880m, vm.Items[1].UnitPriceBsS);
+        Assert.Equal(6577.80m, vm.NewTotalBsS);
+        vm.Dispose();
+    }
+
+    private static SaleDto CreateRoundingSale(params SaleItemDto[] items)
+    {
+        return new SaleDto
+        {
+            Id = 1,
+            Status = "OnHold",
+            PriceListType = "Retail",
+            AppliedRate = 939.56m,
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12354444",
+            Items = items.ToList(),
+            Payments = new List<Core.DTOs.SalePaymentDto>()
+        };
+    }
+
+    [Fact]
     public void Cancel_WithSearchText_ClearsBeforeClosing()
     {
         var vm = new EditSaleDialogViewModel();
@@ -479,6 +732,39 @@ public class EditSaleDialogViewModelTests
     }
 
     [Fact]
+    public async Task SubmitSearchOrScanCommand_WithSelectedSuggestion_AddsItWithoutQuerying()
+    {
+        var productServiceMock = new Mock<IProductService>();
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m, productServiceMock.Object);
+
+        var selected = new ProductQuickInfoDto
+        {
+            Id = 42,
+            Name = "Harina PAN",
+            SKU = "HP1",
+            PriceUSD = 1.2m,
+            PriceRetailUSD = 1.2m,
+            PriceBsS = 60m,
+            IsActive = true
+        };
+
+        Assert.True(vm.SubmitSearchOrScanCommand.CanExecute(null));
+        Assert.True(vm.SubmitSearchOrScanCommand.CanExecute(selected));
+
+        await vm.SubmitSearchOrScanCommand.ExecuteAsync(selected);
+
+        Assert.Contains(vm.Items, item => item.ProductId == 42);
+        Assert.Equal(string.Empty, vm.SearchText);
+        Assert.Empty(vm.Suggestions);
+        Assert.False(vm.IsSuggestionsOpen);
+        productServiceMock.Verify(
+            s => s.GetSuggestionsAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        vm.Dispose();
+    }
+
+    [Fact]
     [Trait("Lane", "WpfUi")]
     public void EditSaleDialog_Calculates90PercentHeightAndLoadsInStaWithSearchFocus()
     {
@@ -497,8 +783,9 @@ public class EditSaleDialogViewModelTests
             {
                 var dialog = new EditSaleDialog();
                 dialog.LoadSale(CreateSale(totalPaid: 0m, itemUnitPrice: 5m), exchangeRate: 50m);
-                var searchBox = Assert.IsType<TextBox>(dialog.FindName("SearchTextBox"));
+                var searchBox = Assert.IsType<Desktop.Client.Controls.ProductSearchBox>(dialog.FindName("ProductSearch"));
                 Assert.NotNull(searchBox);
+                searchBox.FocusInput();
                 dialog.Close();
             }
             catch (Exception ex)

@@ -178,42 +178,36 @@ public class WholesaleEditRepricingTests
     }
 
     [Fact]
-    public async Task ManualPriceLine_KeepsApprovedPrice_WhenQuantityChanges()
+    public async Task ManualPriceLine_Unchanged_IsPreservedWithoutConsumingAuthorization()
     {
         using var context = NewInMemoryDb();
         var inventory = InventoryWith(WholesaleProduct());
-        context.Sales.Add(BuildOnHoldWholesaleSale(quantity: 6m, persistedUnitPrice: 7m));
+        var sale = BuildOnHoldWholesaleSale(quantity: 3m, persistedUnitPrice: 7m);
+        sale.Items[0].IsCustomPrice = true;
+        sale.Items[0].UnitPriceBsS = 279.99m;
+        context.Sales.Add(sale);
         await context.SaveChangesAsync();
         var service = CreateService(context, inventory.Object);
 
+        // Cashier (sin override): la línea manual viaja intacta y no debe exigir autorización.
         var result = await service.UpdateSaleItemsAsync(
             1,
-            Request(quantity: 3m, unitPrice: 7m),
-            isPriceOverrideAuthorized: true,
+            new UpdateSaleItemsRequestDto
+            {
+                Items = new List<UpdateSaleItemDto>
+                {
+                    new() { SaleItemId = 1, ProductId = ProductId, Quantity = 3m, UnitPrice = 7m }
+                }
+            },
             actingUserId: TestActorId);
 
         var item = Assert.Single(result.Items);
         Assert.Equal(7m, item.UnitPrice);
         Assert.True(item.IsCustomPrice);
+        Assert.True(item.IsManualPrice);
         Assert.Equal("Manual", item.PriceSource);
+        Assert.Equal(279.99m, item.UnitPriceBsS);
         Assert.Equal(21m, result.TotalUSD);
-    }
-
-    [Fact]
-    public async Task ManualPriceLine_WithoutAuthorization_DoesNotBypassThroughQuantityEdit()
-    {
-        using var context = NewInMemoryDb();
-        var inventory = InventoryWith(WholesaleProduct());
-        context.Sales.Add(BuildOnHoldWholesaleSale(quantity: 6m, persistedUnitPrice: 7m));
-        await context.SaveChangesAsync();
-        var service = CreateService(context, inventory.Object);
-
-        var ex = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateSaleItemsAsync(
-            1,
-            Request(quantity: 2m, unitPrice: 7m),
-            actingUserId: TestActorId));
-
-        Assert.Contains("Modificación de precio no autorizada", ex.Message);
     }
 
     [Fact]

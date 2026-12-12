@@ -226,8 +226,22 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         AddOrIncrementProduct(SelectedSuggestion);
     }
 
-    public async Task SubmitSearchOrScanAsync()
+    /// <summary>
+    /// Enter contract shared with the POS search box: the popup's active/first item wins;
+    /// without a selectable suggestion the typed value is resolved as a code/single result.
+    /// </summary>
+    [RelayCommand]
+    private Task SubmitSearchOrScan(ProductQuickInfoDto? selected) => SubmitSearchOrScanAsync(selected);
+
+    public async Task SubmitSearchOrScanAsync(ProductQuickInfoDto? selected = null)
     {
+        if (selected is { Id: > 0 })
+        {
+            SelectedSuggestion = selected;
+            AddOrIncrementProduct(selected);
+            return;
+        }
+
         if (IsSuggestionsOpen && SelectedSuggestion != null)
         {
             AddOrIncrementProduct(SelectedSuggestion);
@@ -302,7 +316,9 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         SearchNotFoundMessage = string.Empty;
 
         EditableSaleItemVm targetItem;
-        var existing = _items.FirstOrDefault(i => i.ProductId == selectedProduct.Id);
+        // Nunca fusionar con una línea bloqueada por precio manual: el mismo SKU entra como
+        // línea nueva a catálogo y la manual conserva cantidad y precio.
+        var existing = _items.FirstOrDefault(i => i.ProductId == selectedProduct.Id && !i.IsManualPrice);
         if (existing != null)
         {
             existing.Quantity += existing.StepAmount;
@@ -370,6 +386,10 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
             if (string.IsNullOrWhiteSpace(query) || _productService == null)
             {
                 IsSuggestionsOpen = false;
+                Suggestions = Array.Empty<ProductQuickInfoDto>();
+                SelectedSuggestion = null;
+                HasSearchNotFound = false;
+                SearchNotFoundMessage = string.Empty;
                 return;
             }
 
@@ -392,6 +412,8 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
             var validSuggestions = suggestions?.Where(s => s.Id > 0).ToList() ?? new List<ProductQuickInfoDto>();
 
             Suggestions = validSuggestions;
+            SelectedSuggestion = null;
+
             IsSuggestionsOpen = validSuggestions.Any() && SearchText.Trim().Length > 0;
         }
         catch (OperationCanceledException)
@@ -399,7 +421,11 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            if (_searchCts?.IsCancellationRequested == true) return;
+
             Core.Logging.AppLogger.LogCrash(ex, "EditSaleDialogViewModel.SearchProductsAsync");
+            Suggestions = Array.Empty<ProductQuickInfoDto>();
+            SelectedSuggestion = null;
             IsSuggestionsOpen = false;
         }
     }
