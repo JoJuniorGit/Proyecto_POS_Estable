@@ -323,6 +323,9 @@ export class LocalStore {
 
   async initialize(): Promise<void> {
     await this.driver.exec(SCHEMA_SQL);
+    // 06-E: un upload interrumpido por un cierre de la app vuelve a la cola; no queda
+    // atascado en 'uploading' sin acción de reintento.
+    await this.driver.run("UPDATE document_uploads SET status = 'pending' WHERE status = 'uploading'");
   }
 
   // ── Meta / sync state ───────────────────────────────────────────────────────────────────────
@@ -1871,6 +1874,10 @@ export class LocalStore {
 
   async markDocumentError(id: number, error: string): Promise<void> {
     await this.updateDocumentStatus(id, 'error', null, error.slice(0, 500));
+  }
+
+  async markDocumentPending(id: number, error: string | null = null): Promise<void> {
+    await this.updateDocumentStatus(id, 'pending', null, error?.slice(0, 500) ?? null);
   }
 
   async markDocumentStatus(

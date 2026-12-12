@@ -3,9 +3,8 @@ import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
-import type { UploadFile } from '../../api/client';
+import { HubUnavailableError, SessionExpiredError, type UploadFile } from '../../api/client';
 import type {
-  ConfirmLineDto,
   OcrExtractionResultDto,
   PriceListPreviewDto,
   SupplierInvoiceDetailDto,
@@ -16,7 +15,13 @@ import { canManageCatalog } from '../../auth/session';
 import type { DocumentKind, DocumentUpload } from '../../db/store';
 import { uuidV7 } from '../../domain/uuid';
 import { expoRandomBytes } from '../../runtime/random';
-import { processPendingDocuments, validateDocumentFile } from '../../sync/documents';
+import {
+  buildConfirmLines,
+  buildPriceListApplyItems,
+  buildStageLines,
+  processPendingDocuments,
+  validateDocumentFile,
+} from '../../sync/documents';
 import { useApp } from '../../state/services';
 import { Button, Card, Chip, Divider, Empty, ModalSheet, Pill, Row, Screen, Subtitle, Title } from '../components';
 import { theme } from '../theme';
@@ -184,6 +189,12 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
       refreshData();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo procesar el documento.';
+      if (error instanceof HubUnavailableError || error instanceof SessionExpiredError) {
+        await store.markDocumentPending(document.id, message);
+        refreshData();
+        Alert.alert('Guardado para reintentar', `${message} El archivo quedó en cola.`);
+        return;
+      }
       await store.markDocumentError(document.id, message);
       refreshData();
       Alert.alert('No se pudo procesar', message);
@@ -257,17 +268,7 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
 
     setBusy(true);
     try {
-      const lines = ocr.lines.map((line) => ({
-        supplierCode: line.supplierCode ?? null,
-        barcode: line.barcode ?? null,
-        name: line.name ?? null,
-        quantity: Number(line.quantity ?? 0),
-        unitCostDocument: Number(line.unitCost ?? 0),
-        ocrNameConfidence: line.nameConfidence == null ? null : Number(line.nameConfidence),
-        ocrQuantityConfidence: line.quantityConfidence == null ? null : Number(line.quantityConfidence),
-        ocrUnitCostConfidence: line.unitCostConfidence == null ? null : Number(line.unitCostConfidence),
-        conversionFactor: line.extractedConversionFactor == null ? null : Number(line.extractedConversionFactor),
-      }));
+      const lines = buildStageLines(ocr);
       const invoice = await api.stageSupplierInvoice({
         supplierId: supplier.id,
         supplierRifOrNit: null,
@@ -300,17 +301,11 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
     }
     const invoice = parsePreview<SupplierInvoiceDetailDto>(document);
     if (!invoice) return;
-    const approved = invoice.lines.filter((line) => line.resolvedProductId != null);
-    if (approved.length === 0) {
+    const lines = buildConfirmLines(invoice);
+    if (lines.length === 0) {
       Alert.alert('Sin líneas resueltas', 'Enlace al menos una línea a un producto antes de confirmar.');
       return;
     }
-    const lines: ConfirmLineDto[] = approved.map((line) => ({
-      lineId: Number(line.id),
-      isApproved: true,
-      marginRetailOverride: null,
-      marginWholesaleOverride: null,
-    }));
     setBusy(true);
     try {
       const confirmed = await api.confirmSupplierInvoice(Number(invoice.id), { lines });
@@ -382,10 +377,7 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
     }
     const preview = parsePreview<PriceListPreviewDto>(document);
     if (!preview) return;
-    const items = applicableRows(preview).map((row) => ({
-      productId: Number(row.productId),
-      priceUsd: Number(row.priceUsd),
-    }));
+    const items = buildPriceListApplyItems(preview);
     if (items.length === 0) {
       Alert.alert('Nada que aplicar', 'El precio actual ya es el máximo en todas las filas.');
       return;
@@ -710,7 +702,7 @@ function PriceListPreview({
   if (!preview) {
     return <Text style={styles.note}>El preview de la lista no está disponible; reintente el archivo.</Text>;
   }
-  const applicable = applicableRows(preview);
+  const applicable = buildPriceListApplyItems(preview);
   const visible = preview.rows.slice(0, 200);
   return (
     <View style={styles.preview}>
@@ -729,7 +721,7 @@ function PriceListPreview({
         <View key={`${row.rowNumber}-${row.code ?? row.barcode ?? ''}`} style={styles.line}>
           <Text style={styles.lineTitle}>{row.productName ?? row.name ?? row.code ?? row.barcode ?? 'Fila'}</Text>
           <Text style={styles.meta}>
-            {`SKU ${row.productSku ?? row.code ?? '—'} · actual ${row.currentPriceUsd ?? '—'} → candidato ${row.priceUsd} · seleccionado ${row.selectedPriceUsd ?? '—'}`}
+            {`SKU ${row.productSku ?? row.code ?? '—'} · actual ${row.currentPriceUsd ?? '—'} → candidato ${row.priceUsd} · seleccionado ${row.selectedPriceUsd ?? '—'} · margen ${row.marginPct ?? '—'}%`}
           </Text>
           {row.skipReason ? <Text style={styles.warning}>{row.skipReason}</Text> : null}
         </View>
@@ -805,15 +797,6 @@ function parsePreview<T>(document: DocumentUpload): T | null {
   } catch {
     return null;
   }
-}
-
-function applicableRows(preview: PriceListPreviewDto): PriceListPreviewDto['rows'] {
-  return preview.rows.filter(
-    (row) =>
-      row.productId != null
-      && !row.skipReason
-      && Number(row.priceUsd) > Number(row.currentPriceUsd ?? 0),
-  );
 }
 
 const styles = StyleSheet.create({

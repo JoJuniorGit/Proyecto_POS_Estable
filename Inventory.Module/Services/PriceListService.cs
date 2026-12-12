@@ -18,7 +18,7 @@ namespace Inventory.Module.Services;
 public sealed class PriceListService : IPriceListService
 {
     private const decimal MaxPriceUsd = 1_000_000m;
-    private const int MaxApplyItems = 5_000;
+    private const int MaxApplyItems = PriceListFileParser.MaxDataRows;
 
     private readonly InventoryDbContext _context;
     private readonly ICurrentUserService _currentUserService;

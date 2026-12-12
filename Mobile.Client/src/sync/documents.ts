@@ -1,4 +1,12 @@
-import type { HubApi } from '../api/client';
+import { HubUnavailableError, SessionExpiredError, type HubApi } from '../api/client';
+import type {
+  ConfirmLineDto,
+  OcrExtractionResultDto,
+  PriceListApplyItemDto,
+  PriceListPreviewDto,
+  StageLineDto,
+  SupplierInvoiceDetailDto,
+} from '../api/types';
 import type { DocumentKind, LocalStore } from '../db/store';
 
 /** 06-E: mismos límites que el hub, validados también en el dispositivo. */
@@ -66,13 +74,56 @@ export async function processPendingDocuments(
       await store.markDocumentPreview(document.id, JSON.stringify(preview));
       processed += 1;
     } catch (error) {
-      await store.markDocumentError(
-        document.id,
-        error instanceof Error ? error.message : 'No se pudo procesar el documento.',
-      );
+      const message = error instanceof Error ? error.message : 'No se pudo procesar el documento.';
+      // Un corte de red no invalida el archivo: queda pendiente y se reintenta en el próximo
+      // sync (S5). Solo los rechazos de validación del hub pasan a error definitivo.
+      if (error instanceof HubUnavailableError || error instanceof SessionExpiredError) {
+        await store.markDocumentPending(document.id, message);
+      } else {
+        await store.markDocumentError(document.id, message);
+      }
       failed += 1;
     }
   }
 
   return { processed, failed };
+}
+
+/** Filas que el operador ve como "subir": producto enlazado, precio válido y mayor al actual. */
+export function buildPriceListApplyItems(preview: PriceListPreviewDto): PriceListApplyItemDto[] {
+  return preview.rows
+    .filter(
+      (row) =>
+        row.productId != null
+        && !row.skipReason
+        && Number(row.priceUsd) > Number(row.currentPriceUsd ?? 0),
+    )
+    .map((row) => ({ productId: Number(row.productId), priceUsd: Number(row.priceUsd) }));
+}
+
+/** Líneas OCR al contrato de staging; las confianzas ausentes viajan como null. */
+export function buildStageLines(ocr: OcrExtractionResultDto): StageLineDto[] {
+  return ocr.lines.map((line) => ({
+    supplierCode: line.supplierCode ?? null,
+    barcode: line.barcode ?? null,
+    name: line.name ?? null,
+    quantity: Number(line.quantity ?? 0),
+    unitCostDocument: Number(line.unitCost ?? 0),
+    ocrNameConfidence: line.nameConfidence == null ? null : Number(line.nameConfidence),
+    ocrQuantityConfidence: line.quantityConfidence == null ? null : Number(line.quantityConfidence),
+    ocrUnitCostConfidence: line.unitCostConfidence == null ? null : Number(line.unitCostConfidence),
+    conversionFactor: line.extractedConversionFactor == null ? null : Number(line.extractedConversionFactor),
+  }));
+}
+
+/** Solo las líneas resueltas se confirman; las que no tienen producto quedan fuera. */
+export function buildConfirmLines(invoice: SupplierInvoiceDetailDto): ConfirmLineDto[] {
+  return invoice.lines
+    .filter((line) => line.resolvedProductId != null)
+    .map((line) => ({
+      lineId: Number(line.id),
+      isApproved: true,
+      marginRetailOverride: null,
+      marginWholesaleOverride: null,
+    }));
 }

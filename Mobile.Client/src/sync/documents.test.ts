@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { HubApi } from '../api/client';
+import { HubUnavailableError } from '../api/client';
+import type {
+  OcrExtractionResultDto,
+  PriceListPreviewDto,
+  SupplierInvoiceDetailDto,
+} from '../api/types';
 import { openNodeSqliteDriver } from '../db/nodeDriver';
 import { LocalStore } from '../db/store';
 import { deterministicRandom } from '../test/fixtures';
 import {
   INVOICE_MAX_BYTES,
   PRICE_LIST_MAX_BYTES,
+  buildConfirmLines,
+  buildPriceListApplyItems,
+  buildStageLines,
   processPendingDocuments,
   validateDocumentFile,
 } from './documents';
@@ -68,6 +77,10 @@ test('document queue persists status, preview, supplier and batch', async () => 
   assert.equal(saved?.status, 'pending');
   assert.equal(saved?.error, null);
 
+  await store.markDocumentUploading(document.id);
+  await store.initialize();
+  assert.equal((await store.getDocument(document.id))?.status, 'pending');
+
   await store.discardDocument(document.id);
   assert.equal(await store.getDocument(document.id), null);
 });
@@ -108,4 +121,78 @@ test('processPendingDocuments uploads and stores previews without applying anyth
   const failed = await store.getDocument(priceList.id);
   assert.equal(failed?.status, 'error');
   assert.equal(failed?.error, 'sin conexión');
+});
+
+test('processPendingDocuments keeps network failures pending for the next sync', async () => {
+  const document = await store.enqueueDocument({
+    kind: 'price_list',
+    fileName: 'lista.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    sizeBytes: 1024,
+    localUri: 'file:///uploads/lista.xlsx',
+  });
+  const api = {
+    priceListPreview: async () => {
+      throw new HubUnavailableError('sin red');
+    },
+  } as unknown as HubApi;
+
+  const result = await processPendingDocuments(api, store);
+
+  assert.equal(result.failed, 1);
+  const saved = await store.getDocument(document.id);
+  assert.equal(saved?.status, 'pending');
+  assert.equal(saved?.error, 'sin red');
+  assert.deepEqual((await store.getPendingDocuments()).map((item) => item.id), [document.id]);
+});
+
+test('payload builders map apply, staging and confirmation contracts', () => {
+  const preview = {
+    rows: [
+      { productId: 1, priceUsd: '12', currentPriceUsd: '10', skipReason: null },
+      { productId: 2, priceUsd: '10', currentPriceUsd: '10', skipReason: null },
+      { productId: 3, priceUsd: '20', currentPriceUsd: '10', skipReason: 'Sin producto' },
+      { productId: null, priceUsd: '30', currentPriceUsd: '10', skipReason: null },
+    ],
+  } as unknown as PriceListPreviewDto;
+  assert.deepEqual(buildPriceListApplyItems(preview), [{ productId: 1, priceUsd: 12 }]);
+
+  const ocr = {
+    lines: [
+      {
+        supplierCode: 'S1',
+        barcode: 'B1',
+        name: 'Producto',
+        quantity: '2',
+        unitCost: '5.5',
+        nameConfidence: 90,
+        quantityConfidence: 80,
+        unitCostConfidence: 70,
+        extractedConversionFactor: null,
+      },
+    ],
+  } as unknown as OcrExtractionResultDto;
+  assert.deepEqual(buildStageLines(ocr), [
+    {
+      supplierCode: 'S1',
+      barcode: 'B1',
+      name: 'Producto',
+      quantity: 2,
+      unitCostDocument: 5.5,
+      ocrNameConfidence: 90,
+      ocrQuantityConfidence: 80,
+      ocrUnitCostConfidence: 70,
+      conversionFactor: null,
+    },
+  ]);
+
+  const invoice = {
+    lines: [
+      { id: 11, resolvedProductId: 7 },
+      { id: 12, resolvedProductId: null },
+    ],
+  } as unknown as SupplierInvoiceDetailDto;
+  assert.deepEqual(buildConfirmLines(invoice), [
+    { lineId: 11, isApproved: true, marginRetailOverride: null, marginWholesaleOverride: null },
+  ]);
 });
