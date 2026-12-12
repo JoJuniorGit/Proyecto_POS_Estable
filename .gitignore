@@ -459,3 +459,8 @@ Web.Frontend/playwright-report/
 Web.Frontend/test-results/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# 06-E: ejemplos reales de proveedores (datos sensibles, sin autorización de commit).
+# Solo se versiona el README con los valores esperados y la decisión de sanitización.
+docs/ejemplos/*
+!docs/ejemplos/README.md
