@@ -1,15 +1,5 @@
 import { api } from './api';
 
-const USD_RECONCILIATION_ROLES = Object.freeze(['Admin', 'Manager']);
-
-/**
- * Residual 8.187-8.188: solo Admin/Manager ven el esperado y la diferencia USD del cierre.
- * Es gating de presentación; el servidor aplica la regla blind 8.153 y anula esos campos.
- */
-export function canViewUsdReconciliation(role) {
-  return USD_RECONCILIATION_ROLES.includes(role);
-}
-
 /**
  * Valida el conteo USD opcional (>= 0). Vacío es válido: conserva el comportamiento previo.
  * @returns {string|null} error legible o null.
@@ -65,6 +55,14 @@ export async function closeShift(declaredAmounts, actualClosingBalanceUsd, idemp
  */
 export async function getCurrentShiftReport() {
   return await api.get('/api/shifts/current/report');
+}
+
+/**
+ * Métodos de pago con movimientos en el turno actual. La respuesta solo trae identidad y
+ * moneda: el formulario previo al cierre nunca recibe montos esperados (cierre ciego).
+ */
+export async function getCurrentShiftPaymentMethods() {
+  return await api.get('/api/shifts/current/payment-methods');
 }
 
 /**

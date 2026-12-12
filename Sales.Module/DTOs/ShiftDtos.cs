@@ -21,6 +21,17 @@ public class DeclaredAmountDto
     public decimal Amount { get; set; }
 }
 
+/// <summary>
+/// Método de pago con movimientos en el turno actual. Deliberadamente sin montos: el formulario
+/// previo al cierre es ciego y el servidor no debe publicar esperados antes de registrar la caja.
+/// </summary>
+public class ShiftPaymentMethodDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Currency { get; set; } = string.Empty;
+}
+
 public class ShiftReportDto
 {
     public int ShiftId { get; set; }
@@ -30,8 +41,8 @@ public class ShiftReportDto
     public decimal ExchangeRate { get; set; }
 
     /// <summary>
-    /// Residual 8.187-8.188: arqueo USD del turno. Esperado y diferencia solo viajan a roles
-    /// supervisores (blind 8.153); el contado se informa siempre que exista.
+    /// Residual 8.187-8.188: arqueo USD del turno. Tras registrar el cierre, esperado y
+    /// diferencia viajan a cualquier rol; el cierre ciego aplica solo al formulario previo.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? ExpectedClosingBalanceUsd { get; set; }

@@ -89,40 +89,24 @@ public class DailyClosureController : ControllerBase
                     .ToList(),
                 ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
 
-            CloseShiftResult MaskForCaller(CloseShiftResult result)
-            {
-                bool isElevated = User.IsInRole(nameof(Core.Entities.UserRole.Admin)) || User.IsInRole(nameof(Core.Entities.UserRole.Manager));
-                if (isElevated || result.Details == null) return result;
-
-                return result with
-                {
-                    Details = result.Details
-                        .Select(d => d with { SystemAmount = 0m, Difference = 0m, Status = "Blind" })
-                        .ToList(),
-                    // Blind 8.153: el esperado y la diferencia USD tampoco se exponen al no
-                    // supervisor; el contado informado por el usuario se conserva.
-                    ExpectedClosingBalanceUsd = null,
-                    DifferenceUsd = null
-                };
-            }
-
+            // Post-cierre el comprobante publica monto sistema y diferencia a cualquier rol.
+            // El cierre ciego aplica solo al formulario previo, no al resultado registrado.
             CloseShiftResult result;
             if (idempotency.HasValue && _closureService is IAtomicIdempotentClosureService atomicClosureService)
             {
                 // SRE-02a: el servicio real persiste la clave dentro de la misma transacción
-                // Serializable del cierre, incluso cuando el replay necesita el cuerpo enmascarado.
+                // Serializable del cierre; el replay devuelve el mismo Reporte Z completo.
                 result = await atomicClosureService.CreateClosureFromCommandAtomicAsync(
                     command,
                     idempotency.Value.Key,
                     idempotency.Value.PayloadHash,
                     requestPath,
-                    masked => System.Text.Json.JsonSerializer.Serialize(MaskForCaller(masked)),
+                    completed => System.Text.Json.JsonSerializer.Serialize(completed),
                     cancellationToken);
             }
             else
             {
                 result = await _closureService.CreateClosureFromCommandAsync(command, cancellationToken);
-                result = MaskForCaller(result);
                 if (idempotency.HasValue && requestPath != null)
                 {
                     await _idempotencyResolver.RegisterSuccessAsync(
@@ -132,8 +116,6 @@ public class DailyClosureController : ControllerBase
                         cancellationToken);
                 }
             }
-
-            result = MaskForCaller(result);
 
             if (Response?.Headers != null)
             {

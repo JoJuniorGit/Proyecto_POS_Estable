@@ -226,7 +226,7 @@ public sealed class Lote2AccountingAndMoraUnitTests
     }
 
     [Fact]
-    public async Task P1_WriteClosedClosureReceiptsAsync_CashierWithUserId5_WritesBlindReceiptWithoutExpectedOrDiffTotals()
+    public async Task P1_WriteClosedClosureReceiptsAsync_CashierWithUserId5_WritesAuditReceiptWithExpectedAndDiffTotalsAfterClosure()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         context.Users.Add(new User
@@ -312,9 +312,11 @@ public sealed class Lote2AccountingAndMoraUnitTests
 
             Assert.False(string.IsNullOrWhiteSpace(writtenTxtPath), "Se esperaba que el servicio escribiera el comprobante TXT.");
             string receiptText = await File.ReadAllTextAsync(writtenTxtPath!);
-            Assert.Contains("COMPROBANTE DE ARQUEO A CIEGAS", receiptText, StringComparison.Ordinal);
-            Assert.DoesNotContain("TOTAL ESPERADO", receiptText, StringComparison.Ordinal);
-            Assert.DoesNotContain("DIFERENCIA TOTAL", receiptText, StringComparison.Ordinal);
+            Assert.Contains("COMPROBANTE DE CIERRE Y AUDITORÍA DE CAJA", receiptText, StringComparison.Ordinal);
+            Assert.Contains("MONTO SISTEMA", receiptText, StringComparison.Ordinal);
+            Assert.Contains("TOTAL ESPERADO", receiptText, StringComparison.Ordinal);
+            Assert.Contains("DIFERENCIA TOTAL", receiptText, StringComparison.Ordinal);
+            Assert.DoesNotContain("COMPROBANTE DE ARQUEO A CIEGAS", receiptText, StringComparison.Ordinal);
         }
         finally
         {

@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { api } from './api.js';
 import {
   buildCloseShiftPayload,
-  canViewUsdReconciliation,
+  getCurrentShiftPaymentMethods,
   validateActualClosingBalanceUsd,
 } from './shiftApi.js';
 
@@ -35,11 +36,21 @@ describe('shiftApi - conteo USD del cierre diario', () => {
     assert.match(validateActualClosingBalanceUsd('abc'), /USD/);
   });
 
-  it('gates expected/difference reading to Admin and Manager only', () => {
-    assert.strictEqual(canViewUsdReconciliation('Admin'), true);
-    assert.strictEqual(canViewUsdReconciliation('Manager'), true);
-    assert.strictEqual(canViewUsdReconciliation('Cashier'), false);
-    assert.strictEqual(canViewUsdReconciliation('Driver'), false);
-    assert.strictEqual(canViewUsdReconciliation(null), false);
+  it('loads the payment methods used in the current shift from the shift route', async () => {
+    const originalGet = api.get;
+    const calls = [];
+    api.get = async (url) => {
+      calls.push(url);
+      return [{ id: 1, name: 'Efectivo Bs.S', currency: 'Bs.S' }];
+    };
+
+    try {
+      const methods = await getCurrentShiftPaymentMethods();
+      assert.deepStrictEqual(calls, ['/api/shifts/current/payment-methods']);
+      assert.strictEqual(methods.length, 1);
+      assert.strictEqual(methods[0].id, 1);
+    } finally {
+      api.get = originalGet;
+    }
   });
 });

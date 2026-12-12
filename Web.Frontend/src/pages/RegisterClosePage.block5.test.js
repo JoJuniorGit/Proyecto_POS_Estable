@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import RegisterClosePage, { resolveVisibleMethods } from './RegisterClosePage.jsx';
+import RegisterClosePage, { filterUsedClosureDetails, resolveVisibleMethods } from './RegisterClosePage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +111,31 @@ describe('RegisterClosePage — Bloque 5 (S1-S3)', () => {
       source,
       /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\s*,\s*idempotencyKey\s*\)/
     );
+  });
+
+  it('S4: carga solo los métodos con movimientos del turno actual', () => {
+    assert.match(source, /getCurrentShiftPaymentMethods/);
+    assert.match(source, /No hay métodos de pago con movimientos en el turno actual/);
+
+    const loadSection = source.match(/const loadInitialData[\s\S]*?finally/);
+    assert.ok(loadSection, 'loadInitialData must exist');
+    assert.match(loadSection[0], /getCurrentShiftPaymentMethods\(\)/);
+    assert.match(loadSection[0], /getActivePaymentMethods\(\)/);
+  });
+
+  it('S4: el Reporte Z oculta los métodos sin movimientos del cierre', () => {
+    const rows = [
+      { paymentMethodName: 'Efectivo Bs.S', declaredAmount: 855, systemAmount: 800, difference: 55 },
+      { paymentMethodName: 'Tarjeta de Crédito (TDC)', declaredAmount: 0, systemAmount: 0, difference: 0 },
+      { paymentMethodName: 'Efectivo USD', declaredAmount: 0, systemAmount: 10, difference: -10 },
+    ];
+
+    assert.deepStrictEqual(
+      filterUsedClosureDetails(rows).map((row) => row.paymentMethodName),
+      ['Efectivo Bs.S', 'Efectivo USD']
+    );
+    assert.deepStrictEqual(filterUsedClosureDetails(null), []);
+    assert.match(source, /filterUsedClosureDetails/);
   });
 
   it('S2: rotula el arqueo físico como conteo independiente con la nota exacta', () => {

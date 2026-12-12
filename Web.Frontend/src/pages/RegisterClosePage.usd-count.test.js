@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Residual 8.187-8.188: el cierre ciego web ofrece el conteo fisico USD opcional y muestra el
- * esperado/diferencia USD solo a roles supervisores (el servidor aplica blind 8.153).
+ * Residual 8.187-8.188: el cierre ciego web ofrece el conteo fisico USD opcional y, tras
+ * registrar el cierre, muestra el esperado/diferencia USD a cualquier rol (el formulario previo
+ * sigue sin revelar montos del sistema).
  */
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pagePath = path.resolve(__dirname, '../../src/pages/RegisterClosePage.jsx');
@@ -22,8 +23,8 @@ describe('RegisterClosePage - conteo USD opcional', () => {
     assert.match(source, /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\s*,\s*[A-Za-z0-9_.]+\s*\)/);
   });
 
-  it('gates expected/difference USD through the supervisor role helper', () => {
-    assert.match(source, /canViewUsdReconciliation/);
+  it('shows expected/difference USD to every role after the closure', () => {
+    assert.ok(!source.includes('canViewUsdReconciliation'));
     assert.match(source, /expectedClosingBalanceUsd/);
     assert.match(source, /differenceUsd/);
   });

@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { getActivePaymentMethods } from '../services/paymentApi';
 import { api } from '../services/api';
 import {
-  canViewUsdReconciliation,
   closeShift,
+  getCurrentShiftPaymentMethods,
   getCurrentShiftReport,
   validateActualClosingBalanceUsd,
 } from '../services/shiftApi';
@@ -49,6 +49,22 @@ export function resolveVisibleMethods(methods, profile) {
     profile,
     normalizeCurrencyCode(method?.currency) ?? localCode
   ));
+}
+
+function isNonZeroAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount !== 0;
+}
+
+/**
+ * El Reporte Z web solo lista los métodos usados en el cierre actual. Los métodos activos sin
+ * movimiento llegan desde el servidor con los tres montos en cero y se omiten de la vista.
+ */
+export function filterUsedClosureDetails(details) {
+  const list = Array.isArray(details) ? details : [];
+  return list.filter((detail) => isNonZeroAmount(detail?.declaredAmount)
+    || isNonZeroAmount(detail?.systemAmount)
+    || isNonZeroAmount(detail?.difference));
 }
 
 export default function RegisterClosePage() {
@@ -107,8 +123,8 @@ function RegisterClosePageContent() {
   // Utility to determine currency for a payment method
   const getMethodCurrency = useCallback((method) => {
     // 8.9-M16 + AD-2 / 8.211-T4b2b2a: the source of truth is the server-provided
-    // method.currency from /api/paymentmethods/active. No name/substring heuristic; the
-    // profile's local currency is the only fallback for legacy rows without a code.
+    // method.currency. No name/substring heuristic; the profile's local currency is the
+    // only fallback for legacy rows without a code.
     return normalizeCurrencyCode(method?.currency) ?? localCurrencyCode;
   }, [localCurrencyCode]);
 
@@ -118,7 +134,13 @@ function RegisterClosePageContent() {
     setError(null);
     try {
       const [methodsData, rateData] = await Promise.all([
-        getActivePaymentMethods(),
+        // Solo métodos con movimientos en el turno actual (criterio WPF). Si el endpoint
+        // falla, se conserva el formulario completo con los métodos activos para no bloquear
+        // el cierre; el servidor sigue exigiendo declarar los electrónicos con esperado.
+        getCurrentShiftPaymentMethods().catch((err) => {
+          console.warn('[RegisterClosePage] No se pudieron obtener los métodos usados del turno; usando los activos:', err);
+          return getActivePaymentMethods();
+        }),
         api.get('/api/exchange-rate/today').catch((err) => {
           console.warn('[RegisterClosePage] No se pudo obtener tasa del día, usando fallback 0:', err);
           return { Value: 0 };
@@ -192,7 +214,6 @@ function RegisterClosePageContent() {
 
   const hasUsdCount = actualClosingBalanceUsd !== '' && actualClosingBalanceUsd !== null
     && actualClosingBalanceUsd !== undefined;
-  const canViewUsd = canViewUsdReconciliation(user?.role);
 
   // Step 1: Pre-submit trigger
   const handleProcessClick = (e) => {
@@ -285,6 +306,7 @@ function RegisterClosePageContent() {
 
   // If Z Report is ready (Successful close or recovery), render Report Z View
   if (zReport) {
+    const reportDetails = filterUsedClosureDetails(zReport.details);
     return (
       <div className="register-close-container printable-area rcl-zreport-container">
         {recoveryNotice && (
@@ -334,9 +356,10 @@ function RegisterClosePageContent() {
             </div>
           </div>
 
-          {/* Residual 8.187-8.188: arqueo físico USD del cierre. Esperado y diferencia solo se
-              muestran a supervisores (blind 8.153); el contado se conserva para el cajero.
-              Efectivo USD contado (opcional): la etiqueta real usa el rótulo del perfil. */}
+          {/* Residual 8.187-8.188: arqueo físico USD del cierre. Tras registrar el cierre el
+              esperado y la diferencia se muestran a cualquier rol; el cierre ciego aplica solo
+              al formulario previo. Efectivo USD contado (opcional): la etiqueta real usa el
+              rótulo del perfil. */}
           {showUsdCount && (zReport.actualClosingBalanceUsd !== null && zReport.actualClosingBalanceUsd !== undefined) && (
             <div className="border rounded p-3 mb-4">
               <div className="font-bold text-sm mb-2">Arqueo físico {usdCurrencyLabel}</div>
@@ -344,14 +367,14 @@ function RegisterClosePageContent() {
                 <span className="text-muted">Efectivo {usdCurrencyLabel} contado:</span>
                 <span className="font-mono font-bold">{formatCurrencyAmount(zReport.actualClosingBalanceUsd, 'USD')}</span>
               </div>
-              {canViewUsd && zReport.expectedClosingBalanceUsd !== null
+              {zReport.expectedClosingBalanceUsd !== null
                 && zReport.expectedClosingBalanceUsd !== undefined && (
                 <div className="flex-between flex-align-center text-sm mb-1">
                   <span className="text-muted">Efectivo {usdCurrencyLabel} esperado:</span>
                   <span className="font-mono">{formatCurrencyAmount(zReport.expectedClosingBalanceUsd, 'USD')}</span>
                 </div>
               )}
-              {canViewUsd && zReport.differenceUsd !== null && zReport.differenceUsd !== undefined && (
+              {zReport.differenceUsd !== null && zReport.differenceUsd !== undefined && (
                 <div className="flex-between flex-align-center text-sm">
                   <span className="text-muted">Diferencia {usdCurrencyLabel}:</span>
                   <span
@@ -367,7 +390,7 @@ function RegisterClosePageContent() {
 
           {/* Vista de Tarjetas Responsivas para Móvil (Reporte Z) */}
           <div className="zreport-mobile-cards-view mb-4">
-            {(zReport.details || []).map((d, idx) => {
+            {(reportDetails).map((d, idx) => {
               const isSurplus = d.difference > 0.05;
               const isShortage = d.difference < -0.05;
               const statusText = isSurplus ? 'Sobrante' : isShortage ? 'Faltante' : 'Cuadrado';
@@ -430,7 +453,7 @@ function RegisterClosePageContent() {
                 </tr>
               </thead>
               <tbody>
-                {(zReport.details || []).map((d, idx) => {
+                {(reportDetails).map((d, idx) => {
                   const isSurplus = d.difference > 0.05;
                   const isShortage = d.difference < -0.05;
 
@@ -549,15 +572,18 @@ function RegisterClosePageContent() {
         {loading ? (
           <div className="p-5 text-center text-muted">
             <Loader2 className="animate-spin mb-2 inline-block" size={24} />
-            <div>Cargando métodos de pago activos...</div>
+            <div>Cargando métodos de pago del turno...</div>
           </div>
-        ) : visibleMethods.length === 0 ? (
-          <div className="p-4 text-center text-muted border border-dashed rounded">No hay métodos de pago activos configurados.</div>
         ) : (
           <form onSubmit={handleProcessClick}>
             
             {/* Requisito 1: Islas independientes con separación de 12px entre métodos */}
             <div className="mb-4 flex-col gap-3">
+              {visibleMethods.length === 0 && (
+                <div className="p-4 text-center text-muted border border-dashed rounded">
+                  No hay métodos de pago con movimientos en el turno actual.
+                </div>
+              )}
               {visibleMethods.map((method) => {
                 const currency = getMethodCurrency(method);
                 const currencyLabel = displayCurrencyCode(currency);
