@@ -20,8 +20,55 @@ El asistente pregunta el rol en la primera página:
   `client_settings.json` se escribe en el perfil del usuario que inició el setup
   (`ExecAsOriginalUser`, no la cuenta elevada). Sin `/HUBURL` la config se completa en la app.
 - Cambiar de rol requiere desinstalar/reinstalar; la base y `secrets.json` se conservan.
-- Archivos nuevos: `Configure-PosClient.ps1`, `..\scripts\restore-postgres.ps1`.
+- Archivos nuevos: `Configure-PosClient.ps1`, `Ensure-Postgres.ps1`, `..\scripts\restore-postgres.ps1`.
 - Guía de usuario y roles: `docs\INSTALLATION.md`; restore/upgrade: `docs\INSTALLATION-advanced.md`; móvil: `docs\MOBILE-DISTRIBUTION.md`.
+
+### 0.1 PostgreSQL local por descarga (handoff 07-C)
+
+El rol **Hub** puede instalar PostgreSQL 16 automáticamente. El instalador **no**
+empaqueta PostgreSQL: lo descarga durante el setup (requiere internet) y lo verifica.
+
+| Elemento | Valor |
+|---|---|
+| Casilla (solo Hub) | `Instalar PostgreSQL local (descarga, requiere internet)` — default **marcado** |
+| URL fija | `https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64.exe` |
+| SHA-256 | `579aaf53ccf287ffafd901b992bc8b987d3f9f98af2651b2f695dc2d5eb345a6` |
+| Tamaño | 339.670.608 bytes (~340 MB) |
+| Instalación | `{app}\PostgreSQL` (datadir `{app}\PostgreSQL\data`) |
+| Servicio | `postgresql-x64-16`, cuenta `NT AUTHORITY\NetworkService`, puerto 5432 |
+| Base | `CommandCenterDb` (creada si falta) |
+
+- **Hub con la casilla marcada:** descarga nativa de Inno con progreso; si se cancela
+  o falla, se puede reintentar. Luego ejecuta el instalador EDB en modo unattended,
+  crea la base, verifica `SELECT 1` y escribe la conexión local en `secrets.json` con
+  ACL. Recién después instala el backend y arranca `PosBackendService`.
+- **Si el puerto 5432 está ocupado** por otro proceso, el setup aborta **antes** de
+  descargar con un mensaje claro. Cierre ese servicio o desmarque la casilla.
+- **Sin internet:** el setup no continúa; muestra el error de descarga y no deja un
+  backend instalado sin base de datos. Vuelva a ejecutarlo cuando haya conexión.
+- **Hub con la casilla desmarcada:** comportamiento histórico; use la página de
+  conexión para un PostgreSQL externo (host, puerto, base, usuario y contraseña).
+- **Cliente desktop:** la casilla no se muestra; no se descarga ni instala PostgreSQL,
+  backend, NSSM ni firewall. Sigue operando offline con su store SQLite/outbox.
+- **Silencioso:** el Hub instala PostgreSQL local por defecto. Para un Hub con
+  PostgreSQL externo: `/VERYSILENT /SUPPRESSMSGBOXES /ROLE=hub /LOCALPG=0`
+  (la conexión externa debe completarse en `secrets.json`/configuración del sitio).
+- **Reintentos/idempotencia:** si PostgreSQL ya existe, `Ensure-Postgres.ps1` lo
+  reutiliza, verifica la contraseña contra `secrets.json` o `postgres-install.state`
+  y no duplica servicio ni base.
+
+**Desinstalación y datos:** el uninstaller detiene `PosBackendService` y PostgreSQL
+local, y deja el servicio PostgreSQL en arranque **manual**. **No borra** `pgdata`.
+Para retirar PostgreSQL por completo (operación destructiva), use el desinstalador de
+EDB y luego elimine `{app}\PostgreSQL`:
+
+```powershell
+# Solo si ya no necesita los datos del hub:
+& "{app}\PostgreSQL\uninstall-postgresql.exe" --mode unattended
+Remove-Item -LiteralPath "{app}\PostgreSQL" -Recurse -Force
+```
+
+Haga un backup (`tools\backup-postgres.ps1`) **antes** de cualquier borrado manual.
 
 ### Prueba de regresión del instalador
 
@@ -29,18 +76,21 @@ El asistente pregunta el rol en la primera página:
 powershell -ExecutionPolicy Bypass -File tests\Test-InstallerIdempotency.ps1 -SkipLive
 ```
 
-Valida sintaxis, estructura de `setup.iss` (rol silencioso `/ROLE=client` y
-configuración del cliente como usuario original), el contrato de `Configure-PosClient.ps1`
-(normalización/merge) y los guards de `restore-postgres.ps1` (incluido el stop del servicio
-dentro del `try` con reinicio en `finally`). Sin `-SkipLive`, en una consola elevada,
-ejecuta además la pasada real de servicio/firewall.
+Valida sintaxis, estructura de `setup.iss` (rol silencioso `/ROLE=client`,
+configuración del cliente como usuario original y PostgreSQL local por descarga 07-C:
+checkbox Hub-only, URL/SHA fijos, descarga nativa y `PrepareToInstall`), el contrato de
+`Configure-PosClient.ps1` (normalización/merge), el verificador SHA-256 de
+`Ensure-Postgres.ps1`, la sintaxis de `backup-postgres.ps1` y los guards de
+`restore-postgres.ps1` (incluido el stop del servicio dentro del `try` con reinicio en
+`finally`). Sin `-SkipLive`, en una consola elevada, ejecuta además la pasada real de
+servicio/firewall.
 
 ---
 
 ## 1. Compilación del Instalador
 
 ### Requisitos Previos
-1. **Inno Setup 6 o superior:** Descargar e instalar desde [jrsoftware.org](https://jrsoftware.org/isdl.php). El script `setup.iss` es compatible con Inno Setup 6 y 7.
+1. **Inno Setup 6.5 o superior:** Descargar e instalar desde [jrsoftware.org](https://jrsoftware.org/isdl.php). El script `setup.iss` usa la descarga nativa de Inno (`TDownloadWizardPage`/`DownloadTemporaryFile`) para PostgreSQL; en versiones anteriores la compilación falla con un mensaje explícito. Es compatible con Inno Setup 6.5+ y 7.
 2. **Binarios Autónomos Publicados:** Antes de compilar el instalador, los tres proyectos deben haber sido publicados en la carpeta `publish/`:
    ```powershell
    # Desde la raíz del repositorio

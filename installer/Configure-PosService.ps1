@@ -56,6 +56,15 @@ function Log([string]$message, [string]$level = "INFO") {
     Add-Content -Path $LogFile -Value $formatted -Encoding utf8
 }
 
+function Get-ConnectionStringPart([string]$ConnectionString, [string]$Name) {
+    foreach ($part in $ConnectionString -split ';') {
+        if ($part -match "^$([regex]::Escape($Name))\s*=\s*(.*)$") {
+            return $Matches[1].Trim()
+        }
+    }
+    return ""
+}
+
 function New-SecretsFileSecurity {
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetAccessRuleProtection($true, $false)
@@ -631,6 +640,47 @@ foreach ($baseUrl in @("http://localhost:5000/health", "https://localhost:5001/h
 }
 if (-not $healthOk) {
     Log "AVISO: No se pudo confirmar la salud HTTP del servicio; revise los logs de arranque." "WARN"
+}
+
+# ---------------------------------------------------------------------
+# 4.4b (handoff 07-C) Verificación de __EFMigrationsHistory con psql local.
+#    El backend aplica migraciones al arrancar; el health check anterior confirma
+#    que arrancó. Aquí se registra la evidencia cuando hay cliente psql disponible.
+# ---------------------------------------------------------------------
+if (-not [string]::IsNullOrWhiteSpace($connString)) {
+    $psqlPath = Join-Path $InstallDir "PostgreSQL\bin\psql.exe"
+    if (-not (Test-Path $psqlPath)) {
+        $psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
+        if ($psqlCmd) {
+            $psqlPath = $psqlCmd.Source
+        } else {
+            $psqlPath = $null
+        }
+    }
+    if ($psqlPath) {
+        $csHost = Get-ConnectionStringPart $connString "Host"
+        $csPort = Get-ConnectionStringPart $connString "Port"
+        if ([string]::IsNullOrWhiteSpace($csPort)) { $csPort = "5432" }
+        $csDb = Get-ConnectionStringPart $connString "Database"
+        $csUser = Get-ConnectionStringPart $connString "Username"
+        $csPass = Get-ConnectionStringPart $connString "Password"
+        if ((-not [string]::IsNullOrWhiteSpace($csHost)) -and (-not [string]::IsNullOrWhiteSpace($csDb))) {
+            $previousPgPassword = $env:PGPASSWORD
+            try {
+                $env:PGPASSWORD = $csPass
+                $migrationCount = (& $psqlPath -h $csHost -p $csPort -U $csUser -d $csDb -w -tAc 'SELECT COUNT(*) FROM "__EFMigrationsHistory"' 2>&1 | Out-String).Trim()
+                if ($LASTEXITCODE -eq 0) {
+                    Log "Migraciones EF verificadas (__EFMigrationsHistory): $migrationCount fila(s)." "SUCCESS"
+                } else {
+                    Log "AVISO: no se pudo consultar __EFMigrationsHistory: $migrationCount" "WARN"
+                }
+            } finally {
+                $env:PGPASSWORD = $previousPgPassword
+            }
+        }
+    } else {
+        Log "AVISO: psql no disponible; no se pudo verificar __EFMigrationsHistory." "WARN"
+    }
 }
 
 Log "=== Configuración finalizada con éxito ==="

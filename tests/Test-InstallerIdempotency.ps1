@@ -42,7 +42,7 @@ if (-not (Test-Path $setupPath)) {
 $setupContent = Get-Content -Path $setupPath -Raw -Encoding utf8
 $requiredSnippets = @(
     "Source: ""Configure-PosService.ps1""; DestDir: ""{app}\tools""",
-    "procedure ConfigureServiceWithPowerShell;",
+    "function ConfigureServiceWithPowerShell: Integer;",
     "ConfigureServiceWithPowerShell;",
     # Handoff 07: rol Hub/Cliente y configuración del cliente desktop.
     "CreateInputOptionPage",
@@ -62,6 +62,103 @@ foreach ($snippet in $requiredSnippets) {
     }
 }
 Write-Host "OK: setup.iss incluye Configure-PosService.ps1, el rol Hub/Cliente y la configuracion del cliente." -ForegroundColor Green
+
+
+Write-Host "`n=== [TEST 2f] PostgreSQL local por descarga (handoff 07-C) ===" -ForegroundColor Cyan
+$pgSnippets = @(
+    "LocalPgPage: TInputOptionWizardPage",
+    "Instalar PostgreSQL local (descarga, requiere internet)",
+    "function IsLocalPostgresSelected: Boolean;",
+    "Result := IsHubRole;",
+    "postgresql-16.6-1-windows-x64.exe",
+    "579aaf53ccf287ffafd901b992bc8b987d3f9f98af2651b2f695dc2d5eb345a6",
+    "CreateDownloadPage",
+    "DownloadTemporaryFile",
+    "DownloadPage.Add(PostgresInstallerUrl, PostgresInstallerFile, PostgresInstallerSha256)",
+    "function PrepareToInstall(var NeedsRestart: Boolean): String;",
+    "Ensure-Postgres.ps1",
+    "postgres-install.state",
+    "function HasLocalPostgres: Boolean;",
+    "stop postgresql-x64-16",
+    "start= demand",
+    "GetEffectiveConnectionString",
+    "CreateDownloadPage(SetupMessage(msgWizardPreparing)"
+)
+foreach ($snippet in $pgSnippets) {
+    if ($setupContent -notmatch [regex]::Escape($snippet)) {
+        throw "setup.iss no contiene el fragmento 07-C: '$snippet'"
+    }
+}
+
+# El camino PostgreSQL debe estar gateado por rol Hub en página, descarga e instalación.
+$shouldSkipStart = $setupContent.IndexOf("function ShouldSkipPage(")
+$nextClickStart = $setupContent.IndexOf("function NextButtonClick(")
+if ($shouldSkipStart -lt 0 -or $nextClickStart -lt $shouldSkipStart) {
+    throw "No se pudo aislar ShouldSkipPage en setup.iss."
+}
+$shouldSkip = $setupContent.Substring($shouldSkipStart, $nextClickStart - $shouldSkipStart)
+if ($shouldSkip -notmatch [regex]::Escape("IsClientRole") -or $shouldSkip -notmatch [regex]::Escape("LocalPgPage.ID")) {
+    throw "ShouldSkipPage no oculta LocalPgPage en rol Cliente."
+}
+if ($shouldSkip -notmatch [regex]::Escape("IsLocalPostgresSelected and (PageID = DbPage.ID)")) {
+    throw "ShouldSkipPage no oculta la página de conexión cuando se instala PostgreSQL local."
+}
+$isLocalPgStart = $setupContent.IndexOf("function IsLocalPostgresSelected: Boolean;")
+$isLocalPgEnd = $setupContent.IndexOf("// El backend presente en {app}")
+if ($isLocalPgStart -lt 0 -or $isLocalPgEnd -le $isLocalPgStart) {
+    throw "No se pudo aislar IsLocalPostgresSelected en setup.iss."
+}
+$isLocalPg = $setupContent.Substring($isLocalPgStart, $isLocalPgEnd - $isLocalPgStart)
+if ($isLocalPg -notmatch [regex]::Escape("Result := IsHubRole;")) {
+    throw "IsLocalPostgresSelected no está gateado por IsHubRole."
+}
+$prepareStart = $setupContent.IndexOf("function PrepareToInstall(")
+$initializeWizardStart = $setupContent.IndexOf("procedure InitializeWizard;")
+if ($prepareStart -lt 0 -or $initializeWizardStart -le $prepareStart) {
+    throw "No se pudo aislar PrepareToInstall en setup.iss."
+}
+$prepareFn = $setupContent.Substring($prepareStart, $initializeWizardStart - $prepareStart)
+if ($prepareFn -notmatch [regex]::Escape("if (not IsHubRole) or (not IsLocalPostgresSelected) then")) {
+    throw "PrepareToInstall no está gateado por Hub + PostgreSQL local."
+}
+$serviceContent = Get-Content -Path (Join-Path $rootDir "installer\Configure-PosService.ps1") -Raw -Encoding utf8
+if ($serviceContent -notmatch [regex]::Escape("__EFMigrationsHistory")) {
+    throw "Configure-PosService.ps1 no verifica __EFMigrationsHistory."
+}
+foreach ($tool in @("scripts\backup-postgres.ps1", "scripts\restore-postgres.ps1")) {
+    $toolContent = Get-Content -Path (Join-Path $rootDir $tool) -Raw -Encoding utf8
+    if ($toolContent -notmatch [regex]::Escape("PostgreSQL\bin")) {
+        throw "$tool no busca las herramientas en PostgreSQL\bin."
+    }
+}
+Write-Host "OK: checkbox Hub-only, URL/SHA fijos, descarga nativa y PrepareToInstall gateado." -ForegroundColor Green
+
+
+Write-Host "`n=== [TEST 2f-bis] Ensure-Postgres: validación SHA-256 del instalador ===" -ForegroundColor Cyan
+$ensureScript = Join-Path $rootDir "installer\Ensure-Postgres.ps1"
+$hashRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pos-pg-hash-" + [Guid]::NewGuid().ToString("N"))
+try {
+    New-Item -ItemType Directory -Force -Path $hashRoot | Out-Null
+    $fixture = Join-Path $hashRoot "fixture.bin"
+    [System.IO.File]::WriteAllText($fixture, "pos-pg-fixture", (New-Object System.Text.UTF8Encoding($false)))
+    $fixtureHash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+
+    & $ensureScript -ValidateInstallerOnly -InstallerPath $fixture -ExpectedSha256 $fixtureHash 6>$null
+    if ($LASTEXITCODE -ne 0) { throw "Ensure-Postgres.ps1 rechazó el hash correcto (exit $LASTEXITCODE)." }
+
+    $threw = $false
+    try {
+        & $ensureScript -ValidateInstallerOnly -InstallerPath $fixture -ExpectedSha256 ("0" * 64) 6>$null
+    } catch {
+        $threw = $true
+    }
+    if (-not $threw) { throw "Ensure-Postgres.ps1 aceptó un SHA-256 incorrecto." }
+    Write-Host "OK: hash correcto aceptado; hash incorrecto rechazado." -ForegroundColor Green
+} finally {
+    if (Test-Path -LiteralPath $hashRoot) {
+        Remove-Item -LiteralPath $hashRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 
 Write-Host "`n=== [TEST 2e] Rol silencioso y perfil del operador en setup.iss ===" -ForegroundColor Cyan
@@ -105,6 +202,8 @@ Write-Host "OK: /ROLE=client, /HUBURL y ExecAsOriginalUser presentes; perfil ele
 Write-Host "`n=== [TEST 2b] Sintaxis de los scripts nuevos (handoff 07) ===" -ForegroundColor Cyan
 $newScripts = @(
     (Join-Path $rootDir "installer\Configure-PosClient.ps1"),
+    (Join-Path $rootDir "installer\Ensure-Postgres.ps1"),
+    (Join-Path $rootDir "scripts\backup-postgres.ps1"),
     (Join-Path $rootDir "scripts\restore-postgres.ps1")
 )
 foreach ($newScript in $newScripts) {
@@ -118,7 +217,7 @@ foreach ($newScript in $newScripts) {
         throw "Errores de sintaxis en $newScript`n$($parseErrors | Out-String)"
     }
 }
-Write-Host "OK: Configure-PosClient.ps1 y restore-postgres.ps1 tienen sintaxis valida." -ForegroundColor Green
+Write-Host "OK: Configure-PosClient.ps1, Ensure-Postgres.ps1, backup-postgres.ps1 y restore-postgres.ps1 tienen sintaxis valida." -ForegroundColor Green
 
 
 Write-Host "`n=== [TEST 2c] Contrato funcional de Configure-PosClient.ps1 ===" -ForegroundColor Cyan

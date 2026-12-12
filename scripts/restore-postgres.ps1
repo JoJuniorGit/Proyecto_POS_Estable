@@ -105,7 +105,11 @@ if ([string]::IsNullOrWhiteSpace($PgRestorePath)) {
     if ($cmd) {
         $PgRestorePath = $cmd.Source
     } else {
+        # Handoff 07-C: PostgreSQL local del hub vive en {app}\PostgreSQL y este
+        # script en {app}\tools; el bin local queda en ..\PostgreSQL\bin.
+        $localPgBin = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "PostgreSQL\bin"
         $candidates = @(
+            (Join-Path $localPgBin "pg_restore.exe"),
             "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe",
             "C:\Program Files\PostgreSQL\17\bin\pg_restore.exe",
             "C:\Program Files\PostgreSQL\16\bin\pg_restore.exe",

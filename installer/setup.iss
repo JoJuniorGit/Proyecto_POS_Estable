@@ -4,6 +4,12 @@
 #define MyAppPublisher "Soluciones POS"
 #define MyAppExeName "Desktop.Client.exe"
 
+; Handoff 07-C: la descarga nativa de Inno (TDownloadWizardPage/DownloadTemporaryFile)
+; requiere Inno Setup 6.5 o superior.
+#if VER < EncodeVer(6,5,0)
+  #error "Se requiere Inno Setup 6.5 o superior para descargar PostgreSQL durante el setup."
+#endif
+
 [Setup]
 AppId={{C82F4D59-57C8-4A12-B603-7D1C2A59F890}
 AppName={#MyAppName}
@@ -57,6 +63,11 @@ Source: "NSSM_LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: IsHub
 #endif
 ; Script PowerShell de Configuración Idempotente (Firewall, NSSM, Env Vars)
 Source: "Configure-PosService.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
+; Handoff 07-C: instalación/reparación idempotente de PostgreSQL local.
+; La copia dontcopy se extrae a {tmp} antes de copiar archivos, para instalar PostgreSQL
+; antes de que el backend exista (un fallo de descarga no deja un servicio a medias).
+Source: "Ensure-Postgres.ps1"; Flags: dontcopy; Check: IsHubRole
+Source: "Ensure-Postgres.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion; Check: IsHubRole
 ; Handoff 07: configuración del cliente desktop (dirección del hub en client_settings.json)
 Source: "Configure-PosClient.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; 8.27-A02/A4: scripts de operación desplegados al puesto: certificado HTTPS por sitio y backup PostgreSQL
@@ -112,20 +123,46 @@ Filename: "{app}\BackendAPI\nssm.exe"; Parameters: "remove PosBackendService con
 Filename: "sc.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: HasScService; RunOnceId: "StopBackendServiceSc"
 Filename: "sc.exe"; Parameters: "delete PosBackendService"; Flags: runhidden; Check: HasScService; RunOnceId: "DeleteBackendServiceSc"
 
+; Handoff 07-C: PostgreSQL local del hub. Política de datos: se detiene el servicio y se
+; deja en arranque manual; NO se borra pgdata ni se ejecuta el desinstalador de EDB.
+; El retiro completo es manual y está documentado en installer\README.md §0.1.
+Filename: "sc.exe"; Parameters: "stop postgresql-x64-16"; Flags: runhidden; Check: HasLocalPostgres; RunOnceId: "StopLocalPostgres"
+Filename: "sc.exe"; Parameters: "config postgresql-x64-16 start= demand"; Flags: runhidden; Check: HasLocalPostgres; RunOnceId: "SetLocalPostgresManualStart"
+
+[UninstallDelete]
+; Handoff 07-C: estado de recuperación del instalador (contraseña local), no datos del hub.
+Type: files; Name: "{app}\postgres-install.state"
+
 [Code]
 const
   ServiceName = 'PosBackendService';
   FirewallRuleHttp = 'Sistema POS - Backend API (TCP 5000)';
   FirewallRuleLegacy = 'Sistema POS - Backend API (TCP 5000/5001)';
+  // Handoff 07-C: PostgreSQL 16 local por descarga (Hub). Versión y hash fijos:
+  // si EDB republica el archivo, actualizar ambos y documentarlo en installer\README.md.
+  PostgresServiceName = 'postgresql-x64-16';
+  PostgresInstallerFile = 'postgresql-16.6-1-windows-x64.exe';
+  PostgresInstallerUrl = 'https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64.exe';
+  PostgresInstallerSha256 = '579aaf53ccf287ffafd901b992bc8b987d3f9f98af2651b2f695dc2d5eb345a6';
+  PostgresDatabase = 'CommandCenterDb';
+  PostgresPort = 5432;
+  PostgresStateFile = 'postgres-install.state';
 
 var
   RolePage: TInputOptionWizardPage;
   ClientPage: TInputQueryWizardPage;
+  LocalPgPage: TInputOptionWizardPage;
   DbPage: TInputQueryWizardPage;
   AdminPage: TInputQueryWizardPage;
   UpdatePage: TInputQueryWizardPage;
+  DownloadPage: TDownloadWizardPage;
   RequestedClientRole: Boolean;
   RequestedHubUrl: String;
+  // -1 = no especificado por /LOCALPG; 0 = externo; 1 = PostgreSQL local.
+  RequestedLocalPg: Integer;
+  LocalPgPassword: String;
+  EffectivePgPassword: String;
+  PostgresDownloaded: Boolean;
 
 procedure WriteProtectedSecretsFile(AppDir: String; ConnString, JwtKey, CertPass, SeedPass: String); forward;
 
@@ -137,6 +174,11 @@ begin
   Result := True;
   RequestedClientRole := Lowercase(Trim(ExpandConstant('{param:ROLE|hub}'))) = 'client';
   RequestedHubUrl := Trim(ExpandConstant('{param:HUBURL|}'));
+  RequestedLocalPg := -1;
+  if Trim(ExpandConstant('{param:LOCALPG|}')) = '0' then
+    RequestedLocalPg := 0
+  else if Trim(ExpandConstant('{param:LOCALPG|}')) = '1' then
+    RequestedLocalPg := 1;
 end;
 
 // Handoff 07: rol del equipo. 0 = Hub (PC principal), 1 = Cliente desktop.
@@ -151,6 +193,23 @@ end;
 function IsHubRole: Boolean;
 begin
   Result := not IsClientRole;
+end;
+
+// Handoff 07-C: la casilla de PostgreSQL local es exclusiva del Hub. En silencio,
+// sin /LOCALPG, se conserva el default marcado (compatibilidad con 07).
+function IsLocalPostgresSelected: Boolean;
+begin
+  Result := IsHubRole;
+  if not Result then
+    Exit;
+  if RequestedLocalPg = 0 then
+    Result := False
+  else if RequestedLocalPg = 1 then
+    Result := True
+  else if Assigned(LocalPgPage) then
+    Result := LocalPgPage.Values[0]
+  else
+    Result := True;
 end;
 
 // El backend presente en {app} identifica una instalación de rol Hub.
@@ -202,6 +261,35 @@ begin
   Result := (RunCmd('sc.exe', 'query ' + ServiceName) = 0);
 end;
 
+// Handoff 07-C: PostgreSQL del hub instalado por este setup (prefijo propio).
+function HasLocalPostgres: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\PostgreSQL\bin\psql.exe'));
+end;
+
+function PostgresServiceExists: Boolean;
+begin
+  Result := (RunCmd('sc.exe', 'query ' + PostgresServiceName) = 0);
+end;
+
+// Si ya hay PostgreSQL 16 local (servicio o binarios), no se descarga de nuevo;
+// Ensure-Postgres.ps1 lo reutiliza/repara y verifica credenciales/base.
+function PostgresAlreadyAvailable: Boolean;
+begin
+  Result := HasLocalPostgres or PostgresServiceExists;
+end;
+
+// Sondeo rápido y localizado del puerto: evita descargar ~340 MB si 5432 ya
+// está ocupado por otro servidor/instalación no detectada.
+function IsTcpPortListening(Port: Integer): Boolean;
+var
+  Cmd: String;
+begin
+  Cmd := '-NoProfile -ExecutionPolicy Bypass -Command "try { if (Get-NetTCPConnection -LocalPort ' +
+    IntToStr(Port) + ' -State Listen -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 } } catch { exit 0 }"';
+  Result := RunCmd('powershell.exe', Cmd) = 1;
+end;
+
 // 8.29-A1: genera un secreto criptográfico con CSPRNG (RandomNumberGenerator) vía
 // PowerShell, escribiéndolo en un archivo temporal (NUNCA por línea de comandos).
 // Devuelve cadena hexadecimal (Bytes*2 chars) o '' si falla.
@@ -246,6 +334,123 @@ begin
   Result := GenerateCryptoSecret(16);
 end;
 
+// Handoff 07-C: descarga PostgreSQL 16 (EDB x64) con el mecanismo nativo de Inno.
+// Interactivo: TDownloadWizardPage con progreso/cancelación (se llama en wpReady).
+// Silencioso: DownloadTemporaryFile (sin UI); PrepareToInstall siempre reintenta.
+function DownloadPostgresIfNeeded: Boolean;
+var
+  Target: String;
+begin
+  Result := True;
+  if PostgresAlreadyAvailable then
+    Exit;
+
+  if IsTcpPortListening(PostgresPort) then
+  begin
+    SuppressibleMsgBox('El puerto ' + IntToStr(PostgresPort) + ' ya está en uso por otro proceso.' + #13#10 + #13#10 +
+      'Cierre ese servicio o desmarque "Instalar PostgreSQL local" y configure un PostgreSQL externo.',
+      mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
+
+  Target := ExpandConstant('{tmp}\') + PostgresInstallerFile;
+  if PostgresDownloaded and FileExists(Target) and
+     (GetSHA256OfFile(Target) = PostgresInstallerSha256) then
+    Exit;
+
+  if WizardSilent then
+  begin
+    try
+      DownloadTemporaryFile(PostgresInstallerUrl, PostgresInstallerFile, PostgresInstallerSha256, nil);
+      PostgresDownloaded := True;
+    except
+      Log('Descarga de PostgreSQL falló: ' + GetExceptionMessage);
+      Result := False;
+    end;
+    Exit;
+  end;
+
+  DownloadPage.Clear;
+  DownloadPage.Add(PostgresInstallerUrl, PostgresInstallerFile, PostgresInstallerSha256);
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;
+      PostgresDownloaded := True;
+    except
+      if DownloadPage.AbortedByUser then
+        Log('Descarga de PostgreSQL cancelada por el usuario.')
+      else
+        SuppressibleMsgBox('No se pudo descargar PostgreSQL 16 (requiere internet).' + #13#10 + #13#10 +
+          GetExceptionMessage + #13#10 + #13#10 +
+          'Verifique la conexión y vuelva a intentarlo.', mbCriticalError, MB_OK, IDOK);
+      Result := False;
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+end;
+
+// Handoff 07-C: se ejecuta después de wpReady y antes de copiar archivos. Si falla
+// la descarga/instalación de PostgreSQL, el backend aún no existe: no queda un
+// servicio "instalado pero sin iniciar" y se puede reintentar.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Ps, Params, PasswordFile: String;
+  Raw: AnsiString;
+  Code: Integer;
+begin
+  Result := '';
+  NeedsRestart := False;
+  if (not IsHubRole) or (not IsLocalPostgresSelected) then
+    Exit;
+
+  if not DownloadPostgresIfNeeded then
+  begin
+    Result := 'No se pudo descargar PostgreSQL 16. Verifique la conexión a internet y vuelva a intentarlo.';
+    Exit;
+  end;
+
+  ExtractTemporaryFile('Ensure-Postgres.ps1');
+  PasswordFile := ExpandConstant('{tmp}\pos-pg-password.tmp');
+  DeleteFile(PasswordFile);
+  if Trim(LocalPgPassword) = '' then
+    LocalPgPassword := GenerateCryptoSecret(24);
+
+  Ps := ExpandConstant('{tmp}\Ensure-Postgres.ps1');
+  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + Ps + '"' +
+    ' -InstallDir "' + ExpandConstant('{app}') + '"' +
+    ' -ServiceName "' + PostgresServiceName + '"' +
+    ' -Port ' + IntToStr(PostgresPort) +
+    ' -Database "' + PostgresDatabase + '"' +
+    ' -SuperPassword "' + LocalPgPassword + '"' +
+    ' -PasswordOutFile "' + PasswordFile + '"' +
+    ' -StateFile "' + ExpandConstant('{app}\' + PostgresStateFile) + '"' +
+    ' -InstallerPath "' + ExpandConstant('{tmp}\') + PostgresInstallerFile + '"' +
+    ' -ExpectedSha256 "' + PostgresInstallerSha256 + '"' +
+    ' -LogFile "' + ExpandConstant('{app}\BackendAPI\logs\postgres-install.log') + '"';
+
+  Log('Instalando/verificando PostgreSQL 16 local...');
+  Code := RunCmd('powershell.exe', Params);
+  if Code <> 0 then
+  begin
+    Result := 'No se pudo instalar o validar PostgreSQL 16 local (código ' + IntToStr(Code) + ').' + #13#10 + #13#10 +
+      'Revise el registro:' + #13#10 + ExpandConstant('{app}\BackendAPI\logs\postgres-install.log') + #13#10 + #13#10 +
+      'El backend no se configuró. Corrija el problema y vuelva a intentarlo.';
+    Exit;
+  end;
+
+  if (not FileExists(PasswordFile)) or (not LoadStringFromFile(PasswordFile, Raw)) or
+     (Trim(String(Raw)) = '') then
+  begin
+    Result := 'PostgreSQL se instaló pero no devolvió la contraseña efectiva; no se configuró el backend.';
+    Exit;
+  end;
+  EffectivePgPassword := Trim(String(Raw));
+  DeleteFile(PasswordFile);
+end;
+
 procedure InitializeWizard;
 begin
   // Página 0 (Handoff 07): rol del equipo.
@@ -271,8 +476,21 @@ begin
   ClientPage.Values[0] := RequestedHubUrl;
   ClientPage.Values[1] := ExpandConstant('{%COMPUTERNAME}');
 
+  // Página 0c (solo Hub, handoff 07-C): PostgreSQL local por descarga.
+  // CreateInputOptionPage con Exclusive=False y una sola opción = checkbox.
+  LocalPgPage := CreateInputOptionPage(ClientPage.ID,
+    'PostgreSQL local del hub', 'Base de datos del hub',
+    'El hub puede instalar PostgreSQL 16 automáticamente.' + #13#10 +
+    'Requiere conexión a internet durante la instalación (aprox. 340 MB).' + #13#10 +
+    'Si desmarca esta opción, use la página siguiente para un PostgreSQL externo.',
+    False, False);
+  LocalPgPage.Add('Instalar PostgreSQL local (descarga, requiere internet)');
+  LocalPgPage.Values[0] := True;
+  if RequestedLocalPg = 0 then
+    LocalPgPage.Values[0] := False;
+
   // Página 1: Conexión PostgreSQL
-  DbPage := CreateInputQueryPage(ClientPage.ID,
+  DbPage := CreateInputQueryPage(LocalPgPage.ID,
     'Configuración de Base de Datos PostgreSQL', 'Ingrese los datos de conexión a PostgreSQL',
     'Por favor especifique los parámetros del servidor de base de datos PostgreSQL.');
   DbPage.Add('Servidor Host:', False);
@@ -310,6 +528,11 @@ begin
     'Ingrese la URL del servidor de parches y actualizaciones en la red.');
   UpdatePage.Add('URL Servidor de Actualizaciones:', False);
   UpdatePage.Values[0] := 'http://localhost:5000/updates/';
+
+  // Página de descarga nativa de Inno (progreso/cancelación) para PostgreSQL.
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing),
+    SetupMessage(msgPreparingDesc), nil);
+  DownloadPage.ShowBaseNameInsteadOfUrl := True;
 end;
 
 // Validación de la página AdminPage antes de avanzar al siguiente paso.
@@ -338,11 +561,19 @@ begin
   Result := False;
   if IsClientRole then
   begin
-    if (PageID = DbPage.ID) or (PageID = AdminPage.ID) or (PageID = UpdatePage.ID) then
+    // Handoff 07-C: el Cliente desktop no ve ni ejecuta el camino PostgreSQL.
+    if (PageID = LocalPgPage.ID) or (PageID = DbPage.ID) or
+       (PageID = AdminPage.ID) or (PageID = UpdatePage.ID) then
       Result := True;
   end
-  else if PageID = ClientPage.ID then
-    Result := True;
+  else
+  begin
+    if PageID = ClientPage.ID then
+      Result := True
+    else if IsLocalPostgresSelected and (PageID = DbPage.ID) then
+      // Con PostgreSQL local no se piden host/puerto/base/usuario/password.
+      Result := True;
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -350,6 +581,29 @@ var
   Username, Password, Confirm: String;
 begin
   Result := True;
+
+  // Handoff 07-C: descarga interactiva con progreso antes de instalar. Si falla,
+  // el usuario permanece en wpReady y puede reintentar.
+  if (CurPageID = wpReady) and IsHubRole and IsLocalPostgresSelected then
+  begin
+    Result := DownloadPostgresIfNeeded;
+    if not Result then
+      Exit;
+  end;
+
+  // Con PostgreSQL externo se exigen los datos mínimos de conexión. La contraseña
+  // puede quedar vacía si el servidor usa trust/peer (comportamiento histórico).
+  if (CurPageID = DbPage.ID) and (not IsLocalPostgresSelected) then
+  begin
+    if (Trim(DbPage.Values[0]) = '') or (Trim(DbPage.Values[1]) = '') or
+       (Trim(DbPage.Values[2]) = '') or (Trim(DbPage.Values[3]) = '') then
+    begin
+      MsgBox('Complete Servidor, Puerto, Base de Datos y Usuario de PostgreSQL' + #13#10 +
+        '(o marque "Instalar PostgreSQL local" en la página anterior).', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
 
   if CurPageID = ClientPage.ID then
   begin
@@ -449,6 +703,18 @@ begin
       mbError, MB_OK);
 end;
 
+// Handoff 07-C: cadena de conexión efectiva. Con PostgreSQL local usa la contraseña
+// generada/recuperada por Ensure-Postgres.ps1; con externo, los datos de DbPage.
+function GetEffectiveConnectionString: String;
+begin
+  if IsLocalPostgresSelected then
+    Result := 'Host=localhost;Port=' + IntToStr(PostgresPort) + ';Database=' + PostgresDatabase +
+      ';Username=postgres;Password=' + EffectivePgPassword
+  else
+    Result := 'Host=' + DbPage.Values[0] + ';Port=' + DbPage.Values[1] + ';Database=' +
+      DbPage.Values[2] + ';Username=' + DbPage.Values[3] + ';Password=' + DbPage.Values[4];
+end;
+
 // Registra o actualiza el servicio PosBackendService sin fallar en reinstalaciones.
 // 8.29-A1: AppEnvironmentExtra conserva SOLO variables NO sensibles (negocio y usuario
 // semilla). Los secretos (cadena de conexión, contraseña semilla, clave JWT y
@@ -460,8 +726,7 @@ var
 begin
   AppExe := ExpandConstant('{app}\BackendAPI\Backend.API.exe');
   AppDir := ExpandConstant('{app}\BackendAPI');
-  ConnString := 'Host=' + DbPage.Values[0] + ';Port=' + DbPage.Values[1] + ';Database=' +
-    DbPage.Values[2] + ';Username=' + DbPage.Values[3] + ';Password=' + DbPage.Values[4];
+  ConnString := GetEffectiveConnectionString;
   SeedUserEnv := 'SystemSettings__AdminSeedUsername=' + Trim(AdminPage.Values[0]);
   SeedNameEnv := 'SystemSettings__AdminSeedName=' + Trim(AdminPage.Values[1]);
   BusinessEnv := 'SystemSettings__BusinessName=' + Trim(AdminPage.Values[4]);
@@ -627,11 +892,20 @@ begin
   end;
 end;
 
-procedure ConfigureServiceWithPowerShell;
+function ConfigureServiceWithPowerShell: Integer;
 var
   PsScript, PsParams, ConnString: String;
   Code: Integer;
 begin
+  Result := 0;
+  if IsLocalPostgresSelected and (Trim(EffectivePgPassword) = '') then
+  begin
+    MsgBox('No hay contraseña efectiva de PostgreSQL local; el backend no se configuró.' + #13#10 +
+      'Vuelva a ejecutar el instalador o revise postgres-install.state.', mbError, MB_OK);
+    Result := 1;
+    Exit;
+  end;
+
   PsScript := ExpandConstant('{app}\tools\Configure-PosService.ps1');
   if not FileExists(PsScript) then
   begin
@@ -641,8 +915,7 @@ begin
     Exit;
   end;
 
-  ConnString := 'Host=' + DbPage.Values[0] + ';Port=' + DbPage.Values[1] + ';Database=' +
-    DbPage.Values[2] + ';Username=' + DbPage.Values[3] + ';Password=' + DbPage.Values[4];
+  ConnString := GetEffectiveConnectionString;
 
   // 8.29-A1: los secretos se escriben en secrets.json protegido ANTES de invocar el
   // script; el argv de PowerShell queda limpio de credenciales (sin -ConnectionString,
@@ -657,6 +930,7 @@ begin
     ' -BusinessName "' + Trim(AdminPage.Values[4]) + '"';
 
   Code := RunCmd('powershell.exe', PsParams);
+  Result := Code;
   if Code = 3 then
     MsgBox('La validación de la conexión a PostgreSQL falló.' + #13#10 + #13#10 +
       'El servicio del backend quedó SIN INICIAR. Corrija los datos de conexión o el estado de PostgreSQL y vuelva a ejecutar el instalador (o edite secrets.json y arranque el servicio).' + #13#10 + #13#10 +
@@ -714,6 +988,10 @@ begin
       WriteProductionConfig;
       // 2) Configuración idempotente del servicio, firewall, secrets.json y backup
       ConfigureServiceWithPowerShell;
+      // Handoff 07-C: postgres-install.state solo hace falta hasta que secrets.json
+      // contiene la conexión local; si se escribió, ya no hay ventana de reintento.
+      if IsLocalPostgresSelected and FileExists(ExpandConstant('{app}\BackendAPI\secrets.json')) then
+        DeleteFile(ExpandConstant('{app}\' + PostgresStateFile));
     end
     else
       // 3) Rol Cliente desktop: solo dirección del hub + verificación informativa

@@ -93,7 +93,12 @@ if ([string]::IsNullOrWhiteSpace($PgDumpPath)) {
     if ($cmd) {
         $PgDumpPath = $cmd.Source
     } else {
+        # Handoff 07-C: el hub instala PostgreSQL en {app}\PostgreSQL; en la
+        # instalación este script vive en {app}\tools, por lo que el bin local queda
+        # en ..\PostgreSQL\bin (y en el repo, en ..\..\PostgreSQL\bin).
+        $localPgBin = Join-Path (Split-Path -Path $PSScriptRoot -Parent) "PostgreSQL\bin"
         $candidates = @(
+            (Join-Path $localPgBin "pg_dump.exe"),
             "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe",
             "C:\Program Files\PostgreSQL\17\bin\pg_dump.exe",
             "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe",
@@ -123,7 +128,7 @@ if (-not (Test-Path -LiteralPath $BackupDir)) {
         Set-Acl -Path $BackupDir -AclObject $acl
         Write-Log "ACL restrictiva aplicada a $BackupDir (SYSTEM/Administradores)."
     } catch {
-        Write-Log "Aviso al aplicar ACL sobre $BackupDir: $($_.Exception.Message)" "WARN"
+        Write-Log "Aviso al aplicar ACL sobre ${BackupDir}: $($_.Exception.Message)" "WARN"
     }
 }
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -132,12 +137,14 @@ $dumpFile = Join-Path $BackupDir "$($csDb)_$stamp.dump"
 Write-Log "pg_dump: $PgDumpPath"
 Write-Log "Destino: $dumpFile"
 
+if ([string]::IsNullOrWhiteSpace($csPort)) { $csPort = "5432" }
+
 $previousPgPassword = $env:PGPASSWORD
 try {
     $env:PGPASSWORD = $csPass
     $args = @(
         "-h", $csHost,
-        "-p", $([string]::IsNullOrWhiteSpace($csPort) ? "5432" : $csPort),
+        "-p", $csPort,
         "-U", $csUser,
         "-d", $csDb,
         "-F", "c",
