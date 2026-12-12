@@ -9,17 +9,17 @@
 
 ---
 
-## 0. Revisión de ejemplos (hallazgo)
+## 0. Revisión de ejemplos (2026-12-12)
 
-- `docs/ejemplos/` existe pero **no tiene archivos**. No hay fixtures de facturas (imagen/PDF) ni listas Excel.
-- No hay un endpoint que acepte un `.xlsx` crudo: `ProductsController.bulk-import` recibe JSON de productos; el desktop parsea Excel/CSV en cliente. `bulk-prices/preview|apply` también recibe JSON.
-- OCR actual: `POST /api/supplier-invoices/ocr-extract` (multipart) acepta **png/jpg/jpeg/webp/bmp/tif/tiff/pdf**, máximo **20 MB**; no `.xlsx`. Devuelve `OcrExtractionResultDto`.
-- Flujo existente: `POST /api/supplier-invoices` (stage), `/{id}/confirm`, `/{id}/lines/{lineId}/create-product|link-product`, plantillas OCR por proveedor. RBAC Admin/Manager.
+`docs/ejemplos/` ya contiene material real (untracked; datos de proveedores):
 
-**T0 obligatoria:** agregar a `docs/ejemplos/` al menos:
-- 1 factura de proveedor en imagen/PDF con líneas, SKU/código de barras, costo y precio;
-- 1 lista de precios `.xlsx` y 1 `.csv` con columnas documentadas (SKU, descripción, precio, moneda, proveedor, fecha);
-- un README con los valores esperados por línea (para tests deterministas).
+- `INVENTARIO DROMEGA 04-12-26.xlsx`: hoja `Listado`, encabezado en la fila 10, ~4286 filas y 15 columnas: `COD BARRAS`, `CODIGO`, `NUEVO`, `DESCRIPCION`, `PRINCIPIOACTIVO`, `LAB`, `DIASCRED`, `DIASPT`, `PRECIO UNIT`, `OFERTA`, `PRECIOBS`, `PRECIOUSD`, `INVENTARIO`, `FEC LOTE`, `PEDIDO`.
+- `MD LLANOS MAYOR 25-11-2026.xlsx`: hoja `Lista de Precios`; layout distinto (códigos/descripciones y precios; el parser debe detectar encabezado/columnas).
+- `TRUJILLO LISTADO DE PRECIOS LAB SIEGFRIED AL 24-11-2026.xlsx`: hoja `Hoja1`; columnas `CODIGO`, `PRODUCTO`, `PRECIO VENTA $`, `PEDIDO`, `CODIGO DE BARRAS`, `PRINCIPIO ACTIVO`, `LOTE`, `FECHA VENCIMIENTO`, `DROGUERIA`, `PRECIO VENTA $ DESPUES DE DESCUENTO`, `TOTAL EN BS`, `TOTAL EN $`, `DESCUENTO ADICIONAL %`.
+- 8 JPEG sueltos + 3 JPEG dentro del ZIP: fotos de facturas de proveedor (la primera es una factura manuscrita de Distribuidora Montaña Dorada, montos en Bs.S, líneas cantidad/descripción/unitario/total).
+- Los ejemplos son heterogéneos: el parser Excel no puede asumir un layout fijo; el OCR debe tolerar manuscrito, foto inclinada y montos en Bs.S/USD.
+
+**T0 actualizada:** los archivos ya están, pero faltan un README con valores esperados por línea, fixtures deterministas y decisión de sanitización/commit. No commitear los ejemplos reales sin autorización del mantenedor.
 
 ## 1. Objetivo
 
@@ -54,8 +54,9 @@ Dos opciones; elegir una antes de implementar:
 
 Reglas de comparación:
 - Agrupar por SKU normalizado (y código de barras si existe).
-- Recolectar todas las listas del **mismo lote de carga**.
-- **Aplicar el mayor precio** por producto; si el precio activo actual es mayor, conservar el actual (no bajar precios sin confirmación explícita). Documentar esta interpretación.
+- **El candidato incluye el precio activo actual y todas las listas del lote.**
+- **Aplicar el máximo**; el precio activo actual es un piso: nunca se baja un precio por una lista.
+- Si el precio actual ya es el máximo, no se crea una versión nueva (no-op auditado); si una lista supera el actual, se crea la versión.
 - Mostrar preview: producto, SKU, precio actual, candidatos por lista, seleccionado (máximo), margen; el operador confirma.
 - Aplicar como **nueva `ProductPriceVersion`** (`Source = PriceList`, `BatchSyncId`) y mover el puntero activo; nunca UPDATE in-place. Respetar 06-B (autenticidad) y 06-C (vigencia).
 - Un producto desconocido: no crear automáticamente; marcarlo como “sin match” y ofrecer crear/enlazar (igual que facturas).
@@ -75,11 +76,11 @@ Reglas de comparación:
 
 ## 3. Trabajo / tareas
 
-1. T0: fixtures en `docs/ejemplos` + README de valores esperados.
+1. T0: README con valores esperados, fixtures deterministas y sanitización/decisión de commit de los 3 Excel y 11 JPEG existentes.
 2. T1: mobile document picker/cámara, validación, cola local, pantalla de carga.
 3. T2: OCR/staging consume el endpoint existente; preview y resolución de productos.
-4. T3: parser Excel/CSV (hub o mobile) + endpoint/comparación.
-5. T4: preview de comparación y “aplicar el mayor” como nueva versión; idempotencia/auditoría.
+4. T3: parser Excel/CSV (hub o mobile) + endpoint/comparación; detectar encabezado/columnas por proveedor.
+5. T4: preview de comparación y “aplicar el mayor” con el actual como piso; nueva versión; idempotencia/auditoría.
 6. T5: tests backend/mobile con los fixtures; E2E; docs y ANEXO.
 
 ## 4. Tests
@@ -96,19 +97,20 @@ Reglas de comparación:
 
 - [ ] El móvil escanea/sube la factura fixture y muestra líneas correctas.
 - [ ] El móvil sube Excel/CSV y muestra la comparación por SKU.
-- [ ] “Aplicar el mayor” crea versiones nuevas y conserva historial; nunca baja sin confirmación.
+- [ ] “Aplicar el mayor” crea versiones nuevas y conserva historial; **nunca baja** (el actual es piso); si el actual es el máximo, no crea versión.
 - [ ] Solo Admin/Manager; auditoría completa.
 - [ ] Offline encola y reintenta; no aplica sin hub.
 - [ ] Tests + E2E con los fixtures; ANEXO y commit.
 
 ## 6. Riesgos / decisiones abiertas
 
-- **D1:** ¿el máximo incluye el precio actual (no bajar) o solo las listas del lote? Recomendado: máximo incluye el actual.
-- **D2:** parser en hub (A) vs móvil (B). Recomendado A por consistencia.
-- **D3:** `.xls` viejo/hojas múltiples/columnas variables; definir mapeo.
-- **D4:** factura OCR con proveedor no identificado; template/column mapping.
+- **D1 resuelto:** el máximo incluye el precio activo actual; es piso y nunca se baja.
+- **D2:** parser en hub (A) vs móvil (B). La heterogeneidad de los tres Excel hace recomendable **A**: un parser server-side con detección de encabezado/columnas y mapeo por proveedor.
+- **D3:** `.xls` viejo, hojas múltiples y columnas variables; definir mapeo por proveedor y fallback.
+- **D4:** factura OCR manuscrita; template/column mapping y revisión humana.
 - **D5:** moneda dual: la lista puede venir en USD o Bs.S; normalizar a USD con la tasa y snapshot, sin recalcular historial.
 - **D6:** no confundir con la venta offline: el catálogo del cliente se actualiza por sync, no por esta feature.
+- **D7:** los ejemplos reales están untracked; decidir sanitización/commit antes de usarlos como fixtures.
 
 ## 7. Checklist
 
