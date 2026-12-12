@@ -203,9 +203,11 @@ public sealed class PriceListService : IPriceListService
                 .ToDictionaryAsync(product => product.Id, cancellationToken);
             var createdBy = ProductPriceVersionWriter.ParseUserId(_currentUserService.UserId);
             var batchSyncId = request.BatchId == Guid.Empty ? Guid.CreateVersion7() : request.BatchId;
-            var exchangeRate = _rateProvider is null
-                ? 0m
-                : await _rateProvider.GetEffectiveTodayRateAsync(cancellationToken);
+            var exchangeRate = request.SourceCurrency == "VES" && request.AppliedRate is > 0m
+                ? request.AppliedRate.Value
+                : _rateProvider is null
+                    ? 0m
+                    : await _rateProvider.GetEffectiveTodayRateAsync(cancellationToken);
             var rows = new List<PriceListAppliedRowDto>(productIds.Length);
 
             foreach (var productId in productIds)
