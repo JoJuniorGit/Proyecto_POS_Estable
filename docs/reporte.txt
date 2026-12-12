@@ -21736,3 +21736,202 @@ E2. Una linea con precio manual editada por un Cashier sigue exigiendo nueva aut
 E3. Carril Postgres no ejecutado en esta sesion: requiere TEST_POSTGRES_CONNECTION a un
     cluster descartable; el gate NoDocker/WpfUi y la suite web quedaron verdes.
 
+
+ANEXO CXXXIX: PRECIO MANUAL SIN HELPER DE REDONDEO EN EDICION DE PEDIDOS (2026-12-12)
+
+A. ALCANCE
+A1. Modal de edicion de pedidos (web 13-edit-sale y WPF): las lineas con Precio Manual
+    autorizado ya no pasan por el helper de redondeo de efectivo (enteros/psicologicos) ni
+    por el snapshot que ese helper pudo escribir. Se usa el valor exacto USD x tasa a 2
+    decimales (`round(usd * rate, 2)`).
+A2. Las lineas Detal/Mayor conservan su snapshot/snapshot canonico y la regla configurada.
+    El TOTAL suma por linea ambos comportamientos (pedido mixto).
+A3. Sin cambios de cantidad ni badges nuevos en esta tarea.
+
+B. PUNTO DONDE SE APLICABA EL HELPER
+B1. WPF: EditableSaleItemVm.UnitPriceBsS llamaba a
+    EffectivePriceVesHelper.EffectiveBsS(UnitPrice, ExchangeRate, RoundingRuleCashBs,
+    NeverRoundDownCashBs); con regla de enteros un precio manual de $1,00 a 939,56 mostraba
+    940,00 y el subtotal 4.700,00.
+B2. Web: resolveUnitPriceBsS preferia el unitPriceBsS persistido (que puede ser la salida del
+    helper) y, sin snapshot, aplicaba el techo canonico; no discriminaba Precio Manual.
+B3. Backend: no aplica reglas cash-friendly a lineas IsCustomPrice
+    (ApplyCashRoundingPolicy las excluye), por lo que no requirio cambios.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/components/pos/EditSaleModal.jsx: nuevo resolveEditUnitPriceBsS(item, rate)
+    usado en buildEditableItems, computeEditSaleSummary, proyeccion de fila y repriceLine.
+C2. Web.Frontend/src/components/pos/EditSaleModal.manualPriceRounding.test.js (nuevo).
+C3. Desktop.Client.Core/ViewModels/EditableSaleItemVm.cs: UnitPriceBsS ramifica por
+    IsManualPrice (RoundToDigital exacto) vs EffectivePriceVesHelper (catalogo).
+C4. CommandCenter.Tests/Unit/EditSaleDialogViewModelTests.cs: regresion manual y pedido mixto.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5761/5761 (10 lotes); Lane WpfUi -> 93/93.
+D3. npm --prefix Web.Frontend test -> 1444/1444; lint -> 0 warnings / 0 errores; build OK.
+D4. Backend.API/wwwroot/index.html -> 1070 bytes, 0 bytes CR.
+D5. Focalizadas: EditSaleModal.manualPriceRounding 5/5; EditSaleDialogViewModelTests 27/27.
+
+E. RESIDUAL
+E1. Un precio manual autorizado en Bs.S (pata local exacta) se proyecta en el modal como
+    USD x tasa exacto; el backend conserva el snapshot local aprobado (Lote 10) al guardar.
+E2. Las lineas de catalogo sin snapshot siguen usando el techo canonico 2dp (8.104); el
+    helper de efectivo se respeta solo donde ya existia (lineas normales con snapshot).
+E3. Carril Postgres no ejecutado en esta sesion (requiere TEST_POSTGRES_CONNECTION a un
+    cluster descartable).
+
+
+ANEXO CXL: MONTOS USD FUERA DE SUGERENCIAS Y SUBTOTAL EN EDICION DE PEDIDOS (2026-12-12)
+
+A. ALCANCE
+A1. Modal Editar Productos del Pedido (WPF): la sugerencia de busqueda muestra solo el precio
+    local; se elimino la linea USD que aparecia debajo.
+A2. Tabla P. UNIT./SUBTOTAL: SUBTOTAL deja solo el monto local; P. UNIT. ya mostraba solo Bs.S.
+A3. TOTAL general intacto: conserva el equivalente USD en Dual y lo oculta en Single.
+A4. Web: la fuente ya mostraba solo Bs.S en sugerencias y en P. UNIT./SUBTOTAL; se agregaron
+    pruebas de regresion que fijan ese contrato en Dual y Single.
+
+B. ARCHIVOS
+B1. Desktop.Client/Views/EditSaleDialog.xaml.
+B2. CommandCenter.Tests/Unit/EditSaleDialogUiTests.cs.
+B3. Web.Frontend/src/components/pos/EditSaleModal.currencyDisplay.test.js (nuevo).
+B4. Backend.API/wwwroot (bundle reconstruido).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5762/5762 (10 lotes).
+C3. npm --prefix Web.Frontend test -> 1447/1447; lint -> 0 warnings / 0 errores; build OK.
+C4. Backend.API/wwwroot/index.html -> 1070 bytes, 0 bytes CR.
+C5. Focalizadas: EditSaleDialogUiTests 3/3; EditSaleModal.currencyDisplay 3/3.
+
+D. RESIDUAL
+D1. Carril Postgres no ejecutado en esta sesion (requiere TEST_POSTGRES_CONNECTION a un
+    cluster descartable).
+
+
+ANEXO CXLI: BLOQUEO DE LINEAS CON PRECIO MANUAL EN EDICION DE PEDIDOS (2026-12-12)
+
+A. ALCANCE
+A1. Una linea con Precio Manual autorizado queda inmutable en cantidad y precio dentro de la
+    edicion del pedido; solo se permite eliminarla.
+A2. El mismo SKU re-agregado a catalogo entra como linea NUEVA y nunca se fusiona con la linea
+    manual bloqueada.
+A3. Aplica a web 13-edit-sale y WPF; el backend conserva el monto y el snapshot Bs.S aprobados
+    sin consumir la autorizacion.
+
+B. PUNTO DONDE SE PERDIA LA PROTECCION
+B1. Web y WPF fusionaban por ProductId e incrementaban la cantidad de la linea manual.
+B2. El backend reconstruia items sin identidad de linea: una re-adicion del mismo SKU podia
+    reemplazar la linea manual y perder su precio/snapshot.
+B3. La identidad SaleItemId (0 = linea nueva) resuelve la ambiguedad y el backend rechaza
+    cualquier cambio de cantidad o precio sobre la linea manual.
+
+C. ARCHIVOS
+C1. Core/DTOs/SaleDto.cs: IsManualPrice explicito para los clientes.
+C2. Sales.Module/DTOs/UpdateSaleItemsRequestDto.cs: SaleItemId.
+C3. Sales.Module/Services/SalesService.HoldOrders.cs: ResolveManualPriceLocks,
+    EnsureManualLineUnchanged y rama de preservacion del snapshot.
+C4. Web.Frontend/src/components/pos/EditSaleModal.jsx: badge Manual, cantidad bloqueada,
+    addOrIncrementProduct y firma de lineas manuales.
+C5. Desktop.Client.Core/ViewModels/EditableSaleItemVm.cs y EditSaleDialog.
+C6. Pruebas: CommandCenter.Tests/ManualPriceLineEditLockTests.cs,
+    EditSaleModal.manualPriceLock.test.js, EditSaleDialogViewModelTests,
+    EditSaleDialogUiTests.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5801/5801 (10 lotes, incluye WpfUi).
+D3. npm --prefix Web.Frontend test -> 1447/1447.
+D4. Pruebas del bloqueo incluidas y verdes en la suite completa.
+
+E. RESIDUAL
+E1. Clientes previos a SaleItemId se reconocen por producto + precio exacto; misma cantidad =
+    intacta, cantidad distinta = rechazo.
+E2. Una linea manual editada por un Cashier sigue exigiendo nueva autorizacion (ANEXO CXXXVIII).
+
+
+ANEXO CXLII: BUSQUEDA UNIFICADA DE PRODUCTOS EN WPF (2026-12-12)
+
+A. ALCANCE
+A1. POS y modal de edicion comparten Desktop.Client/Controls/ProductSearchBox: campo plano,
+    popup de sugerencias, precio local, limpiar, contrato Up/Down/Enter/Escape y click.
+A2. Enter resuelve la sugerencia activa/primera o el codigo tipeado; el escaner conserva el tag
+    PosSearchBox y el refoco al buscador.
+A3. Se retiro SearchKeyboardBehavior y los manejadores duplicados del code-behind.
+
+B. ARCHIVOS
+B1. Desktop.Client/Controls/ProductSearchBox.xaml(.cs) y ProductSearchKeyboard.cs.
+B2. Desktop.Client/Views/PosView.xaml y EditSaleDialog.xaml(.cs).
+B3. Desktop.Client.Core/ViewModels/PosViewModel(.Orders).cs y EditSaleDialogViewModel.cs.
+B4. Desktop.Client/Converters/CurrencyDisplayConverters.cs (SuggestionLocalPriceConverter).
+B5. Pruebas: ProductSearchKeyboardTests, ProductSearchBoxUiTests, PosSearchUnifiedTests,
+    CurrencyDisplayConvertersTests.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5801/5801 (incluye WpfUi).
+C3. Pruebas de busqueda incluidas y verdes en la suite completa.
+
+D. RESIDUAL
+D1. La busqueda web conserva su propio componente; no se modifico su contrato.
+
+
+ANEXO CXLIII: FOCO, ATAJOS Y CIERRE DE MODALES EN WPF (2026-12-12)
+
+A. ALCANCE
+A1. Esc del cobro: sin pagos cierra; con pagos pide confirmacion con foco seguro; con
+    IsProcessing no cierra; al confirmar descarta los pagos y cierra el modal.
+A2. DialogHost.Close("RootDialog", result) reemplaza el comando enrutado dependiente del foco.
+A3. POS: atajos F1-F8 enrutados desde PreviewKeyDown de la ventana activa, bloqueados solo con
+    un modal abierto; Esc consume y devuelve el foco al buscador salvo que pertenezca al popup
+    de busqueda o a una celda en edicion; refoco con Dispatcher Input + Keyboard.Focus.
+A4. Selector de cliente: FocusManager al SearchBox, Esc cierra siempre, y al cerrar (seleccion,
+    cancelacion o fallo) el POS recupera el foco. Window/DrawerHost/MainContent con
+    Focusable=False.
+
+B. CAUSA RAIZ
+B1. CloseCurrentModal usaba CloseDialogCommand.Execute(result, null): el target nulo se resuelve
+    desde Keyboard.FocusedElement y, tras cerrar la ventana de confirmacion, el foco podia quedar
+    fuera del DialogHost.
+B2. Los InputBindings del PosView dependian del foco; sin elemento enfocado el Esc no devolvia el
+    teclado y los atajos quedaban muertos.
+B3. El selector ShowDialog restauraba el foco al elemento previo, que podia ser el chrome.
+
+C. ARCHIVOS
+C1. Desktop.Client/Services/WpfDialogService.cs.
+C2. Desktop.Client/Views/CheckoutDialog.xaml(.cs), CheckoutViewModel.cs y
+    Messages/CheckoutDialogClosedMessage.cs.
+C3. Desktop.Client/Views/PosView.xaml(.cs), PosKeyboardRouting.cs, CustomerPickerDialog.xaml(.cs),
+    MainWindow.xaml y Messages/CustomerPickerDialogClosedMessage.cs.
+C4. Pruebas: CheckoutEscapeCloseTests, PosFocusAndShortcutTests, WpfDialogServiceTests.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5801/5801 (incluye WpfUi).
+D3. Focalizadas: CheckoutEscapeCloseTests 7/7; PosFocusAndShortcutTests 9/9;
+    WpfDialogServiceTests 7/7.
+
+E. RESIDUAL
+E1. Verificacion manual de teclado pendiente sobre la app interactiva; la evidencia es unitaria
+    y estructural.
+E2. Una Window abierta fuera de WpfDialogService no incrementa HasOpenModalDialog.
+
+
+ANEXO CXLIV: ENTREGA PARCIAL WEB COMPACTA (2026-12-12)
+
+A. ALCANCE
+A1. Modal de entrega parcial en 3 bandas con altura maxima 92vh, tabla con scroll interno y
+    cabecera sticky; densidad reducida sin cambiar el contrato de cantidades.
+A2. Copy del CTA normalizado a "Confirmar retiro"; e2e actualizado.
+
+B. ARCHIVOS
+B1. Web.Frontend/src/components/pending/PartialDeliveryModal.css/.jsx y pruebas.
+B2. Web.Frontend/e2e/custody-delivery.spec.js.
+
+C. GATE
+C1. npm --prefix Web.Frontend test -> 1447/1447.
+C2. E2E Playwright no ejecutado en esta sesion.
+
+D. RESIDUAL
+D1. Sin cambios de backend ni de contrato.
