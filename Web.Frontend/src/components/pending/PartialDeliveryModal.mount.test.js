@@ -279,7 +279,7 @@ describe('PartialDeliveryModal interactive mount', () => {
       2
     );
 
-    // Click "Entregar todo": only the 2 pending items are filled, status becomes "✓ Completa hoy", and Confirmar Retiro is enabled.
+    // Click "Entregar todo": only the 2 pending items are filled, status becomes "✓ Completa hoy", and Confirmar retiro is enabled.
     const fillAllBtn = findElements(
       container,
       (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Entregar todo'
@@ -307,6 +307,35 @@ describe('PartialDeliveryModal interactive mount', () => {
     assert.equal(completeBadges.length, 2);
     assert.equal(submitBtn.disabled, false);
 
+    // Click "Poner en 0": every quantity resets, the empty summary returns and confirm is disabled again.
+    const clearAllBtn = findElements(
+      container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Poner en 0'
+    )[0];
+    await act(async () => {
+      clearAllBtn.dispatchEvent(createEvent('click'));
+    });
+
+    assert.deepEqual(
+      findElements(container, (el) => el.tagName === 'INPUT').map((input) => input.value),
+      ['0', '0']
+    );
+    assert.equal(
+      findElements(container, (el) => el.className?.includes('ppd-summary is-empty')).length,
+      1
+    );
+    assert.equal(submitBtn.disabled, true);
+
+    // Refill to submit the exact payload.
+    await act(async () => {
+      fillAllBtn.dispatchEvent(createEvent('click'));
+    });
+    assert.deepEqual(
+      findElements(container, (el) => el.tagName === 'INPUT').map((input) => input.value),
+      ['3', '2.5']
+    );
+    assert.equal(submitBtn.disabled, false);
+
     // Submit form and verify exact backend payload passed to onConfirm.
     const form = findElements(container, (el) => el.tagName === 'FORM')[0];
     await act(async () => {
@@ -324,7 +353,7 @@ describe('PartialDeliveryModal interactive mount', () => {
     assert.ok(confirmedPayloads[0].idempotencyKey.length > 0);
   });
 
-  it('100% delivered invoice (pendingItems.length === 0): auto-expands accordion and keeps Confirmar Retiro disabled', async () => {
+  it('100% delivered invoice (pendingItems.length === 0): auto-expands accordion and keeps Confirmar retiro disabled', async () => {
     const fullyDeliveredPickup = {
       saleId: 78,
       invoiceNumber: 295,

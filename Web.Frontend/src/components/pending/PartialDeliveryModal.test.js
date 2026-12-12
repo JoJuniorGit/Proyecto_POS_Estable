@@ -15,7 +15,7 @@ import PartialDeliveryModal, {
   getInvoiceContextLabel,
   partitionDeliveryRows,
 } from './PartialDeliveryModal.jsx';
-import { isConfirmEnabled } from '../../utils/deliveryProgress.js';
+import { clampQuantity, isConfirmEnabled } from '../../utils/deliveryProgress.js';
 import { deliverPartialPickup, getDeliveryNoteBlob } from '../../services/pendingPickupApi.js';
 
 async function withFetch(fetchImplementation, action) {
@@ -46,8 +46,10 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.match(html, /aria-label="Registrar Retiro"/);
     assert.match(html, /<h2 class="ppd-title">Registrar Retiro<\/h2>/);
     assert.doesNotMatch(html, /Registrar Retiro Parcial/);
-    assert.match(html, /Indique las cantidades físicas que se entregan hoy al cliente\./);
+    assert.doesNotMatch(html, /Indique las cantidades físicas que se entregan hoy al cliente\./);
     assert.match(html, /Factura N° 000123 · Cliente de prueba/);
+    assert.match(html, /class="ppd-header-main"/);
+    assert.match(html, /No supere lo pendiente por producto\./);
     assert.match(html, /1 pendiente por entregar/);
     assert.match(html, /class="modal-close-btn ppd-close"/);
     assert.match(html, /Producto en unidades/);
@@ -61,11 +63,12 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.match(html, /step="1"/);
     assert.doesNotMatch(html, /Fraccionado/);
     assert.match(html, /Cantidad a retirar hoy/);
-    assert.match(html, /Notas \(opcional\)/);
-    assert.match(html, /rows="2"/);
+    assert.match(html, /aria-label="Notas opcionales"/);
+    assert.match(html, /rows="1"/);
     assert.match(html, /0 \/ 300/);
     assert.match(html, /maxLength="300"/);
-    assert.match(html, /Ej\. Retira un tercero autorizado, entrega parcial en empaque\.\.\./);
+    assert.match(html, /Nota opcional: retira tercero autorizado, entrega parcial en empaque\.\.\./);
+    assert.match(html, /Confirmar retiro/);
     assert.match(html, /Indique al menos 1 unidad para confirmar el retiro/);
 
     const submitButton = html.match(/<button\b[^>]*>/g)?.find((button) => button.includes('type="submit"'));
@@ -95,7 +98,7 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.match(quantityInputs[0], /step="any"/);
     assert.match(quantityInputs[0], /aria-invalid="false"/);
     assert.match(html, /Fraccionado/);
-    assert.match(html, /Entregando 2\.375 unidades en 2 productos/);
+    assert.match(html, /Entregando 2\.375 de 2\.375 unidades · Retiro total/);
     assert.match(html, /✓ Completa hoy/);
 
     const submitButton = html.match(/<button\b[^>]*>/g)?.find((button) => button.includes('type="submit"'));
@@ -153,18 +156,18 @@ describe('PartialDeliveryModal and delivery API', () => {
       { pendingQuantity: 2, quantity: 0 },
     ]);
     assert.equal(partial.kind, 'partial');
-    assert.equal(partial.text, 'Entregando 1 unidad en 1 producto');
+    assert.equal(partial.text, 'Entregando 1 de 5 unidades · Retiro parcial');
 
     const full = calculateDispatchSummary([
       { pendingQuantity: 3, quantity: 3 },
       { pendingQuantity: 2, quantity: 2 },
     ]);
     assert.equal(full.kind, 'full');
-    assert.equal(full.text, 'Entregando 5 unidades en 2 productos');
+    assert.equal(full.text, 'Entregando 5 de 5 unidades · Retiro total');
 
     const single = calculateDispatchSummary([{ pendingQuantity: 1, quantity: 1 }]);
     assert.equal(single.kind, 'full');
-    assert.equal(single.text, 'Entregando 1 unidad en 1 producto');
+    assert.equal(single.text, 'Entregando 1 de 1 unidad · Retiro total');
   });
 
   test('partitioning separates pending and completed items and controls accordion default state', () => {
@@ -226,6 +229,9 @@ describe('PartialDeliveryModal and delivery API', () => {
     assert.equal(isConfirmEnabled([{ quantity: 0, pendingQuantity: 3 }]), false);
     assert.equal(isConfirmEnabled([{ quantity: 4, pendingQuantity: 3 }]), false);
     assert.equal(isConfirmEnabled([{ quantity: 1, pendingQuantity: 3 }]), true);
+
+    assert.deepEqual(clampQuantity('4', 3), { value: 3, isInvalid: true });
+    assert.deepEqual(clampQuantity('3', 3), { value: 3, isInvalid: false });
   });
 
   test('notes are capped at 300 characters and the invoice context is formatted', () => {

@@ -133,16 +133,14 @@ export function calculateDispatchSummary(rows = []) {
   const pendingRows = (Array.isArray(rows) ? rows : []).filter((row) => quantityOrZero(row?.pendingQuantity) > 0);
   const totalPending = roundQuantity(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.pendingQuantity), 0));
   const totalDelivering = roundQuantity(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.quantity), 0));
-  const deliveringProductsCount = pendingRows.filter((row) => quantityOrZero(row.quantity) > 0).length;
   const isFull = totalPending > 0 && totalDelivering >= totalPending;
   const kind = totalDelivering <= 0 ? 'empty' : isFull ? 'full' : 'partial';
-  const unitLabel = totalDelivering === 1 ? 'unidad' : 'unidades';
-  const productLabel = deliveringProductsCount === 1 ? 'producto' : 'productos';
+  const unitLabel = totalPending === 1 ? 'unidad' : 'unidades';
   const text = kind === 'empty'
     ? 'Indique al menos 1 unidad para confirmar el retiro'
-    : `Entregando ${formatQuantity(totalDelivering)} ${unitLabel} en ${deliveringProductsCount} ${productLabel}`;
+    : `Entregando ${formatQuantity(totalDelivering)} de ${formatQuantity(totalPending)} ${unitLabel} · ${isFull ? 'Retiro total' : 'Retiro parcial'}`;
 
-  return { totalPending, totalDelivering, deliveringProductsCount, isFull, kind, text };
+  return { totalPending, totalDelivering, isFull, kind, text };
 }
 
 export function clampNotes(value) {
@@ -285,18 +283,13 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
             <span className="ppd-badge" aria-hidden="true">
               <PackageCheck size={18} />
             </span>
-            <div className="ppd-heading-text">
-              <h2 className="ppd-title">Registrar Retiro</h2>
-              <p className="ppd-subtitle">Indique las cantidades físicas que se entregan hoy al cliente.</p>
-              <div className="ppd-meta-row">
-                <span className="ppd-invoice-pill" title={getInvoiceContextLabel(pickup)}>
-                  {getInvoiceContextLabel(pickup)}
-                </span>
-                {progressLabel && (
-                  <span className="ppd-progress-pill">{progressLabel}</span>
-                )}
-              </div>
-            </div>
+            <h2 className="ppd-title">Registrar Retiro</h2>
+            <span className="ppd-invoice-pill" title={getInvoiceContextLabel(pickup)}>
+              {getInvoiceContextLabel(pickup)}
+            </span>
+            {progressLabel && (
+              <span className="ppd-progress-pill">{progressLabel}</span>
+            )}
           </div>
           <button
             type="button"
@@ -311,9 +304,9 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
 
         <div className="ppd-body">
           <div className="ppd-toolbar">
-            <p className="ppd-guide">
-              <Info size={14} aria-hidden="true" />
-              <span>Las cantidades no pueden superar lo pendiente por producto.</span>
+            <p className="ppd-guide" title="Las cantidades no pueden superar lo pendiente por producto.">
+              <Info size={13} aria-hidden="true" />
+              <span>No supere lo pendiente por producto.</span>
             </p>
             <div className="ppd-quick-actions">
               <button
@@ -475,21 +468,19 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
         </div>
 
         <div className="ppd-notes-bar">
-          <div className="ppd-notes">
-            <div className="ppd-notes-head">
-              <label htmlFor={notesId}>Notas (opcional)</label>
-              <span className="ppd-notes-count">{`${notes.length} / ${NOTES_MAX_LENGTH}`}</span>
-            </div>
+          <div className="ppd-notes-row">
             <textarea
               id={notesId}
               className="input-field ppd-notes-input"
-              rows={2}
+              rows={1}
               maxLength={NOTES_MAX_LENGTH}
               value={notes}
               disabled={isSubmitting}
-              placeholder="Ej. Retira un tercero autorizado, entrega parcial en empaque..."
+              aria-label="Notas opcionales"
+              placeholder="Nota opcional: retira tercero autorizado, entrega parcial en empaque..."
               onChange={handleNotesChange}
             />
+            <span className="ppd-notes-count">{`${notes.length} / ${NOTES_MAX_LENGTH}`}</span>
           </div>
 
           {requestError && (
@@ -528,7 +519,7 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
                 </>
               ) : (
                 <>
-                  <CheckCircle size={16} aria-hidden="true" /> Confirmar Retiro
+                  <CheckCircle size={16} aria-hidden="true" /> Confirmar retiro
                 </>
               )}
             </button>
