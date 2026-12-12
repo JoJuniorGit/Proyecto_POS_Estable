@@ -356,15 +356,15 @@ public class EditSaleDialogViewModelTests
 
     [Fact]
     [Trait("Lane", "WpfUi")]
-    public void EditSaleDialog_Calculates85PercentSizeAndLoadsInStaWithSearchFocus()
+    public void EditSaleDialog_Calculates90PercentHeightAndLoadsInStaWithSearchFocus()
     {
         var size100 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1920, 1040));
         Assert.Equal(1600d, size100.Width);
-        Assert.Equal(884d, size100.Height);
+        Assert.Equal(936d, size100.Height);
 
         var size125 = EditSaleDialog.CalculateDialogSize(new Rect(0, 0, 1536, 824));
         Assert.Equal(1536d * 0.85d, size125.Width, 2);
-        Assert.Equal(824d * 0.85d, size125.Height, 2);
+        Assert.Equal(824d * 0.90d, size125.Height, 2);
 
         Exception? failure = null;
         var thread = new Thread(() =>

@@ -34,7 +34,7 @@ public partial class EditSaleDialog : Window
     public static Size CalculateDialogSize(Rect workArea)
     {
         double width = Math.Max(960d, Math.Min(workArea.Width * 0.85d, 1600d));
-        double height = Math.Max(680d, workArea.Height * 0.85d);
+        double height = Math.Max(680d, workArea.Height * 0.90d);
         return new Size(
             Math.Min(width, workArea.Width),
             Math.Min(height, workArea.Height));

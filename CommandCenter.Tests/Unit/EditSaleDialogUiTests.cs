@@ -5,20 +5,23 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// Resumen del modal de edición de pedidos guardados: sin "Ya abonado", solo Total anterior
-/// y Saldo restante.
+/// Resumen del modal de edición de pedidos guardados: un único Total equivalente al saldo
+/// restante, sin "Total anterior" ni badges de delta.
 /// </summary>
 public class EditSaleDialogUiTests
 {
     [Fact]
-    public void Summary_HasOnlyPreviousTotalAndRemainingBalance()
+    public void Summary_HasOnlyTotalBoundToRemainingBalance()
     {
         var xaml = File.ReadAllText(ResolveFile("EditSaleDialog.xaml"));
 
-        Assert.Contains("TOTAL ANTERIOR", xaml, StringComparison.Ordinal);
-        Assert.Contains("SALDO RESTANTE", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding OriginalTotalBsS", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding OriginalTotalUsd", xaml, StringComparison.Ordinal);
+        Assert.Contains("<TextBlock Text=\"TOTAL\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding RemainingBsS", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding RemainingUsd", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("TOTAL ANTERIOR", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("SALDO RESTANTE", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("{Binding OriginalTotalBsS", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("{Binding OriginalTotalUsd", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("YA ABONADO", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("TotalPaidBsS", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("TotalPaidUsd", xaml, StringComparison.Ordinal);

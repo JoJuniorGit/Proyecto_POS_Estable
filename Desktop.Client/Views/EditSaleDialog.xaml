@@ -368,26 +368,14 @@
             </Border>
 
             <!-- CUERPO -->
-            <Grid Grid.Row="1" Margin="24,16,24,16">
+            <Grid Grid.Row="1" Margin="24,12,24,12">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <!-- BANDA 2A: BUSCADOR -->
-                <Grid Grid.Row="0" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Agregar producto al pedido" FontSize="13" FontWeight="Bold"
-                               Foreground="#1E293B" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="Escanee código de barras o escriba nombre/SKU"
-                               FontSize="12" Foreground="#475569" VerticalAlignment="Center"/>
-                </Grid>
 
-                <StackPanel Grid.Row="1">
+                <StackPanel Grid.Row="0">
                     <Border x:Name="SearchFrame" Style="{StaticResource EditSearchFrameStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -585,7 +573,7 @@
                 </Popup>
 
                 <!-- BANDA 2B: TABLA DE PRODUCTOS -->
-                <Border Grid.Row="2" Margin="0,14,0,0" Background="#FFFFFF" BorderBrush="#CBD5E1"
+                <Border Grid.Row="1" Margin="0,10,0,0" Background="#FFFFFF" BorderBrush="#CBD5E1"
                         BorderThickness="1" CornerRadius="12" MinHeight="200"
                         ClipToBounds="True">
                     <Grid>
@@ -742,116 +730,23 @@
                     </Grid>
                 </Border>
 
-                <!-- BANDA 2C: RESUMEN FINANCIERO -->
-                <Border Grid.Row="3" Margin="0,16,0,0" Background="#F8FAFC" BorderBrush="#CBD5E1"
+                <!-- BANDA 2C: RESUMEN — solo Total (equivalente al saldo restante), como el modal web -->
+                <Border Grid.Row="2" Margin="0,12,0,0" Background="#F8FAFC" BorderBrush="#CBD5E1"
                         BorderThickness="1" CornerRadius="12" ClipToBounds="True">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" Margin="16,14">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="TOTAL ANTERIOR" FontSize="11.5" FontWeight="Bold"
-                                           Foreground="#475569" VerticalAlignment="Center"/>
-                                <Border Height="22" CornerRadius="11" Padding="9,0"
-                                        Margin="8,0,0,0" VerticalAlignment="Center"
-                                        Visibility="{Binding HasTotalDelta, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#EDE9FE"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding DeltaIsPositive}" Value="False">
-                                                    <Setter Property="Background" Value="#F1F5F9"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding DeltaText}" FontSize="10.5" FontWeight="Bold">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#5B21B6"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding DeltaIsPositive}" Value="False">
-                                                        <Setter Property="Foreground" Value="#334155"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Text="{Binding OriginalTotalBsS, Converter={StaticResource LocalAmountConverter}}"
-                                       FontSize="19" FontWeight="Bold" Foreground="#0F172A"
-                                       Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"/>
-                            <TextBlock Text="{Binding OriginalTotalUsd, Converter={StaticResource PrimaryAmountConverter}}"
+                    <StackPanel Margin="16,10">
+                        <TextBlock Text="TOTAL" FontSize="11.5" FontWeight="Bold"
+                                   Foreground="#475569"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding RemainingBsS, Converter={StaticResource LocalAmountConverter}}"
+                                       FontSize="19" FontWeight="Bold" Foreground="#6D28D9"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text="{Binding RemainingUsd, Converter={StaticResource PrimaryAmountConverter}, StringFormat='({0})'}"
                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"
-                                       Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#5B21B6"
+                                       Margin="8,0,0,4" VerticalAlignment="Bottom"
+                                       Typography.NumeralAlignment="Tabular"/>
                         </StackPanel>
-
-                        <Rectangle Grid.Column="1" Fill="#CBD5E1"/>
-
-                        <Border Grid.Column="2" Padding="16,14" Margin="0" CornerRadius="0,11,11,0">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#F5F3FF"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RemainingIsZero}" Value="True">
-                                            <Setter Property="Background" Value="#F0FDF4"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RemainingIsNegative}" Value="True">
-                                            <Setter Property="Background" Value="#FFFBEB"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <StackPanel>
-                                <TextBlock FontSize="11.5" FontWeight="Bold">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="SALDO RESTANTE"/>
-                                            <Setter Property="Foreground" Value="#4C1D95"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding RemainingIsZero}" Value="True">
-                                                    <Setter Property="Foreground" Value="#15803D"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding RemainingIsNegative}" Value="True">
-                                                    <Setter Property="Foreground" Value="#92400E"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-
-                                <StackPanel Visibility="{Binding RemainingIsPositive, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <TextBlock Text="{Binding RemainingBsS, Converter={StaticResource LocalAmountConverter}}"
-                                               FontSize="19" FontWeight="Bold" Foreground="#6D28D9"
-                                               Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"/>
-                                    <TextBlock Text="{Binding RemainingUsd, Converter={StaticResource PrimaryAmountConverter}}"
-                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                               FontSize="12.5" FontWeight="SemiBold" Foreground="#5B21B6"
-                                               Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
-                                </StackPanel>
-
-                                <TextBlock FontSize="16" FontWeight="Bold" Foreground="#15803D" Margin="0,4,0,0"
-                                           TextWrapping="Wrap"
-                                           Visibility="{Binding RemainingIsZero, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <Run Text="&#x2713; Cubierto ("/><Run Text="{Binding RemainingBsS, Mode=OneWay, Converter={StaticResource LocalAmountConverter}}"/><Run Text=")"/>
-                                </TextBlock>
-
-                                <StackPanel Visibility="{Binding RemainingIsNegative, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <TextBlock Text="{Binding RemainingBsS, Converter={StaticResource LocalAmountConverter}}"
-                                               FontSize="18" FontWeight="Bold" Foreground="#B45309"
-                                               Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"/>
-                                    <TextBlock Text="Saldo a favor del cliente"
-                                               FontSize="11.5" Foreground="#92400E" Margin="0,3,0,0"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
+                    </StackPanel>
                 </Border>
             </Grid>
 
