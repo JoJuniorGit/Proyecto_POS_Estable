@@ -128,6 +128,12 @@ Que una instalación **Hub** desde cero pueda instalar y configurar PostgreSQL a
     0 advertencias. El build sin `-p:NuGetAudit=false` queda bloqueado por el
     advisory **NU1903** (`Microsoft.Bcl.Cryptography` 10.0.2), preexistente y ajeno
     a este cambio; no se cambió la política global de auditoría.
+- **Verificación independiente:** sobre `4dcac753` encontró B1 (`-PasswordOutFile` con
+  prefijo `Password=`), B2 (`DbConnectionStringBuilder` no parsea claves en PowerShell
+  5.1) y B3 (estado borrado aunque falle la configuración). Corregidos en `c2ae759f`;
+  el recheck limitado los dio por RESUELTOS sin blockers nuevos. `gentle-ai review
+  assess` devuelve `unassessable` porque OpenCode no es un runtime elegible para
+  revisión inmutable (solo claude-code/codex); no se inventa PASS ni se desactiva RDD.
 - **Límites:** no se ejecutó el instalador completo Hub/Cliente en VM limpia ni un
   hub real con backend; la firma Authenticode del release sigue pendiente. Los datos
   de un hub real no se borran automáticamente. `/LOCALPG=0` en silencioso usa la

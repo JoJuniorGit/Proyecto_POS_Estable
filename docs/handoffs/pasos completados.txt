@@ -245,6 +245,7 @@ Handoff 07-C implementado: PostgreSQL 16 local por descarga en el instalador Hub
 - Archivos: setup.iss (checkbox Hub-only, /LOCALPG, descarga nativa, PrepareToInstall), Ensure-Postgres.ps1 (nuevo), Configure-PosService.ps1 (__EFMigrationsHistory), backup/restore (bin local), tests y docs.
 - Evidencia: URL/SHA fijos verificados (339670608 bytes, 579AAF53...45A6); instalacion EDB real de prueba con servicio temporal en 55432 y NT AUTHORITY\NetworkService exit 0, psql 16.6 + createdb + SELECT 1; Ensure-Postgres con PG 16.6 (creacion, reintento por estado, credencial incorrecta, puerto ocupado); backup local con dump; Test-InstallerIdempotency -SkipLive exit 0; ISCC 7.1.1 Successful compile; dotnet build -p:NuGetAudit=false 0/0.
 - Fix extra: backup-postgres.ps1 tenia dos errores de sintaxis PowerShell 5.1 (ternario ?: y $BackupDir:), corregidos.
+- Verificacion independiente: B1 (PasswordOutFile con prefijo), B2 (DbConnectionStringBuilder no parsea en PS 5.1) y B3 (estado borrado aunque falle la configuracion) corregidos en c2ae759f; recheck RESUELTO sin blockers nuevos. RDD assess unassessable por runtime OpenCode no elegible; sin PASS inventado.
 - Limites: sin VM limpia para Hub/Cliente completo; instalacion real del backend sobre PG local, upgrade con datos y firma Authenticode pendientes. Build sin -p:NuGetAudit=false bloqueado por NU1903 preexistente.
 - Evidencia: ANEXO CXXIII; sin push/PR/merge.
 Siguiente: gate 08 con VM limpia/firma; no borrar datos de un hub real.

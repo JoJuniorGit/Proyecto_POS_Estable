@@ -21208,6 +21208,9 @@ C8. Verificacion independiente (2026-12-12) encontro 3 hallazgos candidate-cause
     fallara; ahora solo se borra con Code=0.
     Regresion: TEST 2f-ter en Test-InstallerIdempotency.ps1; suite -SkipLive exit 0
     e ISCC 0/0 re-ejecutados tras los fixes.
+C9. RDD: gentle-ai review assess devuelve unassessable porque OpenCode no es un
+    runtime elegible para revision inmutable (solo claude-code/codex). No se inventa
+    PASS ni se desactiva el switch; la verificacion independiente cubre el cambio.
 
 D. LIMITES
 D1. No hay hipervisor/VM: no se ejecuto el instalador completo Hub ni Cliente desde
