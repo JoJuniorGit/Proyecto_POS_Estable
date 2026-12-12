@@ -3,7 +3,9 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 using System;
 using System.Linq;
@@ -16,7 +18,14 @@ public partial class PosViewModel
     private readonly IdempotentAttemptKey _itemAttemptKey = new();
     private readonly IdempotentAttemptKey _holdAttemptKey = new();
     [RelayCommand]
-    private void ClearSearch() => SearchText = string.Empty;
+    private void ClearSearch()
+    {
+        SearchText = string.Empty;
+        Suggestions.Clear();
+        HasSuggestions = false;
+        HasSearchNotFound = false;
+        SearchNotFoundMessage = string.Empty;
+    }
 
     [RelayCommand]
     private async Task ChangeCustomerAsync()
@@ -24,7 +33,18 @@ public partial class PosViewModel
         if (Cart.CurrentSale == null) return;
         if (_dialogService == null) return;
 
-        var customer = await _dialogService.ShowCustomerPickerAsync(Cart.CurrentSale.CustomerId);
+        CustomerDto? customer;
+        try
+        {
+            customer = await _dialogService.ShowCustomerPickerAsync(Cart.CurrentSale.CustomerId);
+        }
+        finally
+        {
+            // El selector es una ventana hija: al cerrarse (selección, cancelación o fallo) el POS
+            // recupera el foco de teclado y sus atajos sin exigir un clic previo.
+            WeakReferenceMessenger.Default.Send(new CustomerPickerDialogClosedMessage());
+        }
+
         if (customer == null) return;
 
         try
@@ -59,6 +79,53 @@ public partial class PosViewModel
         finally
         {
             _scannerLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Enter contract shared with the edit-order modal: the popup's active/first item wins;
+    /// without a selectable suggestion the typed value is treated as a scanned code. The wedge
+    /// listener already handles physical scanners before this command runs.
+    /// </summary>
+    [RelayCommand]
+    private async Task SubmitSearchOrScanAsync(ProductQuickInfoDto? selected)
+    {
+        if (IsProcessing) return;
+
+        if (selected is { Id: > 0 })
+        {
+            SelectedSuggestion = selected;
+            await AddSelectedSuggestionAsync(selected);
+            return;
+        }
+
+        if (SelectedSuggestion is { Id: > 0 } current)
+        {
+            await AddSelectedSuggestionAsync(current);
+            return;
+        }
+
+        if (Suggestions.Count > 0)
+        {
+            var query = SearchText?.Trim();
+            var exact = Suggestions.FirstOrDefault(item =>
+                item.Id > 0
+                && !string.IsNullOrWhiteSpace(item.SKU)
+                && string.Equals(item.SKU.Trim(), query, StringComparison.OrdinalIgnoreCase));
+            var target = exact ?? Suggestions.FirstOrDefault(item => item.Id > 0);
+
+            if (target != null)
+            {
+                SelectedSuggestion = target;
+                await AddSelectedSuggestionAsync(target);
+                return;
+            }
+        }
+
+        var typedCode = SearchText?.Trim();
+        if (!string.IsNullOrWhiteSpace(typedCode) && BarcodeValidator.IsValidBarcode(typedCode))
+        {
+            await AddProductByCodeAsync(typedCode);
         }
     }
 
@@ -298,6 +365,8 @@ public partial class PosViewModel
                 SelectedSuggestion = null;
                 Suggestions.Clear();
                 HasSuggestions = false;
+                HasSearchNotFound = false;
+                SearchNotFoundMessage = string.Empty;
             }
         }
     }
@@ -477,6 +546,7 @@ public partial class PosViewModel
             financedUsd = checkoutVm.FinancedUSD;
         }
         checkoutVm.Dispose();
+        WeakReferenceMessenger.Default.Send(new CheckoutDialogClosedMessage());
 
         if (result is SalesReturnResultDto exchangeReturn)
         {
@@ -691,6 +761,8 @@ public partial class PosViewModel
             SearchText = string.Empty;
             Suggestions.Clear();
             HasSuggestions = false;
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
         }
     }
 

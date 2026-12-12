@@ -33,7 +33,7 @@ public class PosSearchFailureSurfaceTests
     }
 
     [Fact]
-    public async Task ExecuteSearchAsync_WhenGenuinelyNotFound_ShowsNotFoundPlaceholder()
+    public async Task ExecuteSearchAsync_WhenGenuinelyNotFound_ShowsInlineNotFoundMessage()
     {
         var (vm, mockProducts) = CreateViewModel();
         mockProducts.Setup(s => s.GetSuggestionsAsync("NOPE", true, It.IsAny<CancellationToken>()))
@@ -41,11 +41,12 @@ public class PosSearchFailureSurfaceTests
 
         vm.SearchText = "NOPE";
 
-        await WaitForAsync(() => vm.Suggestions.Count > 0);
+        await WaitForAsync(() => vm.HasSearchNotFound || vm.Suggestions.Count > 0);
 
-        var item = Assert.Single(vm.Suggestions);
-        Assert.Equal("Product not found", item.Name);
-        Assert.Equal(-1, item.Id);
+        Assert.Empty(vm.Suggestions);
+        Assert.False(vm.HasSuggestions);
+        Assert.True(vm.HasSearchNotFound);
+        Assert.Contains("No se encontró", vm.SearchNotFoundMessage);
         mockProducts.Verify(s => s.GetSuggestionsAsync("NOPE", true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -113,7 +114,7 @@ public class PosSearchFailureSurfaceTests
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        // Espera acotada por condición: la búsqueda pasa por un debounce de 300 ms y el thread pool
+        // Espera acotada por condición: la búsqueda pasa por un debounce de 200 ms y el thread pool
         // puede demorar su continuación bajo carga de la suite completa (se observaron corridas ~4x
         // más lentas); 5 s era una ventana de timing insuficiente en esos picos. El assert posterior
         // sigue siendo estricto: si la condición no se cumple en 30 s, el test falla.

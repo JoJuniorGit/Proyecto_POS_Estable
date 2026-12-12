@@ -27,6 +27,7 @@
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
         FontFamily="{DynamicResource MaterialDesignFont}"
+        FocusManager.FocusedElement="{Binding ElementName=SearchBox}"
         Loaded="Window_Loaded"
         PreviewKeyDown="Window_PreviewKeyDown">
 

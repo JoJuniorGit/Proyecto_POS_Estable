@@ -18,6 +18,7 @@
         Title="{Binding Title}" Height="720" Width="1024"
         MinWidth="1024" MinHeight="720"
         WindowStartupLocation="CenterScreen"
+        Focusable="False"
         Icon="Assets/app.ico"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
 
@@ -92,7 +93,8 @@
 
 
     <!-- Root: Drawer Host -->
-    <materialDesign:DrawerHost IsRightDrawerOpen="{Binding IsRightDrawerOpen, Mode=TwoWay}">
+    <materialDesign:DrawerHost IsRightDrawerOpen="{Binding IsRightDrawerOpen, Mode=TwoWay}"
+                              Focusable="False">
         
         <materialDesign:DrawerHost.RightDrawerContent>
             <!-- ════════════════════════════════════════
@@ -365,7 +367,7 @@
             <!-- The currently active View (e.g. POS or Inventory or Login) -->
             <!-- Cache de vistas: MainWindow.xaml.cs reutiliza la instancia por ViewModel para
                  no reconstruir el arbol XAML en cada cambio de vista. -->
-            <ContentControl x:Name="MainContent"/>
+            <ContentControl x:Name="MainContent" Focusable="False"/>
         </materialDesign:DialogHost>
 
     </materialDesign:DrawerHost>

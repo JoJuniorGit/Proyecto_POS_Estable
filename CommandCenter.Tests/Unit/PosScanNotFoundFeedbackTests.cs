@@ -81,6 +81,7 @@ public class PosScanNotFoundFeedbackTests
 
         mockSales.Verify(s => s.AddItemAsync(1, 42, 1m, 50m, null, null), Times.Once);
         Assert.Single(vm.RecentScannedProducts);
+        Assert.Equal(string.Empty, vm.SearchText);
         mockDialog.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 

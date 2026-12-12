@@ -51,6 +51,12 @@ public partial class PosViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _isProcessing, value);
     }
 
+    /// <summary>
+    /// true mientras haya un modal abierto (DialogHost o ventana hija). El POS cede el teclado:
+    /// los atajos internos del modal (Esc, Enter, Ctrl+Enter) no se interceptan.
+    /// </summary>
+    public bool HasOpenModalDialog => _dialogService?.HasOpenModalDialog == true;
+
     public decimal CurrentExchangeRate => _exchangeRateService.CurrentRate;
     public bool IsRateOutdated => _exchangeRateService.IsRateOutdated;
 
@@ -73,6 +79,12 @@ public partial class PosViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _searchText, value))
             {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    HasSearchNotFound = false;
+                    SearchNotFoundMessage = string.Empty;
+                }
+
                 ExecuteSearchAsync().SafeFireAndForget("PosViewModel.ExecuteSearch");
             }
         }
@@ -83,6 +95,20 @@ public partial class PosViewModel : ObservableObject, IDisposable
     {
         get => _hasSuggestions;
         set => SetProperty(ref _hasSuggestions, value);
+    }
+
+    private bool _hasSearchNotFound;
+    public bool HasSearchNotFound
+    {
+        get => _hasSearchNotFound;
+        private set => SetProperty(ref _hasSearchNotFound, value);
+    }
+
+    private string _searchNotFoundMessage = string.Empty;
+    public string SearchNotFoundMessage
+    {
+        get => _searchNotFoundMessage;
+        private set => SetProperty(ref _searchNotFoundMessage, value);
     }
 
     private bool _isSearching;
@@ -290,6 +316,9 @@ public partial class PosViewModel : ObservableObject, IDisposable
             RecentScannedProducts.Clear();
             SearchText = string.Empty;
             Suggestions.Clear();
+            HasSuggestions = false;
+            HasSearchNotFound = false;
+            SearchNotFoundMessage = string.Empty;
         };
 
         Cart.PreserveRecoverySnapshotOnNextClear();
@@ -482,6 +511,10 @@ public partial class PosViewModel : ObservableObject, IDisposable
         }
     }
 
+    // Mismo debounce que el modal de edición: el guardado de sugerencias es cancelable y la
+    // respuesta vieja nunca pisa a la nueva.
+    private const int SearchDebounceMs = 200;
+
     private async Task ExecuteSearchAsync()
     {
         var newCts = new CancellationTokenSource();
@@ -502,53 +535,66 @@ public partial class PosViewModel : ObservableObject, IDisposable
         {
             RunOnUI(() =>
             {
-                Suggestions.Clear();
+                Suggestions = new ObservableCollection<ProductQuickInfoDto>();
                 HasSuggestions = false;
+                HasSearchNotFound = false;
+                SearchNotFoundMessage = string.Empty;
+                IsSearching = false;
             });
             return;
         }
 
         try
         {
-            // 300ms debounce to prevent overwhelming the server during fast typing
-            await Task.Delay(300, token);
+            await Task.Delay(SearchDebounceMs, token);
+            if (token.IsCancellationRequested) return;
 
             IsSearching = true;
-            var results = await _productService.GetSuggestionsAsync(term, true, token);
+            var results = await _productService.GetSuggestionsAsync(term, true, token) ?? new List<ProductQuickInfoDto>();
+            if (token.IsCancellationRequested) return;
 
             RunOnUI(() =>
             {
-                Suggestions.Clear();
-
-                if (!results.Any())
+                var items = new List<ProductQuickInfoDto>(results.Count);
+                foreach (var item in results)
                 {
-                    Suggestions.Add(new ProductQuickInfoDto { Id = -1, Name = "Product not found", SKU = "-" });
-                }
-                else
-                {
-                    foreach (var item in results)
-                    {
-                        // 8.143 + 8.185 (S1): derivar del único punto de cálculo en memoria; el
-                        // snapshot PriceBsS solo es fallback sin USD o sin tasa válida.
-                        RewriteEffectivePriceBsS(item);
-                        Suggestions.Add(item);
-                    }
+                    // 8.143 + 8.185 (S1): derivar del único punto de cálculo en memoria; el
+                    // snapshot PriceBsS solo es fallback sin USD o sin tasa válida.
+                    RewriteEffectivePriceBsS(item);
+                    items.Add(item);
                 }
 
-                HasSuggestions = Suggestions.Any();
-                if (SelectedSuggestion != null) SelectedSuggestion = null;
+                // Una sola asignación: el popup se repuebla sin parpadeo por item.
+                Suggestions = new ObservableCollection<ProductQuickInfoDto>(items);
+                HasSuggestions = items.Count > 0;
+                HasSearchNotFound = items.Count == 0;
+                SearchNotFoundMessage = items.Count == 0
+                    ? "No se encontró ningún producto para esa búsqueda."
+                    : string.Empty;
+
+                if (SelectedSuggestion != null)
+                {
+                    SelectedSuggestion = null;
+                }
+
                 AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            if (token.IsCancellationRequested) return;
+
             Core.Logging.ClientStateLogger.LogError($"Error al buscar productos '{term}': {ex.Message}", "PosViewModel");
             RunOnUI(() =>
             {
-                Suggestions.Clear();
-                Suggestions.Add(new ProductQuickInfoDto { Id = -2, Name = "Error de conexión. Reintente la búsqueda.", SKU = "-" });
-                HasSuggestions = Suggestions.Any();
+                Suggestions = new ObservableCollection<ProductQuickInfoDto>
+                {
+                    new ProductQuickInfoDto { Id = -2, Name = "Error de conexión. Reintente la búsqueda.", SKU = "-" }
+                };
+                HasSuggestions = true;
+                HasSearchNotFound = false;
+                SearchNotFoundMessage = string.Empty;
                 if (SelectedSuggestion != null) SelectedSuggestion = null;
                 AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
             });
