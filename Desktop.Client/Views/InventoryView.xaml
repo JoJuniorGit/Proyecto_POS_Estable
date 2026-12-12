@@ -136,8 +136,14 @@
             </StackPanel>
         </Border>
 
-        <Grid Grid.Row="1"
-              Visibility="{Binding IsCatalogSectionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <!-- El cuerpo del catálogo scrollea con la vista: la grilla crece con todas las filas
+             de la página (25) en lugar de mostrar un scroll interno propio. -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False"
+                      Visibility="{Binding IsCatalogSectionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -1248,6 +1254,7 @@
             </Border>
         </Grid>
         </Grid>
+        </ScrollViewer>
 
         <!-- Subseccion embebida: el host conserva el DataContext del catalogo (InventoryViewModel)
              y solo la vista hija recibe el ViewModel de salud. -->
