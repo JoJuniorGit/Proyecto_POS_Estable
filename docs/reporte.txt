@@ -21278,12 +21278,25 @@ B2. Tests nuevos: PriceListParserTests (7), PriceListServiceTests (8),
 B3. Suite backend completa: 4838/4905; 67 fallos exclusivamente del carril PostgreSQL
     real sin `TEST_POSTGRES_CONNECTION` (misma linea base de CXXI-CXXIII). No se
     ocultaron fallos ambientales.
-B4. Movil: `npm test` 35/35 (incluye cola, estados, validacion y upload de previews),
-    `npm run typecheck` 0 errores, `expo export --platform android` 699 modulos,
-    2.1 MB.
+B4. Movil: `npm test` 37/37 (incluye cola, estados, validacion, upload de previews y
+    builders de apply/staging/confirm), `npm run typecheck` 0 errores, `expo export
+    --platform android` 699 modulos, 2.2 MB.
 B5. T0: `docs/ejemplos/README.md` documenta los 3 Excel (hojas, filas de encabezado,
     columnas y valores esperados) y las 11 imagenes. `.gitignore` excluye los datos
     reales; los fixtures de test son sinteticos y se generan en codigo.
+B6. Verificacion independiente (gentle-ai-verify, 2026-12-12): S1-S4 PASS; S5 y S7
+    tenian blockers (un fallo de red quedaba en `error` fuera de la cola de sync; el
+    margen no se mostraba en el preview movil). Corregidos: los fallos de red/sesion
+    vuelven a `pending` y se reintentan al sincronizar, un upload interrumpido se
+    resetea al iniciar, y el preview muestra margen. Re-ejecucion: backend 22/22,
+    movil 37/37, typecheck 0. El verificador dejo probes S3/S4 en scratch (no
+    commiteados) y confirmo version anterior intacta, puntero nuevo, mayorista
+    intacto, replay sin duplicados y no-op sin version.
+B7. RDD: `gentle-ai review assess --agent opencode` devuelve `unassessable` porque
+    OpenCode no es runtime elegible para revision inmutable (solo claude-code/codex);
+    no se inventa PASS ni se desactiva el switch. La verificacion independiente y los
+    tests cubren el cambio; la revision nativa queda pendiente para un runtime
+    elegible.
 
 C. LIMITES
 C1. No se ejecuto E2E en telefono real ni APK firmado: la camara, el selector nativo y
@@ -21301,6 +21314,13 @@ C5. El OCR y el preview de listas se procesan automaticamente al sincronizar, pe
     solo; el boton Reintentar lo reencola.
 C6. La factura de proveedor no guarda hash del archivo en este flujo (el OCR es
     efimero); la auditoria con hash aplica a las listas de precio.
+C7. El hash del archivo viaja del preview al apply (calculado por el hub en el
+    preview); no se reenvia el archivo al aplicar, por lo que el log no revalida el
+    hash contra los bytes. Un lote que resulta 100% no-op no deja versiones y, por
+    tanto, un reintento se recalcula (sigue siendo no-op) en vez de reconocerse como
+    replay.
+C8. El parser acepta hasta 20.000 filas de datos y el apply usa el mismo tope; listas
+    mas grandes se rechazan con mensaje claro.
 
 D. RISK
 Risk: items 1, 2, 3 (precios/versiones persistidas, RBAC de importacion y contrato

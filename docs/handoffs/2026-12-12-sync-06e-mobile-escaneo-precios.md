@@ -125,5 +125,5 @@ Reglas de comparación:
 - Estado: implementado en `V0.20-mobile-remoto`; ANEXO CXXIV.
 - Commits: `768ca96c` (T0 ejemplos/fixtures), `36e3b5fe` (parser/apply del hub), `3568bdfd` (movil), commit de cierre documental.
 - D2: A (parser en el hub). D3: `.xls` rechazado, hojas multiples por mejor encabezado, tope 20.000 filas. D5: Bs.S a USD con la tasa efectiva al previsualizar. D1: actual es piso.
-- Evidencia: build Release 0/0; 22 tests nuevos backend verdes; suite 4838/4905 con los 67 fallos del carril PostgreSQL real sin conexion; movil 35/35, typecheck 0, bundle Android 699 modulos/2.1 MB.
+- Evidencia: build Release 0/0; 22 tests nuevos backend verdes; suite 4838/4905 con los 67 fallos del carril PostgreSQL real sin conexion; movil 37/37, typecheck 0, bundle Android 699 modulos/2.2 MB. Verificacion independiente: S1-S4 PASS; se corrigieron S5 (fallo de red vuelve a pending/reintenta) y S7 (margen visible). RDD nativo no disponible en OpenCode (unassessable).
 - Limites: E2E en telefono real/APK pendiente, OCR manuscrito sin validar contra la foto, JSON OpenAPI versionado sin regenerar (tipos moviles manuales), factura sin hash de archivo en la auditoria.
