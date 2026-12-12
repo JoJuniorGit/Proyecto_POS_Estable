@@ -36,15 +36,20 @@ public partial class CustomDialogWindow : Window
 
     private void ConfigureWindowOwner()
     {
-        if (Application.Current != null && Application.Current.MainWindow != null && Application.Current.MainWindow.IsVisible)
+        // Application.Current es estático por proceso: si otro huésped (tests, host secundario)
+        // lo creó en un hilo distinto, leer MainWindow lanza VerifyAccess. El owner solo aplica
+        // cuando este hilo tiene acceso al dispatcher de la aplicación.
+        var application = Application.Current;
+        if (application != null
+            && application.Dispatcher.CheckAccess()
+            && application.MainWindow is { IsVisible: true } mainWindow)
         {
-            Owner = Application.Current.MainWindow;
+            Owner = mainWindow;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            return;
         }
-        else
-        {
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        }
+
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
     }
 
     private void ConfigureDialog(string title, CustomDialogType dialogType, bool isDestructive)
