@@ -217,10 +217,11 @@ public partial class PosView : UserControl
 
         if (e.Row.DataContext is ViewModels.CartItemViewModel itemVm && DataContext is ViewModels.PosViewModel posVm)
         {
-            if (e.EditingElement is TextBox tb)
-            {
-                _ = posVm.Cart.CommitItemQuantityFromTextAsync(itemVm.Id, tb.Text);
-            }
+            // La columna Cant. es una DataGridTemplateColumn: WPF entrega un ContentPresenter como
+            // EditingElement, no el TextBox del CellEditingTemplate. El texto vigente es el binding
+            // QuantityText (UpdateSourceTrigger=PropertyChanged); sin esto la cantidad tipeada nunca
+            // llega al servidor y la lista Mayor no se aplica al cumplir la cantidad mínima.
+            _ = posVm.Cart.CommitItemQuantityFromTextAsync(itemVm.Id, itemVm.QuantityText);
         }
     }
 }
