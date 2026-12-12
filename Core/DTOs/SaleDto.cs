@@ -83,6 +83,10 @@ public class SaleItemDto
     // Tarifa realmente aplicada: "Retail", "Wholesale" o "Manual".
     public string PriceSource { get; set; } = "Retail";
 
+    // Indicador explícito para los clientes: la cantidad y el precio de esta línea están
+    // bloqueados en la edición del pedido; solo se permite eliminarla.
+    public bool IsManualPrice => IsCustomPrice || string.Equals(PriceSource, "Manual", StringComparison.OrdinalIgnoreCase);
+
     // 8.185-T2 (S8): regla de efectivo resuelta al agregar la línea (null = línea previa a 8.185).
     public RoundingRuleType? RoundingRuleCashBs { get; set; }
 

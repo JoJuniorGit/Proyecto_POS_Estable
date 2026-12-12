@@ -642,6 +642,11 @@ public partial class SalesService
             if (sale.Status != SaleStatus.OnHold)
                 throw new InvalidOperationException("Solo se pueden modificar productos en ventas que estén en estado en espera (OnHold).");
 
+            // Las líneas con precio manual autorizado son inmutables en cantidad y precio dentro
+            // de la edicion: solo se permite eliminarlas. Se resuelve antes de reconstruir los
+            // items y dentro de la misma transaccion.
+            var preservedManualLines = ResolveManualPriceLocks(sale, request?.Items);
+
             // 8.211-T6-U4: the edit request carries the client's current quote. Resolve it with
             // the same anchor/snapshot/calculation split as HoldSaleAsync, so the manual pair's
             // 8dp calculation rate survives the 4dp AppliedRate snapshot.
@@ -691,8 +696,9 @@ public partial class SalesService
                     }
                 }
 
-                foreach (var reqItem in request.Items)
+                for (int requestIndex = 0; requestIndex < request.Items.Count; requestIndex++)
                 {
+                    var reqItem = request.Items[requestIndex];
                     if (reqItem.Quantity <= 0m) continue;
 
                     productsDict.TryGetValue(reqItem.ProductId, out var product);
@@ -707,6 +713,34 @@ public partial class SalesService
                     }
 
                     decimal adjustedQty = ValidateAndAdjustQuantity(product, reqItem.Quantity);
+
+                    // 8.149 (SEC-02): rechazo antes de la lógica de precio, con cualquier precio enviado.
+                    if (product.IsCashAdvance)
+                    {
+                        throw new InvalidOperationException(CashAdvanceSaleItemRejectionMessage);
+                    }
+
+                    // Línea manual intacta: se copia su monto aprobado (y su snapshot Bs.S) sin
+                    // consumir la autorización. La validación previa ya garantizó cantidad y precio.
+                    if (preservedManualLines.TryGetValue(requestIndex, out var preservedManual))
+                    {
+                        decimal manualSubtotal = Math.Round(preservedManual.UnitPrice * adjustedQty, 2, MidpointRounding.AwayFromZero);
+                        newTotalUsd += manualSubtotal;
+                        newItemsList.Add(new SaleItem
+                        {
+                            SaleId = sale.Id,
+                            ProductId = reqItem.ProductId,
+                            ProductName = preservedManual.ProductName,
+                            Quantity = adjustedQty,
+                            UnitCostUSD = preservedManual.UnitCostUSD ?? product.CostPriceUSD,
+                            UnitPrice = preservedManual.UnitPrice,
+                            UnitPriceBsS = preservedManual.UnitPriceBsS,
+                            Subtotal = manualSubtotal,
+                            IsCustomPrice = true,
+                            RoundingRuleCashBs = preservedManual.RoundingRuleCashBs
+                        });
+                        continue;
+                    }
 
                     string productName = product.Name;
                     decimal wholesalePrice = product.PriceWholesaleUSD > 0
@@ -825,6 +859,125 @@ public partial class SalesService
         return requested == Math.Round(retailPrice, 4, MidpointRounding.AwayFromZero)
             || requested == Math.Round(wholesalePrice, 4, MidpointRounding.AwayFromZero);
     }
+
+    /// <summary>
+    /// Bloquea la edición de las líneas con precio manual autorizado: su cantidad y su precio no
+    /// pueden cambiar; omitirlas del request equivale a eliminarlas (permitido). Devuelve, por
+    /// índice del request, la línea manual cuyo monto debe conservarse textualmente.
+    /// </summary>
+    private static Dictionary<int, SaleItem> ResolveManualPriceLocks(Sale sale, List<UpdateSaleItemDto>? requestItems)
+    {
+        var preservedManualLines = new Dictionary<int, SaleItem>();
+        if (requestItems == null || requestItems.Count == 0 || sale.Items == null)
+        {
+            return preservedManualLines;
+        }
+
+        var manualLines = sale.Items.Where(item => item.IsCustomPrice).ToList();
+        if (manualLines.Count == 0)
+        {
+            return preservedManualLines;
+        }
+
+        var existingById = sale.Items.ToDictionary(item => item.Id);
+        bool hasLineIdentity = requestItems.Any(item => item.SaleItemId > 0);
+
+        if (hasLineIdentity)
+        {
+            for (int index = 0; index < requestItems.Count; index++)
+            {
+                var reqItem = requestItems[index];
+                if (reqItem.SaleItemId <= 0)
+                {
+                    continue;
+                }
+
+                if (!existingById.TryGetValue(reqItem.SaleItemId, out var existingLine))
+                {
+                    throw new InvalidOperationException(
+                        $"La línea #{reqItem.SaleItemId} ya no existe en el pedido. Recargue el pedido e intente nuevamente.");
+                }
+
+                if (existingLine.ProductId != reqItem.ProductId)
+                {
+                    throw new InvalidOperationException(
+                        $"La línea #{reqItem.SaleItemId} no corresponde al producto enviado. Recargue el pedido e intente nuevamente.");
+                }
+
+                if (!existingLine.IsCustomPrice)
+                {
+                    continue;
+                }
+
+                EnsureManualLineUnchanged(existingLine, reqItem);
+                preservedManualLines[index] = existingLine;
+            }
+
+            // Con identidad explícita, una línea manual ausente del request fue eliminada: el
+            // re-agregado del mismo SKU a catálogo se crea como línea nueva y separada.
+            return preservedManualLines;
+        }
+
+        // Compatibilidad con clientes previos a SaleItemId: la línea manual se reconoce por
+        // producto + precio exacto. Misma cantidad = intacta; cantidad distinta = alteración.
+        var claimedIndexes = new HashSet<int>(preservedManualLines.Keys);
+        foreach (var manualLine in manualLines)
+        {
+            int exactIndex = -1;
+            int alteredIndex = -1;
+
+            for (int index = 0; index < requestItems.Count; index++)
+            {
+                if (claimedIndexes.Contains(index)) continue;
+
+                var reqItem = requestItems[index];
+                if (reqItem.ProductId != manualLine.ProductId
+                    || reqItem.UnitPrice <= 0m
+                    || !SamePrice(reqItem.UnitPrice, manualLine.UnitPrice))
+                {
+                    continue;
+                }
+
+                if (SameQuantity(reqItem.Quantity, manualLine.Quantity))
+                {
+                    exactIndex = index;
+                    break;
+                }
+
+                alteredIndex = index;
+            }
+
+            if (exactIndex >= 0)
+            {
+                claimedIndexes.Add(exactIndex);
+                preservedManualLines[exactIndex] = manualLine;
+                continue;
+            }
+
+            if (alteredIndex >= 0)
+            {
+                EnsureManualLineUnchanged(manualLine, requestItems[alteredIndex]);
+            }
+        }
+
+        return preservedManualLines;
+    }
+
+    private static void EnsureManualLineUnchanged(SaleItem manualLine, UpdateSaleItemDto reqItem)
+    {
+        if (!SameQuantity(reqItem.Quantity, manualLine.Quantity) || !SamePrice(reqItem.UnitPrice, manualLine.UnitPrice))
+        {
+            throw new InvalidOperationException(
+                $"La línea '{manualLine.ProductName}' tiene precio manual autorizado: no se puede modificar su cantidad ni su precio. " +
+                "Elimínela y agréguela de nuevo al precio de catálogo si necesita cambios.");
+        }
+    }
+
+    private static bool SamePrice(decimal left, decimal right) =>
+        Math.Round(left, 4, MidpointRounding.AwayFromZero) == Math.Round(right, 4, MidpointRounding.AwayFromZero);
+
+    private static bool SameQuantity(decimal left, decimal right) =>
+        Math.Round(left, 3, MidpointRounding.AwayFromZero) == Math.Round(right, 3, MidpointRounding.AwayFromZero);
 
     public async Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, System.Threading.CancellationToken cancellationToken = default)
     {
