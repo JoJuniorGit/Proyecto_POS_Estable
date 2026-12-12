@@ -3,7 +3,7 @@ import Modal from '../ui/Modal';
 import SearchBar from './SearchBar';
 import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
-import { formatNumberEs } from '../../utils/formatters';
+import { formatNumberEs, formatQuantity } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil } from 'lucide-react';
 import '../register/RegisterModals.css';
@@ -255,15 +255,17 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
     newTotalUSD,
     newTotalBsS,
     newTotalEffectiveUsd,
-    newRemainingBalanceBsS,
-    newRemainingEffectiveUsd,
     previousTotalBsS,
-    previousTotalUsd,
     isBelowPaidAmount,
   } = computeEditSaleSummary({ items, sale, exchangeRate });
 
-  // S5: el "Nuevo total" se destaca solo cuando difiere del total persistido del pedido.
+  // El Total se resalta solo cuando difiere del total persistido del pedido.
   const newTotalChanged = Math.abs(newTotalBsS - previousTotalBsS) > 0.005;
+
+  // Mismo resumen del pie WPF: "N productos · M unidades" del pedido editado.
+  const productCount = items.length;
+  const unitCount = items.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0);
+  const productCountLabel = `${productCount} ${productCount === 1 ? 'producto' : 'productos'} · ${formatQuantity(unitCount)} ${unitCount === 1 ? 'unidad' : 'unidades'}`;
 
   // Validaciones: sin cambios reales no hay nada que guardar; tampoco con líneas en cero.
   const canSave = hasEditSaleChanges(items, sale, accountRate)
@@ -310,43 +312,54 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
       iconTone="primary"
       headerExtra={<span className="modal-header-pill">#{sale?.id || ''}</span>}
       footer={(
-        <>
-          <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose} disabled={isSaving}>
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="regmod-btn regmod-btn--primary"
-            onClick={handleSave}
-            disabled={!canSave || isSaving}
-          >
-            {isSaving ? (
-              <>
-                <Loader2 size={16} className="animate-spin" /> Guardando...
-              </>
-            ) : (
-              <>
-                <Save size={16} /> Guardar cambios
-              </>
-            )}
-          </button>
-        </>
+        <div className="es-footer">
+          <div className="es-footer-total">
+            <span className="es-footer-count">{productCountLabel}</span>
+            <span className="es-footer-total-label">Total</span>
+            <span className={`es-footer-total-value${newTotalChanged ? ' is-changed' : ''}`}>
+              {formatSecondary(newTotalBsS)}
+              {isDual && (
+                <span className="es-footer-total-secondary">({formatPrimary(newTotalEffectiveUsd)})</span>
+              )}
+            </span>
+          </div>
+          <div className="es-footer-actions">
+            <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose} disabled={isSaving}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="regmod-btn regmod-btn--primary"
+              onClick={handleSave}
+              disabled={!canSave || isSaving}
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Guardando...
+                </>
+              ) : (
+                <>
+                  <Save size={16} /> Guardar cambios
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       )}
     >
       {error && (
-        <div className="alert alert-danger mb-3 text-sm">
+        <div className="alert alert-danger text-sm">
           {error}
         </div>
       )}
 
       {/* Buscador de Productos (Mismo componente del POS) */}
-      <div className="mb-3 es-search-area">
-        <label className="font-medium text-sm mb-1 d-block text-muted">Agregar producto al pedido</label>
-        <SearchBar onSelectProduct={handleAddProduct} />
+      <div className="es-search-area">
+        <SearchBar onSelectProduct={handleAddProduct} ariaLabel="Agregar producto al pedido" />
       </div>
 
       {/* Tabla de Productos Editables con Estilo del Carrito del POS */}
-      <div className="cart-table-wrapper custom-scrollbar mb-4 es-table-wrapper">
+      <div className="cart-table-wrapper custom-scrollbar es-table-wrapper">
         {items.length === 0 ? (
           <div className="text-center py-4 text-muted border-dashed es-empty-table">
             No hay productos en la lista.
@@ -441,36 +454,11 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
 
       {/* Alertas de Validación */}
       {isBelowPaidAmount && (
-        <div className="alert alert-warning mb-3 flex-align-center gap-2 es-warning">
+        <div className="alert alert-warning flex-align-center gap-2 es-warning">
           <AlertTriangle size={18} className="flex-shrink-0" />
           <span>El nuevo total ({formatPrimary(newTotalUSD)}) no puede ser menor a lo ya abonado por el cliente ({formatPrimary(totalPaidUSD)}).</span>
         </div>
       )}
-
-      {/* Resumen Financiero: moneda local como principal; sin "Ya abonado" */}
-      <div className="border text-sm mb-4 es-summary-box">
-        <div className="flex-between mb-1">
-          <span className="text-muted">Total anterior</span>
-          <span className="es-summary-previous-total">
-            <span className="es-total-bs">{formatSecondary(previousTotalBsS)}</span>
-            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(previousTotalUsd)})</span>}
-          </span>
-        </div>
-        <div className="flex-between mb-1">
-          <span className="text-muted">Nuevo total</span>
-          <span className={`es-summary-new-total${newTotalChanged ? ' is-changed' : ''}`}>
-            <span className="es-total-bs">{formatSecondary(newTotalBsS)}</span>
-            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(newTotalEffectiveUsd)})</span>}
-          </span>
-        </div>
-        <div className="flex-between es-summary-remaining">
-          <span className="text-muted">Saldo restante</span>
-          <span className={`es-summary-remaining-value${newRemainingBalanceBsS > 0 ? ' is-due' : ' is-settled'}`}>
-            <span className="es-total-bs">{formatSecondary(newRemainingBalanceBsS)}</span>
-            {isDual && <span className="text-muted text-xs font-normal"> ({formatPrimary(newRemainingEffectiveUsd)})</span>}
-          </span>
-        </div>
-      </div>
     </Modal>
   );
 }

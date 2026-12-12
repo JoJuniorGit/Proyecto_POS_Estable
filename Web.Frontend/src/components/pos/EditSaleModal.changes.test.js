@@ -129,6 +129,9 @@ describe('EditSaleModal — cambios reales habilitan "Guardar cambios"', () => {
   it('5. SSR: una venta sin cambios renderiza "Guardar cambios" deshabilitado', () => {
     const html = renderSale(sale);
 
+    assert.match(html, /es-footer-total/);
+    assert.match(html, />Total</);
+    assert.doesNotMatch(html, /Total anterior|Saldo restante/);
     assert.match(buttonMarkup(html, 'Guardar cambios'), /disabled/);
   });
 
@@ -137,5 +140,20 @@ describe('EditSaleModal — cambios reales habilitan "Guardar cambios"', () => {
     const html = renderSale(emptySale);
 
     assert.match(buttonMarkup(html, 'Guardar cambios'), /disabled/);
+  });
+
+  it('7. SSR: el pie muestra productos y unidades del pedido como el modal WPF', () => {
+    const countedSale = {
+      ...sale,
+      items: [
+        { ...sale.items[0], quantity: 1 },
+        { ...sale.items[1], quantity: 7 },
+      ],
+    };
+
+    assert.match(renderSale(countedSale), /2 productos · 8 unidades/);
+
+    const singleItemSale = { ...sale, items: [{ ...sale.items[0], quantity: 1 }] };
+    assert.match(renderSale(singleItemSale), /1 producto · 1 unidad/);
   });
 });

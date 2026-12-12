@@ -104,7 +104,7 @@ describe('OrderDetailModal — Pedidos Guardados', () => {
 
     assert.match(html, /Total/);
     assert.doesNotMatch(html, /Total estimado/);
-    assert.doesNotMatch(html, /Tasa vigente/);
+    assert.doesNotMatch(html, /Tasa vigente|Tasa aplicada/);
     assert.doesNotMatch(html, /Total equivalente/);
     assert.doesNotMatch(html, /\$/);
   });
@@ -171,10 +171,14 @@ describe('OrderDetailModal — 12 order-detail (S2)', () => {
     assert.match(html, /Bs\.S 75,00/);
     assert.match(html, /Bs\.S 150,00/);
     assert.match(html, /Bs\.S 65,00/);
-    assert.match(html, /Total equivalente/);
-    assert.match(html, /\$ 10,00/);
+    assert.doesNotMatch(html, /Tasa aplicada|Tasa vigente/);
+    assert.doesNotMatch(html, /Total equivalente/);
+
+    const totalRow = html.slice(html.indexOf('odm-total-row'), html.indexOf('odm-footer-actions'));
+    assert.match(totalRow, /odm-total-secondary[^>]*>\$ 10,00/);
+    assert.match(totalRow, /Bs\.S 500,00/);
+
     assert.match(html, /Total Factura/);
-    assert.match(html, /Bs\.S 500,00/);
     assert.doesNotMatch(html, />0,00</, 'las celdas no deben renderizar 0,00');
     assert.doesNotMatch(html, /Bs\.S 0,00/, 'P. UNIT./SUBTOTAL no deben renderizar 0,00');
     assert.doesNotMatch(html, /\$ 0,00/, 'los totales no deben renderizar 0,00');
@@ -201,5 +205,10 @@ describe('OrderDetailModal — 12 order-detail (S2)', () => {
     assert.match(orderDetailCss, /\.odm-modal \.modal-body\s*\{[\s\S]*?padding:\s*0/);
     assert.match(orderDetailCss, /\.odm-header\s*\{[\s\S]*?border-bottom:\s*1px solid/);
     assert.match(orderDetailCss, /\.odm-footer\s*\{[\s\S]*?border-top:\s*1px solid/);
+  });
+
+  it('6. el cuerpo no comprime la tabla: conserva la altura de sus hijos y scrollea', () => {
+    assert.match(orderDetailCss, /\.odm-body\s*>\s*\*\s*\{[^}]*?flex-shrink:\s*0/);
+    assert.match(orderDetailCss, /\.odm-body\s*\{[\s\S]*?overflow-y:\s*auto/);
   });
 });

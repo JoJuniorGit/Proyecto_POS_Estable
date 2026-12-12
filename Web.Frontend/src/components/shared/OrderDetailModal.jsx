@@ -3,7 +3,7 @@ import Modal from '../ui/Modal';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { formatNumberEs, formatQuantity } from '../../utils/formatters';
+import { formatQuantity } from '../../utils/formatters';
 import './OrderDetailModal.css';
 
 /**
@@ -311,30 +311,17 @@ export default function OrderDetailModal({
 
       {/* Footer Band */}
       <div className="odm-footer">
-        {isDual && (
-          <>
-            {Number(detail.rateValue) > 0 && (
-              <div className="odm-summary-row">
-                <span className="odm-summary-label">{detail.rateLabel || 'Tasa aplicada'}</span>
-                <span className="odm-summary-value">
-                  {`1 ${primaryCode} = ${formatNumberEs(detail.rateValue)} ${localLabel}`}
-                </span>
-              </div>
-            )}
-            <div className="odm-summary-row">
-              <span className="odm-summary-label">{detail.secondaryTotalLabel || 'Total equivalente'}</span>
-              <span className="odm-summary-value">{formatPrimary(detail.primaryTotal || 0)}</span>
-            </div>
-            <div className="odm-divider" />
-          </>
-        )}
-
         <div className="odm-total-row">
           <span className="odm-total-label">{detail.primaryTotalLabel || 'Total Factura'}</span>
-          <span className="odm-total-value">
-            {isDual
-              ? formatSecondary(detail.localTotal || 0)
-              : formatPrimary(detail.primaryTotal || detail.localTotal || 0)}
+          <span className="odm-total-values">
+            {isDual && (
+              <span className="odm-total-secondary">{formatPrimary(detail.primaryTotal || 0)}</span>
+            )}
+            <span className="odm-total-value">
+              {isDual
+                ? formatSecondary(detail.localTotal || 0)
+                : formatPrimary(detail.primaryTotal || detail.localTotal || 0)}
+            </span>
           </span>
         </div>
 

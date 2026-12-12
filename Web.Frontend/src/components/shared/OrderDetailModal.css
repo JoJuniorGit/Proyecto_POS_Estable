@@ -23,6 +23,7 @@
   overflow: hidden !important;
   display: flex;
   flex-direction: column;
+  height: 88vh;
   max-height: 88vh;
 }
 
@@ -265,6 +266,12 @@
   overflow-y: auto;
 }
 
+/* Sin esto la tabla es un flex-item que se comprime y `overflow: hidden` recorta las filas
+   sobrantes: el cuerpo nunca desborda y no aparece scrollbar. */
+.odm-body > * {
+  flex-shrink: 0;
+}
+
 .odm-context-card {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -483,36 +490,27 @@
   flex-shrink: 0;
 }
 
-.odm-summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-}
-
-.odm-summary-label {
-  color: var(--ent-text-muted, #64748B);
-  font-weight: 500;
-}
-
-.odm-summary-value {
-  font-weight: 700;
-  color: var(--ent-text, #0F172A);
-  font-variant-numeric: tabular-nums;
-}
-
-.odm-divider {
-  height: 1px;
-  background: var(--ent-border-soft, #E2E8F0);
-  margin: 4px 0;
-}
-
 .odm-total-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.odm-total-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.odm-total-secondary {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text-muted, #64748B);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .odm-total-label {

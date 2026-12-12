@@ -27,7 +27,7 @@ export function resolveSuggestionFetchMode(previousTrigger, nextTrigger) {
   return shouldRefetchOnRateChange(previous.rate, next.rate) ? 'fetch' : 'skip';
 }
 
-const SearchBar = forwardRef(function SearchBar({ onSelectProduct }, ref) {
+const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, ref) {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -148,6 +148,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct }, ref) {
           type="text"
           className="search-input pos-search-input"
           data-scanner-trap="true"
+          aria-label={ariaLabel || undefined}
           placeholder="Buscar producto por nombre o código (F2)..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}

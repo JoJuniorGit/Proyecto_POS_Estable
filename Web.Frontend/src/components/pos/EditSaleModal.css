@@ -3,19 +3,20 @@
    inline sin utilidad 1:1 en utilities.css / index.css
    ══════════════════════════════════════════════════════════ */
 
-/* S5: superficie única — header/footer de borde a borde y body con scroll propio. */
+/* S5: superficie única — header/footer de borde a borde y solo la tabla scrollea. */
 .es-modal-shell.modal-container {
   padding: 0;
   display: flex;
   flex-direction: column;
-  max-height: 88vh;
+  height: 90vh;
+  max-height: 90vh;
   overflow: hidden !important;
 }
 
 .es-modal-shell .modal-header {
   flex-shrink: 0;
   margin: 0;
-  padding: 14px 56px 14px 20px;
+  padding: 12px 56px 12px 20px;
   border-bottom: 1px solid #E2E8F0;
 }
 
@@ -32,21 +33,86 @@
 .es-modal-shell .modal-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px;
+  overflow: hidden;
+  padding: 12px 16px;
+  gap: 10px;
 }
 
 .es-modal-shell .modal-footer {
   flex-shrink: 0;
   margin: 0;
-  padding: 14px 20px;
+  padding: 12px 16px;
   border-top: 1px solid #E2E8F0;
-  justify-content: center;
-  gap: 12px;
+  gap: 0;
 }
 
 :root[data-theme="dark"] .es-modal-shell .modal-footer {
   border-top-color: #2A354B;
+}
+
+.es-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+}
+
+.es-footer-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.es-footer-total-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Pedido editado: productos y unidades, como el pie del modal WPF. */
+.es-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.es-footer-total-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.es-footer-total-secondary {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Solo se resalta cuando difiere del total persistido del pedido. */
+.es-footer-total-value.is-changed {
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .es-footer-total-value.is-changed {
+  color: #A78BFA;
+}
+
+.es-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 
 /* Pie: Cancelar y el Guardar deshabilitado se leen como controles neutros, no como fantasmas. */
@@ -86,10 +152,22 @@
 .es-search-area {
   position: relative;
   z-index: 1000;
+  flex-shrink: 0;
+}
+
+.es-search-area .search-input {
+  height: 40px;
+  font-size: 0.9rem;
+}
+
+/* Llama la atención solo cuando hay error; el alert no debe robar altura a la tabla. */
+.es-modal-shell .modal-body > .alert {
+  flex-shrink: 0;
 }
 
 /* Stepper como UNA cápsula: el input no dibuja borde/radio propios, solo los separadores. */
 .es-modal-shell .qty-controls {
+  height: 32px;
   border: 1px solid #E2E8F0;
   border-radius: 8px;
   overflow: hidden;
@@ -105,15 +183,17 @@
 }
 
 .es-modal-shell .qty-controls .qty-btn {
+  width: 30px;
+  height: 100%;
   border: 0;
   border-radius: 0;
 }
 
 /* Especificidad 0,3,0: gana al `input:focus` global, que si no pinta halo y borde violeta. */
 .es-modal-shell .qty-controls .es-qty-input {
-  width: 52px;
-  height: 28px;
-  padding: 2px 4px;
+  width: 48px;
+  height: 100%;
+  padding: 0 4px;
   border: 0;
   border-left: 1px solid #E2E8F0;
   border-right: 1px solid #E2E8F0;
@@ -144,81 +224,50 @@
   background: rgba(239, 68, 68, 0.15) !important;
 }
 
+/* La tabla crece con el modal y scrollea por dentro; el buscador queda fijo arriba. */
 .es-table-wrapper {
-  max-height: 250px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* Encabezado fijo: fondo opaco en ambos temas para no transparentar filas al scrollear. */
+.es-modal-shell .es-table-wrapper thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--bg-primary);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th,
+.es-modal-shell .es-table-wrapper .cart-table td {
+  padding: 8px 10px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table td:first-child {
+  overflow-wrap: anywhere;
+}
+
+/* Columnas numéricas compactas: el ancho sobrante queda para PRODUCTO. */
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(2) {
+  width: 132px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(3) {
+  width: 106px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(4) {
+  width: 116px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(5) {
+  width: 44px;
 }
 
 .es-empty-table { border-radius: 8px; }
 
-.es-th-action { width: 50px; }
+.es-th-action { width: 44px; }
 
 .es-warning { font-size: 0.85rem; }
-
-.es-summary-box {
-  background-color: var(--bg-secondary, rgba(255, 255, 255, 0.03));
-  border-radius: 8px;
-  padding: 12px 16px;
-  font-variant-numeric: tabular-nums;
-}
-
-.es-total-bs { font-size: 1.05rem; }
-
-.es-summary-previous-total {
-  color: #475569;
-  font-weight: 600;
-}
-
-:root[data-theme="dark"] .es-summary-previous-total {
-  color: #CBD5E1;
-}
-
-/* S5: "Nuevo total" solo se resalta cuando difiere del total anterior persistido. */
-.es-summary-new-total {
-  color: #0F172A;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-:root[data-theme="dark"] .es-summary-new-total {
-  color: #F8FAFC;
-}
-
-.es-summary-new-total.is-changed {
-  color: #6D28D9;
-}
-
-:root[data-theme="dark"] .es-summary-new-total.is-changed {
-  color: #A78BFA;
-}
-
-.es-summary-remaining {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #E2E8F0;
-}
-
-:root[data-theme="dark"] .es-summary-remaining {
-  border-top-color: #2A354B;
-}
-
-.es-summary-remaining-value {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.es-summary-remaining-value.is-due {
-  color: #B91C1C;
-}
-
-.es-summary-remaining-value.is-settled {
-  color: #047857;
-}
-
-:root[data-theme="dark"] .es-summary-remaining-value.is-due {
-  color: #F87171;
-}
-
-:root[data-theme="dark"] .es-summary-remaining-value.is-settled {
-  color: #34D399;
-}
