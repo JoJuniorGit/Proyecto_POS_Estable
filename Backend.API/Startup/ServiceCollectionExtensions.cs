@@ -57,6 +57,8 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<IStockKardexService, StockKardexService>();
         builder.Services.AddScoped<ISupplierProductSimilaritySearch, PostgresSupplierProductSimilaritySearch>();
         builder.Services.AddScoped<ISupplierInvoiceService, SupplierInvoiceService>();
+        // 06-E: parser/comparador de listas de precio de proveedor en el hub (D2=A).
+        builder.Services.AddScoped<IPriceListService, PriceListService>();
         // 8.147-T2: OCR de facturas de proveedor — motor Tesseract, preprocesado OpenCV y
         // decodificadores de imagen/PDF. El motor es singleton (Lazy internamente) y lo consume
         // el endpoint de extracción (T4).
