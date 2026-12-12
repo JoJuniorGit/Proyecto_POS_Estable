@@ -1,11 +1,21 @@
 import {
   API_PATHS,
   type ClaimPairingRequest,
+  type ConfirmSupplierInvoiceRequestDto,
+  type CreateInvoiceProductRequestDto,
+  type LinkInvoiceProductRequestDto,
   type LoginRequest,
   type LoginResultDto,
+  type OcrExtractionResultDto,
   type PairingClaimResponse,
   type PaymentMethodDto,
+  type PriceListApplyRequestDto,
+  type PriceListApplyResultDto,
+  type PriceListPreviewDto,
   type ServerPairingInfo,
+  type StageSupplierInvoiceRequestDto,
+  type SupplierInvoiceDetailDto,
+  type SupplierSummaryDto,
   type SyncChange,
   type SyncPull,
   type SyncPullResponse,
@@ -18,6 +28,13 @@ import {
 
 export const CLIENT_VERSION = '1.0.0';
 const REQUEST_TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+
+export interface UploadFile {
+  uri: string;
+  name: string;
+  mimeType: string;
+}
 
 export class HubUnavailableError extends Error {}
 export class SessionExpiredError extends Error {}
@@ -105,11 +122,115 @@ export class HubApi {
     return { data: JSON.parse(text) as SyncSnapshotDto, text };
   }
 
+  async getSuppliers(): Promise<SupplierSummaryDto[]> {
+    return this.request<SupplierSummaryDto[]>(API_PATHS.suppliers, { method: 'GET' });
+  }
+
+  async ocrExtract(file: UploadFile, supplierId?: number): Promise<OcrExtractionResultDto> {
+    return this.multipart<OcrExtractionResultDto>(
+      API_PATHS.ocrExtract,
+      file,
+      supplierId ? { supplierId: String(supplierId) } : {},
+    );
+  }
+
+  async stageSupplierInvoice(request: StageSupplierInvoiceRequestDto): Promise<SupplierInvoiceDetailDto> {
+    return this.request<SupplierInvoiceDetailDto>(API_PATHS.supplierInvoices, {
+      method: 'POST',
+      body: request,
+    });
+  }
+
+  async confirmSupplierInvoice(
+    invoiceId: number,
+    request: ConfirmSupplierInvoiceRequestDto,
+  ): Promise<SupplierInvoiceDetailDto> {
+    return this.request<SupplierInvoiceDetailDto>(
+      `${API_PATHS.supplierInvoices}/${invoiceId}/confirm`,
+      { method: 'POST', body: request },
+    );
+  }
+
+  async linkSupplierInvoiceLine(
+    invoiceId: number,
+    lineId: number,
+    request: LinkInvoiceProductRequestDto,
+  ): Promise<SupplierInvoiceDetailDto> {
+    return this.request<SupplierInvoiceDetailDto>(
+      `${API_PATHS.supplierInvoices}/${invoiceId}/lines/${lineId}/link-product`,
+      { method: 'POST', body: request },
+    );
+  }
+
+  async createProductFromInvoiceLine(
+    invoiceId: number,
+    lineId: number,
+    request: CreateInvoiceProductRequestDto,
+  ): Promise<SupplierInvoiceDetailDto> {
+    return this.request<SupplierInvoiceDetailDto>(
+      `${API_PATHS.supplierInvoices}/${invoiceId}/lines/${lineId}/create-product`,
+      { method: 'POST', body: request },
+    );
+  }
+
+  async priceListPreview(file: UploadFile, supplierId?: number): Promise<PriceListPreviewDto> {
+    return this.multipart<PriceListPreviewDto>(
+      API_PATHS.priceListPreview,
+      file,
+      supplierId ? { supplierId: String(supplierId) } : {},
+    );
+  }
+
+  async applyPriceList(request: PriceListApplyRequestDto): Promise<PriceListApplyResultDto> {
+    return this.request<PriceListApplyResultDto>(API_PATHS.priceListApply, {
+      method: 'POST',
+      body: request,
+    });
+  }
+
   private async request<T>(
     path: string,
     options: { method: 'GET' | 'POST'; body?: unknown; auth?: boolean },
   ): Promise<T> {
     const { text } = await this.raw(path, options);
+    return JSON.parse(text) as T;
+  }
+
+  private async multipart<T>(
+    path: string,
+    file: UploadFile,
+    fields: Record<string, string> = {},
+  ): Promise<T> {
+    const form = new FormData();
+    form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+    for (const [key, value] of Object.entries(fields)) {
+      form.append(key, value);
+    }
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Client-Version': CLIENT_VERSION,
+    };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        method: 'POST',
+        headers,
+        body: form,
+        signal: controller.signal,
+      });
+    } catch {
+      throw new HubUnavailableError('No se pudo conectar con el hub. Verifique la red y el endpoint.');
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const text = await response.text();
+    if (!response.ok) throw this.mapError(response.status, text);
     return JSON.parse(text) as T;
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HubForbiddenError, SessionExpiredError, VersionObsoleteError } from '../api/client';
 import { backoffDelayMs, SyncEngine } from '../sync/engine';
+import { processPendingDocuments } from '../sync/documents';
 import { useApp } from './services';
 
 export interface SyncController {
@@ -48,12 +49,20 @@ export function useSync(): SyncController {
       if (!silent) setError(null);
       try {
         const result = await engine.sync(api, session.deviceId);
+        let documents = { processed: 0, failed: 0 };
+        try {
+          documents = await processPendingDocuments(api, store);
+        } catch {
+          // El error por documento queda en document_uploads; la sincronización ya terminó.
+        }
         failures.current = 0;
         clearTimer();
         setError(null);
         setMessage(
           `Sincronizado: ${result.pushed} enviados, ${result.pulled} recibidos` +
-            (result.snapshotCompleted ? ' · snapshot inicial completo' : ''),
+            (result.snapshotCompleted ? ' · snapshot inicial completo' : '') +
+            (documents.processed ? ` · ${documents.processed} archivo(s) procesados` : '') +
+            (documents.failed ? ` · ${documents.failed} archivo(s) con error` : ''),
         );
         refreshData();
       } catch (syncError) {

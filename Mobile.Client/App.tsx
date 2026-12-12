@@ -9,9 +9,11 @@ import { OnlineLoginScreen } from './src/ui/screens/OnlineLoginScreen';
 import { CatalogScreen } from './src/ui/screens/CatalogScreen';
 import { SaleScreen } from './src/ui/screens/SaleScreen';
 import { HistoryScreen } from './src/ui/screens/HistoryScreen';
+import { DocumentsScreen } from './src/ui/screens/DocumentsScreen';
 import { SyncScreen } from './src/ui/screens/SyncScreen';
 import { Button, Card, Screen, Subtitle, Title } from './src/ui/components';
 import { theme } from './src/ui/theme';
+import { canManageCatalog } from './src/auth/session';
 import type { Product } from './src/db/store';
 
 export default function App() {
@@ -90,7 +92,7 @@ function RevokedScreen() {
   );
 }
 
-type Tab = 'catalog' | 'sale' | 'history' | 'sync';
+type Tab = 'catalog' | 'sale' | 'history' | 'documents' | 'sync';
 
 function MainApp() {
   const { auth, reloadSession, session } = useApp();
@@ -98,6 +100,7 @@ function MainApp() {
   const [tab, setTab] = useState<Tab>('catalog');
   const [seed, setSeed] = useState<Product | null>(null);
   const [onlineLogin, setOnlineLogin] = useState(false);
+  const canManage = canManageCatalog(session.user);
 
   const unpair = async () => {
     await auth.clearCredentials();
@@ -148,6 +151,9 @@ function MainApp() {
           />
         ) : null}
         {tab === 'history' ? <HistoryScreen onGoSync={() => setTab('sync')} /> : null}
+        {tab === 'documents' && canManage ? (
+          <DocumentsScreen onGoSync={() => setTab('sync')} />
+        ) : null}
         {tab === 'sync' ? (
           <SyncScreen
             sync={sync}
@@ -162,6 +168,7 @@ function MainApp() {
           ['catalog', 'Catálogo'],
           ['sale', 'Venta'],
           ['history', 'Historial'],
+          ...(canManage ? ([['documents', 'Facturas']] as Array<[Tab, string]>) : []),
           ['sync', 'Sync'],
         ] as Array<[Tab, string]>).map(([key, label]) => (
           <Pressable key={key} style={styles.tabButton} onPress={() => setTab(key)}>

@@ -214,4 +214,24 @@ CREATE TABLE IF NOT EXISTS aliases (
   global_sync_id TEXT NOT NULL,
   PRIMARY KEY (device_id, entity_type, local_id)
 );
+
+CREATE TABLE IF NOT EXISTS document_uploads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sync_id TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  local_uri TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  supplier_id INTEGER NULL,
+  supplier_name TEXT NULL,
+  batch_id TEXT NULL,
+  preview_json TEXT NULL,
+  hub_ref TEXT NULL,
+  error TEXT NULL,
+  created_at_utc TEXT NOT NULL,
+  updated_at_utc TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_document_uploads_status ON document_uploads (status, created_at_utc);
 `;

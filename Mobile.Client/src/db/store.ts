@@ -240,6 +240,38 @@ export interface MergeNotice {
   createdAtUtc: string;
 }
 
+export type DocumentKind = 'invoice' | 'price_list';
+export type DocumentStatus = 'pending' | 'uploading' | 'preview' | 'staged' | 'confirmed' | 'applied' | 'error';
+
+export interface DocumentUpload {
+  id: number;
+  syncId: string;
+  kind: DocumentKind;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  localUri: string;
+  status: DocumentStatus;
+  supplierId: number | null;
+  supplierName: string | null;
+  batchId: string | null;
+  previewJson: string | null;
+  hubRef: string | null;
+  error: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface DocumentUploadInput {
+  kind: DocumentKind;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  localUri: string;
+  supplierId?: number | null;
+  supplierName?: string | null;
+}
+
 type Row = Record<string, unknown>;
 
 interface PriceVersionInput {
@@ -1772,6 +1804,149 @@ export class LocalStore {
     });
   }
 
+  // ── Document uploads (06-E) ────────────────────────────────────────────────────────────────
+
+  async enqueueDocument(input: DocumentUploadInput): Promise<DocumentUpload> {
+    if (!input.fileName.trim()) throw new Error('El archivo no tiene nombre.');
+    if (input.sizeBytes <= 0) throw new Error('El archivo está vacío.');
+    if (!input.localUri.trim()) throw new Error('El archivo no se guardó en el teléfono.');
+    const now = this.clock().toISOString();
+    const syncId = uuidV7(this.random, this.clock().getTime());
+    let id = 0;
+    await this.gate.run(async () => {
+      await this.driver.run(
+        `INSERT INTO document_uploads (
+          sync_id, kind, file_name, mime_type, size_bytes, local_uri, status,
+          supplier_id, supplier_name, batch_id, preview_json, hub_ref, error,
+          created_at_utc, updated_at_utc
+        ) VALUES (?,?,?,?,?,?,'pending',?,?,NULL,NULL,NULL,NULL,?,?)`,
+        [
+          syncId,
+          input.kind,
+          input.fileName,
+          input.mimeType,
+          input.sizeBytes,
+          input.localUri,
+          input.supplierId ?? null,
+          input.supplierName ?? null,
+          now,
+          now,
+        ],
+      );
+      id = await this.lastInsertId();
+    });
+    const created = await this.getDocument(id);
+    if (!created) throw new Error('No se pudo encolar el documento.');
+    return created;
+  }
+
+  async getDocuments(limit = 100): Promise<DocumentUpload[]> {
+    const rows = await this.driver.all<Row>(
+      'SELECT * FROM document_uploads ORDER BY created_at_utc DESC, id DESC LIMIT ?',
+      [limit],
+    );
+    return rows.map(mapDocument);
+  }
+
+  async getPendingDocuments(limit = 20): Promise<DocumentUpload[]> {
+    const rows = await this.driver.all<Row>(
+      "SELECT * FROM document_uploads WHERE status = 'pending' ORDER BY created_at_utc ASC, id ASC LIMIT ?",
+      [limit],
+    );
+    return rows.map(mapDocument);
+  }
+
+  async getDocument(id: number): Promise<DocumentUpload | null> {
+    const row = await this.driver.first<Row>('SELECT * FROM document_uploads WHERE id = ?', [id]);
+    return row ? mapDocument(row) : null;
+  }
+
+  async markDocumentUploading(id: number): Promise<void> {
+    await this.updateDocumentStatus(id, 'uploading', null, null);
+  }
+
+  async markDocumentPreview(id: number, previewJson: string): Promise<void> {
+    await this.updateDocumentStatus(id, 'preview', null, null, previewJson);
+  }
+
+  async markDocumentError(id: number, error: string): Promise<void> {
+    await this.updateDocumentStatus(id, 'error', null, error.slice(0, 500));
+  }
+
+  async markDocumentStatus(
+    id: number,
+    status: DocumentStatus,
+    hubRef: string | null = null,
+    error: string | null = null,
+  ): Promise<void> {
+    await this.updateDocumentStatus(id, status, hubRef, error);
+  }
+
+  async setDocumentSupplier(id: number, supplierId: number | null, supplierName: string | null): Promise<void> {
+    await this.gate.run(async () => {
+      await this.driver.run(
+        'UPDATE document_uploads SET supplier_id = ?, supplier_name = ?, updated_at_utc = ? WHERE id = ?',
+        [supplierId, supplierName, this.clock().toISOString(), id],
+      );
+    });
+  }
+
+  async setDocumentBatchId(id: number, batchId: string): Promise<void> {
+    await this.gate.run(async () => {
+      await this.driver.run(
+        'UPDATE document_uploads SET batch_id = ?, updated_at_utc = ? WHERE id = ?',
+        [batchId, this.clock().toISOString(), id],
+      );
+    });
+  }
+
+  async setDocumentPreview(id: number, previewJson: string): Promise<void> {
+    await this.gate.run(async () => {
+      await this.driver.run(
+        'UPDATE document_uploads SET preview_json = ?, updated_at_utc = ? WHERE id = ?',
+        [previewJson, this.clock().toISOString(), id],
+      );
+    });
+  }
+
+  async retryDocument(id: number): Promise<void> {
+    await this.gate.run(async () => {
+      await this.driver.run(
+        "UPDATE document_uploads SET status = 'pending', error = NULL, updated_at_utc = ? WHERE id = ?",
+        [this.clock().toISOString(), id],
+      );
+    });
+  }
+
+  async discardDocument(id: number): Promise<void> {
+    await this.gate.run(async () => {
+      await this.driver.run('DELETE FROM document_uploads WHERE id = ?', [id]);
+    });
+  }
+
+  private async updateDocumentStatus(
+    id: number,
+    status: DocumentStatus,
+    hubRef: string | null,
+    error: string | null,
+    previewJson?: string,
+  ): Promise<void> {
+    await this.gate.run(async () => {
+      if (previewJson === undefined) {
+        await this.driver.run(
+          'UPDATE document_uploads SET status = ?, hub_ref = COALESCE(?, hub_ref), error = ?, updated_at_utc = ? WHERE id = ?',
+          [status, hubRef, error, this.clock().toISOString(), id],
+        );
+        return;
+      }
+
+      await this.driver.run(
+        'UPDATE document_uploads SET status = ?, hub_ref = COALESCE(?, hub_ref), error = ?, preview_json = ?, updated_at_utc = ? WHERE id = ?',
+        [status, hubRef, error, previewJson, this.clock().toISOString(), id],
+      );
+    });
+  }
+
   // ── Helpers ───────────────────────────────────────────────────────────────────────────────
 
   private async enqueueOutbox(item: {
@@ -1809,6 +1984,27 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+}
+
+function mapDocument(row: Row): DocumentUpload {
+  return {
+    id: toInt(row.id),
+    syncId: text(row.sync_id),
+    kind: text(row.kind) as DocumentKind,
+    fileName: text(row.file_name),
+    mimeType: text(row.mime_type),
+    sizeBytes: toInt(row.size_bytes),
+    localUri: text(row.local_uri),
+    status: text(row.status) as DocumentStatus,
+    supplierId: numOrNull(row.supplier_id),
+    supplierName: nullableText(row.supplier_name),
+    batchId: nullableText(row.batch_id),
+    previewJson: nullableText(row.preview_json),
+    hubRef: nullableText(row.hub_ref),
+    error: nullableText(row.error),
+    createdAtUtc: text(row.created_at_utc),
+    updatedAtUtc: text(row.updated_at_utc),
+  };
 }
 
 function isNewerPriceVersion(payload: PriceVersionInput, product: Row): boolean {

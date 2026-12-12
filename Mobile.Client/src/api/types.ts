@@ -18,6 +18,91 @@ export type SyncSnapshotProductDto = components['schemas']['SyncSnapshotProductD
 export type SyncSnapshotCategoryDto = components['schemas']['SyncSnapshotCategoryDto'];
 export type SyncSnapshotExchangeRateDto = components['schemas']['SyncSnapshotExchangeRateDto'];
 export type SyncSnapshotPriceVersionDto = components['schemas']['SyncSnapshotPriceVersionDto'];
+export type SupplierSummaryDto = components['schemas']['SupplierSummaryDto'];
+export type StageSupplierInvoiceRequestDto = components['schemas']['StageSupplierInvoiceRequestDto'];
+export type StageLineDto = components['schemas']['StageLineDto'];
+export type SupplierInvoiceDetailDto = components['schemas']['SupplierInvoiceDetailDto'];
+export type SupplierInvoiceLineDto = components['schemas']['SupplierInvoiceLineDto'];
+export type OcrExtractedLineDto = components['schemas']['OcrExtractedLineDto'];
+export type OcrExtractionResultDto = components['schemas']['OcrExtractionResultDto'];
+export type ConfirmSupplierInvoiceRequestDto = components['schemas']['ConfirmSupplierInvoiceRequestDto'];
+export type ConfirmLineDto = components['schemas']['ConfirmLineDto'];
+export type CreateInvoiceProductRequestDto = components['schemas']['CreateInvoiceProductRequestDto'];
+export type LinkInvoiceProductRequestDto = components['schemas']['LinkInvoiceProductRequestDto'];
+
+// 06-E: contrato de listas de precio del hub (endpoints nuevos; se regenera el schema con
+// `npm run api:types` cuando el hub actualizado esté disponible).
+export interface PriceListRowDto {
+  rowNumber: number;
+  code: string | null;
+  barcode: string | null;
+  name: string | null;
+  sourcePrice: number | string;
+  sourceCurrency: string;
+  priceUsd: number | string;
+  productId: number | string | null;
+  productSku: string | null;
+  productName: string | null;
+  matchMethod: string;
+  currentPriceUsd: number | string | null;
+  selectedPriceUsd: number | string | null;
+  marginPct: number | string | null;
+  skipReason: string | null;
+}
+
+export interface PriceListPreviewDto {
+  fileName: string;
+  fileHash: string;
+  sheetName: string;
+  headerRowNumber: number;
+  headers: string[];
+  codeColumn: string;
+  nameColumn: string | null;
+  barcodeColumn: string | null;
+  priceColumn: string;
+  sourceCurrency: string;
+  appliedRate: number | string;
+  totalRows: number | string;
+  validRows: number | string;
+  matchedRows: number | string;
+  unmatchedRows: number | string;
+  rows: PriceListRowDto[];
+  warnings: string[];
+}
+
+export interface PriceListApplyItemDto {
+  productId: number;
+  priceUsd: number;
+}
+
+export interface PriceListApplyRequestDto {
+  batchId: string;
+  items: PriceListApplyItemDto[];
+  fileName?: string | null;
+  fileHash?: string | null;
+  supplierId?: number | null;
+  appliedRate?: number | null;
+  sourceCurrency?: string | null;
+}
+
+export interface PriceListAppliedRowDto {
+  productId: number | string;
+  sku: string;
+  name: string;
+  previousPriceUsd: number | string;
+  appliedPriceUsd: number | string;
+  versionSyncId: string | null;
+  versionNumber: number | string | null;
+  skipReason: string | null;
+}
+
+export interface PriceListApplyResultDto {
+  batchId: string;
+  replayed: boolean;
+  appliedCount: number | string;
+  skippedCount: number | string;
+  rows: PriceListAppliedRowDto[];
+}
 
 /** The C# DTOs have no [Required] metadata, so generated properties are optional. These aliases
  * only require the fields the sync protocol itself guarantees. */
@@ -43,4 +128,9 @@ export const API_PATHS = {
   syncPush: '/api/sync/push',
   syncPull: '/api/sync/pull',
   syncSnapshot: '/api/sync/snapshot',
+  suppliers: '/api/suppliers',
+  supplierInvoices: '/api/supplier-invoices',
+  ocrExtract: '/api/supplier-invoices/ocr-extract',
+  priceListPreview: '/api/price-lists/preview',
+  priceListApply: '/api/price-lists/apply',
 } as const;
