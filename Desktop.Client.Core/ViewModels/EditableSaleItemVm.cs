@@ -19,7 +19,13 @@ public partial class EditableSaleItemVm : ObservableObject
     public decimal UnitPriceRetailUSD { get; set; }
     public decimal UnitPriceWholesaleUSD { get; set; }
     public decimal MinWholesaleQuantity { get; set; }
+    public bool HasWholesale { get; set; }
     public bool IsWholesaleSale { get; set; }
+
+    // Línea con precio manual aprobado: conserva su monto al cambiar la cantidad.
+    public bool IsCustomPrice { get; set; }
+    public decimal ManualUnitPrice { get; set; }
+
     public decimal ExchangeRate { get; set; } = 1m;
 
     // Regla cash del artículo (snapshot de la línea) y toggle vigente: el Bs.S mostrado en el
@@ -63,6 +69,8 @@ public partial class EditableSaleItemVm : ObservableObject
                 OnPropertyChanged(nameof(Subtotal));
                 OnPropertyChanged(nameof(SubtotalBsS));
                 OnPropertyChanged(nameof(CanDecrease));
+                OnPropertyChanged(nameof(ShowsRetailFallback));
+                OnPropertyChanged(nameof(RetailFallbackHint));
                 OnQuantityChangedAction?.Invoke();
             }
         }
@@ -77,13 +85,32 @@ public partial class EditableSaleItemVm : ObservableObject
     {
         get
         {
-            if (IsWholesaleSale && MinWholesaleQuantity > 0 && Quantity >= MinWholesaleQuantity && UnitPriceWholesaleUSD > 0)
+            if (IsCustomPrice)
+            {
+                return ManualUnitPrice;
+            }
+
+            if (IsWholesaleSale && HasWholesale && MinWholesaleQuantity > 0 && Quantity >= MinWholesaleQuantity && UnitPriceWholesaleUSD > 0)
             {
                 return UnitPriceWholesaleUSD;
             }
             return UnitPriceRetailUSD;
         }
     }
+
+    /// <summary>
+    /// La línea al mayor quedó bajo el mínimo exigido y se le aplicó Detal: el indicador compacto
+    /// de la fila explica por qué el precio unitario bajó de tarifa.
+    /// </summary>
+    public bool ShowsRetailFallback => IsWholesaleSale
+        && HasWholesale
+        && !IsCustomPrice
+        && MinWholesaleQuantity > 0
+        && Quantity < MinWholesaleQuantity;
+
+    public string RetailFallbackHint => ShowsRetailFallback
+        ? $"Aplicó Detal · mín. mayor: {Validation.QuantityInputParser.Format(MinWholesaleQuantity)}"
+        : string.Empty;
 
     public decimal UnitPriceBsS => Helpers.EffectivePriceVesHelper.EffectiveBsS(
         UnitPrice,

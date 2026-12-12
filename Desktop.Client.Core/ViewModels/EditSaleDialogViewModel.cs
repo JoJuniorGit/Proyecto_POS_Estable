@@ -175,6 +175,7 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
         _items.Clear();
         if (sale.Items != null)
         {
+            bool isWholesaleSale = string.Equals(sale.PriceListType, "Wholesale", StringComparison.OrdinalIgnoreCase);
             foreach (var item in sale.Items)
             {
                 var itemVm = new EditableSaleItemVm
@@ -184,12 +185,19 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
                     ProductName = item.ProductName,
                     IsFractional = item.IsFractional,
                     UnitOfMeasure = item.UnitOfMeasure,
-                    UnitPriceRetailUSD = item.UnitPrice,
-                    UnitPriceWholesaleUSD = item.UnitPrice,
+                    // Referencias de catálogo: permiten recalcular en vivo la tarifa Mayor/Detal
+                    // sin reenviar un precio de confianza. Sin ellas (payload previo) se conserva
+                    // el precio persistido de la línea.
+                    UnitPriceRetailUSD = item.RetailUnitPrice > 0m ? item.RetailUnitPrice : item.UnitPrice,
+                    UnitPriceWholesaleUSD = item.WholesaleUnitPrice,
+                    MinWholesaleQuantity = item.MinWholesaleQuantity,
+                    HasWholesale = item.HasWholesale,
+                    IsCustomPrice = item.IsCustomPrice,
+                    ManualUnitPrice = item.UnitPrice,
                     Quantity = item.Quantity,
                     ExchangeRate = _exchangeRate,
                     RoundingRuleCashBs = item.RoundingRuleCashBs,
-                    IsWholesaleSale = string.Equals(sale.PriceListType, "Wholesale", StringComparison.OrdinalIgnoreCase)
+                    IsWholesaleSale = isWholesaleSale
                 };
 
                 AttachItemEvents(itemVm);
@@ -310,9 +318,10 @@ public partial class EditSaleDialogViewModel : ObservableObject, IDisposable
                 ProductName = selectedProduct.Name,
                 IsFractional = selectedProduct.IsFractional,
                 UnitOfMeasure = selectedProduct.UnitOfMeasure,
-                UnitPriceRetailUSD = selectedProduct.PriceUSD,
+                UnitPriceRetailUSD = selectedProduct.PriceRetailUSD > 0 ? selectedProduct.PriceRetailUSD : selectedProduct.PriceUSD,
                 UnitPriceWholesaleUSD = selectedProduct.PriceWholesaleUSD > 0 ? selectedProduct.PriceWholesaleUSD : selectedProduct.PriceUSD,
                 MinWholesaleQuantity = selectedProduct.MinWholesaleQuantity,
+                HasWholesale = selectedProduct.HasWholesale,
                 Quantity = 1m,
                 ExchangeRate = _exchangeRate,
                 RoundingRuleCashBs = selectedProduct.RoundingRuleCashBs,

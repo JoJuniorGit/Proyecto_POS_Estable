@@ -671,12 +671,23 @@
                                                         HeaderStyle="{StaticResource EditRightHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding UnitPriceBsS, Converter={StaticResource LocalAmountConverter}}"
-                                                       FontSize="13.5" FontWeight="SemiBold"
-                                                       Foreground="#334155" TextAlignment="Right"
-                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                       Margin="8,0,16,0"
-                                                       Typography.NumeralAlignment="Tabular"/>
+                                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                        Margin="8,0,16,0">
+                                                <TextBlock Text="{Binding UnitPriceBsS, Converter={StaticResource LocalAmountConverter}}"
+                                                           FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="#334155" TextAlignment="Right"
+                                                           HorizontalAlignment="Right"
+                                                           Typography.NumeralAlignment="Tabular"/>
+                                                <!-- Línea al mayor bajo el mínimo: el servidor reaplicará Detal. -->
+                                                <TextBlock Text="{Binding RetailFallbackHint}"
+                                                           Visibility="{Binding RetailFallbackHint, Converter={StaticResource StringToVisibilityConverter}}"
+                                                           FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="#475569"
+                                                           TextAlignment="Right" HorizontalAlignment="Right"
+                                                           Margin="0,1,0,0"
+                                                           Typography.NumeralAlignment="Tabular"
+                                                           ToolTip="La cantidad no alcanza el mínimo al mayor; se aplica el precio de Detal."/>
+                                            </StackPanel>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>

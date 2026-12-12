@@ -252,6 +252,130 @@ public class EditSaleDialogViewModelTests
         vm.Dispose();
     }
 
+    private static SaleDto CreateWholesaleSale(
+        decimal quantity,
+        decimal unitPrice,
+        bool isCustomPrice = false,
+        decimal retail = 10m,
+        decimal wholesale = 8m,
+        decimal minWholesale = 6m)
+    {
+        return new SaleDto
+        {
+            Id = 1,
+            Status = "OnHold",
+            PriceListType = "Wholesale",
+            AppliedRate = 50m,
+            CustomerName = "María Rodríguez",
+            CustomerCedula = "V-12354444",
+            Items = new List<SaleItemDto>
+            {
+                new()
+                {
+                    Id = 1,
+                    ProductId = 700,
+                    ProductName = "Harina Mayorista",
+                    Quantity = quantity,
+                    UnitPrice = unitPrice,
+                    Subtotal = quantity * unitPrice,
+                    UnitPriceBsS = unitPrice * 50m,
+                    SubtotalBsS = quantity * unitPrice * 50m,
+                    RetailUnitPrice = retail,
+                    WholesaleUnitPrice = wholesale,
+                    MinWholesaleQuantity = minWholesale,
+                    HasWholesale = true,
+                    IsWholesaleApplied = !isCustomPrice && quantity >= minWholesale,
+                    IsCustomPrice = isCustomPrice
+                }
+            },
+            Payments = new List<Core.DTOs.SalePaymentDto>()
+        };
+    }
+
+    [Fact]
+    public void WholesaleLine_BelowMinimum_RepricesToRetailLive()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateWholesaleSale(quantity: 6m, unitPrice: 8m), exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        Assert.Equal(8m, item.UnitPrice);
+        Assert.False(item.ShowsRetailFallback);
+
+        item.Quantity = 2m;
+
+        Assert.Equal(10m, item.UnitPrice);
+        Assert.Equal(20m, item.Subtotal);
+        Assert.True(item.ShowsRetailFallback);
+        Assert.Equal("Aplicó Detal · mín. mayor: 6", item.RetailFallbackHint);
+        Assert.Equal(1000m, vm.NewTotalBsS);
+    }
+
+    [Fact]
+    public void WholesaleLine_BackToMinimum_ReappliesWholesaleAndHidesHint()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateWholesaleSale(quantity: 2m, unitPrice: 10m), exchangeRate: 50m);
+        var item = Assert.Single(vm.Items);
+        Assert.True(item.ShowsRetailFallback);
+
+        item.Quantity = 6m;
+
+        Assert.Equal(8m, item.UnitPrice);
+        Assert.Equal(48m, item.Subtotal);
+        Assert.False(item.ShowsRetailFallback);
+        Assert.Equal(string.Empty, item.RetailFallbackHint);
+        Assert.Equal(2400m, vm.NewTotalBsS);
+    }
+
+    [Fact]
+    public void ManualPriceLine_KeepsApprovedPriceWhenQuantityChanges()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateWholesaleSale(quantity: 6m, unitPrice: 7m, isCustomPrice: true), exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        item.Quantity = 2m;
+
+        Assert.Equal(7m, item.UnitPrice);
+        Assert.Equal(14m, item.Subtotal);
+        Assert.False(item.ShowsRetailFallback);
+    }
+
+    [Fact]
+    public void Save_AfterFallingBelowMinimum_SendsRetailPrice()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateWholesaleSale(quantity: 6m, unitPrice: 8m), exchangeRate: 50m);
+
+        vm.Items[0].Quantity = 2m;
+        vm.SaveCommand.Execute(null);
+
+        Assert.True(vm.HasChanges);
+        var sent = Assert.Single(vm.ModifiedItems!);
+        Assert.Equal(10m, sent.UnitPrice);
+        Assert.Equal(2m, sent.Quantity);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void LegacyPayloadWithoutCatalogReferences_KeepsPersistedPrice()
+    {
+        var sale = CreateSale(totalPaid: 0m, itemUnitPrice: 9m);
+        sale.PriceListType = "Wholesale";
+
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(sale, exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        item.Quantity = 2m;
+
+        Assert.Equal(9m, item.UnitPrice);
+        Assert.Equal(18m, item.Subtotal);
+        Assert.False(item.ShowsRetailFallback);
+        vm.Dispose();
+    }
+
     [Fact]
     public void Cancel_WithSearchText_ClearsBeforeClosing()
     {
