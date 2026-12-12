@@ -58,10 +58,11 @@ Cada dispositivo vinculado (PC secundaria y teléfono) opera con su propio store
 | 06-B | `2026-12-09-sync-06b-precio-autenticidad.md` | 1–2 | 06 | Validación server-side del precio offline (completado, ANEXO CXVIII) |
 | 06-C | `2026-12-09-sync-06c-precio-vigencia.md` | 1 | 06-B | Acotar versión de precio por vigencia (completado, ANEXO CXIX) |
 | 06-D | `2026-12-09-sync-06d-occurredat-cota-inferior.md` | 1 | 06-C | Cota inferior de `occurredAt` y días cerrados (completado, ANEXO CXX) |
+| 06-E | `2026-12-12-sync-06e-mobile-escaneo-precios.md` | 2–3 | 06, 04-C, 06-B/C | Escaneo de facturas y listas Excel en móvil; aplicar el mayor (siguiente) |
 | 07 | `2026-12-03-sync-07-instalador.md` | 2 | 05, 06 | Instalador hub/desktop, distribución móvil, backup |
 | 07-B | `2026-12-09-sync-07b-release-instalador.md` | 1–2 | 07 | Firma, wwwroot, fixes de instalador y release (completado técnico; firma/VM pendientes) |
 | 07-C | `2026-12-12-sync-07c-instalador-postgres-descarga.md` | 1–2 | 07-B | PostgreSQL local por descarga en Hub, checkbox Hub-only (siguiente) |
-| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 06-D, 07-C | E2E multi-dispositivo + gate de release (BLOCKED G1/G2/G4-release/G5; G3 test lane 4883/4883; G4 APK debug local 92 MB; restore real/RTO y hardware blocked; ver `docs/qa/2026-12-09-gate-08-e2e.md`) |
+| 08 | `2026-12-03-sync-08-qa-e2e.md` | 2 | 03, 04, 06, 06-D, 06-E, 07-C | E2E multi-dispositivo + gate de release (BLOCKED G1/G2/G4-release/G5; G3 test lane 4883/4883; G4 APK debug local 92 MB; restore real/RTO y hardware blocked; ver `docs/qa/2026-12-09-gate-08-e2e.md`) |
 | — | `docs/mapa-paridad-pc-movil.md` | continua | 06 | Matriz viva de paridad PC ↔ móvil |
 
 ## 5. Protocolo de sesión
