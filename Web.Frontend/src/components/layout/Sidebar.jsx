@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   ShoppingCart,
   Package,
@@ -18,9 +17,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getAllowedViews, normalizeRole } from '../../navigation/roleViews';
-import { getCompanyName } from '../../services/settingsApi';
-
-const FALLBACK_BUSINESS_NAME = 'CommandCenter';
 
 /**
  * Pie del sidebar: no repite la identidad cuando el nombre ya es el rol
@@ -77,25 +73,8 @@ const NAV_SECTIONS = [
 export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
   const { user, logout } = useAuth();
   const allowedViews = getAllowedViews(user?.role);
-  const [businessName, setBusinessName] = useState(FALLBACK_BUSINESS_NAME);
 
   const normalizedRole = normalizeRole(user?.role);
-  const canReadCompanyName = Boolean(user) && (normalizedRole === 'Admin' || normalizedRole === 'Manager');
-
-  useEffect(() => {
-    if (!canReadCompanyName) return undefined;
-
-    const controller = new AbortController();
-    getCompanyName(controller.signal)
-      .then((name) => {
-        if (!controller.signal.aborted) setBusinessName(name);
-      })
-      .catch(() => {
-        // El fallback local ya está aplicado; el nombre comercial es cosmético.
-      });
-
-    return () => controller.abort();
-  }, [canReadCompanyName]);
 
   const handleNav = (viewId) => {
     onNavigate(viewId);
@@ -117,11 +96,8 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
         {/* Header */}
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <ShoppingCart size={22} />
-            <div className="sidebar-brand-text">
-              <span className="sidebar-brand-name">{businessName}</span>
-              <div className="sidebar-brand-sub">Sistema POS</div>
-            </div>
+            <ShoppingCart size={22} aria-hidden="true" />
+            <span>Sistema POS</span>
           </div>
         </div>
 

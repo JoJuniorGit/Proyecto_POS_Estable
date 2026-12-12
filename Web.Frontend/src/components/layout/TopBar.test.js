@@ -127,4 +127,19 @@ describe('TopBar monetary profile labels [8.211-T4b2b1]', () => {
     assert.match(html, /Actualizar/);
     assert.match(html, /1 USD = 3\.600,00 Bs\.S/);
   });
+
+  it('6. menu toggle exposes the visible state and a dedicated test id', () => {
+    setProfile(dualUsdVes);
+    const closed = renderTopBar({ sidebarOpen: false });
+    const open = renderTopBar({ sidebarOpen: true });
+
+    assert.match(closed, /data-testid="shell-menu-toggle"/);
+    assert.match(closed, /aria-label="Mostrar menú"/);
+    assert.match(closed, /aria-expanded="false"/);
+    assert.match(closed, /title="Mostrar menú"/);
+
+    assert.match(open, /aria-label="Ocultar menú"/);
+    assert.match(open, /aria-expanded="true"/);
+    assert.match(open, /title="Ocultar menú"/);
+  });
 });
