@@ -265,6 +265,11 @@ public partial class SalesService
 
                     var minWholesaleQty = product.MinWholesaleQuantity > 0 ? product.MinWholesaleQuantity : 6m;
 
+                    item.RetailUnitPrice = retailPrice;
+                    item.WholesaleUnitPrice = wholesalePrice;
+                    item.MinWholesaleQuantity = minWholesaleQty;
+                    item.HasWholesaleCatalog = product.HasWholesale;
+
                     if (item.IsCustomPrice)
                     {
                         item.IsWholesaleApplied = false;

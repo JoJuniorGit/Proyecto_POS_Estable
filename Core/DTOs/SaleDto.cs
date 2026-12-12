@@ -72,6 +72,17 @@ public class SaleItemDto
     public bool IsWholesaleApplied { get; set; }
     public bool IsCustomPrice { get; set; }
 
+    // Referencias de catálogo de la línea (0/false = servidor previo a este contrato). Permiten
+    // que los editores de pedido recalculen en vivo la misma regla de mayor que aplica el
+    // servidor sin enviar precios de confianza al guardar.
+    public decimal RetailUnitPrice { get; set; }
+    public decimal WholesaleUnitPrice { get; set; }
+    public decimal MinWholesaleQuantity { get; set; }
+    public bool HasWholesale { get; set; }
+
+    // Tarifa realmente aplicada: "Retail", "Wholesale" o "Manual".
+    public string PriceSource { get; set; } = "Retail";
+
     // 8.185-T2 (S8): regla de efectivo resuelta al agregar la línea (null = línea previa a 8.185).
     public RoundingRuleType? RoundingRuleCashBs { get; set; }
 

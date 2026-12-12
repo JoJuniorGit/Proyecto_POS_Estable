@@ -95,6 +95,11 @@ public partial class SalesService
                 SubtotalBsS = i.SubtotalBsS,
                 IsWholesaleApplied = i.IsWholesaleApplied,
                 IsCustomPrice = i.IsCustomPrice,
+                RetailUnitPrice = i.RetailUnitPrice,
+                WholesaleUnitPrice = i.WholesaleUnitPrice,
+                MinWholesaleQuantity = i.MinWholesaleQuantity,
+                HasWholesale = i.HasWholesaleCatalog,
+                PriceSource = i.IsCustomPrice ? "Manual" : (i.IsWholesaleApplied ? "Wholesale" : "Retail"),
                 RoundingRuleCashBs = i.RoundingRuleCashBs
             }).ToList(),
             Payments = sale.Payments.Select(p => new SalePaymentDto

@@ -725,14 +725,21 @@ public partial class SalesService
                         throw new InvalidOperationException(CashAdvanceSaleItemRejectionMessage);
                     }
 
-                    if (reqItem.UnitPrice > 0 && reqItem.UnitPrice != effectivePrice && !isPriceOverrideAuthorized)
+                    // El precio unitario del cliente NUNCA manda: solo un monto fuera de catálogo
+                    // (ni Detal ni Mayor) es un precio manual y exige rol. Enviar la tarifa Mayor
+                    // de una línea que bajó del mínimo es la señal de una cotización vieja, no una
+                    // autorización: se reaplica Detal sin consumir el privilegio de override.
+                    bool isPriceOverride = reqItem.UnitPrice > 0m
+                        && !MatchesCatalogPrice(reqItem.UnitPrice, retailPrice, wholesalePrice);
+
+                    if (isPriceOverride && !isPriceOverrideAuthorized)
                     {
                         throw new UnauthorizedAccessException($"Modificación de precio no autorizada para el producto '{productName}'. Se requiere autorización de Administrador o Supervisor.");
                     }
 
-                    decimal unitPriceUsd = reqItem.UnitPrice > 0 ? reqItem.UnitPrice : effectivePrice;
+                    decimal unitPriceUsd = isPriceOverride ? reqItem.UnitPrice : effectivePrice;
                     decimal subtotalUsd = Math.Round(unitPriceUsd * adjustedQty, 2, MidpointRounding.AwayFromZero);
-                    bool isCustomPrice = reqItem.UnitPrice > 0 && reqItem.UnitPrice != effectivePrice;
+                    bool isCustomPrice = isPriceOverride;
 
                     // 8.186-T7c (S4/S1): misma resolución y snapshot de regla que AddItemAsync — el
                     // override del artículo manda; sin él, el default global resuelto por el lector
@@ -805,6 +812,18 @@ public partial class SalesService
 
         await NotifyHoldOrdersChangedAsync();
         return MapToDto(updatedSale);
+    }
+
+    /// <summary>
+    /// Compara el precio enviado con las tarifas de catálogo a la precisión persistida (4dp).
+    /// Igualar Detal o Mayor no es un precio manual: es una cotización desactualizada del cliente
+    /// y el servidor decide con la cantidad y la lista del pedido.
+    /// </summary>
+    private static bool MatchesCatalogPrice(decimal requestedUnitPrice, decimal retailPrice, decimal wholesalePrice)
+    {
+        decimal requested = Math.Round(requestedUnitPrice, 4, MidpointRounding.AwayFromZero);
+        return requested == Math.Round(retailPrice, 4, MidpointRounding.AwayFromZero)
+            || requested == Math.Round(wholesalePrice, 4, MidpointRounding.AwayFromZero);
     }
 
     public async Task<IEnumerable<SaleDto>> GetPendingSalesAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, System.Threading.CancellationToken cancellationToken = default)

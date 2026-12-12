@@ -1280,6 +1280,10 @@ public partial class SalesService
             {
                 item.IsFractional = prod.IsFractional;
                 item.UnitOfMeasure = prod.UnitOfMeasure;
+                item.RetailUnitPrice = prod.PriceRetailUSD > 0m ? prod.PriceRetailUSD : prod.PriceUSD;
+                item.WholesaleUnitPrice = prod.PriceWholesaleUSD > 0m ? prod.PriceWholesaleUSD : item.RetailUnitPrice;
+                item.MinWholesaleQuantity = prod.MinWholesaleQuantity > 0m ? prod.MinWholesaleQuantity : 6m;
+                item.HasWholesaleCatalog = prod.HasWholesale;
             }
         }
     }
