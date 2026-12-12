@@ -161,6 +161,58 @@ try {
 }
 
 
+Write-Host "`n=== [TEST 2f-ter] Ensure-Postgres: PasswordOutFile y reuso de secrets.json ===" -ForegroundColor Cyan
+$ensureContent = Get-Content -Raw -Encoding utf8 -LiteralPath $ensureScript
+
+# B1: setup.iss lee -PasswordOutFile crudo; debe ser la contraseña desnuda.
+$passwordOutWrite = ($ensureContent -split "`n" |
+    Where-Object { $_ -match 'Write-ProtectedText -Path \$PasswordOutFile -Text' } |
+    Select-Object -First 1)
+if (-not $passwordOutWrite) {
+    throw "Ensure-Postgres.ps1 no escribe -PasswordOutFile."
+}
+if ($passwordOutWrite -match '"Password=') {
+    throw "B1: -PasswordOutFile incluye 'Password='; setup.iss lo inserta crudo en la cadena de conexión."
+}
+
+# B2: el parseo de secrets.json no puede depender de DbConnectionStringBuilder
+# (en PowerShell 5.1 deja Host/Password vacíos).
+if ($ensureContent -match [regex]::Escape("DbConnectionStringBuilder")) {
+    throw "B2: Ensure-Postgres.ps1 sigue usando DbConnectionStringBuilder para secrets.json."
+}
+if ($ensureContent -notmatch [regex]::Escape("Get-ConnectionStringPart")) {
+    throw "B2: Ensure-Postgres.ps1 no usa el parser Get-ConnectionStringPart."
+}
+
+$ensureTokens = $null
+$ensureParseErrors = $null
+$ensureAst = [System.Management.Automation.Language.Parser]::ParseFile($ensureScript, [ref]$ensureTokens, [ref]$ensureParseErrors)
+if ($ensureParseErrors.Count -gt 0) {
+    throw "Errores de sintaxis en Ensure-Postgres.ps1:`n$($ensureParseErrors | Out-String)"
+}
+$helperAst = $ensureAst.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-ConnectionStringPart'
+}, $true) | Select-Object -First 1
+if (-not $helperAst) {
+    throw "No se encontró Get-ConnectionStringPart en Ensure-Postgres.ps1."
+}
+. ([ScriptBlock]::Create($helperAst.Extent.Text))
+$parsedPassword = Get-ConnectionStringPart "Host=localhost;Port=5432;Database=CommandCenterDb;Username=postgres;Password=secretpw" "Password"
+if ($parsedPassword -ne "secretpw") {
+    throw "B2: Get-ConnectionStringPart devolvió '$parsedPassword' en vez de 'secretpw'."
+}
+
+# B3: el estado de recuperación se elimina solo si ConfigureServiceWithPowerShell terminó OK.
+if ($setupContent -notmatch [regex]::Escape("Code := ConfigureServiceWithPowerShell;")) {
+    throw "B3: CurStepChanged no captura el resultado de ConfigureServiceWithPowerShell."
+}
+if ($setupContent -notmatch [regex]::Escape("(Code = 0) and IsLocalPostgresSelected")) {
+    throw "B3: postgres-install.state se elimina aunque falle la configuración del servicio."
+}
+Write-Host "OK: contraseña desnuda, parser de secrets.json y borrado del estado solo en éxito." -ForegroundColor Green
+
+
 Write-Host "`n=== [TEST 2e] Rol silencioso y perfil del operador en setup.iss ===" -ForegroundColor Cyan
 $setupRoleSnippets = @(
     # 07-B: rol por linea de comandos para despliegues desatendidos de cajas.

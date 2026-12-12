@@ -3,7 +3,8 @@
 # =====================================================================
 # Ejecutado por setup.iss en PrepareToInstall, antes de copiar los archivos de la
 # aplicación. Deja PostgreSQL operativo y devuelve la contraseña efectiva del
-# superusuario en -PasswordOutFile, para que setup.iss escriba secrets.json.
+# superusuario en -PasswordOutFile (contraseña desnuda, sin prefijo), para que
+# setup.iss escriba secrets.json.
 #
 # Contrato:
 #   - Idempotente: si ya hay PostgreSQL 16 local, servicio o base, los reutiliza.
@@ -121,6 +122,7 @@ function Get-RegistryPostgresEntries {
                 $entries += [pscustomobject]@{
                     BaseDirectory = [string]$props.'Base Directory'
                     DataDirectory = [string]$props.'Data Directory'
+                    ServiceId     = [string]$props.'Service ID'
                 }
             } catch {
                 # Clave incompleta: se ignora.
@@ -139,6 +141,7 @@ function Get-PsqlPath {
         $candidates += (Join-Path $InstallDir 'PostgreSQL\bin\psql.exe')
     }
     foreach ($entry in @(Get-RegistryPostgresEntries)) {
+        if ($entry.ServiceId -and ($entry.ServiceId -ne $ServiceName)) { continue }
         if (-not [string]::IsNullOrWhiteSpace($entry.BaseDirectory)) {
             $candidates += (Join-Path $entry.BaseDirectory 'bin\psql.exe')
         }
@@ -168,6 +171,7 @@ function Get-DataDir {
         $candidates += (Join-Path $InstallDir 'PostgreSQL\data')
     }
     foreach ($entry in @(Get-RegistryPostgresEntries)) {
+        if ($entry.ServiceId -and ($entry.ServiceId -ne $ServiceName)) { continue }
         if (-not [string]::IsNullOrWhiteSpace($entry.DataDirectory)) {
             $candidates += $entry.DataDirectory
         }
@@ -271,6 +275,15 @@ function Test-PgPassword([string]$Password) {
     }
 }
 
+function Get-ConnectionStringPart([string]$ConnectionString, [string]$Name) {
+    foreach ($part in $ConnectionString -split ';') {
+        if ($part -match "^$([regex]::Escape($Name))\s*=\s*(.*)$") {
+            return $Matches[1].Trim()
+        }
+    }
+    return ""
+}
+
 function Get-SecretsPassword {
     if ([string]::IsNullOrWhiteSpace($InstallDir)) { return $null }
     $secretsPath = Join-Path $InstallDir 'BackendAPI\secrets.json'
@@ -281,18 +294,20 @@ function Get-SecretsPassword {
         if ([string]::IsNullOrWhiteSpace($conn)) { $conn = $json."ConnectionStrings__DefaultConnection" }
         if ([string]::IsNullOrWhiteSpace($conn)) { return $null }
 
-        $builder = New-Object System.Data.Common.DbConnectionStringBuilder
-        $builder.ConnectionString = $conn
-        $hostValue = [string]$builder['Host']
-        if ([string]::IsNullOrWhiteSpace($hostValue)) { $hostValue = [string]$builder['Server'] }
-        $portValue = [string]$builder['Port']
-        $userValue = [string]$builder['Username']
-        if ([string]::IsNullOrWhiteSpace($userValue)) { $userValue = [string]$builder['User ID'] }
+        # Parseo por regex: en Windows PowerShell 5.1 el builder genérico de cadenas
+        # de conexión deja las claves arbitrarias (Host/Password) vacías y un upgrade
+        # no podría reutilizar la contraseña de secrets.json.
+        $hostValue = Get-ConnectionStringPart $conn 'Host'
+        if ([string]::IsNullOrWhiteSpace($hostValue)) { $hostValue = Get-ConnectionStringPart $conn 'Server' }
+        $portValue = Get-ConnectionStringPart $conn 'Port'
+        $userValue = Get-ConnectionStringPart $conn 'Username'
+        if ([string]::IsNullOrWhiteSpace($userValue)) { $userValue = Get-ConnectionStringPart $conn 'User ID' }
+        $passwordValue = Get-ConnectionStringPart $conn 'Password'
 
         if ($hostValue -notin @('localhost', '127.0.0.1', '::1')) { return $null }
         if ($portValue -and $portValue -ne [string]$Port) { return $null }
         if ($userValue -and $userValue -ne 'postgres') { return $null }
-        return [string]$builder['Password']
+        return $passwordValue
     } catch {
         Write-Log "Aviso: no se pudo leer secrets.json: $($_.Exception.Message)" "WARN"
         return $null
@@ -457,7 +472,9 @@ try {
     $env:PGPASSWORD = $previous
 }
 
-Write-ProtectedText -Path $PasswordOutFile -Text "Password=$effectivePassword"
+# Contrato de -PasswordOutFile: contraseña DESNUDA (setup.iss la inserta en la
+# cadena de conexión). El prefijo Password= es solo del archivo de estado.
+Write-ProtectedText -Path $PasswordOutFile -Text $effectivePassword
 
 Write-Log "PostgreSQL listo: 127.0.0.1:$Port/$Database (superusuario postgres)."
 exit 0

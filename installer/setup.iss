@@ -979,6 +979,8 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -987,10 +989,12 @@ begin
       // 1) Config de producción inicial (respaldo estático, SIN secretos; 8.29-A1)
       WriteProductionConfig;
       // 2) Configuración idempotente del servicio, firewall, secrets.json y backup
-      ConfigureServiceWithPowerShell;
-      // Handoff 07-C: postgres-install.state solo hace falta hasta que secrets.json
-      // contiene la conexión local; si se escribió, ya no hay ventana de reintento.
-      if IsLocalPostgresSelected and FileExists(ExpandConstant('{app}\BackendAPI\secrets.json')) then
+      Code := ConfigureServiceWithPowerShell;
+      // Handoff 07-C: postgres-install.state solo se elimina si la configuración
+      // terminó OK; si falla (p. ej. --check-db), el reintento puede reutilizar la
+      // contraseña local aunque secrets.json ya exista.
+      if (Code = 0) and IsLocalPostgresSelected and
+         FileExists(ExpandConstant('{app}\BackendAPI\secrets.json')) then
         DeleteFile(ExpandConstant('{app}\' + PostgresStateFile));
     end
     else
