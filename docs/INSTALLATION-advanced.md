@@ -76,6 +76,46 @@ uso, detener antes cualquier otro cliente/consola.
 ANEXO de la sesión. La prueba real queda pendiente cuando no hay PostgreSQL disponible en
 la estación de trabajo.
 
+### 8.1 PostgreSQL local del hub (handoff 07-C)
+
+El instalador del rol Hub puede descargar e instalar PostgreSQL 16 automáticamente.
+No se empaqueta en el setup: se descarga desde
+`https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64.exe`
+(SHA-256 `579aaf53ccf287ffafd901b992bc8b987d3f9f98af2651b2f695dc2d5eb345a6`).
+
+- **Ubicación:** `{app}\PostgreSQL` (datadir `{app}\PostgreSQL\data`); servicio
+  `postgresql-x64-16` con cuenta `NT AUTHORITY\NetworkService`; puerto 5432; base
+  `CommandCenterDb`.
+- **Idempotencia:** si PostgreSQL/servicio/base ya existen, el setup los reutiliza.
+  La contraseña efectiva se toma de `BackendAPI\secrets.json` o de
+  `postgres-install.state` (ACL SYSTEM/Administradores) y se elimina cuando
+  `secrets.json` ya contiene la conexión local.
+- **Sin internet / descarga fallida:** el setup aborta antes de copiar el backend;
+  no queda un servicio instalado sin base. Reintente con conexión.
+- **Puerto 5432 ocupado:** el setup lo detecta antes de descargar y pide cerrar el
+  otro servicio o usar PostgreSQL externo.
+- **Verificación:**
+  ```powershell
+  Get-Service postgresql-x64-16, PosBackendService
+  & "{app}\PostgreSQL\bin\psql.exe" -h localhost -p 5432 -U postgres -d CommandCenterDb -c "SELECT 1"
+  & "{app}\PostgreSQL\bin\psql.exe" -h localhost -p 5432 -U postgres -d CommandCenterDb `
+      -c 'SELECT COUNT(*) FROM "__EFMigrationsHistory"'
+  ```
+  `Configure-PosService.ps1` deja la verificación de `SELECT 1` (`--check-db`) y el
+  conteo de `__EFMigrationsHistory` en `BackendAPI\logs\installer.log`.
+- **Backup/restore:** `tools\backup-postgres.ps1` y `tools\restore-postgres.ps1`
+  buscan `pg_dump`/`pg_restore` en `{app}\PostgreSQL\bin` antes de las rutas
+  históricas de `C:\Program Files\PostgreSQL\*`.
+- **Desinstalación:** el uninstaller detiene `PosBackendService` y PostgreSQL, y deja
+  el servicio PostgreSQL en arranque **manual**; **no borra** `pgdata`. El retiro
+  completo es destructivo y manual:
+  ```powershell
+  # Backup previo obligatorio; luego, si ya no necesita los datos:
+  & "{app}\PostgreSQL\uninstall-postgresql.exe" --mode unattended
+  Remove-Item -LiteralPath "{app}\PostgreSQL" -Recurse -Force
+  ```
+  En un hub real, no borre `{app}\PostgreSQL\data` sin un backup verificado.
+
 ### Respaldo de Configuración del Sitio
 
 | Elemento | Ruta |
@@ -117,7 +157,8 @@ Notas de rol (handoff 07):
 - **Móvil:** actualizar el APK no requiere re-vincular; el pairing sobrevive a la
   actualización. Ver `MOBILE-DISTRIBUTION.md`.
 - **Cambio de rol:** desinstalar e instalar de nuevo; `secrets.json` y la base PostgreSQL
-  se conservan.
+  se conservan. Si el hub usaba PostgreSQL local, el uninstaller detiene el servicio y
+  lo deja en arranque manual, pero **no borra** `{app}\PostgreSQL\data` (§8.1).
 
 ### Rollback
 
@@ -158,7 +199,9 @@ Las versiones actuales de WPF y Web envían `Idempotency-Key` para apertura/cier
 
 ## 12. Checklist de Instalación por Cliente
 
-1. PostgreSQL 16/18 instalado con usuario `postgres` y `CREATEDB` (solo en el hub)
+1. PostgreSQL 16/18 instalado con usuario `postgres` y `CREATEDB` (solo en el hub),
+   **o** la casilla **“Instalar PostgreSQL local (descarga, requiere internet)”** del
+   instalador Hub (default; requiere internet durante el setup)
 2. Puertos 5000/5001 abiertos en firewall (solo en el hub)
 3. Ejecutar instalador como Administrador y elegir el rol **Hub** o **Cliente desktop**
 4. Verificar servicio NSSM, firewall, `secrets.json` con ACL, certificado, backup (hub)

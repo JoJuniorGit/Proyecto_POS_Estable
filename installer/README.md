@@ -50,9 +50,12 @@ empaqueta PostgreSQL: lo descarga durante el setup (requiere internet) y lo veri
   conexión para un PostgreSQL externo (host, puerto, base, usuario y contraseña).
 - **Cliente desktop:** la casilla no se muestra; no se descarga ni instala PostgreSQL,
   backend, NSSM ni firewall. Sigue operando offline con su store SQLite/outbox.
-- **Silencioso:** el Hub instala PostgreSQL local por defecto. Para un Hub con
-  PostgreSQL externo: `/VERYSILENT /SUPPRESSMSGBOXES /ROLE=hub /LOCALPG=0`
-  (la conexión externa debe completarse en `secrets.json`/configuración del sitio).
+- **Silencioso:** el Hub instala PostgreSQL local por defecto. `/LOCALPG=0` desactiva
+  la instalación local y usa la conexión por defecto
+  `localhost:5432/CommandCenterDb/postgres` (sin contraseña). Para un PostgreSQL
+  externo con otros datos, use el instalador **interactivo**: el setup escribe
+  `secrets.json` y no hay parámetros silenciosos de conexión para no exponer
+  credenciales por argv.
 - **Reintentos/idempotencia:** si PostgreSQL ya existe, `Ensure-Postgres.ps1` lo
   reutiliza, verifica la contraseña contra `secrets.json` o `postgres-install.state`
   y no duplica servicio ni base.

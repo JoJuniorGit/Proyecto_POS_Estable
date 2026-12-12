@@ -10,7 +10,7 @@ según el rol que se elija en el asistente (handoff 07).
 
 | Rol | Qué instala | Requisitos |
 |---|---|---|
-| **Hub (PC principal)** | Backend.API + PostgreSQL + servicio Windows + firewall + TLS + tarea de backup + Desktop + Web POS | PostgreSQL 16/18, .NET runtime (los binarios son self-contained), puerto 5432 local |
+| **Hub (PC principal)** | Backend.API + PostgreSQL + servicio Windows + firewall + TLS + tarea de backup + Desktop + Web POS | PostgreSQL 16/18 externo **o** la casilla de PostgreSQL local (descarga, requiere internet), .NET runtime (los binarios son self-contained), puerto 5432 local |
 | **Cliente desktop (caja / PC secundaria)** | Solo Desktop WPF + `Configure-PosClient.ps1`; se conecta al hub y opera offline | Hub accesible; no necesita PostgreSQL local |
 | **Móvil (Android)** | APK firmado (React Native + Expo); se vincula por código | Ver `MOBILE-DISTRIBUTION.md` |
 
@@ -21,6 +21,19 @@ desinstalar y volver a instalar (los datos del hub viven en PostgreSQL y
 `BackendAPI\secrets.json`, no se borran al desinstalar).
 
 ---
+
+> **PostgreSQL local (handoff 07-C).** En el rol Hub, la casilla
+> **“Instalar PostgreSQL local (descarga, requiere internet)”** viene marcada por
+> defecto. El setup descarga PostgreSQL 16 (EDB x64), verifica SHA-256, lo instala en
+> `{app}\PostgreSQL`, crea `CommandCenterDb` y deja el backend arriba. Requiere
+> internet durante la instalación (~340 MB); si falla, se puede reintentar. Si prefiere
+> un PostgreSQL externo, desmarque la casilla y complete host, puerto, base, usuario y
+> contraseña. En rol **Cliente desktop** la opción no aparece y no se instala
+> PostgreSQL, backend ni servicio. Despliegue silencioso de un Hub con PostgreSQL
+> local: `/VERYSILENT /SUPPRESSMSGBOXES /ROLE=hub`. `/LOCALPG=0` desactiva la
+> instalación local y usa la conexión por defecto `localhost:5432/CommandCenterDb/
+> postgres` (sin contraseña); para un PostgreSQL externo con otros datos, use el
+> instalador interactivo (el setup no acepta credenciales de conexión por argv).
 
 ## 2. Seguridad implementada
 
@@ -74,14 +87,19 @@ Fusión (orden de precedencia):
 
 ## 4. Instalación del Hub (PC principal)
 
-1. **Prerrequisitos:** PostgreSQL 16/18 con usuario `postgres` y permiso `CREATEDB`; runtime .NET compatible.
+1. **Prerrequisitos:** runtime .NET compatible y, si usa PostgreSQL externo,
+   PostgreSQL 16/18 con usuario `postgres` y permiso `CREATEDB`. Con la casilla de
+   PostgreSQL local (default) solo hace falta **internet durante el setup**.
 2. **Ejecutar el instalador como Administrador** y elegir **Hub**. El asistente pide:
-   - conexión PostgreSQL (host, puerto, base, usuario, contraseña);
+   - la casilla **“Instalar PostgreSQL local (descarga, requiere internet)”**
+     (marcada por defecto) o, si la desmarca, host, puerto, base, usuario y
+     contraseña de un PostgreSQL externo;
    - credenciales del administrador inicial y nombre del negocio;
    - URL del servidor de actualizaciones.
-3. El instalador valida la conexión (`Backend.API.exe --check-db`), crea/actualiza
-   `secrets.json` con ACL, registra el servicio **NSSM** (`PosBackendService`), abre
-   firewall TCP **5000/5001** y agenda:
+3. El instalador descarga/verifica/instala PostgreSQL local si la casilla está marcada
+   (o valida el PostgreSQL externo), crea la base si falta, valida
+   `Backend.API.exe --check-db`, crea/actualiza `secrets.json` con ACL, registra el
+   servicio **NSSM** (`PosBackendService`), abre firewall TCP **5000/5001** y agenda:
    - backup diario **03:00** (`tools\backup-postgres.ps1`, retención 14 días);
    - monitor de salud cada 5 minutos.
 4. El backend **crea la base si no existe y aplica migraciones** al arrancar (fail-fast).
@@ -120,7 +138,8 @@ Fusión (orden de precedencia):
    igual y el desktop arranca en **modo offline**.
 5. **Despliegue silencioso de cajas:**
    `POS_System_Setup_v1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROLE=client /HUBURL=https://192.168.1.10:5001/`.
-   Sin `/ROLE=client` el silencioso instala Hub (compatibilidad). Sin `/HUBURL` la
+   Sin `/ROLE=client` el silencioso instala Hub (compatibilidad; agregue `/LOCALPG=0`
+   si el Hub usará un PostgreSQL externo en lugar del local por descarga). Sin `/HUBURL` la
    instalación termina y la dirección se configura dentro de la app. `/SUPPRESSMSGBOXES`
    es obligatorio en despliegues desatendidos: sin él, un fallo de configuración del
    cliente puede dejar una ventana esperando confirmación.

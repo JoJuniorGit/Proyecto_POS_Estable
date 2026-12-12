@@ -3,7 +3,7 @@
 **Rama:** `V0.20-mobile-remoto`
 **Fecha:** 2026-12-12
 **Sesiones:** 1–2
-**Estado:** listo para implementar; instalación actual desinstalada
+**Estado:** implementado; ISCC 0/0 y pruebas locales verdes; VM limpia pendiente
 **Alcance:** `installer/setup.iss`, `Configure-PosService.ps1`, tests de instalador, docs. No toca la app móvil ni el backend salvo configuración de arranque.
 **Lee primero:** handoffs 07/07-B, `installer/setup.iss`, `installer/README.md`.
 
@@ -88,7 +88,49 @@ Que una instalación **Hub** desde cero pueda instalar y configurar PostgreSQL a
 
 ## 7. Checklist
 
-- [ ] `git status` limpio salvo `opencode.json`.
-- [ ] T1–T4 con evidencia.
-- [ ] ISCC + VM limpia (Hub y Cliente).
-- [ ] ANEXO y commits en `V0.20-mobile-remoto`; no push/PR sin autorización.
+- [x] `git status` limpio salvo artefactos ignorados (`publish/`, `dist_installer/`) y `opencode.json`.
+- [x] T1–T4 implementados con evidencia local.
+- [x] ISCC 7.1.1 compila 0/0.
+- [ ] VM limpia con internet (Hub y Cliente) — **pendiente**: no hay hipervisor/VM en la estación.
+- [x] Tests de instalador verdes; ANEXO CXXIII y commits en `V0.20-mobile-remoto`; sin push/PR.
+
+---
+
+## 8. Resultado de la implementación (2026-12-12)
+
+- **T1 — `setup.iss`:** página `LocalPgPage` Hub-only con el texto
+  “Instalar PostgreSQL local (descarga, requiere internet)”, default marcado y
+  `/LOCALPG=0|1` para silenciosos. `ShouldSkipPage` oculta la página y la conexión
+  externa cuando corresponde; `PrepareToInstall` descarga con
+  `TDownloadWizardPage`/`DownloadTemporaryFile`, verifica SHA-256 e instala antes de
+  copiar el backend. Todo el camino está gateado por `IsHubRole`.
+- **T2 — `Ensure-Postgres.ps1` + `Configure-PosService.ps1`:** instalación unattended,
+  `CommandCenterDb`, `select 1`, reutilización de contraseña desde
+  `secrets.json`/`postgres-install.state`, detección de puerto 5432 ocupado y
+  verificación de `__EFMigrationsHistory` con el `psql` local. `backup-postgres.ps1`
+  y `restore-postgres.ps1` buscan las herramientas en `{app}\PostgreSQL\bin`.
+- **T3 — desinstalación:** stop de `PosBackendService` y PostgreSQL local, servicio
+  PostgreSQL en `demand`, `pgdata` intacto y `postgres-install.state` eliminado.
+- **T4 — evidencia:**
+  - URL fija `postgresql-16.6-1-windows-x64.exe`, 339.670.608 bytes, SHA-256
+    `579aaf53...45a6` verificado con `Ensure-Postgres.ps1 -ValidateInstallerOnly`.
+  - Instalación EDB real de prueba (prefijo temporal, servicio
+    `postgresql-x64-16-pos-test`, puerto 55432, cuenta
+    `NT AUTHORITY\NetworkService`): exit 0, servicio Running, psql 16.6,
+    `createdb CommandCenterDb` y `SELECT 1` OK; desinstalada y prefijo eliminado.
+  - `Ensure-Postgres.ps1` con PG 16.6 real: crea DB, reutiliza la contraseña desde
+    `postgres-install.state` con `-SuperPassword` incorrecta, rechaza contraseña
+    inválida sin estado y detecta puerto ocupado.
+  - `backup-postgres.ps1` con layout `{app}\PostgreSQL\bin`: dump correcto.
+  - `tests/Test-InstallerIdempotency.ps1 -SkipLive`: exit 0 (incluye 07-C).
+  - ISCC 7.1.1: “Successful compile”, 0 errores.
+  - `dotnet build CommandCenter.slnx -c Release -p:NuGetAudit=false`: 0 errores /
+    0 advertencias. El build sin `-p:NuGetAudit=false` queda bloqueado por el
+    advisory **NU1903** (`Microsoft.Bcl.Cryptography` 10.0.2), preexistente y ajeno
+    a este cambio; no se cambió la política global de auditoría.
+- **Límites:** no se ejecutó el instalador completo Hub/Cliente en VM limpia ni un
+  hub real con backend; la firma Authenticode del release sigue pendiente. Los datos
+  de un hub real no se borran automáticamente. `/LOCALPG=0` en silencioso usa la
+  conexión por defecto `localhost:5432/CommandCenterDb/postgres` (sin contraseña);
+  para un PostgreSQL externo con otros datos, el flujo es interactivo (no se aceptan
+  credenciales por argv).

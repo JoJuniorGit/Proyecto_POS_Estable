@@ -21131,3 +21131,95 @@ F7. APK local 2026-12-09: JDK 17.0.21.1 + Android SDK 36/35 instalados; expo pre
     SHA-256 813F9F94F12A93890BEBB4F5653F3FA0BEB63614EC0E0073DC6F6F40C30B348F, firmado
     con CN=Android Debug en dist_installer\CommandCenterPOS-mobile-1.0.0-release-debug.apk.
     Falta keystore release/EAS, hardware y E2E; no es APK de release.
+
+================================================================================
+ANEXO CXXIII - POSTGRESQL LOCAL POR DESCARGA EN EL INSTALADOR HUB (HANDOFF 07-C) - 2026-12-12
+================================================================================
+
+A. ALCANCE
+A1. Hub desde cero: casilla "Instalar PostgreSQL local (descarga, requiere internet)"
+    (default marcada, solo rol Hub) que descarga PostgreSQL 16 EDB x64, verifica
+    SHA-256, lo instala en modo unattended, crea CommandCenterDb y deja el backend
+    arriba. Cliente desktop no ve la opcion ni instala PostgreSQL/backend/servicio.
+A2. Archivos: installer/setup.iss, installer/Ensure-Postgres.ps1 (nuevo),
+    installer/Configure-PosService.ps1, scripts/backup-postgres.ps1,
+    scripts/restore-postgres.ps1, tests/Test-InstallerIdempotency.ps1 y docs.
+A3. No se toca la app movil ni logica de negocio.
+
+B. CAMBIOS
+B1. setup.iss: LocalPgPage Hub-only (texto exacto del handoff); /LOCALPG=0|1 para
+    silenciosos; ShouldSkipPage oculta LocalPgPage en Cliente y DbPage cuando hay PG
+    local; NextButtonClick descarga con TDownloadWizardPage (interactivo) y valida
+    conexion externa; PrepareToInstall descarga con DownloadTemporaryFile en silencio,
+    ejecuta Ensure-Postgres.ps1 antes de copiar BackendAPI y aborta sin servicio a
+    medias si falla; GetEffectiveConnectionString usa la contrasena local.
+B2. Ensure-Postgres.ps1: valida SHA-256 del instalador, instala con
+    --mode unattended --unattendedmodeui minimal --superpassword <CSPRNG>
+    --serverport 5432 --servicename postgresql-x64-16
+    --serviceaccount "NT AUTHORITY\NetworkService"
+    --prefix "{app}\PostgreSQL" --datadir "{app}\PostgreSQL\data"; crea la base con
+    createdb (preserva mayusculas), verifica SELECT 1, reutiliza la contrasena desde
+    secrets.json o postgres-install.state (ACL SYSTEM/Administradores), detecta el
+    puerto 5432 ocupado antes de descargar y no duplica servicio/base.
+B3. Configure-PosService.ps1: tras el health check registra el conteo de
+    __EFMigrationsHistory con el psql local (no fatal si no hay cliente psql).
+B4. backup-postgres.ps1: busca pg_dump en {app}\PostgreSQL\bin; se corrigieron dos
+    errores de sintaxis preexistentes que impedian ejecutarlo en PowerShell 5.1
+    (ternario `? :` y `$BackupDir:` sin llaves). restore-postgres.ps1 busca
+    pg_restore en {app}\PostgreSQL\bin.
+B5. Desinstalacion: stop de PosBackendService y postgresql-x64-16; el servicio
+    PostgreSQL queda en arranque demand; no se ejecuta el uninstaller de EDB y no se
+    borra pgdata. postgres-install.state se elimina con [UninstallDelete].
+
+C. EVIDENCIA
+C1. URL fija: https://get.enterprisedb.com/postgresql/postgresql-16.6-1-windows-x64.exe
+    339.670.608 bytes; SHA-256
+    579AAF53CCF287FFAFD901B992BC8B987D3F9F98AF2651B2F695DC2D5EB345A6.
+    Ensure-Postgres.ps1 -ValidateInstallerOnly acepta el hash correcto y rechaza uno
+    incorrecto.
+C2. Instalacion EDB real de prueba (prefijo C:\ProgramData\pos-pg-edb-test,
+    servicio postgresql-x64-16-pos-test, puerto 55432, cuenta
+    NT AUTHORITY\NetworkService): exit 0; servicio Running; psql 16.6; createdb
+    CommandCenterDb; SELECT 1 OK. Desinstalador exit 0; servicio eliminado; prefijo
+    de prueba eliminado.
+C3. Ensure-Postgres.ps1 con PostgreSQL 16.6 extraido (initdb, puerto 5434):
+    crea CommandCenterDb2; con -SuperPassword incorrecta reutiliza la contrasena del
+    estado y termina OK; sin estado rechaza credenciales; con puerto ocupado aborta
+    con mensaje claro.
+C4. backup-postgres.ps1 con layout {app}\tools + {app}\PostgreSQL\bin: dump custom
+    generado (860 bytes, DB vacia de prueba).
+C5. tests/Test-InstallerIdempotency.ps1 -SkipLive: exit 0; incluye checkbox Hub-only,
+    URL/SHA, DownloadPage/DownloadTemporaryFile, gating Client, PrepareToInstall,
+    __EFMigrationsHistory y verificador SHA-256.
+C6. ISCC 7.1.1: "Successful compile (22.797 sec)",
+    dist_installer\POS_System_Setup_v1.0.0.exe.
+C7. dotnet build CommandCenter.slnx -c Release -p:NuGetAudit=false: 0 errores /
+    0 advertencias (29.58 s). Sin -p:NuGetAudit=false el build falla por NU1903
+    (Microsoft.Bcl.Cryptography 10.0.2), advisory preexistente ajeno a 07-C; no se
+    cambio la politica global de auditoria.
+C8. Verificacion independiente (2026-12-12) encontro 3 hallazgos candidate-caused y
+    se corrigieron antes del commit final:
+    B1 -PasswordOutFile escribia "Password=<pw>" y setup.iss lo insertaba crudo en la
+    cadena de conexion; ahora escribe la contrasena desnuda.
+    B2 Get-SecretsPassword usaba DbConnectionStringBuilder, que en PowerShell 5.1
+    deja Host/Password vacios; ahora usa Get-ConnectionStringPart (regex) y hay test
+    funcional.
+    B3 postgres-install.state se borraba aunque ConfigureServiceWithPowerShell
+    fallara; ahora solo se borra con Code=0.
+    Regresion: TEST 2f-ter en Test-InstallerIdempotency.ps1; suite -SkipLive exit 0
+    e ISCC 0/0 re-ejecutados tras los fixes.
+
+D. LIMITES
+D1. No hay hipervisor/VM: no se ejecuto el instalador completo Hub ni Cliente desde
+    cero, ni la instalacion del backend sobre el PostgreSQL local.
+D2. La firma Authenticode del release sigue pendiente.
+D3. No se probo un upgrade real de un hub con datos; el uninstaller no borra datos.
+D4. El release sigue siendo interno; no es un PASS de release.
+D5. /LOCALPG=0 en silencioso usa la conexion por defecto
+    localhost:5432/CommandCenterDb/postgres (sin contrasena); para un PostgreSQL
+    externo con otros datos el flujo es interactivo. No se aceptan credenciales de
+    conexion por argv.
+
+E. RISK
+Risk: items 1, 2, 5 (instalador, credenciales del superusuario y datos de PostgreSQL;
+verificacion estructural y live local, VM limpia pendiente).
