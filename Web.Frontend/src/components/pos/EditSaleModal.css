@@ -149,6 +149,23 @@
   color: #64748B;
 }
 
+/* Indicador compacto de tarifa: solo aparece cuando la línea al mayor bajó del mínimo y el
+   servidor reaplicará Detal. --text-muted cumple AA en ambos temas (7.5:1 claro, ≥4.5:1 oscuro). */
+.es-product-name {
+  display: block;
+}
+
+.es-price-source {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
 .es-search-area {
   position: relative;
   z-index: 1000;

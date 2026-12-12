@@ -33,6 +33,94 @@ export function resolveUnitPriceBsS(unitPriceBsS, unitPriceUSD, rate) {
 }
 
 /**
+ * Precio unitario de una línea con la MISMA regla del backend (`RecalculateTotalAsync`): una
+ * línea con precio manual conserva el monto aprobado; el resto aplica Mayor solo si el pedido es
+ * al mayor, el producto admite Mayor y la cantidad alcanza el mínimo exigido. Devuelve también la
+ * tarifa aplicada para el indicador compacto de la fila.
+ */
+export function resolveLinePrice(item) {
+  if (item?.isCustomPrice) {
+    return { unitPrice: Number(item.unitPrice) || 0, priceSource: 'Manual' };
+  }
+
+  const retail = Number(item?.retailUnitPrice) > 0
+    ? Number(item.retailUnitPrice)
+    : (Number(item?.unitPrice) || 0);
+  const wholesale = Number(item?.wholesaleUnitPrice) || 0;
+  const minWholesale = Number(item?.minWholesaleQuantity) || 0;
+  const appliesWholesale = Boolean(item?.isWholesaleSale)
+    && Boolean(item?.hasWholesale)
+    && minWholesale > 0
+    && (Number(item?.quantity) || 0) >= minWholesale
+    && wholesale > 0;
+
+  return {
+    unitPrice: appliesWholesale ? wholesale : retail,
+    priceSource: appliesWholesale ? 'Wholesale' : 'Retail',
+  };
+}
+
+/** La línea al mayor bajó del mínimo y recibió Detal: se muestra el indicador de la fila. */
+export function showsRetailFallback(item) {
+  return Boolean(item?.isWholesaleSale)
+    && Boolean(item?.hasWholesale)
+    && !item?.isCustomPrice
+    && Number(item?.minWholesaleQuantity) > 0
+    && (Number(item?.quantity) || 0) < Number(item.minWholesaleQuantity);
+}
+
+/**
+ * Aplica la regla de precio sobre una línea y devuelve la línea con precio, Bs.S y subtotales
+ * recalculados. Si la tarifa no cambió conserva el snapshot Bs.S persistido (la matemática cash
+ * del server); si cambió, lo re-deriva con el techo canónico.
+ */
+function repriceLine(item, rate) {
+  const { unitPrice } = resolveLinePrice(item);
+  const currentPrice = Number(item?.unitPrice) || 0;
+  const priceChanged = Math.round(unitPrice * 10000) !== Math.round(currentPrice * 10000);
+  const unitPriceBsS = priceChanged
+    ? toBsSCeiling(unitPrice, rate)
+    : resolveUnitPriceBsS(item?.unitPriceBsS, unitPrice, rate);
+  const quantity = Number(item?.quantity) || 0;
+
+  return {
+    ...item,
+    unitPrice,
+    unitPriceBsS,
+    subtotal: Math.round(quantity * unitPrice * 100) / 100,
+    subtotalBsS: Math.round(quantity * unitPriceBsS * 100) / 100,
+  };
+}
+
+/**
+ * Cambia la cantidad de una línea y recalcula en vivo precio unitario, subtotal y Bs.S con la
+ * regla del backend. Función pura: el modal solo reemplaza el estado con el resultado.
+ */
+export function updateItemQuantity(items, idx, newQty, rate) {
+  const current = items[idx];
+  if (!current) return items;
+
+  if (newQty === '') {
+    const updated = [...items];
+    updated[idx] = { ...current, quantity: '' };
+    return updated;
+  }
+
+  const rawNum = typeof newQty === 'number' ? newQty : parseFloat(String(newQty).replace(',', '.'));
+  const isFrac = Boolean(
+    current.isFractional ||
+    current.isFractionable ||
+    (current.unitOfMeasure && current.unitOfMeasure !== 'Und' && current.unitOfMeasure !== 0)
+  );
+  const qty = isNaN(rawNum) ? 1 : rawNum;
+  const validatedQty = isFrac ? Math.round(qty * 1000) / 1000 : Math.max(1, Math.trunc(qty));
+
+  const updated = [...items];
+  updated[idx] = repriceLine({ ...current, quantity: validatedQty }, rate);
+  return updated;
+}
+
+/**
  * Resumen financiero reactivo del modal de edición. Toda la matemática de la cuenta ancla a su
  * tasa (`accountRate`): fallback Bs.S de ítems sin snapshot, abonos sin `amountBsS` e inversas
  * de display. "Total Ya Abonado" consume el Bs.S REAL ya registrado (`totalPaidBsS`), nunca una
@@ -95,6 +183,8 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
  */
 function buildEditableItems(sale, accountRate) {
   if (!sale?.items) return [];
+  const isWholesaleSale = String(sale.priceListType || '').toLowerCase() === 'wholesale';
+
   return sale.items.map(i => {
     const unitPriceUSD = Number(i.unitPrice ?? i.unitPriceUSD ?? 0);
     const qty = Number(i.quantity) || 1;
@@ -115,7 +205,14 @@ function buildEditableItems(sale, accountRate) {
       unitPrice: unitPriceUSD,
       unitPriceBsS: unitPriceBsS,
       subtotal: Math.round(qty * unitPriceUSD * 100) / 100,
-      subtotalBsS: Math.round(qty * unitPriceBsS * 100) / 100
+      subtotalBsS: Math.round(qty * unitPriceBsS * 100) / 100,
+      // Referencias de catálogo para recalcular en vivo sin confiar en el precio al guardar.
+      retailUnitPrice: Number(i.retailUnitPrice) > 0 ? Number(i.retailUnitPrice) : unitPriceUSD,
+      wholesaleUnitPrice: Number(i.wholesaleUnitPrice) || 0,
+      minWholesaleQuantity: Number(i.minWholesaleQuantity) || 0,
+      hasWholesale: Boolean(i.hasWholesale),
+      isCustomPrice: Boolean(i.isCustomPrice),
+      isWholesaleSale
     };
   });
 }
@@ -165,14 +262,17 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
 
   const handleAddProduct = (prod) => {
     if (!prod) return;
-    const price = Number(prod.priceUSD || prod.unitPriceUSD || prod.priceRetailUSD || 0);
+    const retailUnitPrice = Number(prod.priceRetailUSD) > 0
+      ? Number(prod.priceRetailUSD)
+      : Number(prod.priceUSD || prod.unitPriceUSD || 0);
+    const wholesaleUnitPrice = Number(prod.priceWholesaleUSD) || 0;
+    const minWholesaleQuantity = Number(prod.minWholesaleQuantity) || 0;
     const isFrac = Boolean(
       prod.isFractional ||
       prod.isFractionable ||
       (prod.unitOfMeasure && prod.unitOfMeasure !== 'Und' && prod.unitOfMeasure !== 0)
     );
     const unitOfMeasure = prod.unitOfMeasure || 'Und';
-    const unitBsS = toBsSCeiling(price, accountRate);
 
     setItems(prev => {
       const existingIdx = prev.findIndex(i => i.productId === prod.id);
@@ -181,68 +281,35 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
         const current = updated[existingIdx];
         const step = !current.isFractional ? 1 : (current.unitOfMeasure === 'Grs' || current.unitOfMeasure === 'Ml' ? 100 : current.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
         const newQty = Math.round(((Number(current.quantity) || 0) + step) * 1000) / 1000;
-        const currentUnitBsS = resolveUnitPriceBsS(current.unitPriceBsS, current.unitPrice, accountRate);
 
-        updated[existingIdx] = {
-          ...current,
-          quantity: newQty,
-          unitPriceBsS: currentUnitBsS,
-          subtotal: Math.round(newQty * current.unitPrice * 100) / 100,
-          subtotalBsS: Math.round(newQty * currentUnitBsS * 100) / 100
-        };
+        updated[existingIdx] = repriceLine({ ...current, quantity: newQty }, accountRate);
         return updated;
       } else {
         const initialQty = isFrac && (unitOfMeasure === 'Grs' || unitOfMeasure === 'Ml') ? 100 : (isFrac && unitOfMeasure === 'Lb' ? 0.25 : (isFrac ? 0.100 : 1));
-        return [...prev, {
+        const newItem = {
           productId: prod.id,
           productName: prod.name,
           displayProductName: prod.displayProductName || (unitOfMeasure !== 'Und' ? `${prod.name} (${unitOfMeasure})` : prod.name),
           isFractional: isFrac,
           unitOfMeasure: unitOfMeasure,
           quantity: initialQty,
-          unitPrice: price,
-          unitPriceBsS: unitBsS,
-          subtotal: Math.round(initialQty * price * 100) / 100,
-          subtotalBsS: Math.round(initialQty * unitBsS * 100) / 100
-        }];
+          unitPrice: retailUnitPrice,
+          unitPriceBsS: toBsSCeiling(retailUnitPrice, accountRate),
+          retailUnitPrice,
+          wholesaleUnitPrice,
+          minWholesaleQuantity,
+          hasWholesale: Boolean(prod.hasWholesale),
+          isCustomPrice: false,
+          isWholesaleSale: String(sale?.priceListType || '').toLowerCase() === 'wholesale'
+        };
+
+        return [...prev, repriceLine(newItem, accountRate)];
       }
     });
   };
 
   const handleUpdateQuantity = (idx, newQty) => {
-    if (newQty === '') {
-      setItems(prev => {
-        const updated = [...prev];
-        updated[idx] = { ...updated[idx], quantity: '' };
-        return updated;
-      });
-      return;
-    }
-    const rawNum = typeof newQty === 'number' ? newQty : parseFloat(String(newQty).replace(',', '.'));
-    const targetItem = items[idx];
-    const isFrac = Boolean(
-      targetItem?.isFractional ||
-      targetItem?.isFractionable ||
-      (targetItem?.unitOfMeasure && targetItem.unitOfMeasure !== 'Und' && targetItem.unitOfMeasure !== 0)
-    );
-    const qty = isNaN(rawNum) ? 1 : rawNum;
-    const validatedQty = isFrac ? Math.round(qty * 1000) / 1000 : Math.max(1, Math.trunc(qty));
-    setItems(prev => {
-      const updated = [...prev];
-      const current = updated[idx];
-      const unitBsS = resolveUnitPriceBsS(current.unitPriceBsS, current.unitPrice, accountRate);
-      const subUSD = Math.round(validatedQty * (current.unitPrice || 0) * 100) / 100;
-      const subBsS = Math.round(validatedQty * unitBsS * 100) / 100;
-
-      updated[idx] = {
-        ...current,
-        quantity: validatedQty,
-        unitPriceBsS: unitBsS,
-        subtotal: subUSD,
-        subtotalBsS: subBsS
-      };
-      return updated;
-    });
+    setItems(prev => updateItemQuantity(prev, idx, newQty, accountRate));
   };
 
   const handleRemoveItem = (idx) => {
@@ -389,7 +456,14 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
 
                 return (
                   <tr key={item.productId != null ? item.productId : item.productName} className="cart-row">
-                    <td className="font-medium">{item.displayProductName || item.productName}</td>
+                    <td className="font-medium">
+                      <span className="es-product-name">{item.displayProductName || item.productName}</span>
+                      {showsRetailFallback(item) && (
+                        <span className="es-price-source">
+                          {`Aplicó Detal · mín. mayor: ${formatQuantity(item.minWholesaleQuantity)}`}
+                        </span>
+                      )}
+                    </td>
 
                     <td className="text-center">
                       <div className="qty-controls">
