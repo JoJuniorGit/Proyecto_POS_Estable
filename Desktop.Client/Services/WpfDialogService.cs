@@ -89,13 +89,31 @@ public partial class WpfDialogService : IDialogService
         }
 
         using var scope = TrackModal();
-        return await DialogHost.Show(content, dialogIdentifier ?? "RootDialog");
+        return await DialogHost.Show(content, dialogIdentifier ?? RootDialogIdentifier);
     }
 
     public void CloseCurrentModal(object? result = null)
     {
-        DialogHost.CloseDialogCommand.Execute(result, null);
+        if (!HasActiveUiDispatcher())
+        {
+            _logger?.LogWarning("[NO-OP DIALOG SUPPRESSED] Sin Dispatcher UI activo en CloseCurrentModal.");
+            return;
+        }
+
+        try
+        {
+            // Cierre determinista por identificador: el comando enrutado depende del foco y,
+            // al cerrar una ventana de confirmación, el foco puede quedar fuera del DialogHost.
+            DialogHost.Close(RootDialogIdentifier, result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Ningún modal abierto (o host todavía no cargado): no hay nada que cerrar.
+            _logger?.LogDebug(ex, "CloseCurrentModal sin DialogHost abierto.");
+        }
     }
+
+    private const string RootDialogIdentifier = "RootDialog";
 
     public bool ShowConfirm(string title, string message)
     {

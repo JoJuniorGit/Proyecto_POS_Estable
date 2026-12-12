@@ -290,6 +290,36 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _cts?.Cancel();
     }
 
+    public const string DiscardPaymentsTitle = "Descartar cobro";
+    public const string DiscardPaymentsConfirmation =
+        "Hay pagos cargados en este cobro. ¿Desea descartarlos y salir?";
+
+    /// <summary>
+    /// Esc del modal de cobro: sin pagos cargados cierra de inmediato; con pagos exige
+    /// confirmación (el título contiene "Descartar", así que el diálogo enfoca la opción segura);
+    /// mientras la venta se guarda no cierra nada. La condición de "métodos cargados" es
+    /// <see cref="Payments"/><c>.Count</c>, tal como los agrega el operador.
+    /// </summary>
+    public void HandleEscape()
+    {
+        if (IsProcessing)
+        {
+            return;
+        }
+
+        if (Payments.Count == 0)
+        {
+            _dialogService?.CloseCurrentModal(null);
+            return;
+        }
+
+        if (_dialogService?.ShowConfirm(DiscardPaymentsTitle, DiscardPaymentsConfirmation) == true)
+        {
+            Payments.Clear();
+            _dialogService.CloseCurrentModal(null);
+        }
+    }
+
     private bool _focusAmountInput;
     public bool FocusAmountInput
     {

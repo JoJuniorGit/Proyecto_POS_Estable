@@ -10,6 +10,7 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:CheckoutViewModel}"
              Width="640" MinWidth="600" MaxWidth="680"
+             PreviewKeyDown="Dialog_PreviewKeyDown"
              Background="#FFFFFF"
              VerticalAlignment="Center"
              TextElement.Foreground="{DynamicResource MaterialDesignBody}"
