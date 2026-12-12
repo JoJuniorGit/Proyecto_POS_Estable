@@ -123,7 +123,10 @@ Que una instalación **Hub** desde cero pueda instalar y configurar PostgreSQL a
     inválida sin estado y detecta puerto ocupado.
   - `backup-postgres.ps1` con layout `{app}\PostgreSQL\bin`: dump correcto.
   - `tests/Test-InstallerIdempotency.ps1 -SkipLive`: exit 0 (incluye 07-C).
-  - ISCC 7.1.1: “Successful compile”, 0 errores.
+  - ISCC 7.1.1: “Successful compile (15.609 sec)”, 0 errores;
+    `dist_installer\POS_System_Setup_v1.0.0.exe`, 182.988.274 bytes, SHA-256
+    `42CB67F3A5713CF43A0415F34C2265B79A340BAAED16F97F703F996874A77490`
+    (artefacto local sin firmar, no es el release final).
   - `dotnet build CommandCenter.slnx -c Release -p:NuGetAudit=false`: 0 errores /
     0 advertencias. El build sin `-p:NuGetAudit=false` queda bloqueado por el
     advisory **NU1903** (`Microsoft.Bcl.Cryptography` 10.0.2), preexistente y ajeno

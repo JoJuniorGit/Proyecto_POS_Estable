@@ -21191,8 +21191,10 @@ C4. backup-postgres.ps1 con layout {app}\tools + {app}\PostgreSQL\bin: dump cust
 C5. tests/Test-InstallerIdempotency.ps1 -SkipLive: exit 0; incluye checkbox Hub-only,
     URL/SHA, DownloadPage/DownloadTemporaryFile, gating Client, PrepareToInstall,
     __EFMigrationsHistory y verificador SHA-256.
-C6. ISCC 7.1.1: "Successful compile (22.797 sec)",
-    dist_installer\POS_System_Setup_v1.0.0.exe.
+C6. ISCC 7.1.1: "Successful compile (15.609 sec)",
+    dist_installer\POS_System_Setup_v1.0.0.exe, 182.988.274 bytes, SHA-256
+    42CB67F3A5713CF43A0415F34C2265B79A340BAAED16F97F703F996874A77490. Artefacto
+    local de compilacion, sin firmar; no es el release final.
 C7. dotnet build CommandCenter.slnx -c Release -p:NuGetAudit=false: 0 errores /
     0 advertencias (29.58 s). Sin -p:NuGetAudit=false el build falla por NU1903
     (Microsoft.Bcl.Cryptography 10.0.2), advisory preexistente ajeno a 07-C; no se
