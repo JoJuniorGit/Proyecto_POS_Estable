@@ -17,6 +17,22 @@ for /f "tokens=5" %%T in ('netstat -ano -p TCP ^| findstr /R /C:":%PORT% .*LISTE
     if not "%%T"=="0" taskkill /F /PID %%T /T >nul 2>&1
 )
 
+:: Un servicio de Windows (PosBackendService) puede retener el puerto con otra cuenta: el
+:: taskkill de arriba falla en silencio y el backend de desarrollo moriria con
+:: "address already in use". Se aborta ANTES de lanzar una segunda instancia.
+set "PORT_OWNER="
+for /f "tokens=5" %%T in ('netstat -ano -p TCP ^| findstr /R /C:":%PORT% .*LISTENING"') do (
+    if not "%%T"=="0" set "PORT_OWNER=%%T"
+)
+if defined PORT_OWNER (
+    echo [ERROR] El puerto %PORT% sigue ocupado por el PID %PORT_OWNER%.
+    echo         Probablemente el servicio 'PosBackendService' lo tiene abierto con otra cuenta
+    echo         y este script no puede terminarlo sin privilegios.
+    echo         Ejecute scripts\deshabilitar_servicio_windows.bat como Administrador
+    echo         o detenga el servicio antes de continuar.
+    exit /b 1
+)
+
 echo.
 echo ==========================================
 echo   Starting POS System (Fast Mode)
