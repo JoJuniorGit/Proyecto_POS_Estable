@@ -21510,3 +21510,169 @@ E1. La captura visual uso el mock local sin HTTPS; el estado con QR activo queda
     los tests SSR de SettingsPairing.
 E2. isLoopbackAddress cubre localhost, 127.x.x.x y ::1; las formas IPv4-mapeadas de IPv6 no se
     marcan como loopback.
+
+ANEXO CXXXIII: CATALOGO WPF SIN SCROLL INTERNO (2026-12-11)
+
+A. ALCANCE
+A1. Desktop.Client (Inventario - Catalogo): la grilla de productos deja de tener scroll
+    propio. El cuerpo del catalogo scrollea con la vista y la grilla crece con todas las
+    filas de la pagina (25), conservando cabecera, toolbar, barra de seleccion y paginador.
+
+B. CAUSA RAIZ
+B1. El DataGrid vivia en una fila star de alto fijo (ventana). Con 25 filas por pagina el
+    area visible mostraba ~6 y la grilla agregaba su propio scrollbar interno.
+
+C. ARCHIVOS
+C1. Desktop.Client/Views/InventoryView.xaml (ScrollViewer sobre el cuerpo del catalogo,
+    VerticalScrollBarVisibility=Auto, HorizontalScrollBarVisibility=Disabled).
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane WpfUi -> 79/92; unico fallo: CustomDialogWindowUiTests por threading del
+    Application.MainWindow en lote; aislado pasa 16/16 (ajeno a este cambio).
+D3. Focalizadas de inventario (contratos XAML, refresh, filtros, permisos) -> 23/23.
+D4. WpfModalGallery: vista catalogo regenerada sin errores.
+
+E. RESIDUAL
+E1. La grilla deja de virtualizar al medir con alto infinito; con 25 filas por pagina el
+    costo es acotado.
+
+ANEXO CXXXIV: PRECIO AL MAYOR EN CARRITO WPF CON CANTIDAD TIPEADA (2026-12-11)
+
+A. ALCANCE
+A1. Desktop.Client (POS WPF): al editar la cantidad de una linea con el teclado y confirmar
+    la celda, el servidor recalcula la linea con la lista Mayor activa cuando la cantidad
+    alcanza el minimo mayorista del producto, igual que el alta o el stepper +/-.
+
+B. CAUSA RAIZ
+B1. La columna Cant. es una DataGridTemplateColumn. WPF entrega su ContentPresenter como
+    DataGridCellEditEndingEventArgs.EditingElement (DataGridTemplateColumn.GenerateEditingElement
+    devuelve LoadTemplateContent), no el TextBox del CellEditingTemplate. El handler de
+    PosView exigia "e.EditingElement is TextBox", asi que el commit tipado nunca se ejecutaba:
+    la cantidad quedaba solo como preview local y el precio seguia en Detal. El boton/hotkey +
+    si funcionaba porque FlushAllQuantitiesAsync enviaba la cantidad tipeada al servidor.
+
+C. FIX
+C1. Desktop.Client/Views/PosView.xaml.cs: DataGrid_CellEditEnding confirma el commit con
+    itemVm.QuantityText (binding UpdateSourceTrigger=PropertyChanged), sin depender del tipo
+    del EditingElement. Esc sigue cancelando sin confirmar.
+C2. Sin cambios de backend, API, esquema ni reglas de precios: RecalculateTotalAsync ya aplica
+    la lista Mayor con HasWholesale y MinWholesaleQuantity.
+
+D. EVIDENCIA
+D1. RED: PosCartTypedQuantityCommitTests con un ContentPresenter como EditingElement ->
+    UpdateItemQuantityAsync 0 invocaciones.
+D2. GREEN: el mismo test pasa; el carrito recibe la linea con IsWholesaleApplied y el precio
+    Mayor. Carril carrito/POS focalizado -> 37/37.
+D3. dotnet build CommandCenter.slnx -c Release (salida aislada; los procesos en ejecucion
+    bloqueaban bin) -> 0 advertencias / 0 errores.
+
+E. RESIDUAL
+E1. El lane WpfUi completo no se ejecuto contra la salida normal porque Desktop.Client y
+    Backend.API estaban en ejecucion y bloqueaban bin; pendiente al cerrar la app.
+E2. Falla conocida de lote en CustomDialogWindowUiTests (threading de Application.MainWindow,
+    ANEXO CXXXIII D2), ajena a este cambio.
+
+ANEXO CXXXV: CIERRE AUDITABLE POST-REGISTRO Y METODOS CON MOVIMIENTO (2026-12-11)
+
+A. ALCANCE
+A1. Backend y cierre web: el cierre ciego protege solo el formulario previo. Una vez registrado
+    el cierre, el Reporte Z y el comprobante publican monto sistema y diferencia (Bs.S/USD) a
+    cualquier rol, igual que la lectura WPF posterior.
+A2. El formulario de cierre web ofrece solo los metodos con movimientos del turno actual
+    (criterio WPF: esperado distinto de cero) y el Reporte Z omite las filas sin movimiento.
+
+B. CAUSA RAIZ
+B1. El enmascaramiento post-cierre (blind 8.153) anulaba esperado/diferencia tambien en el
+    Reporte Z y en el comprobante escrito al registrar: el cajero quedaba sin auditoria de su
+    propio arqueo. El cierre ciego aplica al formulario, no al documento oficial ya emitido.
+B2. El formulario web listaba todos los metodos activos y el Z mostraba filas en cero.
+
+C. ARCHIVOS
+C1. Backend.API/Controllers/{DailyClosureController.cs, ShiftsController.cs};
+    Sales.Module/DTOs/ShiftDtos.cs; Sales.Module/Interfaces/IDailyClosureService.cs;
+    Sales.Module/Services/DailyClosureService.Receipts.cs (nuevo
+    GET /api/shifts/current/payment-methods, solo identidad y moneda).
+C2. Web.Frontend/src/pages/RegisterClosePage.jsx (+ tests block5/usd-count);
+    Web.Frontend/src/services/shiftApi.js (+ test).
+C3. CommandCenter.Tests/Unit/{DailyClosureUsdCountTests.cs, Lote2AccountingAndMoraUnitTests.cs,
+    ShiftsControllerPaymentMethodsTests.cs}.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Focalizadas cierre/reportes/carrito -> 26/26 (incluye los nuevos contratos de auditoria
+    post-cierre y el endpoint de metodos con movimiento).
+D3. npm --prefix Web.Frontend test -> 1425/1425.
+
+E. RESIDUAL
+E1. Los roles elevados ya no reciben un payload distinto: todos leen la misma auditoria
+    post-cierre. El formulario previo sigue sin exponer montos del sistema.
+
+ANEXO CXXXVI: SHELL WEB COLAPSABLE Y PAGINACION ESTANDAR DE TABLAS (2026-12-11)
+
+A. ALCANCE
+A1. Shell web: menu lateral colapsable en escritorio con preferencia persistida en
+    localStorage, drawer con Escape en movil/tablet y toggle del topbar con estado accesible
+    (aria-expanded, label Mostrar/Ocultar). Header del sidebar a la altura del topbar y marca
+    unica "Sistema POS".
+A2. Paginacion estandar del sistema (EnterprisePagination, 25 por pagina) en Movimientos de
+    Caja, Caja Chica y Conteo Fisico (sesiones e items), con pie siempre visible y alto minimo
+    de tarjeta para que la vista no salte con pocos o ningun registro.
+A3. La tarjeta de CxC pagadas llena el alto restante para anclar su paginador al pie.
+
+B. CAUSA RAIZ
+B1. En escritorio el boton de menu solo abria el drawer movil; no existia colapso con
+    preferencia. Las tablas usaban pies ad hoc o paginacion legacy y ocultaban el pie vacio.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/components/layout/{Layout.jsx, Sidebar.jsx, TopBar.jsx} y tests
+    (Sidebar.brand, TopBar, Layout.test.js nuevo).
+C2. Web.Frontend/src/pages/{RegisterPage.jsx, RegisterPage.css, StockCountPage.jsx,
+    StockCountPage.css}; Web.Frontend/src/components/register/{PettyCashPanel.jsx,
+    PettyCashPanel.css}; Web.Frontend/src/components/credit/credit-paid.css;
+    Web.Frontend/src/styles/layout.css.
+C3. Web.Frontend/src/pages/WebListPaginationStandard.test.js;
+    Web.Frontend/src/components/register/PettyCashPanel.pagination.test.js.
+
+D. GATE
+D1. npm --prefix Web.Frontend test -> 1425/1425 (incluye shell, paginacion SSR y contadores).
+
+E. RESIDUAL
+E1. La preferencia del menu es solo de escritorio (>=1024px); en movil el drawer siempre
+    arranca cerrado.
+
+ANEXO CXXXVII: PIES DE MODALES Y ACCIONES DE DIALOGO (2026-12-11)
+
+A. ALCANCE
+A1. Edicion de pedido web: pie con Total (Bs.S + equivalente) y resumen
+    "N productos · M unidades" del pedido editado; el modal ocupa 90vh y solo la tabla
+    scrollea.
+A2. Detalle de pedido web: pie con un unico Total (equivalente USD + Bs.S), sin tasa aplicada
+    ni "Total equivalente"; el cuerpo scrollea sin comprimir la tabla.
+A3. Edicion de pedido WPF: resumen unico TOTAL equivalente al saldo restante (sin Total
+    anterior ni badge de delta), banda de busqueda redundante eliminada y dialogo al 90% del
+    area de trabajo.
+A4. Checkout WPF: acciones del pie centradas.
+A5. SearchBar web acepta aria-label (usado por el modal de edicion).
+
+B. CAUSA RAIZ
+B1. Los pies duplicaban filas de total/tasa y el resumen WPF mostraba el total persistido
+    anterior ademas del saldo, robando alto a las lineas del pedido.
+B2. En detalle de pedido el cuerpo flex comprimia la tabla y el overflow recortaba filas.
+
+C. ARCHIVOS
+C1. Web.Frontend/src/components/pos/{EditSaleModal.jsx, EditSaleModal.css,
+    EditSaleModal.changes.test.js, EditSaleModal.accountRate.test.js, SearchBar.jsx};
+    Web.Frontend/src/components/shared/{OrderDetailModal.jsx, OrderDetailModal.css,
+    OrderDetailModal.pending.test.js}.
+C2. Desktop.Client/Views/{EditSaleDialog.xaml, EditSaleDialog.xaml.cs, CheckoutDialog.xaml};
+    CommandCenter.Tests/Unit/{EditSaleDialogUiTests.cs, EditSaleDialogViewModelTests.cs}.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Focalizadas EditSaleDialog -> 16/16; lane FastUnit -> 5384/5384.
+D3. npm --prefix Web.Frontend test -> 1425/1425.
+
+E. RESIDUAL
+E1. El resumen WPF rotula TOTAL sobre el saldo restante por pedido explicito del mantenedor;
+    si el pedido tiene abonos parciales, el monto mostrado es el saldo, no el total bruto.
