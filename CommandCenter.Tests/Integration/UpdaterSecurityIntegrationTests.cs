@@ -971,6 +971,88 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         writer.Write(content);
     }
 
+    // Audit Round 4 (#2): uncompressed size / entry-count caps.
+
+    [Fact]
+    public void Extract_DeclaredUncompressedSizeExceedsCap_ThrowsInvalidData()
+    {
+        string zipPath = Path.Combine(_tempRoot, "declared_cap.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", new string('A', 100));
+        }
+
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 10));
+
+        Assert.Contains("uncompressed", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
+    }
+
+    [Fact]
+    public void Extract_EntryCountExceedsCap_ThrowsInvalidData()
+    {
+        string zipPath = Path.Combine(_tempRoot, "entry_count_cap.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.dll", "BINARY");
+            WriteEntry(archive, "extra.txt", "EXTRA");
+        }
+
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxEntries: 1));
+
+        Assert.Contains("entries", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Extract_ForgedDeclaredSizeButStreamedBytesExceedCap_ThrowsInvalidData()
+    {
+        string zipPath = Path.Combine(_tempRoot, "forged_header_cap.zip");
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            // Stored (uncompressed) entry: the reader streams by compressed size, so forging
+            // the declared uncompressed size down cannot truncate the streamed bytes.
+            var entry = archive.CreateEntry("Backend.API.dll", CompressionLevel.NoCompression);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(new string('A', 1000));
+        }
+
+        // Forge the declared uncompressed size (local header offset 22, central header
+        // offset 24) down to 10 bytes: the declared pre-check passes, so only the streamed
+        // byte counting can stop the zip-bomb payload.
+        byte[] zipBytes = File.ReadAllBytes(zipPath);
+        PatchDeclaredUncompressedSize(zipBytes, declaredSize: 10);
+        File.WriteAllBytes(zipPath, zipBytes);
+
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 100));
+
+        Assert.Contains("uncompressed", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
+    }
+
+    private static void PatchDeclaredUncompressedSize(byte[] zipBytes, uint declaredSize)
+    {
+        // Local file headers: PK\x03\x04, uncompressed size at +22 (uint32 LE).
+        for (int i = 0; i + 26 <= zipBytes.Length; i++)
+        {
+            if (zipBytes[i] == 0x50 && zipBytes[i + 1] == 0x4B && zipBytes[i + 2] == 0x03 && zipBytes[i + 3] == 0x04)
+            {
+                BitConverter.TryWriteBytes(zipBytes.AsSpan(i + 22, 4), declaredSize);
+            }
+            // Central directory headers: PK\x01\x02, uncompressed size at +24 (uint32 LE).
+            else if (i + 28 <= zipBytes.Length
+                && zipBytes[i] == 0x50 && zipBytes[i + 1] == 0x4B && zipBytes[i + 2] == 0x01 && zipBytes[i + 3] == 0x02)
+            {
+                BitConverter.TryWriteBytes(zipBytes.AsSpan(i + 24, 4), declaredSize);
+            }
+        }
+    }
+
     private static bool TryCreateJunction(string junctionPath, string targetPath)
     {
         var psi = new ProcessStartInfo

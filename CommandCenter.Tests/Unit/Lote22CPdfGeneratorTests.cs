@@ -68,6 +68,57 @@ public class Lote22CPdfGeneratorTests
     }
 
     [Fact]
+    public void CustomerAdvanceReceipt_UnderEsVeCulture_UsesInvariantDecimalSeparatorInCoordinates()
+    {
+        // Audit Round 4 (#4): PDF coordinates must always use '.'; under es-VE the interpolated
+        // "{x:0.##}" pattern used to emit "513,2 Td", corrupting the content stream.
+        var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            System.Threading.Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("es-VE");
+            var bytes = CustomerAdvanceReceiptPdfGenerator.BuildPdf(BuildAdvanceTicket(), MoneyDisplayFormat.Venezuelan);
+            string content = Encoding.ASCII.GetString(bytes);
+
+            foreach (string line in content.Split('\n'))
+            {
+                string trimmed = line.TrimEnd('\r');
+                if (trimmed.EndsWith(" Td", StringComparison.Ordinal))
+                {
+                    Assert.DoesNotContain(',', trimmed);
+                }
+            }
+
+            // Sanity: the fractional WriteRight coordinate really was exercised (ends with a
+            // decimal fraction, not only integral coordinates).
+            Assert.Contains(" Td", content);
+            Assert.Matches(@"\d+\.\d+ \d+ Td", content);
+        }
+        finally
+        {
+            System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
+    public void PdfTextLayout_WriteRight_ExplicitFontSizeWinsOverDefault_AndDefaultAppliesOtherwise()
+    {
+        // Explicit sizes measure identically regardless of the per-generator default...
+        var withDefault9 = new StringBuilder();
+        PdfTextLayout.WriteRight(withDefault9, "TOTAL", 500, 100, "/F1 9 Tf", "0 0 0 rg", defaultFontSize: 9f);
+        var withDefault8 = new StringBuilder();
+        PdfTextLayout.WriteRight(withDefault8, "TOTAL", 500, 100, "/F1 9 Tf", "0 0 0 rg", defaultFontSize: 8f);
+        Assert.Equal(withDefault9.ToString(), withDefault8.ToString());
+
+        // ...while unrecognized sizes fall back to the generator default (9 vs 8 layout shift guard).
+        var fallback9 = new StringBuilder();
+        PdfTextLayout.WriteRight(fallback9, "TOTAL", 500, 100, "/F1 7 Tf", "0 0 0 rg", defaultFontSize: 9f);
+        var fallback8 = new StringBuilder();
+        PdfTextLayout.WriteRight(fallback8, "TOTAL", 500, 100, "/F1 7 Tf", "0 0 0 rg", defaultFontSize: 8f);
+        Assert.NotEqual(fallback9.ToString(), fallback8.ToString());
+        Assert.True(PdfTextLayout.MeasureTextWidth("TOTAL", "/F1 7 Tf", 8f) < PdfTextLayout.MeasureTextWidth("TOTAL", "/F1 7 Tf", 9f));
+    }
+
+    [Fact]
     public void PdfDocumentWriter_ValidatesEveryMultiPageObjectEntry()
     {
         var objects = new List<string>

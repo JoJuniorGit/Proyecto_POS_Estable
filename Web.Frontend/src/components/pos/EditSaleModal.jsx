@@ -4,15 +4,14 @@ import SearchBar from './SearchBar';
 import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
 import { formatNumberEs, formatQuantity } from '../../utils/formatters';
+import { roundBs, roundUsd, roundUsd4, usdToBs } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil, Lock } from 'lucide-react';
 import '../register/RegisterModals.css';
 import './EditSaleModal.css';
 
-const toBsSCeiling = (usd, rate) => (usd > 0 && rate > 0 ? Math.ceil(usd * rate * 100) / 100 : 0);
-
-/** Conversión exacta a 2dp (sin techo ni regla de efectivo): USD × tasa. */
-const toBsSExact = (usd, rate) => (usd > 0 && rate > 0 ? Math.round(usd * rate * 100) / 100 : 0);
+/** Conversión exacta a 2dp AwayFromZero (sin techo ni regla de efectivo): USD × tasa. */
+const toBsSExact = (usd, rate) => (usd > 0 && rate > 0 ? roundUsd(usd * rate) : 0);
 
 /**
  * 8.186-T7b (S2 ext. cuentas abiertas): tasa anclada de la cuenta — la MISMA que el server
@@ -32,7 +31,7 @@ export function resolveAccountRate(sale, exchangeRate) {
 export function resolveUnitPriceBsS(unitPriceBsS, unitPriceUSD, rate) {
   const stored = Number(unitPriceBsS);
   if (stored > 0) return stored;
-  return toBsSCeiling(Number(unitPriceUSD) || 0, rate);
+  return usdToBs(Number(unitPriceUSD) || 0, rate);
 }
 
 /**
@@ -94,9 +93,9 @@ export function showsRetailFallback(item) {
 function repriceLine(item, rate) {
   const { unitPrice } = resolveLinePrice(item);
   const currentPrice = Number(item?.unitPrice) || 0;
-  const priceChanged = Math.round(unitPrice * 10000) !== Math.round(currentPrice * 10000);
+  const priceChanged = roundUsd4(unitPrice) !== roundUsd4(currentPrice);
   const unitPriceBsS = priceChanged
-    ? toBsSCeiling(unitPrice, rate)
+    ? usdToBs(unitPrice, rate)
     : resolveEditUnitPriceBsS({ ...item, unitPrice }, rate);
   const quantity = Number(item?.quantity) || 0;
 
@@ -104,8 +103,8 @@ function repriceLine(item, rate) {
     ...item,
     unitPrice,
     unitPriceBsS,
-    subtotal: Math.round(quantity * unitPrice * 100) / 100,
-    subtotalBsS: Math.round(quantity * unitPriceBsS * 100) / 100,
+    subtotal: roundUsd(quantity * unitPrice),
+    subtotalBsS: roundBs(quantity * unitPriceBsS),
   };
 }
 
@@ -181,7 +180,7 @@ export function addOrIncrementProduct(items, prod, accountRate, isWholesaleSale 
     unitOfMeasure: unitOfMeasure,
     quantity: initialQty,
     unitPrice: retailUnitPrice,
-    unitPriceBsS: toBsSCeiling(retailUnitPrice, accountRate),
+    unitPriceBsS: usdToBs(retailUnitPrice, accountRate),
     retailUnitPrice,
     wholesaleUnitPrice,
     minWholesaleQuantity,
@@ -206,31 +205,31 @@ export function computeEditSaleSummary({ items = [], sale = null, exchangeRate }
 
   const totalPaidUSD = Number(sale?.totalPaidUSD || (sale?.payments?.reduce((acc, p) => acc + (Number(p.amount) || 0), 0)) || 0);
   const newTotalUSD = items.reduce((acc, i) => acc + ((Number(i.quantity) || 0) * (Number(i.unitPrice) || 0)), 0);
-  const newTotalBsS = Math.round(items.reduce((acc, i) => {
+  const newTotalBsS = roundBs(items.reduce((acc, i) => {
     const unitBsS = resolveEditUnitPriceBsS(i, accountRate);
     return acc + ((Number(i.quantity) || 0) * unitBsS);
-  }, 0) * 100) / 100;
+  }, 0));
   const newRemainingBalanceUSD = Math.max(0, newTotalUSD - totalPaidUSD);
 
   // ANEXO XV: paridad del monto redondeado en cuentas abiertas — el restante Bs.S es la deuda
   // efectiva (nuevo total por linea ya redondeado menos abonos Bs.S) y su $ es el inverso.
   const totalPaidBsS = (sale?.payments || []).reduce((acc, p) => acc + (Number(p.amountBsS) > 0 ? Number(p.amountBsS) : (Number(p.amount) || 0) * (Number(p.exchangeRate) || accountRate)), 0);
   const newRemainingBalanceBsS = Math.max(0, newTotalBsS - totalPaidBsS);
-  const newTotalEffectiveUsd = accountRate > 0 && newTotalBsS > 0 ? Math.round((newTotalBsS / accountRate) * 100) / 100 : newTotalUSD;
-  const newRemainingEffectiveUsd = accountRate > 0 ? Math.round((newRemainingBalanceBsS / accountRate) * 100) / 100 : newRemainingBalanceUSD;
+  const newTotalEffectiveUsd = accountRate > 0 && newTotalBsS > 0 ? roundUsd(newTotalBsS / accountRate) : newTotalUSD;
+  const newRemainingEffectiveUsd = accountRate > 0 ? roundUsd(newRemainingBalanceBsS / accountRate) : newRemainingBalanceUSD;
 
   // Total anterior del pedido: el snapshot persistido antes de esta edición. Si el backend no
   // envió el total, se reconstruye desde las líneas originales a la tasa anclada de la cuenta.
   const previousTotalBsS = Number(sale?.totalBsS) > 0
     ? Number(sale.totalBsS)
-    : Math.round((sale?.items || []).reduce((acc, item) => {
+    : roundBs((sale?.items || []).reduce((acc, item) => {
         const unitBsS = resolveEditUnitPriceBsS(item, accountRate);
         return acc + ((Number(item.quantity) || 0) * unitBsS);
-      }, 0) * 100) / 100;
+      }, 0));
   const previousTotalUsd = Number(sale?.effectiveTotalUSD) > 0
     ? Number(sale.effectiveTotalUSD)
     : (accountRate > 0
-        ? Math.round((previousTotalBsS / accountRate) * 100) / 100
+        ? roundUsd(previousTotalBsS / accountRate)
         : Number(sale?.totalUSD) || 0);
 
   const isBelowPaidAmount = newTotalUSD < (totalPaidUSD - 0.01);
@@ -282,8 +281,8 @@ export function buildEditableItems(sale, accountRate) {  if (!sale?.items) retur
       quantity: qty,
       unitPrice: unitPriceUSD,
       unitPriceBsS: unitPriceBsS,
-      subtotal: Math.round(qty * unitPriceUSD * 100) / 100,
-      subtotalBsS: Math.round(qty * unitPriceBsS * 100) / 100,
+      subtotal: roundUsd(qty * unitPriceUSD),
+      subtotalBsS: roundBs(qty * unitPriceBsS),
       // Referencias de catálogo para recalcular en vivo sin confiar en el precio al guardar.
       retailUnitPrice: Number(i.retailUnitPrice) > 0 ? Number(i.retailUnitPrice) : unitPriceUSD,
       wholesaleUnitPrice: Number(i.wholesaleUnitPrice) || 0,
@@ -705,7 +704,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
               {items.map((item, idx) => {
                 const qty = Number(item.quantity) || 0;
                 const unitBsS = resolveEditUnitPriceBsS(item, accountRate);
-                const subtotalBsS = Math.round(qty * unitBsS * 100) / 100;
+                const subtotalBsS = roundBs(qty * unitBsS);
                 const isFrac = Boolean(
                   item.isFractional ||
                   item.isFractionable ||

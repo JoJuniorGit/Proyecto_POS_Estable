@@ -55,6 +55,9 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
     private const int PairingTokenTtlMinutes = 10;
     private const int PairingTokenKeyBytes = 24;
     private readonly ConcurrentDictionary<string, PairingTokenEntry> _pairingTokens = new();
+    // Audit Round 4 (#5): serializes the check-for-live-token-or-create critical section so
+    // parallel GetPairingInfo calls cannot each mint a different live token. Synchronous only.
+    private readonly object _pairingTokenLock = new();
     private readonly TimeProvider _timeProvider;
 
     public NetworkDiscoveryService(TimeProvider? timeProvider = null)
@@ -82,22 +85,25 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
 
     private string GetOrCreatePairingToken()
     {
-        PrunePairingTokens();
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        // Reutilizar el token vigente y sin usar: si el cajero reabre el dialogo QR o el cliente
-        // reintenta GET /info, el QR mostrado sigue siendo válido.
-        foreach (var kvp in _pairingTokens)
+        lock (_pairingTokenLock)
         {
-            if (!kvp.Value.Used && now - kvp.Value.CreatedUtc <= TimeSpan.FromMinutes(PairingTokenTtlMinutes))
-            {
-                return kvp.Key;
-            }
-        }
+            PrunePairingTokens();
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var token = CreatePairingToken();
-        _pairingTokens[token] = new PairingTokenEntry { CreatedUtc = now };
-        return token;
+            // Reutilizar el token vigente y sin usar: si el cajero reabre el dialogo QR o el cliente
+            // reintenta GET /info, el QR mostrado sigue siendo válido.
+            foreach (var kvp in _pairingTokens)
+            {
+                if (!kvp.Value.Used && now - kvp.Value.CreatedUtc <= TimeSpan.FromMinutes(PairingTokenTtlMinutes))
+                {
+                    return kvp.Key;
+                }
+            }
+
+            var token = CreatePairingToken();
+            _pairingTokens[token] = new PairingTokenEntry { CreatedUtc = now };
+            return token;
+        }
     }
 
     public bool TryClaimPairingToken(string? token)

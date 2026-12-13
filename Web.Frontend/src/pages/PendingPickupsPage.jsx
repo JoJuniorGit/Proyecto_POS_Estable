@@ -9,6 +9,7 @@ import {
 } from '../services/pendingPickupApi';
 import { resolvePaginationState } from '../services/api';
 import { formatNumberEs, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
+import { roundUsd, roundUsd4 } from '../utils/money';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { useAuth } from '../context/AuthContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -84,6 +85,8 @@ function toFiniteNumber(value, fallback = 0) {
 }
 
 function roundTo(value, decimals) {
+  if (decimals === 2) return roundUsd(value);
+  if (decimals === 4) return roundUsd4(value);
   const factor = 10 ** decimals;
   return Math.round((value + Number.EPSILON) * factor) / factor;
 }

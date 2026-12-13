@@ -1,5 +1,6 @@
 // Reglas puras de cantidad para el registro de devoluciones (S3/S4/S6/S7).
 // Sin React ni JSX: el modal y las pruebas focales comparten exactamente la misma verdad.
+import { roundUsd4 } from '../../utils/money.js';
 
 const MAX_DECIMALS = 3;
 const QTY_TOLERANCE = 0.0005;
@@ -152,7 +153,7 @@ function toQtyNumber(value) {
 }
 
 function round4(value) {
-  return Math.round(value * 10000) / 10000;
+  return roundUsd4(value);
 }
 
 /**

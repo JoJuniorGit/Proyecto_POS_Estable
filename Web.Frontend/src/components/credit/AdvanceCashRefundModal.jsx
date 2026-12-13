@@ -5,6 +5,7 @@ import { refundCustomerAdvanceCash } from '../../services/customerCreditApi';
 import { submitCustomerAdvanceRefundWithAuthorization } from '../../services/customerAdvanceAuthorization';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
 import { formatNumberEs } from '../../utils/formatters';
+import { roundUsd } from '../../utils/money';
 import { AlertCircle, Banknote, Loader2, ShieldAlert } from 'lucide-react';
 import '../register/RegisterModals.css';
 import './credit-advances.css';
@@ -134,7 +135,7 @@ export default function AdvanceCashRefundModal({
     try {
       const payload = {
         currency,
-        amount: Math.round(parsedAmount * 100) / 100,
+        amount: roundUsd(parsedAmount),
         dispensedCashPaymentMethodId: Number(cashMethodId),
         reason: reason.trim(),
       };

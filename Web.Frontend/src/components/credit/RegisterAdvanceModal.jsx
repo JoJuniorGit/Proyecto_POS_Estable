@@ -6,6 +6,7 @@ import { getCustomerBalances, registerCustomerAdvance } from '../../services/cus
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { formatNumberEs } from '../../utils/formatters';
+import { roundUsd } from '../../utils/money';
 import { hasGenericCustomerMarker } from '../../utils/customer';
 import { AlertCircle, Loader2, Search, Wallet } from 'lucide-react';
 import '../register/RegisterModals.css';
@@ -222,7 +223,7 @@ export default function RegisterAdvanceModal({
       const result = await registerCustomerAdvance({
         customerId: selectedCustomer.id,
         paymentMethodId: selectedMethod.id,
-        amount: Math.round(parsedAmount * 100) / 100,
+        amount: roundUsd(parsedAmount),
         paymentReference: paymentReference.trim() || null,
         notes: notes.trim() || null,
       });

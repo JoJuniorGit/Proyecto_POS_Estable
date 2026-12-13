@@ -235,7 +235,18 @@ public class PettyCashAuthorizationTests
             ResolutionMode = AuthorizationResolutionMode.Remote,
             ResolvedByUserId = resolvedByUserId,
             ResolvedByName = "Admin Uno",
-            ContextJson = "{}",
+            // Audit Round 4 (#6): canonical display JSON (isCancellation:false explicito); el
+            // fixture "{}" ya no pasa el parser fail-closed del egreso de caja chica.
+            ContextJson = Core.Security.PettyCashExpenseCanonicalizer.BuildDisplayJson(
+                sessionId: openSessionId,
+                currency: (int)PettyCashCurrency.BsS,
+                amountBsS: 365.50m,
+                amountUsd: 10.0000m,
+                category: (int)PettyCashCategory.InsumosLimpieza,
+                isCancellation: false,
+                expenseId: null,
+                beneficiary: "Limpieza Total C.A.",
+                concept: "Compra de jabon y cloro"),
             ContextHash = Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
                 sessionId: openSessionId,
                 currency: (int)PettyCashCurrency.BsS,

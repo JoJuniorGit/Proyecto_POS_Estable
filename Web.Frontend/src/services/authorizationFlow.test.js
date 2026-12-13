@@ -370,7 +370,9 @@ describe('manual price authorization context — bimonetary wiring', () => {
     });
 
     assert.strictEqual(normalized.basePriceUsd, 1.9998);
-    assert.strictEqual(normalized.newPriceUsd, 1.5002);
+    // 60.01 / 40 = 1.50025 exactly (decimal midpoint) -> AwayFromZero 4dp = 1.5003;
+    // the old binary Math.round gave 1.5002 from 15002.499999999998.
+    assert.strictEqual(normalized.newPriceUsd, 1.5003);
   });
 
   it('3. leaves invalid or missing prices as null, never NaN, undefined or a fake 0.00', () => {

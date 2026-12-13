@@ -32,6 +32,7 @@ public class SecurityStampValidator : ISecurityStampValidator
     private readonly IMemoryCache _cache;
     private readonly IHubContext<AuthorizationHub>? _authorizationHub;
     private readonly IHubContext<ExchangeRateHub>? _exchangeRateHub;
+    private readonly IUserRevocationTracker? _revocationTracker;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StrictWindow = TimeSpan.FromSeconds(5);
     private sealed record CachedStamp(string Value, DateTime IssuedAtUtc);
@@ -44,12 +45,14 @@ public class SecurityStampValidator : ISecurityStampValidator
         SalesDbContext db,
         IMemoryCache cache,
         IHubContext<AuthorizationHub>? authorizationHub = null,
-        IHubContext<ExchangeRateHub>? exchangeRateHub = null)
+        IHubContext<ExchangeRateHub>? exchangeRateHub = null,
+        IUserRevocationTracker? revocationTracker = null)
     {
         _db = db;
         _cache = cache;
         _authorizationHub = authorizationHub;
         _exchangeRateHub = exchangeRateHub;
+        _revocationTracker = revocationTracker;
     }
 
     public async Task<bool> ValidateStampAsync(
@@ -142,6 +145,10 @@ public class SecurityStampValidator : ISecurityStampValidator
 
         InvalidateUserStamp(userId);
 
+        // Audit Round 4 (#3): bump the revocation epoch so a hub connect racing this revocation
+        // detects the change between its pre-validation capture and its post-join re-read.
+        _revocationTracker?.BumpEpoch(userId);
+
         // 8.157 (SEC-07): la revocación también expulsa los sockets activos del usuario.
         await DisconnectUserSessionsAsync(userId);
     }
@@ -153,6 +160,10 @@ public class SecurityStampValidator : ISecurityStampValidator
     public async Task InvalidateUserSessionsAsync(int userId)
     {
         InvalidateUserStamp(userId);
+
+        // Audit Round 4 (#3): bump the revocation epoch (see RevokeUserStampAsync).
+        _revocationTracker?.BumpEpoch(userId);
+
         await DisconnectUserSessionsAsync(userId);
     }
 

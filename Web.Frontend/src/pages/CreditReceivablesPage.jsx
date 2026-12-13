@@ -47,6 +47,7 @@ import {
   saveReceiptBlob,
 } from '../components/credit/receipts';
 import { formatNumberEs } from '../utils/formatters';
+import { roundBs } from '../utils/money';
 import { resolveUserFacingError } from '../utils/userFacingError';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -540,7 +541,7 @@ function CreditReceivablesPageContent() {
     // Deuda CxC descontada: Bs.S principal con equivalencia USD a la tasa congelada del cierre.
     const cxcUsd = Number(result?.cxcDebtReducedUsd || 0);
     const cxcRate = Number(result?.originalExchangeRate || 0);
-    const cxcLocal = cxcRate > 0 ? Math.round(cxcUsd * cxcRate * 100) / 100 : 0;
+    const cxcLocal = cxcRate > 0 ? roundBs(cxcUsd * cxcRate) : 0;
     const cxcDisplay = cxcLocal > 0
       ? `Bs.S ${formatNumberEs(cxcLocal, 2)} (USD ${formatNumberEs(cxcUsd, 2)})`
       : formatPrimary(cxcUsd);

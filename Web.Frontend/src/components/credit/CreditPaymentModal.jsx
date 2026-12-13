@@ -23,6 +23,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { formatNumberEs } from '../../utils/formatters';
+import { roundBs, roundUsd, roundUsd4 } from '../../utils/money';
 import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import './credit-advances.css';
 
@@ -202,7 +203,7 @@ export default function CreditPaymentModal({
   const hasMixedLines = mixedLines.length > 0;
   const mixedTotals = creditPaymentOriginTotals(mixedLines, todayRate, totalOpenUSD);
   const mixedTotalUSD = mixedTotals.totalUSD;
-  const mixedRemainingDueUSD = Math.max(0, Math.round((dueUSD - mixedTotalUSD) * 10000) / 10000);
+  const mixedRemainingDueUSD = Math.max(0, roundUsd4(dueUSD - mixedTotalUSD));
   const amountUSD = hasMixedLines ? mixedTotalUSD : singleTotals.totalUSD;
   const totalAbonoBsS = hasMixedLines ? mixedTotals.totalBsS : singleTotals.totalBsS;
   const remainingBsS = hasMixedLines ? mixedTotals.remainingBsS : singleTotals.remainingBsS;
@@ -312,7 +313,7 @@ export default function CreditPaymentModal({
     if (currency === 'USD') {
       if (!creditPocket.showsUsdPocket || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0) return;
       const typed = parseCreditAmount(creditUsdText);
-      const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketUsd, Math.round(mixedRemainingDueUSD * 100) / 100);
+      const debit = typed > 0 ? roundUsd(typed) : Math.min(availablePocketUsd, roundUsd(mixedRemainingDueUSD));
       if (debit <= 0 || debit > availablePocketUsd + 0.0001) return;
       const appliedUsd = Math.abs(debit - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : debit;
       if (appliedUsd > mixedRemainingDueUSD + 0.005) {
@@ -336,11 +337,11 @@ export default function CreditPaymentModal({
     if (!creditPocket.showsLocalPocket || availablePocketLocal <= 0 || todayRate <= 0 || mixedRemainingDueUSD <= 0) return;
     const typed = parseCreditAmount(creditLocalText);
     const remLocal = receivableBsSProyeccion(mixedRemainingDueUSD, todayRate);
-    const debit = typed > 0 ? Math.round(typed * 100) / 100 : Math.min(availablePocketLocal, remLocal);
+    const debit = typed > 0 ? roundBs(typed) : Math.min(availablePocketLocal, remLocal);
     if (debit <= 0 || debit > availablePocketLocal + 0.01) return;
     const appliedUsd = Math.abs(debit - remLocal) <= 0.005
       ? mixedRemainingDueUSD
-      : Math.round((debit / todayRate) * 10000) / 10000;
+      : roundUsd4(debit / todayRate);
     if (appliedUsd > mixedRemainingDueUSD + 0.005) {
       setSubmitError('El monto supera la deuda pendiente.');
       return;

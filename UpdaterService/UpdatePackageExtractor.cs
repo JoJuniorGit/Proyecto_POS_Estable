@@ -30,7 +30,9 @@ public static class UpdatePackageExtractor
     ///   fallo de arranque puede restaurar los binarios previos (LOTE 22B, S6).
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
-    public static UpdatePackageTransaction Extract(string packagePath, string targetDir, Action<string>? logAction = null)
+    public static UpdatePackageTransaction Extract(
+        string packagePath, string targetDir, Action<string>? logAction = null,
+        long maxTotalUncompressedBytes = 1L * 1024 * 1024 * 1024, int maxEntries = 10_000)
     {
         var log = logAction ?? Console.WriteLine;
 
@@ -51,7 +53,7 @@ public static class UpdatePackageExtractor
         Directory.CreateDirectory(stagingDir);
         try
         {
-            var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log);
+            var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log, maxTotalUncompressedBytes, maxEntries);
             VerifyStaging(stagingDir, stagedFiles, log);
             EnsureSafeBackendDeployment(canonicalTargetDir, stagedFiles);
             var transaction = CommitStaging(stagingDir, canonicalTargetDir, log);
@@ -65,9 +67,16 @@ public static class UpdatePackageExtractor
         }
     }
 
-    private static List<(string RelativePath, long Length)> ExtractToStaging(string packagePath, string stagingDir, string canonicalTargetDir, Action<string> log)
+    private static List<(string RelativePath, long Length)> ExtractToStaging(
+        string packagePath, string stagingDir, string canonicalTargetDir, Action<string> log,
+        long maxTotalUncompressedBytes, int maxEntries)
     {
         var stagedFiles = new List<(string RelativePath, long Length)>();
+        // Audit Round 4 (#2): zip-bomb caps. Declared lengths are only a pre-check; the streamed
+        // copy below counts ACTUAL bytes so forged ZIP headers cannot bypass the cumulative cap.
+        long cumulativeDeclaredBytes = 0;
+        long cumulativeActualBytes = 0;
+        int stagedEntryCount = 0;
 
         using var archive = ZipFile.OpenRead(packagePath);
         foreach (var entry in archive.Entries)
@@ -127,7 +136,27 @@ public static class UpdatePackageExtractor
 
             EnsureNoReparsePointComponents(canonicalTargetDir, destinationPath, entry.FullName, log);
 
-            // 5. Extracción al staging (mismo layout relativo que el destino)
+            // Audit Round 4 (#2): caps enforced AFTER the skip filters (symlink/reparse entries
+            // and preserved config/certificate files never reach staging, so they do not count).
+            stagedEntryCount++;
+            if (stagedEntryCount > maxEntries)
+            {
+                log($"[Updater] [ZipBomb] Entry-count cap exceeded: '{entry.FullName}' (maxEntries={maxEntries}).");
+                throw new InvalidDataException(
+                    $"[Updater] Package rejected: number of entries exceeds the cap of {maxEntries} entries ('{entry.FullName}').");
+            }
+
+            if (entry.Length < 0 || entry.Length > maxTotalUncompressedBytes - cumulativeDeclaredBytes)
+            {
+                log($"[Updater] [ZipBomb] Declared uncompressed size cap exceeded at '{entry.FullName}': declared={entry.Length}, cumulativeDeclared={cumulativeDeclaredBytes}, maxTotalUncompressedBytes={maxTotalUncompressedBytes}.");
+                throw new InvalidDataException(
+                    $"[Updater] Package rejected: total uncompressed size exceeds the cap of {maxTotalUncompressedBytes} bytes ('{entry.FullName}').");
+            }
+
+            cumulativeDeclaredBytes += entry.Length;
+
+            // 5. Extracción al staging (mismo layout relativo que el destino), counting actual
+            // uncompressed bytes written so a forged declared length cannot smuggle a zip bomb.
             string stagedPath = Path.Combine(stagingDir, relativePath);
             string? stagedDirectory = Path.GetDirectoryName(stagedPath);
             if (stagedDirectory != null && !Directory.Exists(stagedDirectory))
@@ -135,8 +164,28 @@ public static class UpdatePackageExtractor
                 Directory.CreateDirectory(stagedDirectory);
             }
 
-            entry.ExtractToFile(stagedPath, overwrite: true);
-            stagedFiles.Add((relativePath, entry.Length));
+            long entryActualBytes = 0;
+            using (var entryStream = entry.Open())
+            using (var destinationStream = new FileStream(stagedPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] buffer = new byte[81920];
+                int read;
+                while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cumulativeActualBytes += read;
+                    entryActualBytes += read;
+                    if (cumulativeActualBytes > maxTotalUncompressedBytes)
+                    {
+                        log($"[Updater] [ZipBomb] Actual uncompressed size cap exceeded while streaming '{entry.FullName}': cumulativeActual={cumulativeActualBytes}, maxTotalUncompressedBytes={maxTotalUncompressedBytes}.");
+                        throw new InvalidDataException(
+                            $"[Updater] Package rejected: total uncompressed size exceeds the cap of {maxTotalUncompressedBytes} bytes while extracting '{entry.FullName}'.");
+                    }
+
+                    destinationStream.Write(buffer, 0, read);
+                }
+            }
+
+            stagedFiles.Add((relativePath, entryActualBytes));
         }
 
         return stagedFiles;

@@ -19,6 +19,7 @@ import { getActivePaymentMethods } from '../../services/paymentApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
 import { formatNumberEs } from '../../utils/formatters';
+import { roundBs, roundUsd4 } from '../../utils/money';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import {
   buildReturnLinePayloadParts,
@@ -48,7 +49,7 @@ export function computeCxcReducedBsS(cxcReducedUsd, rate) {
   const usd = Number(cxcReducedUsd) || 0;
   const appliedRate = Number(rate) || 0;
   if (usd <= 0 || appliedRate <= 0) return 0;
-  return Math.round(usd * appliedRate * 100) / 100;
+  return roundBs(usd * appliedRate);
 }
 
 /**
@@ -266,7 +267,7 @@ export default function RegisterReturnModal({
       total: line.total,
       lineError: line.error,
       payload: line.payload,
-      lineSubtotalBsS: Math.round(line.total * Number(item.originalUnitPriceBsS || 0) * 100) / 100,
+      lineSubtotalBsS: roundBs(line.total * Number(item.originalUnitPriceBsS || 0)),
     };
   }), [editableItems, qtys]);
 
@@ -313,7 +314,7 @@ export default function RegisterReturnModal({
   const localTotalReturnedBsS = preview?.totalReturnedBsS
     ?? parsedLines.reduce((acc, l) => acc + l.lineSubtotalBsS, 0);
   const rate = Number(saleData?.originalExchangeRate || 1) || 1;
-  const localTotalReturnedUsd = preview?.totalReturnedUsd ?? (Math.round((localTotalReturnedBsS / rate) * 10000) / 10000);
+  const localTotalReturnedUsd = preview?.totalReturnedUsd ?? roundUsd4(localTotalReturnedBsS / rate);
   const cxcReducedUsd = preview?.cxcDebtReducedUsd
     ?? (saleData?.hasOpenReceivable ? Math.min(localTotalReturnedUsd, Number(saleData.openDebtUsd || 0)) : 0);
   const cxcReducedBsS = computeCxcReducedBsS(cxcReducedUsd, rate);
@@ -321,7 +322,7 @@ export default function RegisterReturnModal({
   const showCxcKpi = Boolean(saleData?.hasOpenReceivable) || cxcReducedUsd > 0.005;
   const availableCreditBsS = preview?.availableCreditBsS
     ?? (saleData?.hasOpenReceivable
-      ? Math.max(0, Math.round((localTotalReturnedUsd - Number(saleData.openDebtUsd || 0)) * rate * 100) / 100)
+      ? Math.max(0, roundBs((localTotalReturnedUsd - Number(saleData.openDebtUsd || 0)) * rate))
       : localTotalReturnedBsS);
 
   const totalMerma = parsedLines.reduce((acc, l) => acc + l.merma, 0);

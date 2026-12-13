@@ -1128,8 +1128,9 @@ public class AuthorizationService : IAuthorizationService
         }
 
         // Fail-closed sobre ContextJson: un Manager jamás puede aprobar una anulación de caja chica
-        // ni un monto USD que supere el umbral operativo vigente.
-        if (!TryParsePettyCashContextValues(request.ContextJson, out decimal amountUsd, out bool isCancellation))
+        // ni un monto USD que supere el umbral operativo vigente. Audit Round 4 (#6): parser
+        // compartido fail-closed (isCancellation requerido como boolean JSON, sin default fail-open).
+        if (!Core.Security.PettyCashAuthorizationContextParser.TryParse(request.ContextJson, out decimal amountUsd, out bool isCancellation))
         {
             return "La solicitud de caja chica no tiene un contexto válido para ser autorizada.";
         }
@@ -1166,87 +1167,6 @@ public class AuthorizationService : IAuthorizationService
         {
             return PettyCashAuthorizationPolicy.DefaultThresholdUsd;
         }
-    }
-
-    private static bool TryParsePettyCashContextValues(string? contextJson, out decimal amountUsd, out bool isCancellation)
-    {
-        amountUsd = 0m;
-        isCancellation = false;
-
-        if (string.IsNullOrWhiteSpace(contextJson))
-        {
-            return false;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(contextJson);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            if (TryGetJsonPropertyIgnoreCase(root, "isCancellation", out var cancelElement))
-            {
-                if (cancelElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                {
-                    return false;
-                }
-
-                isCancellation = cancelElement.GetBoolean();
-            }
-
-            if (!TryGetJsonPropertyIgnoreCase(root, "amountUsd", out var usdElement)
-                || !TryReadDecimal(usdElement, out amountUsd)
-                || amountUsd < 0m)
-            {
-                return false;
-            }
-
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool TryGetJsonPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
-    {
-        if (element.TryGetProperty(name, out value))
-        {
-            return true;
-        }
-
-        foreach (var property in element.EnumerateObject())
-        {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                value = property.Value;
-                return true;
-            }
-        }
-
-        value = default;
-        return false;
-    }
-
-    private static bool TryReadDecimal(JsonElement element, out decimal value)
-    {
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out value))
-        {
-            return true;
-        }
-
-        if (element.ValueKind == JsonValueKind.String
-            && decimal.TryParse(element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value))
-        {
-            return true;
-        }
-
-        value = 0m;
-        return false;
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 // 8.150 (T7, design D7): maquina de estados pura del flujo de espera web.
 // Sin dependencias de React ni del DOM para que `node --test` la ejercite directo.
 
-import { bsToUsd } from '../utils/money.js';
+import { bsToUsd, ceilToTwoDecimals } from '../utils/money.js';
 
 export const AUTHORIZATION_PHASES = Object.freeze({
   IDLE: 'idle',
@@ -160,12 +160,6 @@ export function isAuthorizationPending(state) {
 function isPositiveMoney(value) {
   const num = Number(value);
   return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-// Mismo techo comercial que manualPriceLogic.ceilToTwoDecimals: el epsilon evita que un valor
-// exacto como 2 × 40,005 suba un centavo por representación binaria.
-function ceilToTwoDecimals(value) {
-  return Math.ceil((value - 1e-12) * 100) / 100;
 }
 
 function isManualPriceAuthorizationContext(context) {

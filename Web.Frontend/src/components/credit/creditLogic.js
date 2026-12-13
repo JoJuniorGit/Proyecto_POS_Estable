@@ -1,4 +1,5 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
+import { roundBs, roundUsd, roundUsd4 } from '../../utils/money';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -277,8 +278,12 @@ export function requiresCreditPaymentReference(method) {
 
 function roundPayment(value, decimals = 2) {
   const numeric = Number(value) || 0;
+  if (decimals === 4) return roundUsd4(numeric);
+  if (decimals === 2) return roundUsd(numeric);
   const factor = 10 ** decimals;
-  return Math.round((numeric + Number.EPSILON) * factor) / factor;
+  if (numeric === 0) return 0;
+  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
+  return rounded === 0 ? 0 : rounded;
 }
 
 /**
@@ -409,7 +414,7 @@ export function receivableBsSProyeccion(amountUSD, todayRate) {
   const amount = Number(amountUSD) || 0;
   const rate = Number(todayRate) || 0;
   if (rate <= 0) return 0;
-  return Math.round(amount * rate * 100) / 100;
+  return roundBs(amount * rate);
 }
 
 /**
@@ -493,7 +498,7 @@ export const RECEIVABLE_STATUS_OPTIONS = Object.freeze(['Todas las pendientes', 
 export function parseCreditAmount(rawValue) {
   const parsed = parseAmount(rawValue);
   if (!Number.isFinite(parsed)) return 0;
-  return Math.round(parsed * 10000) / 10000;
+  return roundUsd4(parsed);
 }
 
 /**

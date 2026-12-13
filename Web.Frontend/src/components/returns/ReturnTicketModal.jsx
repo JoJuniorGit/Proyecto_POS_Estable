@@ -4,6 +4,7 @@ import Modal from '../ui/Modal';
 import { getReturnReceiptPdf } from '../../services/salesReturnApi';
 import { saveReceiptBlob } from '../credit/receipts';
 import { formatDate, formatNumberEs, formatTime } from '../../utils/formatters';
+import { roundBs } from '../../utils/money';
 import '../register/RegisterModals.css';
 import '../credit/credit-advances.css';
 import './salesReturns.css';
@@ -44,7 +45,7 @@ export function formatReturnTicketLines(ticket) {
     const cxcUsd = Number(ticket.cxcDebtReducedUsd) || 0;
     const totalUsd = Number(ticket.totalReturnedUsd) || 0;
     const rate = totalUsd > 0 ? (Number(ticket.totalReturnedBsS) || 0) / totalUsd : 0;
-    const cxcLocal = rate > 0 ? Math.round(cxcUsd * rate * 100) / 100 : 0;
+    const cxcLocal = rate > 0 ? roundBs(cxcUsd * rate) : 0;
     const localSymbol = ticket.localCurrencySymbol || 'Bs.S';
 
     lines.push(cxcLocal > 0

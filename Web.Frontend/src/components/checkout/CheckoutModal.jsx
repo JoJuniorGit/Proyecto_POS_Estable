@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
 
-import { bsToUsd } from '../../utils/money.js';
+import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money.js';
 import { formatNumberEs } from '../../utils/formatters';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
@@ -242,14 +242,14 @@ export function computeCheckoutExchangeState({
     };
   }
 
-  const total = Math.max(0, Math.round((Number(cartTotalBsS) || 0) * 100) / 100);
-  const credit = Math.max(0, Math.round((Number(availableCreditBsS) || 0) * 100) / 100);
-  const paid = Math.max(0, Math.round((Number(paidBsS) || 0) * 100) / 100);
+  const total = Math.max(0, roundBs(Number(cartTotalBsS) || 0));
+  const credit = Math.max(0, roundBs(Number(availableCreditBsS) || 0));
+  const paid = Math.max(0, roundBs(Number(paidBsS) || 0));
   const appliedCreditBsS = Math.min(total, credit);
-  const differenceBsS = Math.max(0, Math.round((total - appliedCreditBsS) * 100) / 100);
-  const surplusBsS = Math.max(0, Math.round((credit - total) * 100) / 100);
-  const remainingBsS = Math.max(0, Math.round((differenceBsS - paid) * 100) / 100);
-  const changeBsS = Math.max(0, Math.round((paid - differenceBsS) * 100) / 100);
+  const differenceBsS = Math.max(0, roundBs(total - appliedCreditBsS));
+  const surplusBsS = Math.max(0, roundBs(credit - total));
+  const remainingBsS = Math.max(0, roundBs(differenceBsS - paid));
+  const changeBsS = Math.max(0, roundBs(paid - differenceBsS));
   const needsPayment = differenceBsS > 0.009;
   const surplusBlockedByGeneral = surplusBsS > 0.009 && Boolean(isDefaultCust);
   const isCovered = remainingBsS <= 0.009;
@@ -304,7 +304,7 @@ export function resolveTotalEffectiveUsd({
   }
 
   // El inverso local es sólo display: se fija a 2dp aunque bsToUsd conserve 4dp contables.
-  return rateToUse > 0 ? Math.round(bsToUsd(targetTotalBsS, rateToUse) * 100) / 100 : targetTotalUSD;
+  return rateToUse > 0 ? roundUsd(bsToUsd(targetTotalBsS, rateToUse)) : targetTotalUSD;
 }
 
 /**
@@ -850,14 +850,14 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       const typed = Number(String(creditUsdText || '').replace(',', '.')) || 0;
       const maxCoverUsd = remainingBsS > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
       const applyUsd = typed > 0
-        ? Math.round(typed * 100) / 100
-        : Math.min(availableCreditUsd, Math.round(maxCoverUsd * 100) / 100);
+        ? roundUsd(typed)
+        : Math.min(availableCreditUsd, roundUsd(maxCoverUsd));
       if (applyUsd <= 0) return;
       if (applyUsd > availableCreditUsd + 0.0001) {
         setError(`El cliente solo dispone de ${primaryCreditSymbol} ${availableCreditUsd.toFixed(2)} en el bolsillo ${primaryCreditCode}.`);
         return;
       }
-      const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, Math.round(applyUsd * rateToUse * 100) / 100);
+      const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, roundBs(applyUsd * rateToUse));
       setPayments((prev) => [...prev, {
         uid: `cred-usd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         methodId: 0,
@@ -866,7 +866,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         methodName: `Saldo a Favor (${primaryCreditSymbol})`,
         isCash: false,
         amountUsd: applyUsd,
-        amountBsS: applyBsS > 0 ? applyBsS : Math.round(applyUsd * rateToUse * 100) / 100,
+        amountBsS: applyBsS > 0 ? applyBsS : roundBs(applyUsd * rateToUse),
         reference: null,
       }]);
       setCreditUsdText('');
@@ -876,14 +876,14 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     if (!creditPocket.showsLocalPocket || availableCreditLocal <= 0 || rateToUse <= 0) return;
     const typed = Number(String(creditLocalText || '').replace(',', '.')) || 0;
     const applyBsS = typed > 0
-      ? Math.round(typed * 100) / 100
-      : Math.min(availableCreditLocal, Math.round(remainingBsS * 100) / 100);
+      ? roundBs(typed)
+      : Math.min(availableCreditLocal, roundBs(remainingBsS));
     if (applyBsS <= 0) return;
     if (applyBsS > availableCreditLocal + 0.01) {
       setError(`El cliente solo dispone de ${localCreditSymbol} ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
       return;
     }
-    const applyUsd = Math.round(bsToUsd(applyBsS, rateToUse) * 10000) / 10000;
+    const applyUsd = roundUsd4(bsToUsd(applyBsS, rateToUse));
     setPayments((prev) => [...prev, {
       uid: `cred-${localCreditCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       methodId: 0,

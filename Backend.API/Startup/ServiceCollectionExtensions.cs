@@ -40,6 +40,9 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
         builder.Services.AddScoped<ITokenService, TokenService>();
         builder.Services.AddScoped<ISecurityStampValidator, SecurityStampValidator>();
+        // Audit Round 4 (#3): singleton revocation epoch shared by the scoped validator, the hub
+        // filter and both hubs so a revocation landing during SignalR connect is detectable.
+        builder.Services.AddSingleton<IUserRevocationTracker, UserRevocationTracker>();
         builder.Services.AddSingleton<IServiceRestartCoordinator, ServiceRestartCoordinator>();
         var customPasswordBlacklist = builder.Configuration.GetSection("SecuritySettings:PasswordBlacklist").Get<string[]>();
         builder.Services.AddSingleton<Core.Interfaces.IPasswordPolicyService>(new Core.Services.PasswordPolicyService(customPasswordBlacklist));

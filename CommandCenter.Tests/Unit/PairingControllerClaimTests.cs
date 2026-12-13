@@ -120,6 +120,28 @@ public class PairingControllerClaimTests
         Assert.Equal(DateTimeKind.Utc, tlsCertificateInfo.NotAfterUtc!.Value.Kind);
     }
 
+    [Fact]
+    public async Task GetPairingInfo_ParallelCalls_AllReceiveTheSameSingleLivePairingToken()
+    {
+        // Audit Round 4 (#5): concurrent check-or-create of the pairing token is serialized,
+        // so every parallel caller observes the exact same single live token.
+        var discovery = new NetworkDiscoveryService();
+        using var barrier = new System.Threading.Barrier(participantCount: 16);
+
+        var tokens = System.Linq.Enumerable.Range(0, 16)
+            .Select(_ => System.Threading.Tasks.Task.Run(() =>
+            {
+                barrier.SignalAndWait();
+                return ReadPairingToken(discovery);
+            }))
+            .ToArray();
+
+        string[] results = await System.Threading.Tasks.Task.WhenAll(tokens);
+
+        Assert.All(results, token => Assert.Equal(results[0], token));
+        Assert.False(string.IsNullOrWhiteSpace(results[0]));
+    }
+
     private static X509Certificate2 CreateCertificate()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);

@@ -4,6 +4,7 @@
  * Parity with WPF ManualPriceDialogViewModel (2-decimal ceiling in Bs.S, 4-decimal USD,
  * Single & Dual monetary profiles, stable Idempotency-Key across 403 -> startWait -> retry).
  */
+import { ceilToTwoDecimals, roundBs, roundUsd4 } from '../../utils/money.js';
 
 export function parsePositiveNumber(raw) {
   if (raw === null || raw === undefined) return null;
@@ -67,12 +68,10 @@ export function validateManualPriceQuantity(quantityText, isFractional) {
   return { ok: true, quantity: Math.round(parsed * 1000) / 1000, error: null };
 }
 
-export function ceilToTwoDecimals(value) {
-  return Math.ceil((value - 1e-12) * 100) / 100;
-}
+export { ceilToTwoDecimals };
 
 export function roundToFourDecimals(value) {
-  return Math.round(value * 10000) / 10000;
+  return roundUsd4(value);
 }
 
 function formatDerivedUsd(value) {
@@ -258,7 +257,7 @@ export function computeManualPriceComparison({
 
   const quantity = derived.quantity;
   const lineTotalUsd = roundToFourDecimals(desiredUsd * quantity);
-  const lineTotalLocal = Math.round(desiredLocal * quantity * 100) / 100;
+  const lineTotalLocal = roundBs(desiredLocal * quantity);
 
   return {
     baseUsd,

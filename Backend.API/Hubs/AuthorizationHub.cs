@@ -24,16 +24,19 @@ public class AuthorizationHub : Hub
     private readonly IAuthorizationCoordinator _coordinator;
     private readonly IAuthorizationHubRateLimiter? _rateLimiter;
     private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
+    private readonly IUserRevocationTracker? _revocationTracker;
 
     public AuthorizationHub(
         IAuthorizationCoordinator coordinator,
         IAuthorizationHubRateLimiter? rateLimiter = null,
-        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null)
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null,
+        IUserRevocationTracker? revocationTracker = null)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
         _coordinator = coordinator;
         _rateLimiter = rateLimiter;
         _manualPricePolicy = manualPricePolicy;
+        _revocationTracker = revocationTracker;
     }
 
     public static string UserGroup(int userId) => $"user:{userId}";
@@ -45,18 +48,50 @@ public class AuthorizationHub : Hub
     {
         if (TryReadIdentity(Context.User, out var identity))
         {
+            // Audit Round 4 (#3): capture the pre-validation epoch (filter snapshot in
+            // Context.Items, falling back to the tracker without the filter) BEFORE
+            // registration/joins; re-read after the joins below and evict on change, so a
+            // revocation landing during connect cannot leave this connection in the groups.
+            long? epochBeforeJoin = null;
+            if (_revocationTracker is not null)
+            {
+                epochBeforeJoin = Context.Items.TryGetValue(UserRevocationTracker.EpochItemKey, out var snapshot)
+                    && snapshot is long snapshotEpoch
+                    ? snapshotEpoch
+                    : _revocationTracker.GetEpoch(identity.UserId);
+            }
+
             Tracker.Add(identity.UserId, Context.ConnectionId);
 
+            var joinedGroups = new System.Collections.Generic.List<string>();
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(identity.UserId));
+            joinedGroups.Add(UserGroup(identity.UserId));
 
             if (AuthorizationService.IsElevatedRole(identity.Role))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, ElevatedGroup);
+                joinedGroups.Add(ElevatedGroup);
                 if (identity.Role == UserRole.Admin)
                 {
                     await Groups.AddToGroupAsync(Context.ConnectionId, AdminGroup);
+                    joinedGroups.Add(AdminGroup);
+                }
+            }
+
+            if (_revocationTracker is not null && _revocationTracker.GetEpoch(identity.UserId) != epochBeforeJoin)
+            {
+                Tracker.Remove(Context.ConnectionId);
+                foreach (var joinedGroup in joinedGroups)
+                {
+                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, joinedGroup);
                 }
 
+                Context.Abort();
+                return;
+            }
+
+            if (AuthorizationService.IsElevatedRole(identity.Role))
+            {
                 // Lote 11 (S3): un supervisor que se conecta tarde recibe las solicitudes que aun
                 // esperan resolucion; se envia solo a esta conexion para no duplicar el push al
                 // resto de elevados y se reutiliza el payload del notifier. El replay es best-effort:

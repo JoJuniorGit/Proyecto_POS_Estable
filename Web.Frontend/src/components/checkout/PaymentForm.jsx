@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { amountToCents } from '../../utils/formatters';
-import { bsToUsd, resolveSuggestedPaymentAmount } from '../../utils/money';
+import { bsToUsd, resolveSuggestedPaymentAmount, roundBs, roundUsd } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import './PaymentForm.css';
@@ -93,11 +93,11 @@ export function buildPaymentFormEntry({
   const rate = Number(exchangeRate) || 0;
 
   const amountBsS = isUsdMethod
-    ? (rate > 0 ? Math.round(finalAmount * rate * 100) / 100 : 0)
+    ? (rate > 0 ? roundBs(finalAmount * rate) : 0)
     : finalAmount;
   const amountUsd = isUsdMethod
     ? finalAmount
-    : Number(bsToUsd(finalAmount, rate).toFixed(2));
+    : roundUsd(bsToUsd(finalAmount, rate));
 
   return {
     uid: uid || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -198,7 +198,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
 
   const finalAmount = parsedCents / 100;
   const usdPreview = bsToUsd(finalAmount, exchangeRate).toFixed(2);
-  const localPreview = exchangeRate > 0 ? Math.round(finalAmount * exchangeRate * 100) / 100 : 0;
+  const localPreview = exchangeRate > 0 ? roundBs(finalAmount * exchangeRate) : 0;
 
   const handleSubmit = (e) => {
     e.preventDefault();

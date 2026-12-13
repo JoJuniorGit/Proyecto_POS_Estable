@@ -2,7 +2,7 @@
 // redondeo AwayFromZero de `PricingCalculator.EffectiveUsdFromBsS` del backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { bsToUsd, roundBs, roundUsd, usdToBs } from './money.js';
+import { bsToUsd, ceilToTwoDecimals, roundBs, roundUsd, roundUsd4, usdToBs } from './money.js';
 
 describe('money.js bsToUsd [14B/S4]', () => {
   it('1. preserves 4-decimal precision', () => {
@@ -52,23 +52,22 @@ describe('money.js roundUsd/roundBs [dedup]', () => {
     }
   });
 
-  it('8. rounds to 2 decimals with Math.round semantics (half toward +Infinity)', () => {
+  it('8. rounds to 2 decimals AwayFromZero, precision-safe at binary midpoints', () => {
     assert.strictEqual(roundUsd(0), 0);
     assert.strictEqual(roundUsd(0.005), 0.01);
     assert.strictEqual(roundUsd(0.015), 0.02);
-    // Binary float: 1.005 * 100 = 100.499999..., so Math.round gives 100, not 101.
-    assert.strictEqual(roundUsd(1.005), 1);
-    assert.strictEqual(roundBs(1.005), 1);
+    // Binary float: 1.005 * 100 = 100.499999..., but decimal midpoint parity requires 1.01.
+    assert.strictEqual(roundUsd(1.005), 1.01);
+    assert.strictEqual(roundBs(1.005), 1.01);
     assert.strictEqual(roundUsd('12.345'), 12.35);
   });
 
-  it('9. supports negatives with Math.round semantics (not away from zero)', () => {
+  it('9. supports negatives AwayFromZero (backend RoundToDigital parity)', () => {
     assert.strictEqual(roundUsd(-1.5), -1.5);
     assert.strictEqual(roundUsd(-2.5), -2.5);
-    // Math.round(-1.5) === -1, so -0.015 rounds toward +Infinity, not away from zero.
-    assert.strictEqual(roundUsd(-0.015), -0.01);
-    assert.strictEqual(roundBs(-0.015), -0.01);
-    assert.strictEqual(roundUsd(-1.005), -1);
+    assert.strictEqual(roundUsd(-0.015), -0.02);
+    assert.strictEqual(roundBs(-0.015), -0.02);
+    assert.strictEqual(roundUsd(-1.005), -1.01);
   });
 
   it('10. returns 0 for non-finite/non-numeric input and keeps large values intact', () => {
@@ -83,5 +82,33 @@ describe('money.js roundUsd/roundBs [dedup]', () => {
     assert.strictEqual(roundUsd(1234567.895), 1234567.9);
     assert.strictEqual(roundBs(1234567.895), 1234567.9);
     assert.strictEqual(roundUsd(999999999.99), 999999999.99);
+  });
+});
+
+describe('money.js precision-safe Ceiling and 4dp AwayFromZero [Audit Round 4 #1]', () => {
+  it('11. usdToBs ceiling does not inflate exact cents by binary drift', () => {
+    assert.strictEqual(usdToBs(0.07, 100), 7);
+    assert.strictEqual(usdToBs(0.07, 1), 0.07);
+    assert.strictEqual(usdToBs(0.1, 36.5), 3.65);
+  });
+
+  it('12. usdToBs ceiling stays exact on large Bs.S totals and still ceils genuine fractional cents', () => {
+    assert.strictEqual(usdToBs(500, 100.01), 50005);
+    assert.strictEqual(usdToBs(1000, 50.07), 50070);
+    assert.strictEqual(usdToBs(1, 1.001), 1.01);
+    assert.strictEqual(ceilToTwoDecimals(1.001), 1.01);
+    assert.strictEqual(ceilToTwoDecimals(3.65), 3.65);
+    assert.strictEqual(ceilToTwoDecimals(7.000000000000001), 7);
+  });
+
+  it('13. roundUsd4 rounds AwayFromZero at 4 decimals and negative zero normalizes to 0', () => {
+    assert.strictEqual(roundUsd4(0.03125), 0.0313);
+    assert.strictEqual(roundUsd4(-1.00505), -1.0051);
+    assert.strictEqual(roundUsd4(33.33333), 33.3333);
+    assert.strictEqual(roundUsd4('abc'), 0);
+    assert.strictEqual(roundUsd(-0), 0);
+    assert.strictEqual(roundUsd(-0.001), 0);
+    assert.strictEqual(roundUsd4(-0.00001), 0);
+    assert.strictEqual(ceilToTwoDecimals(-0.001), 0);
   });
 });

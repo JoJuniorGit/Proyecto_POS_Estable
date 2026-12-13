@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Core.DTOs;
 using Core.Helpers;
@@ -105,7 +106,9 @@ public static class CustomerAdvanceReceiptPdfGenerator
         sb.AppendLine("BT");
         sb.AppendLine(font);
         sb.AppendLine(color);
-        sb.AppendLine($"{x:0.##} {y:0.##} Td");
+        // Audit Round 4 (#4): coordinates must be invariant; a thread culture like es-VE would
+        // otherwise emit "513,2 Td" and corrupt the PDF content stream.
+        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.##} {1:0.##} Td", x, y));
         sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
         sb.AppendLine("ET");
     }

@@ -6,6 +6,7 @@ import { holdSale } from '../../services/salesApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { roundUsd } from '../../utils/money';
 import { Search, UserPlus, Clock, Loader2, RefreshCw, X, ChevronRight } from 'lucide-react';
 import './HoldSaleModal.css';
 
@@ -511,7 +512,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
             <span className="hold-total-label">TOTAL A GUARDAR</span>
             {isDual && (
               <span className="hold-total-ref">
-                Ref: {formatPrimary(saleTotalBsS > 0 && exchangeRate > 0 ? Math.round((saleTotalBsS / exchangeRate) * 100) / 100 : saleTotalUSD)}
+                Ref: {formatPrimary(saleTotalBsS > 0 && exchangeRate > 0 ? roundUsd(saleTotalBsS / exchangeRate) : saleTotalUSD)}
               </span>
             )}
           </div>

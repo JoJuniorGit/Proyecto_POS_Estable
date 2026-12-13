@@ -129,58 +129,17 @@ public static class CreditSaleReceiptPdfGenerator
         return sb.ToString();
     }
 
+    // Audit Round 4 (#4): shared Td layout; this generator's fallback font size stays 9.
     private static void WriteLeft(StringBuilder sb, string text, float x, float y, string font, string color)
-    {
-        sb.AppendLine("BT");
-        sb.AppendLine($"{font}");
-        sb.AppendLine($"{color}");
-        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.##} {1:0.##} Td", x, y));
-        sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
-        sb.AppendLine("ET");
-    }
+        => PdfTextLayout.WriteLeft(sb, text, x, y, font, color);
 
     private static void WriteRight(StringBuilder sb, string text, float rightX, float y, string font, string color, bool bold = false)
-    {
-        float width = Measure(text, font, bold);
-        float left = rightX - width;
-        sb.AppendLine("BT");
-        sb.AppendLine($"{font}");
-        sb.AppendLine($"{color}");
-        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.##} {1:0.##} Td", left, y));
-        sb.AppendLine($"({PdfTextEscape.Escape(text)}) Tj");
-        sb.AppendLine("ET");
-    }
+        => PdfTextLayout.WriteRight(sb, text, rightX, y, font, color, bold, defaultFontSize: 9f);
 
     private static string Truncate(string value, int max)
     {
         if (string.IsNullOrEmpty(value) || value.Length <= max) return value;
         return value[..max];
-    }
-
-    private static float Measure(string text, string font, bool bold)
-    {
-        float size = font switch
-        {
-            var f when f.Contains("16 Tf") => 16f,
-            var f when f.Contains("15 Tf") => 15f,
-            var f when f.Contains("10 Tf") => 10f,
-            var f when f.Contains("9.5 Tf") => 9.5f,
-            var f when f.Contains("9 Tf") => 9f,
-            var f when f.Contains("8.5 Tf") => 8.5f,
-            _ => 9f
-        };
-        float scale = size / 1000f;
-        float total = 0f;
-        if (string.IsNullOrEmpty(text)) return total;
-        foreach (char c in text)
-        {
-            if (c >= '0' && c <= '9') total += 556f * scale;
-            else if (c == ' ') total += 278f * scale;
-            else if (c == '.' || c == ',' || c == ':') total += 278f * scale;
-            else if (char.IsUpper(c)) total += 667f * scale;
-            else total += 500f * scale;
-        }
-        return total;
     }
 }
 

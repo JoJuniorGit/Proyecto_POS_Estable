@@ -10,7 +10,7 @@ import {
   symbolForCode,
 } from '../../utils/monetaryProfile';
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
-import { bsToUsd, roundBs } from '../../utils/money';
+import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money';
 
 /**
  * T5 (Paso 13 / 8.188): lógica pura de presentación de los formularios de caja en el POS web.
@@ -223,12 +223,16 @@ export function requiresPettyCashCancellationAuthorization(role) {
   return role !== 'Admin';
 }
 
-/** Redondeo fiscal AwayFromZero (Math.round ya es half-up para valores no negativos). */
+/** Redondeo fiscal AwayFromZero, precision-safe (2dp/4dp delegan en money.js). */
 export function roundHalfAwayFromZero(value, decimals) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return 0;
+  if (decimals === 2) return roundUsd(numeric);
+  if (decimals === 4) return roundUsd4(numeric);
   const factor = 10 ** decimals;
-  return Math.round(numeric * factor) / factor;
+  if (numeric === 0) return 0;
+  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
+  return rounded === 0 ? 0 : rounded;
 }
 
 function isBlank(value) {

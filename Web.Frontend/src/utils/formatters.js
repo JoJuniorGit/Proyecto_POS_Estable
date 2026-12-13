@@ -1,4 +1,4 @@
-import { bsToUsd } from './money.js';
+import { bsToUsd, roundBs, roundUsd, usdToBs } from './money.js';
 
 /**
  * Formats product quantity (integer or fractional up to 3 decimals without trailing zeroes)
@@ -245,7 +245,7 @@ export function parseFormattedNumber(val) {
 export function amountToCents(rawValue) {
   const num = parseAmount(rawValue);
   if (!isFinite(num)) return 0;
-  return Math.round(num * 100);
+  return Math.round(roundUsd(num) * 100);
 }
 
 /**
@@ -304,13 +304,13 @@ export function getLineAmounts(item, fallbackExchangeRate = 1) {
   const unitUSD = Number(item.unitPrice) || 0;
   const subtotalUSD = item.subtotal !== undefined ? Number(item.subtotal) : (qty * unitUSD);
 
-  const unitBsS = Number(item.unitPriceBsS) > 0 
-    ? Number(item.unitPriceBsS) 
-    : (unitUSD > 0 ? Math.ceil(unitUSD * rate * 100) / 100 : 0);
+  const unitBsS = Number(item.unitPriceBsS) > 0
+    ? Number(item.unitPriceBsS)
+    : (unitUSD > 0 ? usdToBs(unitUSD, rate) : 0);
 
-  const subtotalBsS = Number(item.subtotalBsS) > 0 
-    ? Number(item.subtotalBsS) 
-    : (unitBsS > 0 ? Math.round(qty * unitBsS * 100) / 100 : Math.ceil(subtotalUSD * rate * 100) / 100);
+  const subtotalBsS = Number(item.subtotalBsS) > 0
+    ? Number(item.subtotalBsS)
+    : (unitBsS > 0 ? roundBs(qty * unitBsS) : usdToBs(subtotalUSD, rate));
 
   return { unitBsS, subtotalBsS, unitUSD, subtotalUSD };
 }
@@ -327,7 +327,7 @@ export function getLineAmounts(item, fallbackExchangeRate = 1) {
 export function resolveBsSPrice(priceUSD, priceBsS, exchangeRate) {
   const usd = Number(priceUSD) || 0;
   const rate = Number(exchangeRate) || 0;
-  if (usd > 0 && rate > 0) return Math.ceil(usd * rate * 100) / 100;
+  if (usd > 0 && rate > 0) return usdToBs(usd, rate);
   const stored = Number(priceBsS) || 0;
   return stored > 0 ? stored : 0;
 }
