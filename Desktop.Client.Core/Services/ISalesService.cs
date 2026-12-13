@@ -387,6 +387,22 @@ public class SaleHistoryDto
     public int SalesReturnsCount { get; set; }
     public decimal TotalReturnedBsS { get; set; }
     public bool IsFullyReturned { get; set; }
+
+    /// <summary>
+    /// Venta originada a crédito (obligación CxC no anulada). La marca sobrevive al pago.
+    /// </summary>
+    public bool IsCredit { get; set; }
+
+    /// <summary>`Pendiente` | `Parcial` | `Saldada`; null cuando no es a crédito.</summary>
+    public string? CreditStatus { get; set; }
+
+    public decimal CreditBalanceUSD { get; set; }
+
+    /// <summary>Saldo congelado a la tasa histórica de la obligación (nunca tasa del día).</summary>
+    public decimal CreditBalanceBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCredit => IsCredit;
     public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
@@ -453,7 +469,7 @@ public interface ISalesService
     Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType);
     Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
     Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments);
-    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, string? saleCondition = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null);
     Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request);

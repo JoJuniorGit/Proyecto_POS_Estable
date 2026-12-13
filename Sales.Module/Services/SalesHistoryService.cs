@@ -211,6 +211,7 @@ internal sealed class SalesHistoryService
         DateTime? startDate,
         DateTime? endDate,
         string? search = null,
+        string? saleCondition = null,
         int? cashierId = null,
         CancellationToken cancellationToken = default)
     {
@@ -225,6 +226,8 @@ internal sealed class SalesHistoryService
         {
             query = query.Where(s => s.CashierId == cashierId.Value);
         }
+
+        query = ApplySaleConditionFilter(query, saleCondition);
 
         // La columna Date es "timestamp with time zone" (UTC): Npgsql rechaza parámetros
         // DateTime con Kind != Utc. Se utiliza TimeZoneHelper.GetUtcRange para convertir las
@@ -305,6 +308,12 @@ internal sealed class SalesHistoryService
 
         if (saleIds.Count > 0)
         {
+            var receivablesBySale = await _context.Receivables
+                .AsNoTracking()
+                .Where(r => saleIds.Contains(r.SaleId) && r.Status != ReceivableStatus.Anulada)
+                .Select(r => new { r.SaleId, r.Status, r.BalanceUSD, r.HistoricalRate })
+                .ToDictionaryAsync(x => x.SaleId, cancellationToken);
+
             var returnAggs = await _context.SalesReturns
                 .AsNoTracking()
                 .Where(r => saleIds.Contains(r.OriginalOrderId))
@@ -338,6 +347,11 @@ internal sealed class SalesHistoryService
 
             foreach (var dto in items)
             {
+                if (receivablesBySale.TryGetValue(dto.Id, out var receivable))
+                {
+                    ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
+                }
+
                 if (returnAggs.TryGetValue(dto.Id, out var agg))
                 {
                     dto.SalesReturnsCount = agg.Count;
@@ -410,8 +424,65 @@ internal sealed class SalesHistoryService
             ? TimeZoneHelper.GetVenezuelaTimeZone()
             : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
         dto.DateLocal = ToStoreLocal(dto.Date, timeZone);
+
+        // La condición de crédito forma parte del detalle de historial: la obligación CxC no
+        // anulada define la marca y su saldo vivo se proyecta con la tasa congelada.
+        var receivable = await _context.Receivables
+            .AsNoTracking()
+            .Where(r => r.SaleId == sale.Id && r.Status != ReceivableStatus.Anulada)
+            .Select(r => new { r.Status, r.BalanceUSD, r.HistoricalRate })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (receivable != null)
+        {
+            ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
+        }
+
         return dto;
     }
+
+    /// <summary>
+    /// S2: condición de venta resuelta en servidor. `credit` = existe obligación CxC no anulada
+    /// (la marca sobrevive al pago de la deuda); `cash` = su negación. Vacío o desconocido =
+    /// todas, para conservar el contrato tolerante de los clientes existentes.
+    /// </summary>
+    private IQueryable<Sale> ApplySaleConditionFilter(IQueryable<Sale> query, string? saleCondition)
+    {
+        string condition = (saleCondition ?? string.Empty).Trim();
+
+        if (string.Equals(condition, "credit", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => _context.Receivables
+                .Any(r => r.SaleId == s.Id && r.Status != ReceivableStatus.Anulada));
+        }
+
+        if (string.Equals(condition, "cash", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => !_context.Receivables
+                .Any(r => r.SaleId == s.Id && r.Status != ReceivableStatus.Anulada));
+        }
+
+        return query;
+    }
+
+    private static void ApplyCreditFields(
+        SaleHistoryDto dto,
+        ReceivableStatus status,
+        decimal balanceUsd,
+        decimal historicalRate)
+    {
+        dto.IsCredit = true;
+        dto.CreditStatus = NormalizeCreditStatus(status);
+        dto.CreditBalanceUSD = balanceUsd;
+        dto.CreditBalanceBsS = Math.Round(balanceUsd * historicalRate, 2, MidpointRounding.AwayFromZero);
+    }
+
+    private static string NormalizeCreditStatus(ReceivableStatus status) => status switch
+    {
+        ReceivableStatus.Pagada => "Saldada",
+        ReceivableStatus.Parcial => "Parcial",
+        _ => "Pendiente"
+    };
 
     // 8.9-M17: mapeo único a SaleHistoryDto para que ConfirmPickup y el detalle produzcan
     // exactamente el mismo DTO.

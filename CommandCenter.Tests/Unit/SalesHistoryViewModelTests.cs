@@ -90,7 +90,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 50));
 
         var vm = CreateViewModel();
@@ -103,7 +103,7 @@ public class SalesHistoryViewModelTests
         await vm.NextPageCommand.ExecuteAsync(null);
 
         Assert.Equal(2, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 50));
 
         var vm = CreateViewModel();
@@ -126,7 +126,7 @@ public class SalesHistoryViewModelTests
         await vm.PreviousPageCommand.ExecuteAsync(null);
 
         Assert.Equal(1, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 2));
 
         var vm = CreateViewModel();
@@ -222,7 +222,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -233,7 +233,7 @@ public class SalesHistoryViewModelTests
         await vm.FirstPageCommand.ExecuteAsync(null);
 
         Assert.Equal(1, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -255,7 +255,7 @@ public class SalesHistoryViewModelTests
         await vm.LastPageCommand.ExecuteAsync(null);
 
         Assert.Equal(4, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(4, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(4, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -276,7 +276,7 @@ public class SalesHistoryViewModelTests
         await vm.GoToPageCommand.ExecuteAsync(3);
 
         Assert.Equal(3, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(3, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(3, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -298,7 +298,7 @@ public class SalesHistoryViewModelTests
         await vm.GoToPageCommand.ExecuteAsync(99);
 
         Assert.Equal(1, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -320,7 +320,7 @@ public class SalesHistoryViewModelTests
         await vm.SubmitGoToPageCommand.ExecuteAsync(null);
 
         Assert.Equal(3, vm.CurrentPage);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(3, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(3, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -400,7 +400,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 3));
 
         var vm = CreateViewModel();
@@ -425,7 +425,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 2));
 
         var vm = CreateViewModel();
@@ -438,7 +438,7 @@ public class SalesHistoryViewModelTests
 
         Assert.Single(vm.Sales);
         Assert.Equal(250m, vm.TotalBsSForThePeriod);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
 
         vm.HideTestTransactions = false;
 
@@ -457,7 +457,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 3));
 
         var vm = CreateViewModel();
@@ -468,7 +468,7 @@ public class SalesHistoryViewModelTests
         Assert.Equal(2, vm.Sales.Count);
         Assert.All(vm.Sales, s => Assert.Contains("ana", s.CashierName, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1, vm.HiddenByFilterCount);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
 
         vm.CashierFilterText = "carl";
 
@@ -493,10 +493,10 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((hiddenPage, 100));
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((visiblePage, 100));
 
         var vm = CreateViewModel();
@@ -507,7 +507,7 @@ public class SalesHistoryViewModelTests
         Assert.Equal(2, vm.CurrentPage);
         Assert.Equal(2, vm.Sales.Count);
         Assert.Equal(800m, vm.TotalBsSForThePeriod);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(2, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -520,7 +520,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 100));
 
         var vm = CreateViewModel();
@@ -530,7 +530,7 @@ public class SalesHistoryViewModelTests
 
         Assert.Equal(1, vm.CurrentPage);
         Assert.Single(vm.Sales);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -543,7 +543,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 2));
 
         var vm = CreateViewModel();
@@ -554,7 +554,7 @@ public class SalesHistoryViewModelTests
         Assert.Contains("BOT_STRESS_TEST", vm.Cashiers);
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<SaleHistoryDto>
             {
                 new() { Id = 3, InvoiceNumber = 3, CashierName = "Carlos Díaz" },
@@ -577,7 +577,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 2));
 
         var vm = CreateViewModel();
@@ -595,7 +595,7 @@ public class SalesHistoryViewModelTests
         Assert.Single(vm.Sales);
         Assert.Equal("Ana Pérez", vm.Sales.Single().CashierName);
         Assert.True(vm.HasActiveSecondaryFilters);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -607,7 +607,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 1));
 
         var vm = CreateViewModel();
@@ -623,7 +623,7 @@ public class SalesHistoryViewModelTests
         Assert.False(vm.IsFilterFlyoutOpen);
         Assert.Equal("ana", vm.CashierFilterText);
         Assert.Single(vm.Sales);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -636,7 +636,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 2));
 
         var vm = CreateViewModel();
@@ -649,7 +649,7 @@ public class SalesHistoryViewModelTests
         Assert.False(vm.HasActiveSecondaryFilters);
         Assert.Equal(2, vm.Sales.Count);
         Assert.Equal("Todas las ventas de la página se muestran", vm.HiddenByFilterSummary);
-        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
 
         vm.CloseFilterFlyoutCommand.Execute(null);
         Assert.False(vm.IsFilterFlyoutOpen);
@@ -664,7 +664,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 1));
 
         var vm = CreateViewModel();
@@ -688,7 +688,7 @@ public class SalesHistoryViewModelTests
         };
 
         _salesServiceMock
-            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((sampleSales, 1));
 
         var vm = CreateViewModel();
@@ -724,5 +724,53 @@ public class SalesHistoryViewModelTests
         Assert.True(vm.HasActiveSecondaryFilters);
         vm.CashierFilterText = "   ";
         Assert.False(vm.HasActiveSecondaryFilters);
+    }
+
+    [Fact]
+    public void SaleConditionValue_WhenInitialized_DefaultsToAllWithHomologatedOptions()
+    {
+        var vm = CreateViewModel();
+
+        Assert.Equal("all", vm.SaleConditionValue);
+        Assert.Equal(new[] { "all", "cash", "credit" }, vm.SaleConditionOptions.Select(o => o.Value).ToArray());
+        Assert.Equal(new[] { "Todas", "Contado", "Crédito" }, vm.SaleConditionOptions.Select(o => o.Label).ToArray());
+    }
+
+    [Fact]
+    public async Task SaleConditionValue_WhenChanged_ResetsToFirstPageAndSendsServerFilter()
+    {
+        _salesServiceMock
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<SaleHistoryDto> { new() { Id = 1, InvoiceNumber = 1, FinalPaidAmountBsS = 100m } }, 50));
+
+        var vm = CreateViewModel();
+        vm.CurrentPage = 3;
+
+        vm.SaleConditionValue = "credit";
+
+        Assert.Equal(1, vm.CurrentPage);
+        _salesServiceMock.Verify(
+            s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), "credit", It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ClearFiltersCommand_ResetsSaleConditionToAllAndReloads()
+    {
+        _salesServiceMock
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<SaleHistoryDto>(), 0));
+
+        var vm = CreateViewModel();
+        vm.SaleConditionValue = "credit";
+
+        await vm.ClearFiltersCommand.ExecuteAsync(null);
+
+        Assert.Equal("all", vm.SaleConditionValue);
+        _salesServiceMock.Verify(
+            s => s.GetSalesHistoryAsync(1, 25, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), "all", It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
     }
 }

@@ -234,10 +234,22 @@
                                     <TextBlock Text="{Binding Model.ReturnBadgeLabel, ElementName=Root, Mode=OneWay}"
                                                FontSize="11" FontWeight="Bold" Foreground="#6D28D9" VerticalAlignment="Center"/>
                                 </Border>
+                                <!-- Condición de crédito: cian de alto contraste, sin sombras. -->
+                                <Border Background="#E0F2FE" BorderBrush="#7DD3FC" BorderThickness="1"
+                                        Height="24" CornerRadius="12" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="OrderDetail_CreditBadge"
+                                        Visibility="{Binding Model.HasCreditBadge, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                                    <TextBlock Text="{Binding Model.CreditBadgeLabel, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11" FontWeight="Bold" Foreground="#075985" VerticalAlignment="Center"/>
+                                </Border>
                             </StackPanel>
                             <TextBlock Text="{Binding Model.Subtitle, ElementName=Root, Mode=OneWay}"
                                        FontSize="12" Foreground="#64748B" Margin="0,4,0,0"
                                        TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Model.CreditSummaryLabel, ElementName=Root, Mode=OneWay}"
+                                       FontSize="12" FontWeight="SemiBold" Foreground="#075985" Margin="0,3,0,0"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Visibility="{Binding Model.HasCreditSummary, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">

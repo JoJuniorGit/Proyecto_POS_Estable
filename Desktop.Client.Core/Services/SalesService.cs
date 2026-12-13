@@ -242,12 +242,16 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             ?? throw new System.Exception("Failed to load checkout preview.");
     }
 
-    public async Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default)
+    public async Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, string? saleCondition = null, System.Threading.CancellationToken cancellationToken = default)
     {
         var _url = $"api/sales/history?page={page}&pageSize={pageSize}";
         if (startDate.HasValue) _url += $"&startDate={startDate.Value:yyyy-MM-dd}";
         if (endDate.HasValue) _url += $"&endDate={endDate.Value:yyyy-MM-dd}";
         if (!string.IsNullOrWhiteSpace(search)) _url += $"&search={System.Uri.EscapeDataString(search.Trim())}";
+        if (!string.IsNullOrWhiteSpace(saleCondition) && !string.Equals(saleCondition, "all", System.StringComparison.OrdinalIgnoreCase))
+        {
+            _url += $"&saleCondition={System.Uri.EscapeDataString(saleCondition.Trim())}";
+        }
 
         var _response = await _httpClient.GetAsync(_url, cancellationToken);
         _response.EnsureSuccessStatusCode();

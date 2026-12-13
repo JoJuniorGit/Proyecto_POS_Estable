@@ -240,6 +240,7 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Bottom">
@@ -303,7 +304,27 @@
                                         Style="{StaticResource FiltersDatePickerStyle}"/>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="3" VerticalAlignment="Bottom">
+                        <StackPanel Grid.Column="3" Margin="0,0,14,0" VerticalAlignment="Bottom">
+                            <TextBlock Text="Condición" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="#1E293B" Margin="0,0,0,6"/>
+                            <ComboBox AutomationProperties.AutomationId="SalesHistory_SaleConditionCombo"
+                                      ItemsSource="{Binding SaleConditionOptions}"
+                                      SelectedValuePath="Value"
+                                      SelectedValue="{Binding SaleConditionValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      Style="{StaticResource EnterpriseComboBoxStyle}"
+                                      Width="132" Height="42"
+                                      VerticalAlignment="Center">
+                                <!-- ItemTemplate explícito: con el template propio del estilo,
+                                     DisplayMemberPath no llega al SelectionBox y se ve el record. -->
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="4" VerticalAlignment="Bottom">
                             <TextBlock Text=" " FontSize="12" Margin="0,0,0,6"/>
                             <Button Command="{Binding LoadHistoryCommand}"
                                     Style="{StaticResource PrimaryActionButtonStyle}">
@@ -317,7 +338,7 @@
                             </Button>
                         </StackPanel>
 
-                        <ProgressBar Grid.Column="4"
+                        <ProgressBar Grid.Column="5"
                                      IsIndeterminate="True"
                                      Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}"
                                      Foreground="#6D28D9"
@@ -325,7 +346,7 @@
                                      Width="30" Height="30" Margin="14,16,0,0"/>
 
                         <Button x:Name="FunnelButton"
-                                Grid.Column="5"
+                                Grid.Column="6"
                                 Command="{Binding OpenFilterFlyoutCommand}"
                                 Style="{StaticResource SecondaryActionButtonStyle}"
                                 Height="40"
@@ -445,12 +466,22 @@
                             <!-- N° FACTURA -->
                             <DataGridTemplateColumn Header="N° FACTURA"
                                                     HeaderStyle="{StaticResource SalesHeaderStyle}"
-                                                    Width="120">
+                                                    Width="140">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding InvoiceNumber, StringFormat={}N° {0:D6}}"
-                                                   FontWeight="Bold" FontSize="13" Foreground="#0F172A"
-                                                   VerticalAlignment="Center" Margin="14,0,0,0"/>
+                                        <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+                                            <TextBlock Text="{Binding InvoiceNumber, StringFormat={}N° {0:D6}}"
+                                                       FontWeight="Bold" FontSize="13" Foreground="#0F172A"
+                                                       VerticalAlignment="Center"/>
+                                            <Border Background="#E0F2FE" BorderBrush="#7DD3FC" BorderThickness="1"
+                                                    CornerRadius="999" Padding="7,1" Margin="0,3,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    AutomationProperties.AutomationId="SalesHistory_CreditBadge"
+                                                    Visibility="{Binding HasCredit, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="Crédito" FontSize="10" FontWeight="Bold"
+                                                           Foreground="#075985"/>
+                                            </Border>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

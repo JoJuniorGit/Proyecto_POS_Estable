@@ -48,6 +48,27 @@ public class SaleHistoryDto
     public decimal TotalReturnedUsd { get; set; }
     public bool IsFullyReturned { get; set; }
     public bool IsPartiallyReturned => SalesReturnsCount > 0 && !IsFullyReturned;
+
+    /// <summary>
+    /// Venta originada a crédito: existe una obligación CxC (1:1) no anulada. La marca sobrevive
+    /// al pago de la deuda para que el historial conserve la condición original de la operación.
+    /// </summary>
+    public bool IsCredit { get; set; }
+
+    /// <summary>
+    /// Estado de cartera normalizado para presentación: `Pendiente` (vigente o vencida),
+    /// `Parcial` o `Saldada` (pagada). Null cuando la venta no es a crédito.
+    /// </summary>
+    public string? CreditStatus { get; set; }
+
+    /// <summary>Saldo vivo de la obligación en USD (0 cuando ya está saldada).</summary>
+    public decimal CreditBalanceUSD { get; set; }
+
+    /// <summary>
+    /// Saldo vivo proyectado a Bs.S con la tasa histórica congelada de la obligación.
+    /// Nunca se revalúa con la tasa del día.
+    /// </summary>
+    public decimal CreditBalanceBsS { get; set; }
     public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();

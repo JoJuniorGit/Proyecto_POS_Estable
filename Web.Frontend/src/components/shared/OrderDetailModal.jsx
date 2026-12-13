@@ -102,8 +102,26 @@ export default function OrderDetailModal({
                   {detail.returnBadgeLabel}
                 </span>
               )}
+              {detail.creditBadgeLabel && (
+                <span className="odm-status-pill is-credit" title="Condición de la venta">
+                  Crédito
+                </span>
+              )}
             </div>
             {detail.subtitle && <p className="odm-subtitle">{detail.subtitle}</p>}
+            {detail.creditStatusLabel && (
+              <p className="odm-credit-summary">
+                {detail.creditStatusLabel}
+                {detail.creditBalanceLocal > 0 && (
+                  <span className="odm-credit-balance">
+                    {' · Saldo '}
+                    {isDual
+                      ? formatSecondary(detail.creditBalanceLocal)
+                      : formatPrimary(detail.creditBalancePrimary)}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         </div>
 

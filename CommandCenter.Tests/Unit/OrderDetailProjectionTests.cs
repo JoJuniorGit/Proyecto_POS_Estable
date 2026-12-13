@@ -190,6 +190,58 @@ public class OrderDetailProjectionTests
         });
     }
 
+    [Fact]
+    public void FromCompletedSale_ProjectsCreditBadgeAndFrozenBalance()
+    {
+        WithDualProfile(() =>
+        {
+            var partial = new SaleHistoryDto
+            {
+                Id = 10,
+                InvoiceNumber = 302,
+                Status = "Completed",
+                AppliedRate = 50m,
+                TotalUSD = 10m,
+                TotalBsS = 500m,
+                IsCredit = true,
+                CreditStatus = "Parcial",
+                CreditBalanceUSD = 3.5m,
+                CreditBalanceBsS = 175m
+            };
+
+            var partialModel = OrderDetailProjection.FromCompletedSale(partial);
+            Assert.Equal("Crédito", partialModel.CreditBadgeLabel);
+            Assert.True(partialModel.HasCreditBadge);
+            Assert.Equal("Parcial · Saldo Bs.S 175,00", partialModel.CreditSummaryLabel);
+            Assert.True(partialModel.HasCreditSummary);
+
+            var paid = new SaleHistoryDto
+            {
+                Id = 11,
+                InvoiceNumber = 303,
+                Status = "Completed",
+                IsCredit = true,
+                CreditStatus = "Saldada",
+                CreditBalanceUSD = 0m,
+                CreditBalanceBsS = 0m
+            };
+            var paidModel = OrderDetailProjection.FromCompletedSale(paid);
+            Assert.Equal("Crédito", paidModel.CreditBadgeLabel);
+            Assert.Equal("Saldada", paidModel.CreditSummaryLabel);
+
+            var cash = new SaleHistoryDto
+            {
+                Id = 12,
+                InvoiceNumber = 304,
+                Status = "Completed"
+            };
+            var cashModel = OrderDetailProjection.FromCompletedSale(cash);
+            Assert.Null(cashModel.CreditBadgeLabel);
+            Assert.False(cashModel.HasCreditBadge);
+            Assert.Null(cashModel.CreditSummaryLabel);
+        });
+    }
+
     private static SaleDto CreatePendingSale(int id, string customerName, decimal totalBsS) => new()
     {
         Id = id,

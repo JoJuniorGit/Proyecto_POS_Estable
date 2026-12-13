@@ -120,12 +120,23 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     ? (isFullyReturned ? 'Devuelta 100%' : `Dev. parcial (${salesReturnsCount})`)
     : null;
 
+  // Condición de crédito aditiva: la marca sobrevive al pago de la deuda y el saldo se
+  // presenta congelado a la tasa histórica de la obligación.
+  const isCredit = Boolean(source.isCredit);
+  const creditStatusLabel = isCredit ? (source.creditStatus || 'Pendiente') : null;
+  const creditBalanceLocal = Number(source.creditBalanceBsS) || 0;
+  const creditBalancePrimary = Number(source.creditBalanceUSD) || 0;
+
   return {
     title: `Factura N° ${invoice}`,
     subtitle: date ? `Emitida: ${formatDate(date)} · ${formatTime(date)}` : null,
     statusLabel: status.label,
     statusTone: status.tone,
     returnBadgeLabel,
+    creditBadgeLabel: isCredit ? 'Crédito' : null,
+    creditStatusLabel,
+    creditBalanceLocal,
+    creditBalancePrimary,
     customerName: detail?.customerName || sale?.customerName || 'Consumidor Final',
     customerDocument: detail?.customerCedula || sale?.customerCedula || null,
     operatorLabel: 'Cajero',
@@ -173,6 +184,7 @@ function HistoryPageContent() {
   const [endDate, setEndDate] = useState(todayIso);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [saleCondition, setSaleCondition] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -208,7 +220,7 @@ function HistoryPageContent() {
     setLoading(true);
     setError(null);
 
-    getSalesHistory(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller.signal)
+    getSalesHistory(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller.signal, saleCondition)
       .then((data) => {
         const items = data?.items || data?.Items || (Array.isArray(data) ? data : []);
         const total = data?.totalCount ?? data?.TotalCount ?? items.length;
@@ -227,7 +239,7 @@ function HistoryPageContent() {
       });
 
     return () => controller.abort();
-  }, [currentPage, startDate, endDate, debouncedSearch, reloadToken]);
+  }, [currentPage, startDate, endDate, debouncedSearch, saleCondition, reloadToken]);
 
   useEffect(() => {
     if (!isSecondaryFilterOpen) return;
@@ -253,6 +265,11 @@ function HistoryPageContent() {
     setCurrentPage(1);
   };
 
+  const handleSaleConditionChange = (event) => {
+    setSaleCondition(event.target.value);
+    setCurrentPage(1);
+  };
+
   // Equivalente a ClearFiltersCommand de la WPF: limpia búsqueda, filtros secundarios y
   // vuelve al día en curso antes de recargar (la recarga se fuerza con reloadToken).
   const handleClearFilters = () => {
@@ -260,6 +277,7 @@ function HistoryPageContent() {
     setDebouncedSearch('');
     setStartDate(todayIso());
     setEndDate(todayIso());
+    setSaleCondition('all');
     setCashierFilter('');
     setDraftCashierFilter('');
     setIsSecondaryFilterOpen(false);
@@ -484,6 +502,20 @@ const handlePageChange = (newPage) => {
             />
           </div>
 
+          <div className="hist-field hist-field-condition">
+            <label className="ent-field-label" htmlFor="hist-sale-condition">Condición</label>
+            <select
+              id="hist-sale-condition"
+              className="ent-select hist-condition-select"
+              value={saleCondition}
+              onChange={handleSaleConditionChange}
+            >
+              <option value="all">Todas</option>
+              <option value="cash">Contado</option>
+              <option value="credit">Crédito</option>
+            </select>
+          </div>
+
           <div className="hist-toolbar-actions">
             <button type="button" className="ent-btn ent-btn-primary" onClick={handleSearchClick}>
               <Search size={16} aria-hidden="true" />
@@ -671,6 +703,11 @@ const handlePageChange = (newPage) => {
                             {sale.isFullyReturned ? 'Devuelta' : `Dev. (${sale.salesReturnsCount})`}
                           </span>
                         )}
+                        {Boolean(sale.isCredit) && (
+                          <span className="ent-pill hist-credit-pill hist-status-pill" style={{ marginLeft: '6px' }}>
+                            Crédito
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -815,6 +852,13 @@ const handlePageChange = (newPage) => {
                               <div style={{ marginTop: '4px' }}>
                                 <span className="ent-pill is-info hist-status-pill">
                                   {sale.isFullyReturned ? 'Devuelta' : `Dev. (${sale.salesReturnsCount})`}
+                                </span>
+                              </div>
+                            )}
+                            {Boolean(sale.isCredit) && (
+                              <div style={{ marginTop: '4px' }}>
+                                <span className="ent-pill hist-credit-pill hist-status-pill">
+                                  Crédito
                                 </span>
                               </div>
                             )}

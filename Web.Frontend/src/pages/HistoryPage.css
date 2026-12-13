@@ -41,6 +41,14 @@
   flex: 0 0 155px;
 }
 
+.hist-field-condition {
+  flex: 0 0 140px;
+}
+
+.hist-condition-select {
+  width: 100%;
+}
+
 .hist-date-input {
   width: 100%;
 }
@@ -247,6 +255,21 @@
   padding: 3px 10px;
 }
 
+/* Condición de venta: azul cian sobre superficie clara (contraste 8.6:1, AAA) y cian claro
+   sobre la superficie oscura (contraste >7:1). Sin sombras: estilo Enterprise plano. */
+.ent-pill.hist-credit-pill {
+  background: #E0F2FE;
+  border-color: #7DD3FC;
+  color: #075985;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .ent-pill.hist-credit-pill {
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #7DD3FC;
+}
+
 .ent-btn.hist-row-action {
   height: 28px;
   padding: 0 8px;
@@ -411,6 +434,10 @@
     flex: 1 1 140px;
   }
 
+  .hist-field-condition {
+    flex: 1 1 140px;
+  }
+
   .hist-toolbar-actions {
     width: 100%;
   }
@@ -418,6 +445,10 @@
 
 @media (max-width: 640px) {
   .hist-field-date {
+    flex: 1 1 100%;
+  }
+
+  .hist-field-condition {
     flex: 1 1 100%;
   }
 
