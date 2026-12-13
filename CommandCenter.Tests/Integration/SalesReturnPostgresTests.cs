@@ -318,13 +318,19 @@ public sealed class SalesReturnPostgresTests
             Assert.Equal(HttpStatusCode.OK, custRetResp.StatusCode);
         }
 
-        // Custodia cerró automáticamente y ya no aparece en Retiros Pendientes; stock volvió de 7 -> 10.
+        // Custodia cerró automáticamente y ya no aparece en Retiros Pendientes; el stock físico
+        // NO cambia: la mercancía nunca salió del local (asiento de kardex con cantidad 0).
         var pickups = await client.GetFromJsonAsync<List<PendingPickupDto>>("/api/sales/pending-pickups", JsonOptions);
         Assert.DoesNotContain(pickups!, p => p.SaleId == custodySale.Id);
         await using (var invVerify2 = app.CreateInventoryDbContext())
         {
             var pcNow = await invVerify2.Products.AsNoTracking().SingleAsync(x => x.Id == prodCust.Id);
             Assert.Equal(10m, pcNow.StockQuantity);
+
+            var custodyMovement = await invVerify2.StockMovements.AsNoTracking()
+                .SingleAsync(m => m.SaleId == custodySale.Id && m.Reason.Contains("Custodia"));
+            Assert.Equal(0m, custodyMovement.QuantityChange);
+            Assert.Equal(10m, custodyMovement.NewStockLevel);
         }
     }
 

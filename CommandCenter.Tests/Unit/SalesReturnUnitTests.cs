@@ -260,6 +260,139 @@ public sealed class SalesReturnUnitTests
     }
 
     [Fact]
+    public async Task ExecuteReturn_PureCustody_ReleasesPendingWithZeroStockImpact()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    CustodyReleasedQty = 3m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(0m, line.GoodConditionQty);
+        Assert.Equal(0m, line.DamagedMermaQty);
+        Assert.Equal(3m, line.CustodyReleasedQty);
+        Assert.Equal(1500m, res.TotalReturnedBsS);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, updatedProd.StockQuantity);
+
+        var custodyMovement = await h.InventoryDb.StockMovements.AsNoTracking()
+            .SingleAsync(m => m.SaleId == sale.Id && m.Reason.Contains("Custodia"));
+        Assert.Equal(0m, custodyMovement.QuantityChange);
+        Assert.Equal(10m, custodyMovement.NewStockLevel);
+        Assert.Equal(3m, (await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id)).ReturnedFromCustodyQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_MixedDeliveredAndCustody_ConsolidatesOneLineAndOnlyGoodAddsStock()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 5m, deliveredQty: 2m, isCustody: true);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Mixta: 1 buena, 1 merma y 2 de custodia",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 1m,
+                    DamagedMermaQty = 1m,
+                    CustodyReleasedQty = 2m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(1m, line.GoodConditionQty);
+        Assert.Equal(1m, line.DamagedMermaQty);
+        Assert.Equal(2m, line.CustodyReleasedQty);
+        Assert.Equal(4m, line.TotalReturnedQty);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(11m, updatedProd.StockQuantity);
+        var trackedItem = await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id);
+        Assert.Equal(2m, trackedItem.ReturnedFromCustodyQuantity);
+
+        var movements = await h.InventoryDb.StockMovements.AsNoTracking()
+            .Where(m => m.SaleId == sale.Id)
+            .ToListAsync();
+        var custodyMovement = Assert.Single(movements, m => m.Reason.Contains("Custodia"));
+        Assert.Equal(0m, custodyMovement.QuantityChange);
+        Assert.Equal(11m, custodyMovement.NewStockLevel);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_MermaOnPureCustody_IsRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+                Notes = "Intento de merma sobre custodia",
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        DamagedMermaQty = 1m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Contains("No aplica merma a mercancía en custodia", ex.Message);
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, updatedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_CustodyOverPending_IsRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        CustodyReleasedQty = 4m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Contains("supera lo pendiente en custodia", ex.Message);
+    }
+
+    [Fact]
     public async Task ExecuteReturn_SplitGoodAndDamagedMerma_RecordsLinkedDoubleEntryAtHistoricalCost_AndFeedsKardexLosses()
     {
         using var h = new ReturnHarness();

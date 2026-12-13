@@ -34,6 +34,14 @@ public sealed class ReturnableSaleItemDto
     public decimal AlreadyReturnedGoodOrMermaQuantity { get; set; }
     public decimal AvailableDeliveredQuantity { get; set; }
     public decimal AvailableCustodyQuantity { get; set; }
+
+    /// <summary>
+    /// Alias explícitos del contrato de lectura: cantidades devolvibles por origen. Se mantienen
+    /// las propiedades históricas para compatibilidad con clientes ya desplegados.
+    /// </summary>
+    public decimal DeliveredAvailableQty => AvailableDeliveredQuantity;
+    public decimal CustodyAvailableQty => AvailableCustodyQuantity;
+
     public decimal TotalAvailableToReturnQuantity { get; set; }
     public decimal OriginalUnitPriceBsS { get; set; }
     public decimal OriginalUnitPriceUsd { get; set; }

@@ -301,6 +301,11 @@ public partial class SalesReturnService
                 throw new ArgumentException($"La cantidad devuelta en custodia para '{saleItem.ProductName}' ({custody:G29}) supera lo pendiente en custodia ({availCustody:G29}).");
             }
 
+            if (availDelivered <= 0m && damaged > 0m)
+            {
+                throw new ArgumentException($"No aplica merma a mercancía en custodia ('{saleItem.ProductName}').");
+            }
+
             if (good + damaged > availDelivered)
             {
                 throw new ArgumentException($"La cantidad devuelta entregada para '{saleItem.ProductName}' ({good + damaged:G29}) supera lo disponible ({availDelivered:G29}).");

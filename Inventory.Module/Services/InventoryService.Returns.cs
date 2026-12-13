@@ -167,30 +167,24 @@ public partial class InventoryService
                 }
 
                 StockMovement? primaryReturnMovement = null;
+                StockMovement? custodyMovement = null;
                 StockMovement? mermaExitMovement = null;
 
                 decimal goodConverted = ApplyConversion(req.GoodConditionQty, entry.Factor, false);
                 decimal custodyConverted = ApplyConversion(req.CustodyReleasedQty, entry.Factor, false);
-                decimal sellableConverted = goodConverted + custodyConverted;
                 decimal damagedConverted = ApplyConversion(req.DamagedMermaQty, entry.Factor, false);
 
-                if (sellableConverted > 0m)
+                if (goodConverted > 0m)
                 {
-                    runningStock += sellableConverted;
-                    sellableDelta += sellableConverted;
-
-                    string label = custodyConverted > 0m && goodConverted == 0m
-                        ? $"{variantPrefix}Liberación / Reingreso de Custodia por Devolución {req.ReturnNumber} ({invoiceLabel})"
-                        : (custodyConverted > 0m && goodConverted > 0m
-                            ? $"{variantPrefix}Entrada por Devolución + Liberación de Custodia {req.ReturnNumber} ({invoiceLabel})"
-                            : $"{variantPrefix}Entrada por Devolución {req.ReturnNumber} ({invoiceLabel})");
+                    runningStock += goodConverted;
+                    sellableDelta += goodConverted;
 
                     primaryReturnMovement = new StockMovement
                     {
                         ProductId = entry.TargetProductId,
-                        QuantityChange = sellableConverted,
+                        QuantityChange = goodConverted,
                         NewStockLevel = runningStock,
-                        Reason = label,
+                        Reason = $"{variantPrefix}Entrada por Devolución {req.ReturnNumber} ({invoiceLabel})",
                         MovementDate = nowUtc,
                         SaleId = req.SaleId,
                         SalesReturnId = req.SalesReturnId,
@@ -202,6 +196,31 @@ public partial class InventoryService
                         Observation = req.ReasonSummary
                     };
                     _context.StockMovements.Add(primaryReturnMovement);
+                }
+
+                if (custodyConverted > 0m)
+                {
+                    // Custodia: la mercancía nunca salió del local. Se libera el saldo pendiente
+                    // (SalesReturnService reduce ReturnedFromCustodyQuantity) pero el stock físico
+                    // no cambia: el asiento queda con cantidad 0 para trazabilidad de kardex.
+                    custodyMovement = new StockMovement
+                    {
+                        ProductId = entry.TargetProductId,
+                        QuantityChange = 0m,
+                        NewStockLevel = runningStock,
+                        Reason = $"{variantPrefix}Liberación de Custodia por Devolución {req.ReturnNumber} ({invoiceLabel}) — sin impacto en stock",
+                        MovementDate = nowUtc.AddTicks(1),
+                        SaleId = req.SaleId,
+                        SalesReturnId = req.SalesReturnId,
+                        UserId = actorId,
+                        OriginType = StockMovementOriginType.System,
+                        ReasonCode = StockMovementReason.Return,
+                        AuthorizedByUserId = req.AuthorizedByUserId,
+                        UnitCostUSD = unitCostUsd,
+                        Observation = req.ReasonSummary
+                    };
+                    _context.StockMovements.Add(custodyMovement);
+                    primaryReturnMovement ??= custodyMovement;
                 }
 
                 if (damagedConverted > 0m)
@@ -216,7 +235,7 @@ public partial class InventoryService
                         QuantityChange = damagedConverted,
                         NewStockLevel = elevatedLevel,
                         Reason = $"{variantPrefix}Entrada por Devolución (Merma) {req.ReturnNumber} ({invoiceLabel})",
-                        MovementDate = nowUtc,
+                        MovementDate = nowUtc.AddTicks(2),
                         SaleId = req.SaleId,
                         SalesReturnId = req.SalesReturnId,
                         UserId = actorId,
@@ -235,7 +254,7 @@ public partial class InventoryService
                         QuantityChange = -damagedConverted,
                         NewStockLevel = runningStock,
                         Reason = $"{variantPrefix}Salida por Merma por Devolución {req.ReturnNumber} ({invoiceLabel})",
-                        MovementDate = nowUtc.AddTicks(1),
+                        MovementDate = nowUtc.AddTicks(3),
                         SaleId = req.SaleId,
                         SalesReturnId = req.SalesReturnId,
                         UserId = actorId,
