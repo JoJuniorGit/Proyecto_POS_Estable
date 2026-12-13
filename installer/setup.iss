@@ -75,8 +75,8 @@ Source: "..\docs\monitor-config.json.example"; DestDir: "{app}\tools\monitoring"
 
 [Dirs]
 Name: "{commonappdata}\Registro de cierres"; Permissions: users-modify
-; 8.107-A1: datos del monitoreo (CSVs, log, estado y resumen SLO) escribibles sin elevacion
-Name: "{commonappdata}\CommandCenterPOS\monitoring"; Permissions: users-modify
+; 8.107-A1: datos del monitoreo (CSVs, log, estado y resumen SLO); ACL restrictiva (solo SYSTEM y Administrators escriben)
+Name: "{commonappdata}\CommandCenterPOS\monitoring"; Permissions: admins-full system-full
 ; Carpeta oficial de respaldos automatizados: ACL restrictiva (solo SYSTEM y Administrators; el servicio NT SERVICE\PosBackendService recibe permisos en Configure-PosService.ps1)
 Name: "{commonappdata}\CommandCenterPOS\Backups"; Permissions: admins-full system-full
 
@@ -334,15 +334,18 @@ begin
     Exit; // Conserva configuraciones existentes en reinstalaciones/actualizaciones.
 
   // Nota: AdminPage.Values[0]=Username, [1]=FullName, [2]=Password, [3]=Confirm, [4]=BusinessName
+  // Todos los valores del wizard pasan por JsonEsc(...): comillas/backslashes del operador
+  // no pueden romper el JSON ni inyectar claves adicionales.
   JsonContent := '{' + #13#10 +
     '  "SystemSettings": {' + #13#10 +
     '    "MinimumClientVersion": "1.0.0",' + #13#10 +
     '    "ServerVersion": "1.0.0",' + #13#10 +
-    '    "UpdateServerUrl": "' + UpdatePage.Values[0] + '",' + #13#10 +
-    '    "AdminSeedUsername": "' + Trim(AdminPage.Values[0]) + '",' + #13#10 +
-    '    "AdminSeedName": "' + Trim(AdminPage.Values[1]) + '",' + #13#10 +
-    '    "BusinessName": "' + AdminPage.Values[4] + '"' + #13#10 +
-    '  }' + #13#10 +
+    '    "UpdateServerUrl": "' + JsonEsc(UpdatePage.Values[0]) + '",' + #13#10 +
+    '    "AdminSeedUsername": "' + JsonEsc(Trim(AdminPage.Values[0])) + '",' + #13#10 +
+    '    "AdminSeedName": "' + JsonEsc(Trim(AdminPage.Values[1])) + '",' + #13#10 +
+    '    "BusinessName": "' + JsonEsc(AdminPage.Values[4]) + '"' + #13#10 +
+    '  },' + #13#10 +
+    '  "Startup": { "DeferDatabaseInitialization": true }' + #13#10 +
     '}';
 
   SaveStringToFile(ConfigFile, JsonContent, False);
@@ -515,6 +518,10 @@ var
   JsonLinesArr: TArrayOfString;
 begin
   SecretsPath := AppDir + '\secrets.json';
+  // En reinstalaciones/actualizaciones se preserva el secrets.json existente: nunca se
+  // sobrescribe ni se rotan JwtSettings:Key / Kestrel:Certificates:Default:Password
+  // (Configure-PosService.ps1 conserva los secretos previos y la confianza TLS).
+  if FileExists(SecretsPath) then Exit;
   // Formato ANIDADO compatible con el sistema de configuración .NET:
   // GetConnectionString("DefaultConnection"), config["SystemSettings:AdminSeedPassword"],
   // config["JwtSettings:Key"] y config["Kestrel:Certificates:Default:Password"].

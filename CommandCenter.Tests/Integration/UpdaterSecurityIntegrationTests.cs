@@ -898,6 +898,73 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         Assert.Contains(backupDirectory, console);
     }
 
+    [Fact]
+    public void ProgramRun_WhenNewServiceCrashesAfterStart_StopsServiceBeforeRollback()
+    {
+        using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        string previousDll = Path.Combine(_targetDir, "Backend.API.dll");
+        File.WriteAllText(previousDll, "PREVIOUS-BINARY");
+
+        string packagePath = Path.Combine(_tempRoot, "crash_stop_package.zip");
+        using (var zipStream = new FileStream(packagePath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "Backend.API.exe", "NEW-SINGLE-FILE");
+            WriteEntry(archive, "New.Module.dll", "NEW-MODULE");
+        }
+        UpdaterSignatureTestFactory.WriteSignedManifest(packagePath, releaseKey);
+
+        string newModuleDll = Path.Combine(_targetDir, "New.Module.dll");
+        var events = new List<string>();
+        int runningChecks = 0;
+        int stoppedWaits = 0;
+        bool? newModulePresentAtRollbackStop = null;
+
+        int exitCode = UpdaterService.Program.Run(
+            new[]
+            {
+                "--serviceName", "PosBackendService",
+                "--targetDir", _targetDir,
+                "--package", packagePath
+            },
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            controlService: (action, _, _) =>
+            {
+                events.Add($"control:{action}");
+                return true;
+            },
+            waitForStopped: _ =>
+            {
+                events.Add("waitStopped");
+                stoppedWaits++;
+                if (stoppedWaits > 1)
+                {
+                    // Segunda espera: la del rollback. Si el stop precede a Rollback(),
+                    // los binarios nuevos aun estan en disco en este punto.
+                    newModulePresentAtRollbackStop = File.Exists(newModuleDll);
+                }
+                return true;
+            },
+            // 1er chequeo: arrancó. 2do (estabilidad): crasheó. 3ro: reinicio con binarios previos.
+            waitForRunning: _ => ++runningChecks != 2,
+            stabilityDelay: () => { });
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Equal("PREVIOUS-BINARY", File.ReadAllText(previousDll));
+
+        // El rollback debe detener el servicio (liberando .exe/.dll bloqueados) y esperar
+        // la detención completa ANTES de restaurar los binarios previos.
+        Assert.True(stoppedWaits >= 2, "Se esperaba una espera de detención adicional antes del rollback.");
+        int rollbackStopIndex = events.FindLastIndex(e => e == "control:stop");
+        Assert.True(rollbackStopIndex >= 0, "No se registró el stop previo al rollback.");
+        Assert.True(
+            rollbackStopIndex + 1 < events.Count && events[rollbackStopIndex + 1] == "waitStopped",
+            "El stop del rollback debe estar seguido inmediatamente de la espera de detención.");
+        Assert.True(newModulePresentAtRollbackStop == true, "El stop del rollback debe ejecutarse antes de restaurar los binarios previos.");
+        Assert.Equal(2, events.Count(e => e == "control:start"));
+    }
+
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
     {
         using var writer = new StreamWriter(archive.CreateEntry(entryName).Open());

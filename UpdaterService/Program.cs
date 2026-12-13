@@ -142,7 +142,7 @@ public class Program
             if (!serviceControl("start", serviceName, targetDir) || !runningWait(serviceName))
             {
                 Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{serviceName}' no inició correctamente tras aplicar la actualización.");
-                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, runningWait);
+                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, stoppedWait, runningWait);
             }
 
             // Step 4: Brief stability check; an immediate crash means the new binaries are bad.
@@ -150,7 +150,7 @@ public class Program
             if (!runningWait(serviceName))
             {
                 Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{serviceName}' dejó de ejecutarse inmediatamente después de iniciar.");
-                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, runningWait);
+                return RollbackAfterFailedStart(transaction, serviceName, targetDir, serviceControl, stoppedWait, runningWait);
             }
 
             transaction.DeleteBackup();
@@ -170,8 +170,14 @@ public class Program
         string serviceName,
         string targetDir,
         Func<string, string, string?, bool> serviceControl,
+        Func<string, bool> stoppedWait,
         Func<string, bool> runningWait)
     {
+        // Stop the failed service (and wait for it) BEFORE restoring binaries, so locked
+        // .exe/.dll files from the crashed new version are released first.
+        serviceControl("stop", serviceName, targetDir);
+        stoppedWait(serviceName);
+
         Console.WriteLine($"[Updater] Restaurando binarios previos desde el respaldo '{transaction.BackupDirectory}'...");
         bool restored = transaction.Rollback();
         if (restored)

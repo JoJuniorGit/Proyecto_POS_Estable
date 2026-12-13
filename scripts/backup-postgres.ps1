@@ -67,20 +67,26 @@ if ([string]::IsNullOrWhiteSpace($ConnectionString)) {
 # ---------------------------------------------------------------------
 # 2. Parseo seguro de la cadena de conexión
 # ---------------------------------------------------------------------
-function Get-SecretPart([string]$connString, [string]$name) {
-    foreach ($part in $connString -split ';') {
-        if ($part -match "^$([regex]::Escape($name))\s*=\s*(.*)$") {
-            return $Matches[1].Trim()
-        }
+# DbConnectionStringBuilder (en vez de dividir por ';'): las contraseñas con ';'
+# entrecomillados no se truncan y las claves se resuelven sin ambigüedad.
+# El builder genérico no tiene ctor(string) (solo () y (Boolean)) y PowerShell
+# intercepta la asignación de propiedades en tipos IDictionary, por eso la
+# ConnectionString se fija por reflexión.
+$csBuilder = New-Object System.Data.Common.DbConnectionStringBuilder
+$csBuilder.GetType().GetProperty("ConnectionString").SetValue($csBuilder, $ConnectionString)
+
+function Get-SecretPart([System.Data.Common.DbConnectionStringBuilder]$builder, [string]$name) {
+    if ($builder.ContainsKey($name)) {
+        return [string]$builder[$name]
     }
     return ""
 }
 
-$csHost = Get-SecretPart $ConnectionString "Host"
-$csPort = Get-SecretPart $ConnectionString "Port"
-$csDb   = Get-SecretPart $ConnectionString "Database"
-$csUser = Get-SecretPart $ConnectionString "Username"
-$csPass = Get-SecretPart $ConnectionString "Password"
+$csHost = Get-SecretPart $csBuilder "Host"
+$csPort = Get-SecretPart $csBuilder "Port"
+$csDb   = Get-SecretPart $csBuilder "Database"
+$csUser = Get-SecretPart $csBuilder "Username"
+$csPass = Get-SecretPart $csBuilder "Password"
 
 if ([string]::IsNullOrWhiteSpace($csHost) -or [string]::IsNullOrWhiteSpace($csDb)) {
     throw "La cadena de conexión no contiene Host o Database."
@@ -136,9 +142,11 @@ Write-Log "Destino: $dumpFile"
 $previousPgPassword = $env:PGPASSWORD
 try {
     $env:PGPASSWORD = $csPass
+    $portArg = "5432"
+    if (-not [string]::IsNullOrWhiteSpace($csPort)) { $portArg = $csPort }
     $args = @(
         "-h", $csHost,
-        "-p", $([string]::IsNullOrWhiteSpace($csPort) ? "5432" : $csPort),
+        "-p", $portArg,
         "-U", $csUser,
         "-d", $csDb,
         "-F", "c",
@@ -146,9 +154,9 @@ try {
         "-Z", "9",
         "-f", $dumpFile
     )
-    $proc = Start-Process -FilePath $PgDumpPath -ArgumentList $args -Wait -PassThru -NoNewWindow
-    if ($proc.ExitCode -ne 0) {
-        throw "pg_dump falló con código $($proc.ExitCode). No se creó el archivo. La base de datos queda intacta."
+    & $PgDumpPath @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "pg_dump falló con código $LASTEXITCODE. No se creó el archivo. La base de datos queda intacta."
     }
 
     $size = (Get-Item -LiteralPath $dumpFile).Length
