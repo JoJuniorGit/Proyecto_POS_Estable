@@ -6,6 +6,7 @@
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         xmlns:conv="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:RegisterReturnViewModel}"
@@ -364,46 +365,36 @@
                 </Style.Triggers>
             </Style>
 
-            <Style x:Key="KpiCreditLabelStyle" TargetType="TextBlock">
+            <Style x:Key="ReturnOriginPillStyle" TargetType="Border">
+                <Setter Property="Height" Value="20"/>
+                <Setter Property="CornerRadius" Value="10"/>
+                <Setter Property="Padding" Value="8,0"/>
+                <Setter Property="Margin" Value="8,0,0,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Background" Value="#F1F5F9"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsCustody}" Value="True">
+                        <Setter Property="Background" Value="#EFF6FF"/>
+                        <Setter Property="BorderBrush" Value="#BFDBFE"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="ReturnOriginPillTextStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="10.5"/>
                 <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#64748B"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasPositiveAvailableCredit}" Value="True">
-                        <Setter Property="Foreground" Value="#065F46"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="KpiCreditValueStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="19"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#0F172A"/>
-                <Setter Property="Margin" Value="0,2,0,0"/>
-                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasPositiveAvailableCredit}" Value="True">
-                        <Setter Property="Foreground" Value="#047857"/>
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="SubtotalTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="13"/>
-                <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#94A3B8"/>
-                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="Foreground" Value="#475569"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
-                <Setter Property="Margin" Value="0,0,14,0"/>
-                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
                 <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasSelectedQty}" Value="True">
-                        <Setter Property="Foreground" Value="#0F172A"/>
+                    <DataTrigger Binding="{Binding IsCustody}" Value="True">
+                        <Setter Property="Foreground" Value="#1D4ED8"/>
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
 
-            <Style x:Key="GoodQtyStepperStyle" TargetType="Border">
+            <Style x:Key="ReturnMainQtyStepperStyle" TargetType="Border">
                 <Setter Property="Width" Value="116"/>
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="CornerRadius" Value="7"/>
@@ -412,9 +403,13 @@
                 <Setter Property="Background" Value="#FFFFFF"/>
                 <Setter Property="SnapsToDevicePixels" Value="True"/>
                 <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasGoodConditionQty}" Value="True">
+                    <DataTrigger Binding="{Binding HasQuantity}" Value="True">
                         <Setter Property="BorderBrush" Value="#10B981"/>
                         <Setter Property="Background" Value="#ECFDF5"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsCustody}" Value="True">
+                        <Setter Property="BorderBrush" Value="#3B82F6"/>
+                        <Setter Property="Background" Value="#EFF6FF"/>
                     </DataTrigger>
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter Property="Opacity" Value="0.55"/>
@@ -431,28 +426,9 @@
                 <Setter Property="Background" Value="#FFFFFF"/>
                 <Setter Property="SnapsToDevicePixels" Value="True"/>
                 <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasDamagedMermaQty}" Value="True">
+                    <DataTrigger Binding="{Binding HasMermaQuantity}" Value="True">
                         <Setter Property="BorderBrush" Value="#F59E0B"/>
                         <Setter Property="Background" Value="#FFFBEB"/>
-                    </DataTrigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.55"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="CustodyQtyStepperStyle" TargetType="Border">
-                <Setter Property="Width" Value="116"/>
-                <Setter Property="Height" Value="32"/>
-                <Setter Property="CornerRadius" Value="7"/>
-                <Setter Property="BorderThickness" Value="1.2"/>
-                <Setter Property="BorderBrush" Value="#CBD5E1"/>
-                <Setter Property="Background" Value="#FFFFFF"/>
-                <Setter Property="SnapsToDevicePixels" Value="True"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasCustodyQty}" Value="True">
-                        <Setter Property="BorderBrush" Value="#3B82F6"/>
-                        <Setter Property="Background" Value="#EFF6FF"/>
                     </DataTrigger>
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter Property="Opacity" Value="0.55"/>
@@ -497,25 +473,16 @@
                 <Setter Property="Padding" Value="6,0"/>
             </Style>
 
-            <Style x:Key="ReturnTableHeaderRightStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource ReturnTableHeaderStyle}">
-                <Setter Property="HorizontalContentAlignment" Value="Right"/>
-                <Setter Property="Padding" Value="12,0"/>
-            </Style>
-
             <Style x:Key="ReturnTableHeaderGoodStyle" TargetType="DataGridColumnHeader"
                    BasedOn="{StaticResource ReturnTableHeaderCenterStyle}">
                 <Setter Property="Foreground" Value="#047857"/>
+                <Setter Property="ToolTip" Value="El producto está en buen estado y apto para su venta. En una fila de custodia, libera la mercancía sin sumar stock."/>
             </Style>
 
             <Style x:Key="ReturnTableHeaderMermaStyle" TargetType="DataGridColumnHeader"
                    BasedOn="{StaticResource ReturnTableHeaderCenterStyle}">
                 <Setter Property="Foreground" Value="#B45309"/>
-            </Style>
-
-            <Style x:Key="ReturnTableHeaderCustodyStyle" TargetType="DataGridColumnHeader"
-                   BasedOn="{StaticResource ReturnTableHeaderCenterStyle}">
-                <Setter Property="Foreground" Value="#1D4ED8"/>
+                <Setter Property="ToolTip" Value="El producto está dañado o no apto para su venta; no suma stock. No aplica a mercancía en custodia."/>
             </Style>
 
             <Style x:Key="ReturnTableRowStyle" TargetType="DataGridRow">
@@ -548,7 +515,7 @@
                     <Trigger Property="IsMouseOver" Value="True">
                         <Setter Property="Background" Value="#F8FAFC"/>
                     </Trigger>
-                    <DataTrigger Binding="{Binding HasSelectedQty}" Value="True">
+                    <DataTrigger Binding="{Binding HasQuantity}" Value="True">
                         <Setter Property="Background" Value="#F5F3FF"/>
                     </DataTrigger>
                 </Style.Triggers>
@@ -715,7 +682,7 @@
                              BorderThickness="0" Background="Transparent" Foreground="#6D28D9"
                              Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"/>
 
-                <DataGrid Grid.Row="2" ItemsSource="{Binding Lines}" Style="{StaticResource ReturnTableStyle}"
+                <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" Style="{StaticResource ReturnTableStyle}"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           ScrollViewer.VerticalScrollBarVisibility="Auto"
                           ScrollViewer.IsDeferredScrollingEnabled="False"
@@ -732,21 +699,32 @@
                                 <DataTemplate>
                                     <Grid MinHeight="50">
                                         <Border Width="3" HorizontalAlignment="Left" Background="#6D28D9"
-                                                Visibility="{Binding HasSelectedQty, Converter={StaticResource BoolToVis}}"/>
+                                                Visibility="{Binding HasQuantity, Converter={StaticResource BoolToVis}}"/>
                                         <StackPanel Margin="14,6,10,6" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding ProductName}" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding ProductName}"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding ProductName}" FontSize="13" FontWeight="SemiBold"
+                                                           Foreground="#0F172A" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding ProductName}"/>
+                                                <Border Grid.Column="1" Style="{StaticResource ReturnOriginPillStyle}"
+                                                        Visibility="{Binding ShowOriginPill, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding OriginLabel}"
+                                                               Style="{StaticResource ReturnOriginPillTextStyle}"/>
+                                                </Border>
+                                            </Grid>
                                             <TextBlock Text="{Binding OriginalUnitPriceDisplay}" FontSize="11.5"
                                                        Foreground="#64748B" Margin="0,2,0,0"
                                                        Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding Source.OriginalUnitPriceUsd, StringFormat={}$ {0:N2}}"
+                                            <TextBlock Text="{Binding Line.Source.OriginalUnitPriceUsd, StringFormat={}$ {0:N2}}"
                                                        FontSize="11" Foreground="#94A3B8" Margin="0,1,0,0"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Visibility="{Binding Data.ReturnableSale.IsDual, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"/>
-                                            <TextBlock Text="{Binding LineValidationError}" FontSize="10.5"
+                                            <TextBlock Text="{Binding LineError}" FontSize="10.5"
                                                        FontWeight="SemiBold" Foreground="#DC2626" Margin="0,2,0,0"
-                                                       Visibility="{Binding HasLineValidationError, Converter={StaticResource BoolToVis}}"/>
+                                                       Visibility="{Binding HasLineError, Converter={StaticResource BoolToVis}}"/>
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
@@ -760,8 +738,8 @@
                                     <Border Height="24" MinWidth="38" CornerRadius="12" Padding="8,0"
                                             Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
                                             HorizontalAlignment="Center" VerticalAlignment="Center"
-                                            ToolTip="{Binding AvailableSummaryDisplay}">
-                                        <TextBlock Text="{Binding AvailableDeliveredQuantity, StringFormat={}{0:0.###}}"
+                                            ToolTip="{Binding AvailableDisplay}">
+                                        <TextBlock Text="{Binding AvailableDisplay}"
                                                    FontSize="11.5" FontWeight="Bold" Foreground="#047857"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Typography.NumeralAlignment="Tabular"/>
@@ -770,12 +748,12 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="REINGRESO (+STOCK)" Width="0.55*" MinWidth="144"
+                        <DataGridTemplateColumn Header="EN BUEN EST." Width="0.55*" MinWidth="144"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderGoodStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource GoodQtyStepperStyle}"
-                                            IsEnabled="{Binding HasDeliveredAvailable}"
+                                    <Border Style="{StaticResource ReturnMainQtyStepperStyle}"
+                                            IsEnabled="{Binding HasAvailable}"
                                             HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -784,52 +762,29 @@
                                                 <ColumnDefinition Width="26"/>
                                             </Grid.ColumnDefinitions>
                                             <Button Grid.Column="0" Content="&#x2212;" Style="{StaticResource StepButtonStyle}"
-                                                    Command="{Binding DecrementGoodConditionCommand}"/>
+                                                    Command="{Binding DecreaseMainCommand}"/>
                                             <TextBox Grid.Column="1" Style="{StaticResource StepTextBoxStyle}"
-                                                     Text="{Binding GoodConditionQtyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                                     Text="{Binding MainQtyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     behaviors:QuantityInputBehavior.IsEnabled="True"
+                                                     behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
+                                                     behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"/>
                                             <Button Grid.Column="2" Content="+" Style="{StaticResource StepButtonStyle}"
-                                                    Command="{Binding IncrementGoodConditionCommand}"/>
+                                                    Command="{Binding IncreaseMainCommand}"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="MERMA (SIN STOCK)" Width="0.55*" MinWidth="144"
+                        <DataGridTemplateColumn Header="MAL ESTADO" Width="0.55*" MinWidth="144"
                                                 HeaderStyle="{StaticResource ReturnTableHeaderMermaStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource MermaQtyStepperStyle}"
-                                            IsEnabled="{Binding HasDeliveredAvailable}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="26"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="26"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Button Grid.Column="0" Content="&#x2212;" Style="{StaticResource StepButtonStyle}"
-                                                    Command="{Binding DecrementDamagedMermaCommand}"/>
-                                            <TextBox Grid.Column="1" Style="{StaticResource StepTextBoxStyle}"
-                                                     Text="{Binding DamagedMermaQtyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                            <Button Grid.Column="2" Content="+" Style="{StaticResource StepButtonStyle}"
-                                                    Command="{Binding IncrementDamagedMermaCommand}"/>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-
-                        <DataGridTemplateColumn Header="CUSTODIA" Width="0.42*" MinWidth="118"
-                                                HeaderStyle="{StaticResource ReturnTableHeaderCustodyStyle}"
-                                                Visibility="{Binding Data.HasAnyCustodyLines, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
                                     <Grid>
-                                        <Border Style="{StaticResource CustodyQtyStepperStyle}"
-                                                IsEnabled="{Binding HasCustodyAvailable}"
-                                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                Visibility="{Binding HasCustodyAvailable, Converter={StaticResource BoolToVis}}">
+                                        <Border Style="{StaticResource MermaQtyStepperStyle}"
+                                                IsEnabled="{Binding MermaEnabled}"
+                                                Visibility="{Binding MermaEnabled, Converter={StaticResource BoolToVis}}"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="26"/>
@@ -837,37 +792,21 @@
                                                     <ColumnDefinition Width="26"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Button Grid.Column="0" Content="&#x2212;" Style="{StaticResource StepButtonStyle}"
-                                                        Command="{Binding DecrementCustodyCommand}"/>
+                                                        Command="{Binding DecreaseMermaCommand}"/>
                                                 <TextBox Grid.Column="1" Style="{StaticResource StepTextBoxStyle}"
-                                                         Text="{Binding CustodyReleasedQtyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                                         Text="{Binding MermaQtyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         behaviors:QuantityInputBehavior.IsEnabled="True"
+                                                         behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
+                                                         behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"/>
                                                 <Button Grid.Column="2" Content="+" Style="{StaticResource StepButtonStyle}"
-                                                        Command="{Binding IncrementCustodyCommand}"/>
+                                                        Command="{Binding IncreaseMermaCommand}"/>
                                             </Grid>
                                         </Border>
                                         <TextBlock Text="—" FontSize="13" Foreground="#94A3B8"
+                                                   ToolTip="{Binding MermaUnavailableTooltip}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   Visibility="{Binding HasCustodyAvailable, Converter={StaticResource InverseBoolToVis}}"/>
+                                                   Visibility="{Binding MermaEnabled, Converter={StaticResource InverseBoolToVis}}"/>
                                     </Grid>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-
-                        <DataGridTemplateColumn Header="SUBTOTAL HIST." Width="0.45*" MinWidth="128"
-                                                HeaderStyle="{StaticResource ReturnTableHeaderRightStyle}">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding LineSubtotalDisplay}" Style="{StaticResource SubtotalTextStyle}"/>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-
-                        <DataGridTemplateColumn Header="ACCIÓN" Width="0.24*" MinWidth="68"
-                                                HeaderStyle="{StaticResource ReturnTableHeaderCenterStyle}">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Button Content="Máx" Style="{StaticResource MaxButtonStyle}"
-                                            Command="{Binding FillMaxCommand}" IsEnabled="{Binding CanReturnAny}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
@@ -876,11 +815,9 @@
             </Grid>
         </Border>
 
-        <!-- ROW 2: three equal KPI cards -->
+        <!-- ROW 2: two equal KPI cards -->
         <Grid Grid.Row="2" Margin="20,0,20,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
@@ -888,8 +825,19 @@
 
             <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
                     CornerRadius="10" Padding="14,10">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Grid.ColumnSpan" Value="1"/>
+                        <Style.Triggers>
+                            <!-- Sin KPI de CxC la tarjeta total ocupa el ancho completo. -->
+                            <DataTrigger Binding="{Binding ShowCxcKpi}" Value="False">
+                                <Setter Property="Grid.ColumnSpan" Value="3"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <StackPanel>
-                    <TextBlock Text="TOTAL DEVUELTO HISTÓRICO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                    <TextBlock Text="Total de la Devolución" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
                     <TextBlock Text="{Binding TotalReturnedSummaryDisplay}" FontSize="19" FontWeight="Bold"
                                Foreground="#0F172A" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"
                                AutomationProperties.AutomationId="RegisterReturn_TotalReturned"/>
@@ -898,7 +846,8 @@
                 </StackPanel>
             </Border>
 
-            <Border Grid.Column="2" BorderThickness="1" CornerRadius="10" Padding="14,10">
+            <Border Grid.Column="2" BorderThickness="1" CornerRadius="10" Padding="14,10"
+                    Visibility="{Binding ShowCxcKpi, Converter={StaticResource BoolToVis}}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="#FFFFFF"/>
@@ -913,28 +862,10 @@
                 </Border.Style>
                 <StackPanel>
                     <TextBlock Text="ABONADO A DEUDA CxC" Style="{StaticResource KpiCxcLabelStyle}"/>
-                    <TextBlock Text="{Binding CxcReducedSummaryDisplay}" Style="{StaticResource KpiCxcValueStyle}"
+                    <TextBlock Text="{Binding CxcReducedBsSDisplay}" Style="{StaticResource KpiCxcValueStyle}"
                                AutomationProperties.AutomationId="RegisterReturn_CxcReduced"/>
-                </StackPanel>
-            </Border>
-
-            <Border Grid.Column="4" BorderThickness="1" CornerRadius="10" Padding="14,10">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Background" Value="#FFFFFF"/>
-                        <Setter Property="BorderBrush" Value="#E2E8F0"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding HasPositiveAvailableCredit}" Value="True">
-                                <Setter Property="Background" Value="#ECFDF5"/>
-                                <Setter Property="BorderBrush" Value="#6EE7B7"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <StackPanel>
-                    <TextBlock Text="CRÉDITO NETO DISPONIBLE" Style="{StaticResource KpiCreditLabelStyle}"/>
-                    <TextBlock Text="{Binding AvailableCreditSummaryDisplay}" Style="{StaticResource KpiCreditValueStyle}"
-                               AutomationProperties.AutomationId="RegisterReturn_AvailableCredit"/>
+                    <TextBlock Text="{Binding CxcReducedSummaryDisplay}" FontSize="10.5" Foreground="#94A3B8"
+                               Margin="0,1,0,0" Typography.NumeralAlignment="Tabular"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -1112,6 +1043,15 @@
                                                  DockPanel.Dock="Left"/>
                         <TextBlock Text="{Binding ValidationMessage}" FontSize="11.5" FontWeight="SemiBold"
                                    Foreground="#B91C1C" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <DockPanel Margin="0,2,0,0"
+                               Visibility="{Binding HasImpactSummary, Converter={StaticResource BoolToVis}}">
+                        <materialDesign:PackIcon Kind="SwapHorizontalBold" Width="15" Height="15"
+                                                 Foreground="#1D4ED8" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                 DockPanel.Dock="Left"/>
+                        <TextBlock Text="{Binding ImpactSummary}" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="#1D4ED8" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
 
                     <DockPanel Margin="0,2,0,0">

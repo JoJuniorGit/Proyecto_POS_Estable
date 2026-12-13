@@ -317,12 +317,11 @@
   white-space: nowrap;
 }
 
-.rr-table th:nth-child(1) { width: 32%; }
-.rr-table th:nth-child(2) { width: 9%; }
-.rr-table th:nth-child(3) { width: 19%; }
-.rr-table th:nth-child(4) { width: 19%; }
-.rr-table th:nth-child(5) { width: 14%; }
-.rr-table th:nth-child(6) { width: 7%; }
+/* Cuatro columnas: PRODUCTO absorbe el espacio libre, REINGRESO y MERMA simétricas. */
+.rr-table th:nth-child(1) { width: 44%; }
+.rr-table th:nth-child(2) { width: 12%; }
+.rr-table th:nth-child(3) { width: 22%; }
+.rr-table th:nth-child(4) { width: 22%; }
 
 .rr-table td {
   padding: 7px 10px;
@@ -361,7 +360,16 @@
   min-width: 0;
 }
 
+.rr-product-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .rr-product-name {
+  display: block;
+  min-width: 0;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
@@ -379,12 +387,44 @@
 }
 
 .rr-price,
-.rr-disp,
-.rr-subtotal {
+.rr-disp {
   color: var(--rr-muted);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.rr-origin-pill {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--rr-border);
+  border-radius: 999px;
+  background: var(--rr-surface-soft);
+  color: var(--rr-muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.rr-origin-pill--custody {
+  border-color: #BFDBFE;
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+:root[data-theme="dark"] .rr-origin-pill--custody {
+  border-color: #1E3A8A;
+  background: #172554;
+  color: #93C5FD;
+}
+
+.rr-merma-na {
+  color: var(--rr-faint);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .rr-unit-pill {
@@ -433,8 +473,13 @@
   text-align: center;
 }
 
-.rr-col-action {
-  text-align: right;
+/* Fila de custodia: tinte azul suave, sin alterar el acento violeta de la selección. */
+.rr-row--custody {
+  background: rgba(59, 130, 246, 0.035);
+}
+
+.rr-row--custody:hover {
+  background: rgba(59, 130, 246, 0.07);
 }
 
 .rr-qty-control {
@@ -444,8 +489,7 @@
 }
 
 .rr-qty-input,
-.rr-step-btn,
-.rr-max-btn {
+.rr-step-btn {
   scroll-margin-top: 44px;
 }
 
@@ -499,29 +543,6 @@
 .rr-qty-input.is-invalid {
   border-color: var(--rr-red);
   box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.12);
-}
-
-.rr-max-btn {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--rr-border-strong);
-  border-radius: 6px;
-  background: var(--rr-surface);
-  color: var(--rr-muted);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.rr-max-btn:hover:not(:disabled) {
-  background: var(--rr-surface-soft);
-  color: var(--rr-text);
-}
-
-.rr-max-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .rr-loading,
@@ -626,9 +647,14 @@
 /* Zona 3 — KPIs */
 .rr-kpis {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   flex: 0 0 auto;
+}
+
+/* Sin obligación CxC el resumen usa una sola tarjeta a ancho completo. */
+.rr-kpis--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .rr-kpi {
@@ -664,6 +690,25 @@
   text-overflow: ellipsis;
 }
 
+/* Equivalencia secundaria del KPI (p. ej. USD del abono a CxC). */
+.rr-kpi-values {
+  display: block;
+  min-width: 0;
+}
+
+.rr-kpi-secondary {
+  display: block;
+  margin-top: 1px;
+  color: var(--rr-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rr-kpi--cxc.is-positive {
   border-color: rgba(217, 119, 6, 0.35);
   background: var(--rr-amber-bg);
@@ -671,15 +716,6 @@
 
 .rr-kpi--cxc.is-positive .rr-kpi-value {
   color: var(--rr-amber);
-}
-
-.rr-kpi--credit.is-positive {
-  border-color: rgba(22, 163, 74, 0.30);
-  background: var(--rr-green-bg);
-}
-
-.rr-kpi--credit.is-positive .rr-kpi-value {
-  color: var(--rr-green);
 }
 
 /* Zona 4 — motivo y observaciones */
@@ -876,6 +912,19 @@
   line-height: 1.3;
 }
 
+.rr-impact-summary {
+  margin: 0;
+  color: #1D4ED8;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+:root[data-theme="dark"] .rr-impact-summary {
+  color: #93C5FD;
+}
+
 .rr-footer-actions {
   display: flex;
   align-items: center;
@@ -948,7 +997,6 @@
 .rr-ghost-btn:focus-visible,
 .rr-step-btn:focus-visible,
 .rr-qty-input:focus-visible,
-.rr-max-btn:focus-visible,
 .rr-input:focus-visible,
 .rr-inline-btn:focus-visible,
 .rr-exhausted-toggle:focus-visible,
@@ -961,7 +1009,6 @@
 :root[data-theme="dark"] .rr-ghost-btn:focus-visible,
 :root[data-theme="dark"] .rr-step-btn:focus-visible,
 :root[data-theme="dark"] .rr-qty-input:focus-visible,
-:root[data-theme="dark"] .rr-max-btn:focus-visible,
 :root[data-theme="dark"] .rr-input:focus-visible,
 :root[data-theme="dark"] .rr-inline-btn:focus-visible,
 :root[data-theme="dark"] .rr-exhausted-toggle:focus-visible,

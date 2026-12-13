@@ -4,6 +4,40 @@
 const MAX_DECIMALS = 3;
 const QTY_TOLERANCE = 0.0005;
 const INTEGER_ONLY_MESSAGE = 'Este producto se vende por unidad; ingrese solo cantidades enteras.';
+const MERMA_CUSTODY_MESSAGE = 'No aplica merma a mercancía en custodia.';
+
+/**
+ * Filas visuales del modal: un SaleItem con entregado y custodia se parte en dos filas para que
+ * cada origen tenga su propio stepper y su propio máximo. El payload se consolida después.
+ * @param {object[]} items
+ * @returns {{ key: string, item: object, origin: 'delivered'|'custody', availableQuantity: number, allowsDecimals: boolean }[]}
+ */
+export function buildReturnRows(items = []) {
+  const rows = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const delivered = toAvailable(item?.availableDeliveredQuantity ?? item?.deliveredAvailableQty);
+    const custody = toAvailable(item?.availableCustodyQuantity ?? item?.custodyAvailableQty);
+    if (delivered > 0) {
+      rows.push({
+        key: `${item.originalOrderItemId}-delivered`,
+        item,
+        origin: 'delivered',
+        availableQuantity: delivered,
+        allowsDecimals: isQtyDecimalAllowed(item),
+      });
+    }
+    if (custody > 0) {
+      rows.push({
+        key: `${item.originalOrderItemId}-custody`,
+        item,
+        origin: 'custody',
+        availableQuantity: custody,
+        allowsDecimals: isQtyDecimalAllowed(item),
+      });
+    }
+  }
+  return rows;
+}
 
 export function isQtyDecimalAllowed(item) {
   return item?.isFractional === true;
@@ -201,6 +235,79 @@ export function buildReturnLinePayload(item, reingresoValue, mermaValue) {
     custodyReleased,
     good,
     total,
+  };
+}
+
+/**
+ * Payload desde las dos filas separadas: `reingreso` es la cantidad entregada que vuelve a stock,
+ * `merma` la pérdida de entregado y `custody` la liberación sin impacto de stock. A diferencia
+ * del contrato legado, aquí no se infiere el origen: cada fila manda su propia cantidad.
+ * @param {object} item
+ * @param {{ reingreso?: unknown, merma?: unknown, custody?: unknown }} entry
+ * @returns {{ error: string|null, payload: object|null, good: number, merma: number, custody: number, total: number }}
+ */
+export function buildReturnLinePayloadParts(item, { reingreso = '0', merma = '0', custody = '0' } = {}) {
+  const allowsDecimals = isQtyDecimalAllowed(item);
+  const deliveredAvail = toAvailable(item?.availableDeliveredQuantity ?? item?.deliveredAvailableQty);
+  const custodyAvail = toAvailable(item?.availableCustodyQuantity ?? item?.custodyAvailableQty);
+  const rawGood = toQtyNumber(reingreso);
+  const rawMerma = toQtyNumber(merma);
+  const rawCustody = toQtyNumber(custody);
+
+  const emptyResult = { error: null, payload: null, good: 0, merma: 0, custody: 0, total: 0 };
+
+  if (!allowsDecimals
+    && (!Number.isInteger(rawGood) || !Number.isInteger(rawMerma) || !Number.isInteger(rawCustody))) {
+    return { ...emptyResult, error: INTEGER_ONLY_MESSAGE };
+  }
+
+  const good = allowsDecimals ? round4(rawGood) : Math.trunc(rawGood);
+  const damaged = allowsDecimals ? round4(rawMerma) : Math.trunc(rawMerma);
+  const released = allowsDecimals ? round4(rawCustody) : Math.trunc(rawCustody);
+  const total = good + damaged + released;
+  const quantities = { good, merma: damaged, custody: released, total };
+
+  if (total <= 0) {
+    return { ...emptyResult, ...quantities };
+  }
+
+  if (damaged > 0 && deliveredAvail <= 0) {
+    return { ...emptyResult, ...quantities, error: MERMA_CUSTODY_MESSAGE };
+  }
+
+  if (damaged > deliveredAvail + QTY_TOLERANCE) {
+    return {
+      ...emptyResult,
+      ...quantities,
+      error: `La merma excede las unidades entregadas disponibles (${formatQtyDisplay(deliveredAvail, allowsDecimals)}).`,
+    };
+  }
+
+  if (good + damaged > deliveredAvail + QTY_TOLERANCE) {
+    return {
+      ...emptyResult,
+      ...quantities,
+      error: `Reingreso + merma excede lo disponible entregado (${formatQtyDisplay(deliveredAvail, allowsDecimals)}).`,
+    };
+  }
+
+  if (released > custodyAvail + QTY_TOLERANCE) {
+    return {
+      ...emptyResult,
+      ...quantities,
+      error: `La liberación de custodia excede lo pendiente (${formatQtyDisplay(custodyAvail, allowsDecimals)}).`,
+    };
+  }
+
+  return {
+    error: null,
+    ...quantities,
+    payload: {
+      originalOrderItemId: item?.originalOrderItemId,
+      goodConditionQty: round4(good),
+      damagedMermaQty: round4(damaged),
+      custodyReleasedQty: round4(released),
+    },
   };
 }
 

@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildReturnLinePayload,
+  buildReturnLinePayloadParts,
+  buildReturnRows,
   clampQty,
   formatQtyDisplay,
   isQtyDecimalAllowed,
@@ -194,5 +196,72 @@ describe('returnQtyRules — auto-expand de agotados (S7/S10)', () => {
     assert.equal(shouldExpandExhaustedByDefault(null, undefined), false);
     assert.equal(shouldExpandExhaustedByDefault(undefined, [{ id: 'cero' }]), true);
     assert.equal(shouldExpandExhaustedByDefault([{ id: 'editable' }], undefined), false);
+  });
+});
+
+describe('returnQtyRules — filas por origen y payload consolidado (custodia sin +stock)', () => {
+  it('parte un ítem mixto en dos filas y mantiene las filas puras', () => {
+    const rows = buildReturnRows([
+      { originalOrderItemId: 1, availableDeliveredQuantity: 2, availableCustodyQuantity: 0, isFractional: false },
+      { originalOrderItemId: 2, availableDeliveredQuantity: 0, availableCustodyQuantity: 3, isFractional: false },
+      { originalOrderItemId: 3, availableDeliveredQuantity: 2, availableCustodyQuantity: 3, isFractional: false },
+    ]);
+
+    assert.equal(rows.length, 4);
+    assert.deepEqual(rows.map((row) => row.key), ['1-delivered', '2-custody', '3-delivered', '3-custody']);
+    assert.equal(rows.find((row) => row.key === '2-custody').availableQuantity, 3);
+    assert.equal(rows.filter((row) => row.item.originalOrderItemId === 3).length, 2);
+  });
+
+  it('arma el payload de una devolución 100% en custodia sin merma', () => {
+    const line = buildReturnLinePayloadParts(
+      { originalOrderItemId: 2, availableDeliveredQuantity: 0, availableCustodyQuantity: 3, isFractional: false },
+      { reingreso: '0', merma: '0', custody: '3' }
+    );
+
+    assert.equal(line.error, null);
+    assert.deepEqual(line.payload, {
+      originalOrderItemId: 2,
+      goodConditionQty: 0,
+      damagedMermaQty: 0,
+      custodyReleasedQty: 3,
+    });
+    assert.equal(line.total, 3);
+  });
+
+  it('arma un payload mixto consolidado por SaleItemId', () => {
+    const line = buildReturnLinePayloadParts(
+      { originalOrderItemId: 3, availableDeliveredQuantity: 2, availableCustodyQuantity: 3, isFractional: false },
+      { reingreso: '1', merma: '1', custody: '2' }
+    );
+
+    assert.equal(line.error, null);
+    assert.deepEqual(line.payload, {
+      originalOrderItemId: 3,
+      goodConditionQty: 1,
+      damagedMermaQty: 1,
+      custodyReleasedQty: 2,
+    });
+    assert.equal(line.total, 4);
+  });
+
+  it('prohíbe merma sobre custodia pura', () => {
+    const line = buildReturnLinePayloadParts(
+      { originalOrderItemId: 2, availableDeliveredQuantity: 0, availableCustodyQuantity: 3, isFractional: false },
+      { reingreso: '0', merma: '1', custody: '0' }
+    );
+
+    assert.equal(line.error, 'No aplica merma a mercancía en custodia.');
+    assert.equal(line.payload, null);
+  });
+
+  it('rechaza liberar más custodia que la pendiente', () => {
+    const line = buildReturnLinePayloadParts(
+      { originalOrderItemId: 2, availableDeliveredQuantity: 0, availableCustodyQuantity: 1, isFractional: false },
+      { reingreso: '0', merma: '0', custody: '2' }
+    );
+
+    assert.match(line.error, /excede lo pendiente/);
+    assert.equal(line.payload, null);
   });
 });

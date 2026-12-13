@@ -59,6 +59,7 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public bool CanReturnAny => !IsCashAdvance && TotalAvailableToReturnQuantity > 0m;
 
     public string OriginalUnitPriceDisplay => $"Bs.S {Source.OriginalUnitPriceBsS:N2}";
+    public decimal OriginalUnitPriceBsS => Source.OriginalUnitPriceBsS;
     public string AvailableSummaryDisplay => HasCustodyAvailable && HasDeliveredAvailable
         ? $"Entreg.: {AvailableDeliveredQuantity:0.###} · Cust.: {AvailableCustodyQuantity:0.###}"
         : HasCustodyAvailable
@@ -125,15 +126,27 @@ public partial class ReturnLineEntryViewModel : ObservableObject
             {
                 return "Los adelantos de efectivo no admiten devolución.";
             }
-            if (CustodyReleasedQty > AvailableCustodyQuantity + 0.0005m)
+
+            return CustodyLineError ?? DeliveredLineError;
+        }
+    }
+
+    public string? CustodyLineError => CustodyReleasedQty > AvailableCustodyQuantity + 0.0005m
+        ? $"Custodia excede lo pendiente ({AvailableCustodyQuantity:0.###})."
+        : null;
+
+    public string? DeliveredLineError
+    {
+        get
+        {
+            if (AvailableDeliveredQuantity <= 0m && DamagedMermaQty > 0m)
             {
-                return $"Custodia excede lo pendiente ({AvailableCustodyQuantity:0.###}).";
+                return "No aplica merma a mercancía en custodia.";
             }
-            if (GoodConditionQty + DamagedMermaQty > AvailableDeliveredQuantity + 0.0005m)
-            {
-                return $"Entregado + Merma excede lo disponible ({AvailableDeliveredQuantity:0.###}).";
-            }
-            return null;
+
+            return GoodConditionQty + DamagedMermaQty > AvailableDeliveredQuantity + 0.0005m
+                ? $"Entregado + Merma excede lo disponible ({AvailableDeliveredQuantity:0.###})."
+                : null;
         }
     }
 
@@ -194,6 +207,8 @@ public partial class ReturnLineEntryViewModel : ObservableObject
         OnPropertyChanged(nameof(LineSubtotalDisplay));
         OnPropertyChanged(nameof(LineValidationError));
         OnPropertyChanged(nameof(HasLineValidationError));
+        OnPropertyChanged(nameof(CustodyLineError));
+        OnPropertyChanged(nameof(DeliveredLineError));
     }
 
     private static decimal ClampStep(decimal current, decimal delta, decimal max)
@@ -203,6 +218,9 @@ public partial class ReturnLineEntryViewModel : ObservableObject
         => IsFractional
             ? value.ToString("0.###", CultureInfo.InvariantCulture)
             : Math.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
+
+    /// <summary>Formato de cantidad compartido con las filas de presentación.</summary>
+    public string FormatQuantity(decimal value) => FormatQty(value);
 
     private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -273,6 +291,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public IReadOnlyList<ReturnReasonChoice> ReasonOptions { get; }
     public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; }
     public ObservableCollection<ReturnLineEntryViewModel> Lines { get; } = new();
+    public ObservableCollection<ReturnLineRowViewModel> Rows { get; } = new();
 
     [ObservableProperty] private ReturnableSaleDto? _returnableSale;
     [ObservableProperty] private SalesReturnPreviewDto? _preview;
@@ -322,9 +341,9 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
     public bool HasAnyCustodyLines => Lines.Any(l => l.HasCustodyAvailable);
 
-    public int SelectedLineCount => Lines.Count(l => l.TotalSelectedQty > 0m);
+    public int SelectedLineCount => Rows.Count(r => r.HasQuantity);
 
-    public string SelectionSummary => $"{SelectedLineCount} de {Lines.Count} seleccionados";
+    public string SelectionSummary => $"{SelectedLineCount} de {Rows.Count} seleccionados";
 
     public bool HasAnySelectedQuantity => TotalSelectedUnits > 0m;
 
@@ -355,7 +374,26 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Equivalente local del abono a CxC a la tasa congelada de la factura (nunca la del día).
+    /// </summary>
+    public decimal LocalCxcReducedBsS
+    {
+        get
+        {
+            decimal rate = Preview?.OriginalExchangeRate > 0m
+                ? Preview.OriginalExchangeRate
+                : (ReturnableSale?.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 0m);
+            return rate > 0m
+                ? PricingCalculator.RoundToDigital(LocalCxcReducedUsd * rate)
+                : 0m;
+        }
+    }
+
     public bool HasCxcReduction => LocalCxcReducedUsd > 0.005m;
+
+    /// <summary>El KPI de CxC solo aplica a ventas a crédito con deuda abierta o abono real.</summary>
+    public bool ShowCxcKpi => HasOpenReceivable || HasCxcReduction;
 
     public decimal LocalAvailableCreditBsS
     {
@@ -373,12 +411,35 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
     public decimal TotalMermaUnits => Lines.Sum(l => l.DamagedMermaQty);
     public decimal TotalSelectedUnits => Lines.Sum(l => l.TotalSelectedQty);
+    public decimal TotalRestockUnits => Lines.Sum(l => l.GoodConditionQty);
+    public decimal TotalCustodyUnits => Lines.Sum(l => l.CustodyReleasedQty);
+    public bool HasImpactSummary => TotalRestockUnits > 0m || TotalCustodyUnits > 0m || TotalMermaUnits > 0m;
+    public string ImpactSummary => BuildImpactSummary();
+
+    private string BuildImpactSummary()
+    {
+        var parts = new List<string>(3);
+        if (TotalRestockUnits > 0m)
+        {
+            parts.Add($"Reingresa {FormatUnits(TotalRestockUnits)} al stock");
+        }
+        if (TotalCustodyUnits > 0m)
+        {
+            parts.Add($"Libera {FormatUnits(TotalCustodyUnits)} de custodia");
+        }
+        if (TotalMermaUnits > 0m)
+        {
+            parts.Add($"Merma {FormatUnits(TotalMermaUnits)}");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private static string FormatUnits(decimal value) => Validation.QuantityInputParser.Format(value);
 
     public string TotalReturnedSummaryDisplay => $"Bs.S {LocalTotalReturnedBsS:N2}";
     public string TotalReturnedUsdSummaryDisplay => $"$ {LocalTotalReturnedUsd:N2}";
+    public string CxcReducedBsSDisplay => $"Bs.S {LocalCxcReducedBsS:N2}";
     public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
-    public string AvailableCreditSummaryDisplay => $"Bs.S {LocalAvailableCreditBsS:N2}";
-
     public bool HasPositiveAvailableCredit => LocalAvailableCreditBsS > 0.005m;
     public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable;
     public bool RequiresMandatoryNotes => SelectedReason?.Category == SalesReturnReasonCategory.Other || TotalMermaUnits > 0m;
@@ -441,6 +502,8 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 }
             }
 
+            RebuildRows();
+
             if (!data.IsEligible && !string.IsNullOrWhiteSpace(data.IneligibilityReason))
             {
                 ErrorMessage = data.IneligibilityReason;
@@ -491,9 +554,9 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void FillAllMax()
     {
-        foreach (var line in Lines)
+        foreach (var row in Rows)
         {
-            line.FillMaxCommand.Execute(null);
+            row.FillMaxCommand.Execute(null);
         }
     }
 
@@ -759,6 +822,34 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.Preview");
     }
 
+    /// <summary>
+    /// Separa cada línea en una fila Entregado y/o una fila En custodia. El estado vive en la
+    /// línea compartida, así que el payload se consolida por SaleItemId al confirmar.
+    /// </summary>
+    private void RebuildRows()
+    {
+        foreach (var row in Rows)
+        {
+            row.Dispose();
+        }
+        Rows.Clear();
+
+        foreach (var line in Lines)
+        {
+            if (line.HasDeliveredAvailable)
+            {
+                Rows.Add(new ReturnLineRowViewModel(line, ReturnLineRowKind.Delivered));
+            }
+            if (line.HasCustodyAvailable)
+            {
+                Rows.Add(new ReturnLineRowViewModel(line, ReturnLineRowKind.Custody));
+            }
+        }
+
+        OnPropertyChanged(nameof(SelectedLineCount));
+        OnPropertyChanged(nameof(SelectionSummary));
+    }
+
     private async Task TriggerPreviewAsync()
     {
         if (_disposed || ReturnableSale == null || !ReturnableSale.IsEligible) return;
@@ -839,14 +930,20 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(LocalTotalReturnedBsS));
         OnPropertyChanged(nameof(LocalTotalReturnedUsd));
         OnPropertyChanged(nameof(LocalCxcReducedUsd));
+        OnPropertyChanged(nameof(LocalCxcReducedBsS));
         OnPropertyChanged(nameof(LocalAvailableCreditBsS));
         OnPropertyChanged(nameof(TotalMermaUnits));
         OnPropertyChanged(nameof(TotalSelectedUnits));
+        OnPropertyChanged(nameof(TotalRestockUnits));
+        OnPropertyChanged(nameof(TotalCustodyUnits));
+        OnPropertyChanged(nameof(HasImpactSummary));
+        OnPropertyChanged(nameof(ImpactSummary));
         OnPropertyChanged(nameof(TotalReturnedSummaryDisplay));
         OnPropertyChanged(nameof(TotalReturnedUsdSummaryDisplay));
         OnPropertyChanged(nameof(HasCxcReduction));
+        OnPropertyChanged(nameof(ShowCxcKpi));
         OnPropertyChanged(nameof(CxcReducedSummaryDisplay));
-        OnPropertyChanged(nameof(AvailableCreditSummaryDisplay));
+        OnPropertyChanged(nameof(CxcReducedBsSDisplay));
         OnPropertyChanged(nameof(HasPositiveAvailableCredit));
         OnPropertyChanged(nameof(IsCxcOnlyResolution));
         OnPropertyChanged(nameof(RequiresMandatoryNotes));
@@ -861,6 +958,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        foreach (var row in Rows)
+        {
+            row.Dispose();
+        }
+        Rows.Clear();
         _attemptKey.Reset();
         var oldCts = Interlocked.Exchange(ref _previewCts, null);
         try { oldCts?.Cancel(); oldCts?.Dispose(); } catch (ObjectDisposedException) { }

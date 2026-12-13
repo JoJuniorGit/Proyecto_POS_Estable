@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { computeCxcReducedBsS } from './RegisterReturnModal.jsx';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const jsx = fs.readFileSync(path.resolve(__dirname, 'RegisterReturnModal.jsx'), 'utf-8');
@@ -11,8 +12,8 @@ const css = fs.readFileSync(path.resolve(__dirname, 'RegisterReturnModal.css'), 
 describe('RegisterReturnModal — estructura del rediseño (S5/S7/S8/S9/S11)', () => {
   it('1. elimina la columna Custodia (-) y el banner de mercancía en custodia', () => {
     assert.doesNotMatch(jsx, /Custodia \(-\)/);
-    assert.doesNotMatch(jsx, /mercancía en Custodia/i);
     assert.doesNotMatch(jsx, /sr-banner/);
+    assert.doesNotMatch(css, /sr-banner/);
   });
 
   it('2. renderiza el bloque colapsado de agotados y usa la partición compartida', () => {
@@ -70,5 +71,39 @@ describe('RegisterReturnModal — estructura del rediseño (S5/S7/S8/S9/S11)', (
       /if \(!saleData\) return;\s*\n\s*setIsExhaustedOpen\(shouldExpandExhaustedByDefault\(editableItems, exhaustedItems\)\);/
     );
     assert.match(jsx, /\}, \[saleData, editableItems, exhaustedItems\]\);/);
+  });
+
+  it('8. elimina CUSTODIA, SUBTOTAL HIST. y ACCIÓN y reparte el ancho en cuatro columnas', () => {
+    assert.doesNotMatch(jsx, /CUSTODIA/);
+    assert.doesNotMatch(jsx, /SUBTOTAL HIST\./);
+    assert.doesNotMatch(jsx, /ACCIÓN/);
+    assert.doesNotMatch(jsx, /rr-col-action/);
+    assert.doesNotMatch(jsx, /rr-max-btn/);
+    assert.doesNotMatch(css, /rr-col-action/);
+    assert.doesNotMatch(css, /rr-max-btn/);
+    assert.match(jsx, /PRODUCTO \/ PRECIO/);
+    assert.match(jsx, /DISP\./);
+    assert.match(jsx, /EN BUEN EST\./);
+    assert.match(jsx, /MAL ESTADO/);
+    assert.match(jsx, /buildReturnRows/);
+    assert.match(jsx, /rr-origin-pill--custody/);
+    assert.match(jsx, /rr-merma-na/);
+    assert.match(jsx, /return-impact-summary/);
+    assert.match(jsx, /colSpan=\{4\}/);
+    assert.match(css, /\.rr-table th:nth-child\(1\)\s*\{\s*width:\s*44%;\s*\}/);
+    assert.match(css, /\.rr-table th:nth-child\(2\)\s*\{\s*width:\s*12%;\s*\}/);
+    assert.match(css, /\.rr-table th:nth-child\(3\)\s*\{\s*width:\s*22%;\s*\}/);
+    assert.match(css, /\.rr-table th:nth-child\(4\)\s*\{\s*width:\s*22%;\s*\}/);
+  });
+
+  it('9. el abono a CxC muestra Bs.S principal y USD secundario con la tasa de la factura', () => {
+    assert.equal(computeCxcReducedBsS(2.5, 939.56), 2348.9);
+    assert.equal(computeCxcReducedBsS(0, 939.56), 0);
+    assert.equal(computeCxcReducedBsS(2.5, 0), 0);
+    assert.equal(computeCxcReducedBsS('1.005', 100), 100.5);
+
+    assert.match(jsx, /computeCxcReducedBsS\(cxcReducedUsd, rate\)/);
+    assert.match(jsx, /rr-kpi-secondary/);
+    assert.match(css, /\.rr-kpi-secondary\s*\{/);
   });
 });

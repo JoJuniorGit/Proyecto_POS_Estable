@@ -20,7 +20,8 @@ import { isUncertainRequestError } from '../../services/api';
 import { formatNumberEs } from '../../utils/formatters';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import {
-  buildReturnLinePayload,
+  buildReturnLinePayloadParts,
+  buildReturnRows,
   clampQty,
   formatQtyDisplay,
   isQtyDecimalAllowed,
@@ -32,16 +33,37 @@ import {
 } from './returnQtyRules';
 import './RegisterReturnModal.css';
 
-const EMPTY_QTY_ENTRY = Object.freeze({ reingreso: '0', merma: '0' });
+const EMPTY_QTY_ENTRY = Object.freeze({ reingreso: '0', merma: '0', custody: '0' });
 const BLOCKED_KEY_BASE = ['e', 'E', '-', '+'];
 const BLOCKED_KEY_INTEGER = ['.', ',', ...BLOCKED_KEY_BASE];
 const NEUTRAL_FOOTER_MESSAGE = 'Indique al menos 1 artículo para devolver.';
-const MERMA_LOCKED_TITLE = 'Unidades aún en tienda: solo aplica reingreso';
+const MERMA_LOCKED_TITLE = 'No aplica merma a mercancía en custodia';
 
-function maxQtyForField(item, field) {
-  const delivered = Number(item?.availableDeliveredQuantity) || 0;
-  if (field === 'merma') return delivered;
-  return delivered + (Number(item?.availableCustodyQuantity) || 0);
+/**
+ * Equivalente en moneda local del abono a CxC: la deuda se reduce en USD y se presenta a la
+ * tasa congelada de la factura (nunca la tasa del día). Redondeo comercial a 2 decimales.
+ */
+export function computeCxcReducedBsS(cxcReducedUsd, rate) {
+  const usd = Number(cxcReducedUsd) || 0;
+  const appliedRate = Number(rate) || 0;
+  if (usd <= 0 || appliedRate <= 0) return 0;
+  return Math.round(usd * appliedRate * 100) / 100;
+}
+
+
+function rowQuantity(entry, origin, allowsDecimals) {
+  if (origin === 'custody') return parseQtyInput(entry.custody, allowsDecimals);
+  return parseQtyInput(entry.reingreso, allowsDecimals) + parseQtyInput(entry.merma, allowsDecimals);
+}
+
+function maxQtyForField(item, field, entry = EMPTY_QTY_ENTRY) {
+  const delivered = Number(item?.availableDeliveredQuantity ?? item?.deliveredAvailableQty) || 0;
+  const custody = Number(item?.availableCustodyQuantity ?? item?.custodyAvailableQty) || 0;
+  if (field === 'merma') {
+    return Math.max(0, delivered - parseQtyInput(entry.reingreso, isQtyDecimalAllowed(item)));
+  }
+  if (field === 'custody') return custody;
+  return Math.max(0, delivered - parseQtyInput(entry.merma, isQtyDecimalAllowed(item)));
 }
 
 function toQtyInputValue(rawValue, allowsDecimals) {
@@ -103,7 +125,7 @@ export default function RegisterReturnModal({
         setSaleData(data);
         const init = {};
         for (const item of data?.items || []) {
-          init[item.originalOrderItemId] = { reingreso: '0', merma: '0' };
+          init[item.originalOrderItemId] = { reingreso: '0', merma: '0', custody: '0' };
         }
         setQtys(init);
         if (data && !data.isEligible && data.ineligibilityReason) {
@@ -152,25 +174,30 @@ export default function RegisterReturnModal({
 
   const parsedLines = useMemo(() => editableItems.map((item) => {
     const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
-    const line = buildReturnLinePayload(item, entry.reingreso, entry.merma);
-    const deliveredAvail = Number(item.availableDeliveredQuantity) || 0;
-    const custodyAvail = Number(item.availableCustodyQuantity) || 0;
+    const line = buildReturnLinePayloadParts(item, entry);
+    const deliveredAvail = Number(item.availableDeliveredQuantity ?? item.deliveredAvailableQty) || 0;
+    const custodyAvail = Number(item.availableCustodyQuantity ?? item.custodyAvailableQty) || 0;
     return {
       ...item,
       allowsDecimals: isQtyDecimalAllowed(item),
       deliveredAvail,
       custodyAvail,
       totalAvail: deliveredAvail + custodyAvail,
-      reingreso: line.reingreso,
-      merma: line.merma,
-      custodyReleased: line.custodyReleased,
       good: line.good,
+      merma: line.merma,
+      custody: line.custody,
       total: line.total,
       lineError: line.error,
       payload: line.payload,
       lineSubtotalBsS: Math.round(line.total * Number(item.originalUnitPriceBsS || 0) * 100) / 100,
     };
   }), [editableItems, qtys]);
+
+  const displayRows = useMemo(() => buildReturnRows(editableItems), [editableItems]);
+  const parsedByItem = useMemo(
+    () => new Map(parsedLines.map((line) => [line.originalOrderItemId, line])),
+    [parsedLines]
+  );
 
   const selectedLines = useMemo(
     () => parsedLines.filter((line) => line.total > 0 && !line.lineError && line.payload),
@@ -206,12 +233,17 @@ export default function RegisterReturnModal({
   const localTotalReturnedUsd = preview?.totalReturnedUsd ?? (Math.round((localTotalReturnedBsS / rate) * 10000) / 10000);
   const cxcReducedUsd = preview?.cxcDebtReducedUsd
     ?? (saleData?.hasOpenReceivable ? Math.min(localTotalReturnedUsd, Number(saleData.openDebtUsd || 0)) : 0);
+  const cxcReducedBsS = computeCxcReducedBsS(cxcReducedUsd, rate);
+  // El KPI de CxC solo tiene sentido para ventas a crédito con deuda abierta (o con abono real).
+  const showCxcKpi = Boolean(saleData?.hasOpenReceivable) || cxcReducedUsd > 0.005;
   const availableCreditBsS = preview?.availableCreditBsS
     ?? (saleData?.hasOpenReceivable
       ? Math.max(0, Math.round((localTotalReturnedUsd - Number(saleData.openDebtUsd || 0)) * rate * 100) / 100)
       : localTotalReturnedBsS);
 
   const totalMerma = parsedLines.reduce((acc, l) => acc + l.merma, 0);
+  const totalGood = parsedLines.reduce((acc, l) => acc + l.good, 0);
+  const totalCustody = parsedLines.reduce((acc, l) => acc + l.custody, 0);
   const totalSelected = parsedLines.reduce((acc, l) => acc + l.total, 0);
   const selectedCount = selectedLines.length;
   const hasPositiveCredit = availableCreditBsS > 0.01;
@@ -243,11 +275,19 @@ export default function RegisterReturnModal({
     if (selectedCount > 0) {
       return {
         tone: 'ok',
-        message: `Listo para confirmar: ${selectedCount} de ${editableItems.length} artículo(s) · ${localSymbol} ${formatNumberEs(localTotalReturnedBsS)} históricos.`,
+        message: `Listo para confirmar: ${selectedCount} de ${editableItems.length} artículo(s) · ${localSymbol} ${formatNumberEs(localTotalReturnedBsS)}.`,
       };
     }
     return { tone: 'neutral', message: NEUTRAL_FOOTER_MESSAGE };
   }, [error, validationError, selectedCount, editableItems.length, localSymbol, localTotalReturnedBsS]);
+
+  const impactSummary = useMemo(() => {
+    const parts = [];
+    if (totalGood > 0) parts.push(`Reingresa ${formatQtyDisplay(totalGood, true)} al stock`);
+    if (totalCustody > 0) parts.push(`Libera ${formatQtyDisplay(totalCustody, true)} de custodia`);
+    if (totalMerma > 0) parts.push(`Merma ${formatQtyDisplay(totalMerma, true)}`);
+    return parts.join(' · ');
+  }, [totalGood, totalCustody, totalMerma]);
 
   const setQtyField = (itemId, field, value) => {
     setQtys((prev) => ({
@@ -278,7 +318,7 @@ export default function RegisterReturnModal({
     const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
     const clamped = clampQty(
       parseQtyInput(entry[field], allowsDecimals),
-      maxQtyForField(item, field),
+      maxQtyForField(item, field, entry),
       allowsDecimals
     );
     setQtyField(item.originalOrderItemId, field, String(clamped));
@@ -289,7 +329,7 @@ export default function RegisterReturnModal({
     const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
     const next = clampQty(
       parseQtyInput(entry[field], allowsDecimals) + direction * stepForQty(allowsDecimals),
-      maxQtyForField(item, field),
+      maxQtyForField(item, field, entry),
       allowsDecimals
     );
     setQtyField(item.originalOrderItemId, field, String(next));
@@ -297,11 +337,15 @@ export default function RegisterReturnModal({
 
   const fillLineMax = (item) => {
     const allowsDecimals = isQtyDecimalAllowed(item);
-    const totalAvail = maxQtyForField(item, 'reingreso');
-    const max = clampQty(totalAvail, totalAvail, allowsDecimals);
+    const delivered = Number(item.availableDeliveredQuantity ?? item.deliveredAvailableQty) || 0;
+    const custody = Number(item.availableCustodyQuantity ?? item.custodyAvailableQty) || 0;
     setQtys((prev) => ({
       ...prev,
-      [item.originalOrderItemId]: { reingreso: String(max), merma: '0' },
+      [item.originalOrderItemId]: {
+        reingreso: String(clampQty(delivered, delivered, allowsDecimals)),
+        merma: '0',
+        custody: String(clampQty(custody, custody, allowsDecimals)),
+      },
     }));
   };
 
@@ -314,7 +358,7 @@ export default function RegisterReturnModal({
   const clearAll = () => {
     const next = {};
     for (const item of saleData?.items || []) {
-      next[item.originalOrderItemId] = { reingreso: '0', merma: '0' };
+      next[item.originalOrderItemId] = { reingreso: '0', merma: '0', custody: '0' };
     }
     setQtys(next);
   };
@@ -505,7 +549,7 @@ export default function RegisterReturnModal({
             <div className="rr-table-topbar">
               <div className="rr-table-heading">
                 <h3 className="rr-table-title">Artículos elegibles</h3>
-                <span className="rr-table-note">Precio histórico inmutable</span>
+                <span className="rr-table-note">Precio</span>
               </div>
               <span className="rr-count-pill" aria-live="polite">
                 {selectedCount} de {editableItems.length} seleccionados
@@ -516,18 +560,16 @@ export default function RegisterReturnModal({
               <table className="rr-table">
                 <thead>
                   <tr>
-                    <th scope="col">PRODUCTO / PRECIO HIST.</th>
+                    <th scope="col">PRODUCTO / PRECIO</th>
                     <th scope="col" className="rr-col-num">DISP.</th>
-                    <th scope="col" className="rr-col-qty">REINGRESO</th>
-                    <th scope="col" className="rr-col-qty">MERMA</th>
-                    <th scope="col" className="rr-col-num">SUBTOTAL HIST.</th>
-                    <th scope="col" className="rr-col-action">ACCIÓN</th>
+                    <th scope="col" className="rr-col-qty" title="El producto está en buen estado y apto para su venta. En una fila de custodia, libera la mercancía sin sumar stock.">EN BUEN EST.</th>
+                    <th scope="col" className="rr-col-qty" title="El producto está dañado o no apto para su venta; no suma stock. No aplica a mercancía en custodia.">MAL ESTADO</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="rr-state-cell">
+                      <td colSpan={4} className="rr-state-cell">
                         <div className="rr-loading">
                           <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                           Cargando líneas retornables de la factura...
@@ -536,139 +578,139 @@ export default function RegisterReturnModal({
                     </tr>
                   ) : editableItems.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="rr-state-cell">
+                      <td colSpan={4} className="rr-state-cell">
                         <div className="rr-empty">No quedan artículos con disponibilidad para devolver.</div>
                       </td>
                     </tr>
-                  ) : parsedLines.map((item) => {
+                  ) : displayRows.map((row) => {
+                      const { item, origin, availableQuantity, allowsDecimals } = row;
+                      const isCustody = origin === 'custody';
                       const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
-                      const isActive = item.total > 0;
-                      const mermaLocked = item.deliveredAvail <= 0;
-                      const lineErrorId = `${fieldId}-line-error-${item.originalOrderItemId}`;
+                      const parsed = parsedByItem.get(item.originalOrderItemId);
+                      const mainField = isCustody ? 'custody' : 'reingreso';
+                      const rowQty = rowQuantity(entry, origin, allowsDecimals);
+                      const isActive = rowQty > 0;
+                      const hasMixedAvailability = (Number(item.availableDeliveredQuantity) || 0) > 0
+                        && (Number(item.availableCustodyQuantity) || 0) > 0;
+                      const showOriginPill = isCustody || hasMixedAvailability;
+                      const originLabel = isCustody ? 'En custodia · sin +stock' : 'Entregado';
+                      const lineErrorId = `${fieldId}-line-error-${item.originalOrderItemId}-${origin}`;
+                      const lineError = parsed?.lineError;
                       return (
-                        <tr key={item.originalOrderItemId} className={`rr-row${isActive ? ' rr-row--active' : ''}`}>
+                        <tr
+                          key={row.key}
+                          className={`rr-row${isActive ? ' rr-row--active' : ''}${isCustody ? ' rr-row--custody' : ''}`}
+                          data-testid={`return-row-${row.key}`}
+                        >
                           <td>
                             <div className="rr-product">
-                              <span className="rr-product-name" title={item.productName}>{item.productName}</span>
+                              <span className="rr-product-heading">
+                                <span className="rr-product-name" title={item.productName}>
+                                  {item.productName}
+                                </span>
+                                {showOriginPill && (
+                                  <span className={`rr-origin-pill${isCustody ? ' rr-origin-pill--custody' : ''}`}>
+                                    {originLabel}
+                                  </span>
+                                )}
+                              </span>
                               <span className="rr-product-meta">
                                 <span className="rr-price">
                                   {localSymbol} {formatNumberEs(Number(item.originalUnitPriceBsS || 0))}
                                 </span>
-                                {item.allowsDecimals && <span className="rr-unit-pill">Peso / Fracción</span>}
-                                {item.custodyAvail > 0 && (
-                                  <span className="rr-instore-tag">
-                                    En tienda: {formatQtyDisplay(item.custodyAvail, item.allowsDecimals)}
-                                  </span>
-                                )}
+                                {allowsDecimals && <span className="rr-unit-pill">Peso / Fracción</span>}
                               </span>
-                              {item.lineError && (
+                              {lineError && (
                                 <span id={lineErrorId} className="rr-line-error">
-                                  {item.lineError}
+                                  {lineError}
                                 </span>
                               )}
                             </div>
                           </td>
                           <td className="rr-col-num">
-                            <span className="rr-disp">{formatQtyDisplay(item.totalAvail, item.allowsDecimals)}</span>
+                            <span className="rr-disp">{formatQtyDisplay(availableQuantity, allowsDecimals)}</span>
                           </td>
                           <td className="rr-col-qty">
-                            <div className="rr-qty-control">
+                            <div className={`rr-qty-control${isCustody ? ' rr-qty-control--custody' : ''}`}>
                               <button
                                 type="button"
                                 className="rr-step-btn"
-                                onClick={() => stepQty(item, 'reingreso', -1)}
+                                onClick={() => stepQty(item, mainField, -1)}
                                 disabled={inputsDisabled}
-                                aria-label={`Disminuir reingreso de ${item.productName}`}
+                                aria-label={`Disminuir ${isCustody ? 'liberación de custodia' : 'reingreso'} de ${item.productName}`}
                               >
                                 −
                               </button>
                               <input
-                                id={`${fieldId}-reingreso-${item.originalOrderItemId}`}
+                                id={`${fieldId}-${mainField}-${item.originalOrderItemId}`}
                                 type="text"
-                                inputMode={item.allowsDecimals ? 'decimal' : 'numeric'}
-                                step={item.allowsDecimals ? 'any' : '1'}
-                                className={`rr-qty-input${item.lineError ? ' is-invalid' : ''}`}
-                                value={toQtyInputValue(entry.reingreso, item.allowsDecimals)}
-                                onChange={(e) => handleQtyInputChange(item, 'reingreso', e.target.value)}
-                                onKeyDown={(e) => handleQtyKeyDown(item.allowsDecimals, e)}
-                                onPaste={(e) => handleQtyPaste(item, 'reingreso', e)}
-                                onBlur={() => handleQtyBlur(item, 'reingreso')}
+                                inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                step={allowsDecimals ? 'any' : '1'}
+                                className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
+                                value={toQtyInputValue(entry[mainField], allowsDecimals)}
+                                onChange={(e) => handleQtyInputChange(item, mainField, e.target.value)}
+                                onKeyDown={(e) => handleQtyKeyDown(allowsDecimals, e)}
+                                onPaste={(e) => handleQtyPaste(item, mainField, e)}
+                                onBlur={() => handleQtyBlur(item, mainField)}
                                 disabled={inputsDisabled}
                                 autoComplete="off"
-                                aria-label={`Reingreso de ${item.productName}`}
-                                aria-invalid={item.lineError ? 'true' : undefined}
-                                aria-describedby={item.lineError ? lineErrorId : undefined}
+                                aria-label={`${isCustody ? 'Liberar custodia de' : 'Reingreso de'} ${item.productName}`}
+                                aria-invalid={lineError ? 'true' : undefined}
+                                aria-describedby={lineError ? lineErrorId : undefined}
                               />
                               <button
                                 type="button"
                                 className="rr-step-btn"
-                                onClick={() => stepQty(item, 'reingreso', 1)}
+                                onClick={() => stepQty(item, mainField, 1)}
                                 disabled={inputsDisabled}
-                                aria-label={`Aumentar reingreso de ${item.productName}`}
+                                aria-label={`Aumentar ${isCustody ? 'liberación de custodia' : 'reingreso'} de ${item.productName}`}
                               >
                                 +
                               </button>
                             </div>
                           </td>
                           <td className="rr-col-qty">
-                            <div
-                              className="rr-qty-control"
-                              title={mermaLocked ? MERMA_LOCKED_TITLE : undefined}
-                            >
-                              <button
-                                type="button"
-                                className="rr-step-btn"
-                                onClick={() => stepQty(item, 'merma', -1)}
-                                disabled={inputsDisabled || mermaLocked}
-                                title={mermaLocked ? MERMA_LOCKED_TITLE : undefined}
-                                aria-label={`Disminuir merma de ${item.productName}`}
-                              >
-                                −
-                              </button>
-                              <input
-                                id={`${fieldId}-merma-${item.originalOrderItemId}`}
-                                type="text"
-                                inputMode={item.allowsDecimals ? 'decimal' : 'numeric'}
-                                step={item.allowsDecimals ? 'any' : '1'}
-                                className={`rr-qty-input${item.lineError ? ' is-invalid' : ''}`}
-                                value={toQtyInputValue(entry.merma, item.allowsDecimals)}
-                                onChange={(e) => handleQtyInputChange(item, 'merma', e.target.value)}
-                                onKeyDown={(e) => handleQtyKeyDown(item.allowsDecimals, e)}
-                                onPaste={(e) => handleQtyPaste(item, 'merma', e)}
-                                onBlur={() => handleQtyBlur(item, 'merma')}
-                                disabled={inputsDisabled || mermaLocked}
-                                title={mermaLocked ? MERMA_LOCKED_TITLE : undefined}
-                                autoComplete="off"
-                                aria-label={`Merma de ${item.productName}`}
-                                aria-invalid={item.lineError ? 'true' : undefined}
-                                aria-describedby={item.lineError ? lineErrorId : undefined}
-                              />
-                              <button
-                                type="button"
-                                className="rr-step-btn"
-                                onClick={() => stepQty(item, 'merma', 1)}
-                                disabled={inputsDisabled || mermaLocked}
-                                title={mermaLocked ? MERMA_LOCKED_TITLE : undefined}
-                                aria-label={`Aumentar merma de ${item.productName}`}
-                              >
-                                +
-                              </button>
-                            </div>
-                          </td>
-                          <td className="rr-col-num">
-                            <span className="rr-subtotal">
-                              {localSymbol} {formatNumberEs(item.lineSubtotalBsS)}
-                            </span>
-                          </td>
-                          <td className="rr-col-action">
-                            <button
-                              type="button"
-                              className="rr-max-btn"
-                              onClick={() => fillLineMax(item)}
-                              disabled={inputsDisabled}
-                            >
-                              Máx
-                            </button>
+                            {isCustody ? (
+                              <span className="rr-merma-na" title={MERMA_LOCKED_TITLE}>—</span>
+                            ) : (
+                              <div className="rr-qty-control">
+                                <button
+                                  type="button"
+                                  className="rr-step-btn"
+                                  onClick={() => stepQty(item, 'merma', -1)}
+                                  disabled={inputsDisabled}
+                                  aria-label={`Disminuir merma de ${item.productName}`}
+                                >
+                                  −
+                                </button>
+                                <input
+                                  id={`${fieldId}-merma-${item.originalOrderItemId}`}
+                                  type="text"
+                                  inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                  step={allowsDecimals ? 'any' : '1'}
+                                  className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
+                                  value={toQtyInputValue(entry.merma, allowsDecimals)}
+                                  onChange={(e) => handleQtyInputChange(item, 'merma', e.target.value)}
+                                  onKeyDown={(e) => handleQtyKeyDown(allowsDecimals, e)}
+                                  onPaste={(e) => handleQtyPaste(item, 'merma', e)}
+                                  onBlur={() => handleQtyBlur(item, 'merma')}
+                                  disabled={inputsDisabled}
+                                  autoComplete="off"
+                                  aria-label={`Merma de ${item.productName}`}
+                                  aria-invalid={lineError ? 'true' : undefined}
+                                  aria-describedby={lineError ? lineErrorId : undefined}
+                                />
+                                <button
+                                  type="button"
+                                  className="rr-step-btn"
+                                  onClick={() => stepQty(item, 'merma', 1)}
+                                  disabled={inputsDisabled}
+                                  aria-label={`Aumentar merma de ${item.productName}`}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );
@@ -706,23 +748,24 @@ export default function RegisterReturnModal({
             )}
           </section>
 
-          <section className="rr-kpis" aria-label="Resumen de la devolución">
+          <section className={`rr-kpis${showCxcKpi ? '' : ' rr-kpis--single'}`} aria-label="Resumen de la devolución">
             <div className="rr-kpi">
-              <span className="rr-kpi-label">TOTAL DEVUELTO HISTÓRICO</span>
+              <span className="rr-kpi-label">Total de la Devolución</span>
               <span className="rr-kpi-value">
                 {localSymbol} {formatNumberEs(localTotalReturnedBsS)}
               </span>
             </div>
+            {showCxcKpi && (
             <div className={`rr-kpi rr-kpi--cxc${cxcReducedUsd > 0 ? ' is-positive' : ''}`}>
               <span className="rr-kpi-label">ABONADO A DEUDA CxC</span>
-              <span className="rr-kpi-value">$ {formatNumberEs(cxcReducedUsd)}</span>
-            </div>
-            <div className={`rr-kpi rr-kpi--credit${availableCreditBsS > 0 ? ' is-positive' : ''}`}>
-              <span className="rr-kpi-label">CRÉDITO NETO DISPONIBLE</span>
-              <span className="rr-kpi-value">
-                {localSymbol} {formatNumberEs(availableCreditBsS)}
+              <span className="rr-kpi-values">
+                <span className="rr-kpi-value">
+                  {localSymbol} {formatNumberEs(cxcReducedBsS)}
+                </span>
+                <span className="rr-kpi-secondary">$ {formatNumberEs(cxcReducedUsd)}</span>
               </span>
             </div>
+            )}
           </section>
 
           <section className="rr-reason-strip">
@@ -810,6 +853,11 @@ export default function RegisterReturnModal({
             {isCashier && (
               <p className="rr-auth-note">
                 <KeyRound size={11} aria-hidden="true" /> Como Cajero, al confirmar se solicitará autorización en tiempo real de un Supervisor o Administrador.
+              </p>
+            )}
+            {impactSummary && (
+              <p className="rr-impact-summary" data-testid="return-impact-summary">
+                {impactSummary}
               </p>
             )}
           </div>
