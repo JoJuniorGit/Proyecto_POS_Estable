@@ -102,6 +102,20 @@ public sealed class OrderDetailDrawerModel
     public bool HasPayments => Payments.Count > 0;
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
     public bool HasSummary => !string.IsNullOrWhiteSpace(SummaryLabel);
+    public string ItemsCountLabel => Items.Count == 1 ? "1 ítem" : $"{Items.Count} ítems";
+
+    /// <summary>Resumen y tasa en una sola línea discreta del pie (sin filas extra).</summary>
+    public string SummaryMetadataLabel => HasSummary ? $"{SummaryLabel}: {SummaryValue}" : string.Empty;
+
+    public string RateMetadataLabel => IsDualCurrency && ShowRateRow && !string.IsNullOrWhiteSpace(RateFormatted)
+        ? $"{RateLabel}: {RateFormatted}"
+        : string.Empty;
+
+    public string FooterMetadataLabel => string.Join(
+        " · ",
+        new[] { SummaryMetadataLabel, RateMetadataLabel }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    public bool HasFooterMetadata => !string.IsNullOrWhiteSpace(FooterMetadataLabel);
 }
 
 /// <summary>

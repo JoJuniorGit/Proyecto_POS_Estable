@@ -242,6 +242,55 @@ public class OrderDetailProjectionTests
         });
     }
 
+    [Fact]
+    public void ItemsCountLabel_PluralizesExactly()
+    {
+        var single = new OrderDetailDrawerModel
+        {
+            Items = new[] { new OrderDetailLineItemModel { ProductName = "Café" } }
+        };
+        var several = new OrderDetailDrawerModel
+        {
+            Items = new List<OrderDetailLineItemModel>
+            {
+                new() { ProductName = "Uno" },
+                new() { ProductName = "Dos" },
+                new() { ProductName = "Tres" }
+            }
+        };
+
+        Assert.Equal("1 ítem", single.ItemsCountLabel);
+        Assert.Equal("3 ítems", several.ItemsCountLabel);
+    }
+
+    [Fact]
+    public void FooterMetadata_JoinsSummaryAndRateOnlyWhenDual()
+    {
+        var dual = new OrderDetailDrawerModel
+        {
+            IsDualCurrency = true,
+            SummaryLabel = "Pendiente por entregar",
+            SummaryValue = "1 producto · 1 unidad",
+            RateLabel = "Tasa aplicada",
+            RateFormatted = "1 USD = 60,00 Bs.S"
+        };
+
+        Assert.Equal(
+            "Pendiente por entregar: 1 producto · 1 unidad · Tasa aplicada: 1 USD = 60,00 Bs.S",
+            dual.FooterMetadataLabel);
+        Assert.True(dual.HasFooterMetadata);
+
+        var single = new OrderDetailDrawerModel
+        {
+            IsDualCurrency = false,
+            RateLabel = "Tasa aplicada",
+            RateFormatted = "1 USD = 60,00 Bs.S"
+        };
+
+        Assert.Equal(string.Empty, single.FooterMetadataLabel);
+        Assert.False(single.HasFooterMetadata);
+    }
+
     private static SaleDto CreatePendingSale(int id, string customerName, decimal totalBsS) => new()
     {
         Id = id,
