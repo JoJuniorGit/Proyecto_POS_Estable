@@ -23,9 +23,8 @@ public sealed class DocumentPageDecoder
     /// Decodifica el archivo según su extensión (png/jpg/jpeg/webp/bmp/tif/tiff/pdf) a páginas PNG.
     /// Una extensión no soportada lanza <see cref="ArgumentException"/>.
     /// </summary>
-    public IReadOnlyList<OcrImage> DecodePages(byte[] fileBytes, string extension)
+    public IReadOnlyList<OcrImage> DecodePages(ReadOnlyMemory<byte> fileBytes, string extension)
     {
-        ArgumentNullException.ThrowIfNull(fileBytes);
         ArgumentException.ThrowIfNullOrWhiteSpace(extension);
 
         var normalized = extension.Trim().ToLowerInvariant();

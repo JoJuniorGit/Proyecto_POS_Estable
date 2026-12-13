@@ -1,7 +1,23 @@
 using Core.Interfaces;
 using Tesseract;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CommandCenter.Tests")]
+
 namespace Inventory.Module.Services.Ocr;
+
+/// <summary>Ola 2 S1 (#6): el gate OCR sigue ocupado tras la espera acotada; el endpoint lo mapea a 503.</summary>
+public sealed class OcrBusyException : Exception
+{
+    public OcrBusyException()
+        : base("Servicio OCR ocupado, intente nuevamente.")
+    {
+    }
+
+    public OcrBusyException(string message)
+        : base(message)
+    {
+    }
+}
 
 /// <summary>
 /// 8.147-T2/D1/D14: motor Tesseract 5 (spa+eng) detrás de <see cref="IOcrEngine"/>.
@@ -39,6 +55,12 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
     /// <summary>Directorio tessdata efectivo (útil para diagnóstico/tests).</summary>
     public string DataPath => _dataPath;
 
+    /// <summary>Seam interno para pruebas (InternalsVisibleTo): gate que serializa Tesseract.</summary>
+    internal SemaphoreSlim ProcessGate => _processGate;
+
+    /// <summary>Espera acotada al gate en producción (30 s); acortable solo desde tests vía seam interno.</summary>
+    internal TimeSpan ProcessGateWaitTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
     public async Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -47,7 +69,14 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
 
         // 8.202-H4 (S9): la espera del gate es asíncrona (no bloquea un hilo del pool) y el
         // trabajo CPU-bound de Tesseract sigue aislado en Task.Run.
-        await _processGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Ola 2 S1 (#6): espera acotada (30 s en producción); saturado → OcrBusyException (503).
+        // La cancelación sigue surfaced como OperationCanceledException desde WaitAsync.
+        bool acquired = await _processGate.WaitAsync(ProcessGateWaitTimeout, cancellationToken).ConfigureAwait(false);
+        if (!acquired)
+        {
+            throw new OcrBusyException();
+        }
+
         try
         {
             return await Task.Run(() => RecognizeCore(image, cancellationToken), cancellationToken)
@@ -55,7 +84,10 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
         }
         finally
         {
-            _processGate.Release();
+            if (acquired)
+            {
+                _processGate.Release();
+            }
         }
     }
 

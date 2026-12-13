@@ -58,7 +58,7 @@ public partial class StockKardexService : IStockKardexService
         CancellationToken cancellationToken = default)
     {
         filter ??= new StockKardexFilterDto();
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 100_000);
         pageSize = pageSize <= 0 ? DefaultPageSize : Math.Clamp(pageSize, 1, MaxPageSize);
 
         var query = ApplySqlFilters(BuildUnionQuery(), filter);

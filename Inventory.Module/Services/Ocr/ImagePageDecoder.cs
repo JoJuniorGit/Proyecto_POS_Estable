@@ -26,17 +26,15 @@ public sealed class ImagePageDecoder
     }
 
     /// <summary>Decodifica los bytes de una imagen a una página PNG con sus dimensiones.</summary>
-    public OcrImage Decode(byte[] fileBytes)
+    public OcrImage Decode(ReadOnlyMemory<byte> fileBytes)
     {
-        ArgumentNullException.ThrowIfNull(fileBytes);
-
         // DoS guard: reject oversized dimensions from the header before OpenCV allocates the bitmap.
-        if (TryReadHeaderDimensions(fileBytes, out var headerWidth, out var headerHeight))
+        if (TryReadHeaderDimensions(fileBytes.Span, out var headerWidth, out var headerHeight))
         {
             ValidateDimensions(headerWidth, headerHeight, nameof(fileBytes));
         }
 
-        using var decoded = Cv2.ImDecode(fileBytes, ImreadModes.Color);
+        using var decoded = Cv2.ImDecode(fileBytes.Span, ImreadModes.Color);
         if (decoded.Empty())
         {
             throw new ArgumentException("Los bytes no corresponden a una imagen PNG/JPG válida.", nameof(fileBytes));
@@ -61,7 +59,7 @@ public sealed class ImagePageDecoder
         }
     }
 
-    private static bool TryReadHeaderDimensions(byte[] bytes, out long width, out long height)
+    private static bool TryReadHeaderDimensions(ReadOnlySpan<byte> bytes, out long width, out long height)
         => TryReadPng(bytes, out width, out height)
             || TryReadJpeg(bytes, out width, out height)
             || TryReadBmp(bytes, out width, out height)

@@ -43,7 +43,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.GetAsync($"api/customer-credit/customers/{customerId}", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo cargar la billetera de anticipos del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar la billetera de anticipos del cliente.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<CustomerCreditDetailDto>(JsonOptions, cancellationToken)
@@ -57,7 +57,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.GetAsync($"api/customer-credit/customers/{customerId}/balances", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo consultar el saldo a favor del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo consultar el saldo a favor del cliente.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<CustomerCreditBalancesDto>(JsonOptions, cancellationToken)
@@ -81,7 +81,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo registrar el anticipo del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar el anticipo del cliente.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<RegisterCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -106,7 +106,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo anular el anticipo.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular el anticipo.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<VoidCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -147,7 +147,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo ejecutar el retiro de efectivo.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo ejecutar el retiro de efectivo.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<RefundCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -163,7 +163,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         }
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo descargar el comprobante PDF del anticipo.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo descargar el comprobante PDF del anticipo.", cancellationToken);
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -178,7 +178,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         }
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo obtener el ticket del anticipo.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo obtener el ticket del anticipo.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<CustomerAdvanceTicketDto>(JsonOptions, cancellationToken);
@@ -226,21 +226,6 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         Append("page", Math.Max(1, filter.Page).ToString(CultureInfo.InvariantCulture));
         Append("pageSize", Math.Clamp(filter.PageSize, 1, 100).ToString(CultureInfo.InvariantCulture));
         return sb.ToString();
-    }
-
-    private static async Task ThrowParsedErrorAsync(HttpResponseMessage response, string fallback)
-    {
-        string body = await response.Content.ReadAsStringAsync();
-        string message = ApiErrorParser.FromBody(body, fallback);
-        if ((int)response.StatusCode == 400)
-        {
-            throw new ArgumentException(message);
-        }
-        if ((int)response.StatusCode == 404)
-        {
-            throw new KeyNotFoundException(message);
-        }
-        throw new InvalidOperationException(message);
     }
 
     private static bool TryBuildRefundAuthorizationException(

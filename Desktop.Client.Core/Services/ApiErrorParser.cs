@@ -1,7 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace Desktop.Client.Services;
 
 public static class ApiErrorParser
 {
+    /// <summary>
+    /// S5 (#9): lanzador HTTP único junto a <see cref="FromBody"/>. Lee el cuerpo, extrae el mensaje
+    /// con el contrato ProblemDetails y mapea el status a la excepción visible para los ViewModels:
+    /// 400 → <see cref="ArgumentException"/>, 404 → <see cref="KeyNotFoundException"/>, resto →
+    /// <see cref="InvalidOperationException"/>. Cuando el contrato histórico de un servicio difiere,
+    /// pasa <paramref name="exceptionFactory"/> (reemplaza el mapeo por defecto) y conserva sus tipos
+    /// exactos. Los pre-chequeos que necesitan el cuerpo (autorización tipada, reclamos) van en
+    /// <paramref name="bodyExceptionFactory"/>: recibe (respuesta, cuerpo, mensaje) y devuelve la
+    /// excepción a lanzar o null para seguir con el mapeo por defecto.
+    /// </summary>
+    public static async Task ThrowMappedAsync(
+        HttpResponseMessage response,
+        string fallback,
+        CancellationToken cancellationToken = default,
+        Func<HttpStatusCode, string, Exception>? exceptionFactory = null,
+        Func<HttpResponseMessage, string, string, Exception?>? bodyExceptionFactory = null)
+    {
+        string body = await response.Content.ReadAsStringAsync(cancellationToken);
+        string message = FromBody(body, fallback);
+        if (bodyExceptionFactory?.Invoke(response, body, message) is { } mapped)
+        {
+            throw mapped;
+        }
+        Exception exception = exceptionFactory?.Invoke(response.StatusCode, message)
+            ?? response.StatusCode switch
+            {
+                HttpStatusCode.BadRequest => new ArgumentException(message),
+                HttpStatusCode.NotFound => new KeyNotFoundException(message),
+                _ => new InvalidOperationException(message)
+            };
+        throw exception;
+    }
+
+    /// <summary>
+    /// #9 follow-up: handler 409 compartido para <see cref="ThrowMappedAsync"/> (usable como
+    /// bodyExceptionFactory). Devuelve el <see cref="ClaimConflictException"/> tipado solo ante
+    /// un 409 con cuerpo parseable; en cualquier otro caso null (sigue el mapeo por defecto/factory).
+    /// Una sola lectura del cuerpo: el llamador ya no pre-lee HttpContent ni duplica el chequeo.
+    /// </summary>
+    public static Exception? TryMapClaimConflict(HttpResponseMessage response, string body, string message)
+    {
+        if (response.StatusCode == HttpStatusCode.Conflict
+            && ClaimConflictException.TryParseFromBody(body, out var claimConflict)
+            && claimConflict != null)
+        {
+            return claimConflict;
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// 8.150 (T10, design D5): detecta el contrato de accion protegida en un ProblemDetails
     /// (extensiones <c>authorizationRequired</c>/<c>authorizationAction</c>). Es aditivo y seguro

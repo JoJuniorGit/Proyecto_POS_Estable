@@ -177,7 +177,7 @@ public sealed record OcrExtractedLineDto(
 // es opcional: solo lo envía el cliente cuando hay plantilla del proveedor; sin él el parser usa
 // keywords genéricas. Las pistas RIF/nombre son best-effort y nunca seleccionan ni persisten nada.
 public sealed record OcrExtractionRequestDto(
-    byte[] FileBytes,
+    ReadOnlyMemory<byte> FileBytes,
     string FileName,
     int? SupplierId,
     SupplierColumnMappingDto? ColumnMapping,

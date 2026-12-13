@@ -22,8 +22,7 @@ public sealed class BackupClientService : IBackupClientService
         using var response = await _httpClient.GetAsync($"api/admin/backups?page={page}&pageSize={pageSize}", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode} al consultar respaldos."));
+            await ApiErrorParser.ThrowMappedAsync(response, $"Error HTTP {(int)response.StatusCode} al consultar respaldos.", cancellationToken, static (_, message) => new InvalidOperationException(message));
         }
 
         return await response.Content.ReadFromJsonAsync<BackupOverviewDto>(cancellationToken: cancellationToken)
@@ -35,8 +34,7 @@ public sealed class BackupClientService : IBackupClientService
         using var response = await _httpClient.PutAsJsonAsync("api/admin/backups/settings", dto, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode} al guardar configuración de respaldos."));
+            await ApiErrorParser.ThrowMappedAsync(response, $"Error HTTP {(int)response.StatusCode} al guardar configuración de respaldos.", cancellationToken, static (_, message) => new InvalidOperationException(message));
         }
 
         return await response.Content.ReadFromJsonAsync<BackupSettingsDto>(cancellationToken: cancellationToken)
@@ -57,25 +55,29 @@ public sealed class BackupClientService : IBackupClientService
         using var response = await _httpClient.PostAsync(endpoint, content: null, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(
-                ParseBackupError(body, $"Error HTTP {(int)response.StatusCode} {actionDescription}."));
+            string fallback = $"Error HTTP {(int)response.StatusCode} {actionDescription}.";
+            // S5 (#9) + follow-up: el resumen del backupLog y el fallback ante HTML preceden al
+            // mapeo unificado vía bodyExceptionFactory (una sola lectura del cuerpo).
+            await ApiErrorParser.ThrowMappedAsync(response, fallback, cancellationToken,
+                static (_, message) => new InvalidOperationException(message),
+                bodyExceptionFactory: (_, body, _) =>
+                    TryParseBackupLogError(body, out var backupError)
+                        ? new InvalidOperationException(backupError)
+                        : body.TrimStart().StartsWith('<')
+                            ? new InvalidOperationException(fallback)
+                            : null);
         }
 
         return await response.Content.ReadFromJsonAsync<BackupExecutionLogDto>(cancellationToken: cancellationToken)
             ?? new BackupExecutionLogDto();
     }
 
-    private static string ParseBackupError(string? body, string fallback)
+    private static bool TryParseBackupLogError(string? body, out string errorSummary)
     {
+        errorSummary = string.Empty;
         if (string.IsNullOrWhiteSpace(body))
         {
-            return fallback;
-        }
-
-        if (body.TrimStart().StartsWith('<'))
-        {
-            return fallback;
+            return false;
         }
 
         try
@@ -88,15 +90,16 @@ public sealed class BackupClientService : IBackupClientService
                 summary.ValueKind == System.Text.Json.JsonValueKind.String &&
                 !string.IsNullOrWhiteSpace(summary.GetString()))
             {
-                return summary.GetString()!;
+                errorSummary = summary.GetString()!;
+                return true;
             }
         }
         catch (System.Text.Json.JsonException)
         {
-            // Fall through to standard ProblemDetails parser.
+            // Sin JSON válido no hay backupLog.errorSummary: cae en el mapeo unificado.
         }
 
-        return ApiErrorParser.FromBody(body, fallback);
+        return false;
     }
 
     private static bool TryGetPropertyIgnoreCase(
@@ -127,8 +130,7 @@ public sealed class BackupClientService : IBackupClientService
         using var response = await _httpClient.GetAsync($"api/admin/backups/{id}/download", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode} al descargar respaldo."));
+            await ApiErrorParser.ThrowMappedAsync(response, $"Error HTTP {(int)response.StatusCode} al descargar respaldo.", cancellationToken, static (_, message) => new InvalidOperationException(message));
         }
 
         await using var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken);

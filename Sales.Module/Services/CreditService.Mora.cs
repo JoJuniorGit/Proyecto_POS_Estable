@@ -55,7 +55,7 @@ public partial class CreditService
         try
         {
             var timeZone = await ResolveTimeZoneAsync(cancellationToken);
-            var candidateIds = await LoadCandidateCustomerIdsAsync(cancellationToken);
+            var candidateIds = await LoadCandidateCustomerIdsAsync(timeZone, cancellationToken);
 
             foreach (int customerId in candidateIds)
             {
@@ -119,18 +119,25 @@ public partial class CreditService
         return result;
     }
 
-    private async Task<List<int>> LoadCandidateCustomerIdsAsync(CancellationToken cancellationToken)
+    private async Task<List<int>> LoadCandidateCustomerIdsAsync(TimeZoneInfo timeZone, CancellationToken cancellationToken)
     {
-        // Habilitados (para reactivar suspendidos sin deuda) + cualquier cliente con obligaciones
-        // abiertas (la materialización de Vencida también alcanza a bloqueados/deshabilitados).
+        // S4 (#5): solo candidatos con transición posible — SuspendedByMora (reactivación) u obligación
+        // abierta con DueDateUtc anterior a boundUtc (inicio UTC del día local siguiente). boundUtc es un
+        // superconjunto conservador: la mora exige dueLocal + gracia < hoy con gracia >= 0, así que toda
+        // obligación realmente vencida cumple DueDateUtc < boundUtc y ningún cliente transicionable se omite.
+        var localToday = ToLocalDate(DateTime.UtcNow, timeZone);
+        var boundUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localToday.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            timeZone);
         return await _context.Customers
             .AsNoTracking()
-            .Where(customer => customer.IsCreditEnabled
+            .Where(customer => customer.CreditStatus == CreditStatus.SuspendedByMora
                 || _context.Receivables.Any(receivable => receivable.CustomerId == customer.Id
                     && (receivable.Status == ReceivableStatus.Vigente
                         || receivable.Status == ReceivableStatus.Parcial
                         || receivable.Status == ReceivableStatus.Vencida)
-                    && receivable.BalanceUSD > BalanceToleranceUsd))
+                    && receivable.BalanceUSD > BalanceToleranceUsd
+                    && receivable.DueDateUtc < boundUtc))
             .OrderBy(customer => customer.Id)
             .Select(customer => customer.Id)
             .ToListAsync(cancellationToken);

@@ -23,7 +23,7 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo anular el abono.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular el abono.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditPaymentResultClientDto>(cancellationToken: cancellationToken)

@@ -203,6 +203,7 @@ public sealed class SupplierInvoicesController : ControllerBase
     [ProducesResponseType(typeof(OcrExtractionResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<OcrExtractionResultDto>> OcrExtractAsync(
         [FromForm] IFormFile? file,
         [FromForm] int? supplierId,
@@ -271,10 +272,21 @@ public sealed class SupplierInvoicesController : ControllerBase
             ? null
             : new SupplierColumnMappingDto(barcodeColumn, supplierCodeColumn, nameColumn, quantityColumn, unitCostColumn);
 
-        var result = await _ocrExtractionService.ExtractAsync(
-            new OcrExtractionRequestDto(buffer.ToArray(), file.FileName, supplierId, columnMapping, ocrTemplate),
-            cancellationToken);
+        try
+        {
+            var result = await _ocrExtractionService.ExtractAsync(
+                new OcrExtractionRequestDto(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), file.FileName, supplierId, columnMapping, ocrTemplate),
+                cancellationToken);
 
-        return Ok(result);
+            return Ok(result);
+        }
+        catch (OcrBusyException)
+        {
+            return this.ApiProblem(
+                message: "Servicio OCR ocupado, intente nuevamente.",
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Service Unavailable",
+                detail: "Servicio OCR ocupado, intente nuevamente.");
+        }
     }
 }

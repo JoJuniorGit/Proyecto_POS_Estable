@@ -558,7 +558,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar el perfil crediticio del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar el perfil crediticio del cliente.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditProfileClientDto>(cancellationToken: cancellationToken)
@@ -576,7 +576,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo actualizar el perfil crediticio del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo actualizar el perfil crediticio del cliente.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditProfileClientDto>(cancellationToken: cancellationToken)
@@ -592,7 +592,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar el estado de cuenta del cliente.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar el estado de cuenta del cliente.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditStatementClientDto>(cancellationToken: cancellationToken)
@@ -639,7 +639,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync(query.ToString(), cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar la cartera de cuentas por cobrar.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar la cartera de cuentas por cobrar.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditReceivablesClientDto>(cancellationToken: cancellationToken)
@@ -655,7 +655,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync(path, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar el historial de deudas pagadas.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar el historial de deudas pagadas.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<PaidReceivablesClientDto>(cancellationToken: cancellationToken)
@@ -669,7 +669,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync($"api/receivables/{obligationId}/payments", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar la cronología de abonos.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar la cronología de abonos.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<ReceivablePaymentTimelineClientDto>(cancellationToken: cancellationToken)
@@ -685,7 +685,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync(path, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo cargar la bitácora de abonos.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar la bitácora de abonos.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<PaidReceivablePaymentsClientDto>(cancellationToken: cancellationToken)
@@ -704,7 +704,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync(path, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo exportar el historial de deudas pagadas.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo exportar el historial de deudas pagadas.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await ReadExportFileAsync(response, $"DeudasPagadas.{format}", cancellationToken);
@@ -717,7 +717,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.GetAsync($"api/receivables/{obligationId}/payments/pdf", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo generar la constancia de cancelación.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo generar la constancia de cancelación.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await ReadExportFileAsync(response, $"Constancia_CxC_{obligationId}.pdf", cancellationToken);
@@ -809,7 +809,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, $"Error del servidor ({(int)response.StatusCode})");
+            await ApiErrorParser.ThrowMappedAsync(response, $"Error del servidor ({(int)response.StatusCode})", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new System.InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -834,7 +834,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo registrar el abono.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar el abono.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditPaymentResultClientDto>(cancellationToken: cancellationToken)
@@ -852,7 +852,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo anular la venta a crédito.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular la venta a crédito.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditCancelClientResultDto>(cancellationToken: cancellationToken)
@@ -876,7 +876,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo registrar la devolución.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar la devolución.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditReturnClientResultDto>(cancellationToken: cancellationToken)
@@ -895,7 +895,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo generar el comprobante de venta a crédito.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo generar el comprobante de venta a crédito.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -913,19 +913,19 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo generar el comprobante de abono.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo generar el comprobante de abono.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
     }
 
-    private static async Task ThrowCreditErrorAsync(
+    // S5 (#9): pre-chequeos tipados del crédito como factory consciente del cuerpo para
+    // ThrowMappedAsync (403 autorización/sobregiro, 409 reclamo, 422); null = mapeo por defecto.
+    private static Exception? TryMapCreditError(
         System.Net.Http.HttpResponseMessage response,
-        string fallback)
+        string body,
+        string message)
     {
-        string body = await response.Content.ReadAsStringAsync();
-        string message = ApiErrorParser.FromBody(body, fallback);
-
         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden
             && ApiErrorParser.TryGetAuthorizationRequirement(body, out var authorizationAction))
         {
@@ -935,25 +935,25 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
                     System.StringComparison.OrdinalIgnoreCase)
                 && TryParseCreditOverLimitContext(body, out var context))
             {
-                throw new CreditOverLimitAuthorizationException(message, context!);
+                return new CreditOverLimitAuthorizationException(message, context!);
             }
 
-            throw new AuthorizationRequiredException(message, authorizationAction);
+            return new AuthorizationRequiredException(message, authorizationAction);
         }
 
         if (response.StatusCode == System.Net.HttpStatusCode.Conflict
             && ClaimConflictException.TryParseFromBody(body, out var claimConflict)
             && claimConflict != null)
         {
-            throw claimConflict;
+            return claimConflict;
         }
 
         if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
         {
-            throw new SaleCheckoutUnprocessableException(message);
+            return new SaleCheckoutUnprocessableException(message);
         }
 
-        throw new System.InvalidOperationException(message);
+        return null;
     }
 
     /// <summary>

@@ -187,7 +187,7 @@ public sealed partial class DatabaseBackupService : IBackupService
         bool includeDiskFallback = false,
         CancellationToken cancellationToken = default)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 100_000);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var settings = await GetSettingsAsync(cancellationToken);

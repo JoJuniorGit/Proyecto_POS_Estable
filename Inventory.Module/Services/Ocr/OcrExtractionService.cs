@@ -244,7 +244,7 @@ public sealed class OcrExtractionService : IOcrExtractionService
             !string.IsNullOrWhiteSpace(line.Barcode));
 
     /// <summary>Guardas zero-trust de subida: nombre, contenido, extensión y tamaño (S4/S7).</summary>
-    private static byte[] Validate(OcrExtractionRequestDto request)
+    private static ReadOnlyMemory<byte> Validate(OcrExtractionRequestDto request)
     {
         if (string.IsNullOrWhiteSpace(request.FileName))
         {
@@ -252,7 +252,6 @@ public sealed class OcrExtractionService : IOcrExtractionService
         }
 
         var fileBytes = request.FileBytes;
-        ArgumentNullException.ThrowIfNull(fileBytes);
         if (fileBytes.Length == 0)
         {
             throw new ArgumentException("El archivo está vacío.");

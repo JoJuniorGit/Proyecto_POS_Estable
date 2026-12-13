@@ -39,13 +39,15 @@ public sealed class PdfPageDecoder
     public int Dpi { get; }
 
     /// <summary>Rasteriza todas las páginas del PDF; rechaza más de <see cref="MaxPages"/>.</summary>
-    public IReadOnlyList<OcrImage> Decode(byte[] fileBytes)
+    public IReadOnlyList<OcrImage> Decode(ReadOnlyMemory<byte> fileBytes)
     {
-        ArgumentNullException.ThrowIfNull(fileBytes);
         if (fileBytes.Length == 0)
         {
             throw new ArgumentException("El archivo PDF está vacío.", nameof(fileBytes));
         }
+
+        // PDFtoImage solo acepta byte[] en esta frontera; se materializa una única copia aquí.
+        var bytes = fileBytes.ToArray();
 
         // 8.147-T2/D5/L2: el stack nativo OCR del producto se despliega solo en Windows (CI
         // windows-2025, sin nativos Linux). PDFtoImage anota sus APIs con el conjunto completo de
@@ -55,7 +57,7 @@ public sealed class PdfPageDecoder
         // DoS guard: read page count and sizes in one PDFium pass, then reject pages that would
         // rasterize beyond the per-side and total pixel limits before allocating bitmaps.
         // PDFtoImage reports page sizes in points (72 DPI).
-        var pageSizes = ReadPageSizes(fileBytes);
+        var pageSizes = ReadPageSizes(bytes);
         int pageCount = pageSizes.Count;
         if (pageCount <= 0)
         {
@@ -90,12 +92,12 @@ public sealed class PdfPageDecoder
         for (var page = 0; page < pageCount; page++)
         {
             using var buffer = new MemoryStream();
-            Conversion.SavePng(buffer, fileBytes, page, options: options);
+            Conversion.SavePng(buffer, bytes, page, options: options);
             var png = buffer.ToArray();
 
             // PERF-R04: las dimensiones viven en la cabecera IHDR del PNG; no hace falta
             // decodificar el bitmap completo solo para leerlas.
-            var (width, height) = ReadPngDimensions(png, fileBytes);
+            var (width, height) = ReadPngDimensions(png, bytes);
             pages.Add(new OcrImage(png, width, height));
         }
 

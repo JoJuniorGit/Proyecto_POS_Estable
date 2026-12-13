@@ -22150,3 +22150,31 @@ C3. Focalizados: AuthServiceLoginPersistenceTests 6/6; DailyClosureReceiptsTests
 D. RESIDUAL
 D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto.
 D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).
+
+ANEXO CLIV: REMEDIACION AUDITORIA OLA 2 (#5,#6,#9,#10,#14) (2026-12-13)
+
+A. ALCANCE
+A1. #5: barrido de mora solo evalua SuspendedByMora u obligaciones abiertas con DueDateUtc < inicio del dia siguiente local (TZ de la tienda); loop por cliente, advisory locks y grace por cliente intactos, sin ExecuteUpdate masivo.
+A2. #6: gate OCR acotado (30 s) -> OcrBusyException -> 503 en espanol en SupplierInvoices; DTO OCR a ReadOnlyMemory y sin copia .ToArray() redundante en el controlador.
+A3. #9: ThrowMappedAsync unico en ApiErrorParser junto a FromBody; eliminadas las copias privadas Throw*Error y migrados todos los callers preservando tipos exactos de excepcion. Follow-up: pre-chequeos 403/409 como bodyExceptionFactory (TryMapCreditError, TryMapPettyCashError, ApiErrorParser.TryMapClaimConflict) con una sola lectura del cuerpo; incluye BackupClientService y SalesReturnClientService.
+A4. #10: page clamp (1..100000) en StockKardexService, variantes, catalogo y respaldos; page=int.MaxValue ya no desborda (page-1)*pageSize.
+A5. #14: cache de tasa BCV guarda (rate, lookupDate) con la misma fuente de fecha del lookup (Venezuela); entrada con otra fecha es miss.
+A6. Prerrequisito #8: canonico Core/Helpers/LikePattern.cs (las migraciones restantes de #8 van en la Ola 3).
+
+B. ARCHIVOS
+B1. Sales.Module: Services/CreditService.Mora.cs.
+B2. Backend.API: Controllers/SupplierInvoicesController.cs, Services/Backup/DatabaseBackupService.cs.
+B3. Inventory.Module: Services/Ocr/*, Services/StockKardexService.cs, Services/InventoryService.VariantQueries.cs, Services/InventoryService.CatalogQueries.cs, Services/InventoryService.ExchangeRate.cs.
+B4. Core: DTOs/SupplierInvoiceDtos.cs, Helpers/LikePattern.cs (nuevo).
+B5. Desktop.Client.Core: Services/ApiErrorParser.cs, Backup/CashDrawer/CustomerCredit/SalesReturn/SalesService(+Advances/Claims).cs.
+B6. Tests: CreditMoraTests, CreditMoraSweepCandidateTests (nuevo), OcrBusyEndpointTests (nuevo), ApiErrorParserThrowMappedTests (nuevo), Wave2PaginationClampTests (nuevo), ExchangeRateReferenceBoundaryTests.
+B7. odd/tasks/ola-2-remediacion-auditoria.md.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release (acumulado Olas 1-3 + follow-ups) -> 5904/5904, 10/10 lotes.
+C3. Focalizados: ClientHttpContractTests 96/96; ApiErrorParserThrowMappedTests 13/13.
+
+D. RESIDUAL
+D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto.
+D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).

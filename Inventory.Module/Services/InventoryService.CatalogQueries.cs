@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Core.Common;
 using Core.Entities;
+using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Module.Services;
@@ -83,7 +84,7 @@ public partial class InventoryService
             // For text/partial search, return root products (parents or standalone)
             if (_context.Database.IsNpgsql())
             {
-                var pattern = ToLikePattern(lower);
+                var pattern = LikePattern.ToLikePattern(lower);
                 query = query.Where(p => p.ParentProductId == null && (EF.Functions.ILike(p.Name, pattern) || EF.Functions.ILike(p.SKU, pattern)));
             }
             else
@@ -141,6 +142,7 @@ public partial class InventoryService
 
     public async Task<Core.DTOs.PagedResultDto<Core.DTOs.ProductDto>> GetProductsPagedAsync(string? filter, int page, int pageSize, string? statusFilter = null, string? sortBy = null, bool isDescending = false, System.Threading.CancellationToken token = default, int? categoryId = null)
     {
+        page = Math.Clamp(page, 1, 100_000);
         IQueryable<Product> query = _context.Products.AsNoTracking();
 
         // 8.179-T1 (S4): categoryId se agrega AL FINAL de la firma para no romper llamadas
@@ -173,7 +175,7 @@ public partial class InventoryService
             string lower = filter.Trim().ToLower();
             if (_context.Database.IsNpgsql())
             {
-                var pattern = ToLikePattern(lower);
+                var pattern = LikePattern.ToLikePattern(lower);
                 query = query.Where(p => EF.Functions.ILike(p.Name, pattern) || EF.Functions.ILike(p.SKU, pattern));
             }
             else
@@ -442,7 +444,7 @@ public partial class InventoryService
             var term = searchText.Trim().ToLowerInvariant();
             if (_context.Database.IsNpgsql())
             {
-                var pattern = ToLikePattern(term);
+                var pattern = LikePattern.ToLikePattern(term);
                 query = query.Where(product =>
                     EF.Functions.ILike(product.Name, pattern) ||
                     EF.Functions.ILike(product.SKU, pattern) ||
@@ -586,15 +588,6 @@ public partial class InventoryService
         }
 
         return true;
-    }
-
-    private static string ToLikePattern(string term)
-    {
-        var escaped = term
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
-        return $"%{escaped}%";
     }
 
     private async Task PopulateGroupHeaderMetricsAsync(

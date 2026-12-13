@@ -126,7 +126,7 @@ public partial class InventoryService
 
     public async Task<Core.DTOs.PagedResultDto<Core.DTOs.ProductDto>> GetCandidateVariantsPagedAsync(int parentId, string? filter, int page, int pageSize, System.Threading.CancellationToken token = default)
     {
-        if (page < 1) page = 1;
+        page = Math.Clamp(page, 1, 100_000);
         if (pageSize < 1) pageSize = 10;
         if (pageSize > 100) pageSize = 100;
 
