@@ -2,18 +2,18 @@
   "$schema": "https://opencode.ai/config.json",
   "agent": {
     "explore": {
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "variant": "max"
     },
     "general": {
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "variant": "max"
     },
     "gentle-ai-explore": {
       "description": "Read-only exploration and mapping for generic ODD work.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -27,7 +27,7 @@
       "description": "Read-only technical verification for generic ODD work.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -40,7 +40,7 @@
       "description": "Scoped package-owned implementation writer for bounded ODD work. Edits code, runs focused tests, and returns review-ready evidence without committing.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "task": "deny"
       },
@@ -48,7 +48,7 @@
       "variant": "max"
     },
     "gentle-orchestrator": {
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "question": "allow",
         "task": {
@@ -79,7 +79,7 @@
       "description": "Judgment Day surgical fix agent for confirmed findings. Can edit code and run focused tests.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "task": "deny"
       },
@@ -90,7 +90,7 @@
       "description": "Judgment Day blind adversarial reviewer A. Read-only; reports findings and does not fix code.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -103,7 +103,7 @@
       "description": "Judgment Day blind adversarial reviewer B. Read-only; independently reports findings and does not fix code.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -205,33 +205,6 @@
     "docs/coding-guidelines-core.md"
   ],
   "mcp": {
-    "servers": {
-      "altfins": {
-        "type": "remote",
-        "url": "https://mcp.altfins.com/mcp",
-        "disabled": true
-      },
-      "coingecko": {
-        "type": "remote",
-        "url": "https://mcp.api.coingecko.com/mcp",
-        "disabled": true
-      },
-      "coinmarketcap": {
-        "type": "remote",
-        "url": "https://mcp.coinmarketcap.com/mcp",
-        "disabled": true
-      },
-      "crypto-news": {
-        "type": "remote",
-        "url": "https://cryptocurrency.cv/api/mcp",
-        "disabled": true
-      },
-      "cryptoquant": {
-        "type": "remote",
-        "url": "https://mcp.cryptoquant.com/mcp",
-        "disabled": true
-      }
-    },
     "context7": {
       "enabled": true,
       "type": "remote",
@@ -244,6 +217,41 @@
         "--tools=agent"
       ],
       "type": "local"
+    },
+    "servers": {
+      "altfins": {
+        "disabled": true,
+        "type": "remote",
+        "url": "https://mcp.altfins.com/mcp"
+      },
+      "coingecko": {
+        "disabled": true,
+        "type": "remote",
+        "url": "https://mcp.api.coingecko.com/mcp"
+      },
+      "coinmarketcap": {
+        "disabled": true,
+        "type": "remote",
+        "url": "https://mcp.coinmarketcap.com/mcp"
+      },
+      "crypto-news": {
+        "disabled": true,
+        "type": "remote",
+        "url": "https://cryptocurrency.cv/api/mcp"
+      },
+      "cryptoquant": {
+        "disabled": true,
+        "type": "remote",
+        "url": "https://mcp.cryptoquant.com/mcp"
+      },
+      "engram": {
+        "command": [
+          "engram",
+          "mcp",
+          "--tools=agent"
+        ],
+        "type": "local"
+      }
     }
   },
   "share": "disabled"
