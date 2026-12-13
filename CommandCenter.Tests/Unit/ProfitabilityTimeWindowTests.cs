@@ -139,6 +139,33 @@ public class ProfitabilityTimeWindowTests
     }
 
     [Fact]
+    public async Task ResolveAsync_CustomRangeOfExactly366Days_Resolves()
+    {
+        var result = await ResolveAsync(new ProfitabilityFilterDto
+        {
+            Preset = ProfitabilityPeriodPreset.Custom,
+            FromDate = new DateOnly(2025, 1, 1),
+            ToDate = new DateOnly(2026, 1, 1)
+        });
+
+        Assert.Equal(new DateTime(2025, 1, 1, 4, 0, 0, DateTimeKind.Utc), result.FromUtc);
+        Assert.Equal(new DateTime(2026, 1, 2, 4, 0, 0, DateTimeKind.Utc), result.ToUtc);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_CustomRangeLongerThan366Days_ThrowsArgumentException()
+    {
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => ResolveAsync(new ProfitabilityFilterDto
+        {
+            Preset = ProfitabilityPeriodPreset.Custom,
+            FromDate = new DateOnly(2025, 1, 1),
+            ToDate = new DateOnly(2026, 1, 2)
+        }));
+
+        Assert.Equal("El rango personalizado no puede exceder los 366 días.", exception.Message);
+    }
+
+    [Fact]
     public async Task ResolveAsync_TodayAcrossDstStart_Returns23HourLocalDay()
     {
         var newYork = GetRequiredTimeZone("America/New_York", "Eastern Standard Time");

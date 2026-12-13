@@ -1,5 +1,7 @@
 using System;
 using System.Text;
+using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.TestHelpers;
 using Sales.Module.DTOs;
 using Sales.Module.Services;
 using Xunit;
@@ -59,6 +61,65 @@ public class DailyClosureReceiptsTests
             CreateClosure(unspecified), isBlind: false, timeZone: UtcPlus1);
 
         Assert.Equal(fromUtc, fromUnspecified);
+    }
+
+    [Fact]
+    public async Task WriteClosedClosureReceiptsAsync_WhenAllDirectoriesFail_ReturnsFalse()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var service = DailyClosureTestHelper.CreateService(context);
+
+        // The test assembly location is a file: any directory nested below it can never be created.
+        string blockedDirectory = System.IO.Path.Combine(
+            typeof(DailyClosureReceiptsTests).Assembly.Location,
+            "receipts");
+        service.ReceiptDirectoriesProvider = () => new[] { blockedDirectory };
+
+        bool saved = await service.WriteClosedClosureReceiptsAsync(CreateClosure(DateTime.UtcNow));
+
+        Assert.False(saved);
+    }
+
+    [Fact]
+    public async Task WriteClosedClosureReceiptsAsync_WhenOneDirectorySucceeds_ReturnsTrue()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var service = DailyClosureTestHelper.CreateService(context);
+
+        string writableDirectory = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            "cc-pos-receipts-" + Guid.NewGuid().ToString("N"));
+        service.ReceiptDirectoriesProvider = () => new[] { writableDirectory };
+
+        try
+        {
+            bool saved = await service.WriteClosedClosureReceiptsAsync(CreateClosure(DateTime.UtcNow));
+
+            Assert.True(saved);
+            Assert.NotEmpty(System.IO.Directory.GetFiles(writableDirectory));
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(writableDirectory))
+            {
+                System.IO.Directory.Delete(writableDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WriteClosedClosureReceiptsAsync_WhenProviderThrowsBeforeDirectoriesAssigned_ReturnsFalse()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var service = DailyClosureTestHelper.CreateService(context);
+
+        // #2 follow-up: failure before targetDirs is assigned (provider seam here; PDF/text
+        // generation in production) must still surface as a total write failure, not throw.
+        service.ReceiptDirectoriesProvider = () => throw new InvalidOperationException("directory resolution failed");
+
+        bool saved = await service.WriteClosedClosureReceiptsAsync(CreateClosure(DateTime.UtcNow));
+
+        Assert.False(saved);
     }
 
     private static DailyClosureResponseDto CreateClosure(DateTime closureDate) => new(

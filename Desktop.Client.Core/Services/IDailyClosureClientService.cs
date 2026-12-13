@@ -34,6 +34,12 @@ public class DailyClosureDto
 
     public decimal? DifferenceUsd { get; set; }
 
+    /// <summary>
+    /// #2: true si el servidor guardó los comprobantes; false si todos los intentos fallaron;
+    /// null = desconocido (replay idempotente de un cierre ya registrado).
+    /// </summary>
+    public bool? ReceiptSaved { get; set; }
+
     public List<ClosureDetailDto> Details { get; set; } = new();
 }
 

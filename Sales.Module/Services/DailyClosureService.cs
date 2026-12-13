@@ -801,7 +801,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
 
             // 8.7-B5: los comprobantes se escriben DESPUÉS del commit, fuera de la transacción Serializable.
-            await WriteClosedClosureReceiptsAsync(savedClosure, resolvedUser.Role, cancellationToken);
+            // #2: el resultado de la escritura se informa al cliente, pero nunca revierte el cierre.
+            bool receiptsSaved = await WriteClosedClosureReceiptsAsync(savedClosure, resolvedUser.Role, cancellationToken);
+            result = result with { ReceiptSaved = receiptsSaved };
 
             return result;
         }

@@ -683,7 +683,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     /// </summary>
     private string BuildSuccessMessage()
     {
-        var message = $"Cierre diario procesado y guardado exitosamente. Comprobantes guardados automáticamente en Descargas y en Documentos\\Registro de cierres.\n\nLos acumuladores de ingresos y egresos han sido reiniciados a {CurrencyDisplay.FormatSecondary(0m)} para el nuevo turno.";
+        // #2: solo se afirma que los comprobantes se guardaron cuando el servidor lo confirmó.
+        string header = LastCreatedClosure?.ReceiptSaved == true
+            ? "Cierre diario procesado y guardado exitosamente. Comprobantes guardados automáticamente en Descargas y en Documentos\\Registro de cierres."
+            : "Cierre diario procesado y guardado exitosamente.";
+        var message = $"{header}\n\nLos acumuladores de ingresos y egresos han sido reiniciados a {CurrencyDisplay.FormatSecondary(0m)} para el nuevo turno.";
 
         if (!ShowUsdReconciliation || LastCreatedClosure is not { ActualClosingBalanceUsd: { } actual } closure)
         {
@@ -776,6 +780,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             ResetClosureAttempt();
             WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
             _dialogService.ShowInfo("Éxito de Cierre", BuildSuccessMessage());
+            if (LastCreatedClosure?.ReceiptSaved == false)
+            {
+                _dialogService.ShowWarning(
+                    "Comprobantes no guardados",
+                    "El cierre se registró correctamente, pero no fue posible guardar los comprobantes automáticos en disco. Exporte el comprobante manualmente si lo necesita.");
+            }
             await LoadExpectedTotalsAsync();
             IsSaved = true;
         }

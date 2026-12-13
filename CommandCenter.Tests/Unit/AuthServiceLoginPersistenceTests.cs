@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using CommandCenter.Tests.Fixtures;
@@ -6,6 +7,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
+using Sales.Module.Data;
 using Sales.Module.Services;
 using Xunit;
 
@@ -98,5 +100,114 @@ public class AuthServiceLoginPersistenceTests
         Assert.Equal(originalHash, stored.PasswordHash);
         Assert.Equal("stamp-original", stored.SecurityStamp);
         Assert.Equal(0, stored.AccessFailedCount);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_LockedAccountWithCorrectPassword_StillReturnsInvalidCredentials()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var _ = db;
+        using var __ = connection;
+
+        var user = new User
+        {
+            Id = 93,
+            Cedula = "V-00000093",
+            Name = "Supervisor 93",
+            Username = "usuario93",
+            FullName = "Supervisor 93",
+            Role = UserRole.Admin,
+            IsActive = true,
+            PasswordHash = TestPasswordHashes.GetOrCreate("ClaveCorrecta123!"),
+            LockoutEndUtc = DateTime.UtcNow.AddMinutes(5)
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        // #4 follow-up: pin the dummy verify — locked accounts must run exactly one
+        // PBKDF2 check against the dummy hash (never the real hash), so removing the
+        // dummy call (timing side-channel) fails this test even though outcome is unchanged.
+        var calls = new List<(string Password, string Hash)>();
+        var result = await CreateServiceWithSpy(db, calls).AuthenticateAsync(user.Cedula, "ClaveCorrecta123!");
+
+        Assert.Equal(AuthenticationOutcome.InvalidCredentials, result.Outcome);
+        var (password, hash) = Assert.Single(calls);
+        Assert.Equal("ClaveCorrecta123!", password);
+        Assert.False(string.IsNullOrWhiteSpace(hash));
+        Assert.NotEqual(user.PasswordHash, hash);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_InactiveAccountWithCorrectPassword_StillReturnsInvalidCredentials()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var _ = db;
+        using var __ = connection;
+
+        var user = new User
+        {
+            Id = 94,
+            Cedula = "V-00000094",
+            Name = "Inactivo 94",
+            Username = "usuario94",
+            FullName = "Inactivo 94",
+            Role = UserRole.Admin,
+            IsActive = false,
+            PasswordHash = TestPasswordHashes.GetOrCreate("ClaveCorrecta123!")
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var calls = new List<(string Password, string Hash)>();
+        var result = await CreateServiceWithSpy(db, calls).AuthenticateAsync(user.Cedula, "ClaveCorrecta123!");
+
+        Assert.Equal(AuthenticationOutcome.InvalidCredentials, result.Outcome);
+        var (password, hash) = Assert.Single(calls);
+        Assert.Equal("ClaveCorrecta123!", password);
+        Assert.False(string.IsNullOrWhiteSpace(hash));
+        Assert.NotEqual(user.PasswordHash, hash);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_PasswordlessAccount_RunsDummyVerificationAndReturnsInvalidCredentials()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var _ = db;
+        using var __ = connection;
+
+        var user = new User
+        {
+            Id = 95,
+            Cedula = "V-00000095",
+            Name = "Sin Clave 95",
+            Username = "usuario95",
+            FullName = "Sin Clave 95",
+            Role = UserRole.Admin,
+            IsActive = true,
+            PasswordHash = string.Empty
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var calls = new List<(string Password, string Hash)>();
+        var result = await CreateServiceWithSpy(db, calls).AuthenticateAsync(user.Cedula, "ClaveCorrecta123!");
+
+        Assert.Equal(AuthenticationOutcome.InvalidCredentials, result.Outcome);
+        var (password, hash) = Assert.Single(calls);
+        Assert.Equal("ClaveCorrecta123!", password);
+        Assert.False(string.IsNullOrWhiteSpace(hash));
+    }
+
+    private static AuthService CreateServiceWithSpy(
+        SalesDbContext db,
+        List<(string Password, string Hash)> calls)
+    {
+        var service = new AuthService(db);
+        service.PasswordVerifier = (password, hash) =>
+        {
+            calls.Add((password, hash));
+            return PasswordHasher.VerifyPassword(password, hash);
+        };
+        return service;
     }
 }

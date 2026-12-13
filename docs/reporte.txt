@@ -22126,3 +22126,27 @@ C3. Focalizados OrderDetail -> 22/22; superficies relacionadas -> 108/108.
 D. RESIDUAL
 D1. Sin commit automatico ni paquetes nuevos.
 D2. Verificacion visual interactiva en la app WPF pendiente; la evidencia es de compilacion, XAML cargado en STA y pruebas de proyeccion/UI.
+ANEXO CLIII: REMEDIACION AUDITORIA OLA 1 (#1,#2,#3,#4,#15) (2026-12-13)
+
+A. ALCANCE
+A1. #1: ProfitabilityTimeWindow rechaza rangos Custom >366 dias calendario con ArgumentException en espanol (400), antes de cargar datos del motor devengado.
+A2. #2: CloseShiftResult expone bool? ReceiptSaved (JsonIgnore WhenWritingNull); fallo total de escritura de comprobantes registra ERROR estructurado y no revierte el cierre; WPF condiciona el mensaje de exito y advierte cuando ReceiptSaved=false. Follow-up: el catch externo tambien registra ERROR cuando el fallo ocurre antes de asignar directorios.
+A3. #3: JwtSigningKeyResolver unico compartido por JwtBearer, TokenService y AuthorizationTokenService; Development sin clave usa secreto aleatorio por proceso (sin fallback hardcodeado); Production sigue rechazando clave ausente/corta/filtrada.
+A4. #4: AuthService ejecuta verificacion dummy PBKDF2 en cuentas bloqueadas, inactivas y sin contrasena antes del retorno temprano. Follow-up: seam interno PasswordVerifier con tests spy que fijan la verificacion dummy.
+A5. #15: HubConnectionTracker serializa add/remove/poda/drenado con un unico lock.
+
+B. ARCHIVOS
+B1. Backend.API: Startup/ServiceCollectionExtensions.cs, Services/TokenService.cs, Services/AuthorizationTokenService.cs, Hubs/HubConnectionTracker.cs.
+B2. Sales.Module: Services/ProfitabilityTimeWindow.cs, Services/AuthService.cs, Services/DailyClosureService.cs, Services/DailyClosureService.Receipts.cs, Interfaces/IDailyClosureService.cs.
+B3. Desktop.Client.Core: Services/IDailyClosureClientService.cs, ViewModels/DailyClosureViewModel.cs.
+B4. Tests: ProfitabilityTimeWindowTests, DailyClosureReceiptsTests, DailyClosureViewModelTests, AuthServiceLoginPersistenceTests, JwtSigningKeyResolverTests (nuevo), HubConnectionTrackerTests (nuevo).
+B5. odd/tasks/ola-1-remediacion-auditoria.md.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release (gate acumulado Olas 1-3 + follow-ups) -> 5904/5904, 10/10 lotes.
+C3. Focalizados: AuthServiceLoginPersistenceTests 6/6; DailyClosureReceiptsTests 6/6.
+
+D. RESIDUAL
+D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto.
+D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).

@@ -91,7 +91,15 @@ public static class ProfitabilityTimeWindow
                     throw new ArgumentException("La fecha desde no puede ser posterior a la fecha hasta.");
                 }
 
-                return (effectiveFrom, effectiveTo.AddDays(1));
+                // #1: el rango personalizado incluye ambos extremos, así que 366 días calendario
+                // permiten hasta 365 días de diferencia entre las fechas.
+                var effectiveToExclusive = effectiveTo.AddDays(1);
+                if (effectiveToExclusive.DayNumber - effectiveFrom.DayNumber > 366)
+                {
+                    throw new ArgumentException("El rango personalizado no puede exceder los 366 días.");
+                }
+
+                return (effectiveFrom, effectiveToExclusive);
             }
 
             case ProfitabilityPeriodPreset.Today:

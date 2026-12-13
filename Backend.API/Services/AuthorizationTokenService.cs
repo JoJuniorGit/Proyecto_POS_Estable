@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using Core.Entities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -29,31 +28,11 @@ public class AuthorizationTokenService : IAuthorizationTokenService
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var jwtKey = configuration["JWT_SETTINGS_KEY"]
-                  ?? configuration["JwtSettings:Key"]
-                  ?? Environment.GetEnvironmentVariable("JWT_SETTINGS_KEY");
-
         // Lote 10 (S11): el entorno lo decide el host (IHostEnvironment), no una lectura directa
         // de ASPNETCORE_ENVIRONMENT; sin host se asume produccion (fail-closed).
         bool isDevelopment = hostEnvironment?.IsDevelopment() ?? false;
 
-        if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
-        {
-            if (isDevelopment)
-            {
-                jwtKey = "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!";
-            }
-            else
-            {
-                throw new InvalidOperationException("CRITICAL: JWT Secret Key (JWT_SETTINGS_KEY or JwtSettings:Key) must be configured in production and must be at least 32 characters long.");
-            }
-        }
-        else if (!isDevelopment && (jwtKey.Contains("Default_Development_Secret_Key") || jwtKey.Equals("ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidOperationException("CRITICAL: Default or historically leaked development JWT secret cannot be used in production. A secure random key must be generated.");
-        }
-
-        _securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+        _securityKey = new SymmetricSecurityKey(JwtSigningKeyResolver.ResolveKeyBytes(configuration, isDevelopment));
         _issuer = configuration["JwtSettings:Issuer"] ?? "SolucionesPos";
 
         _tokenTtl = tokenTtl ?? TimeSpan.FromSeconds(60);

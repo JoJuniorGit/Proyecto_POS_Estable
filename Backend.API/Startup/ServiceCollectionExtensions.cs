@@ -186,25 +186,11 @@ public static class ServiceCollectionExtensions
 
         builder.Services.Configure<Core.Configuration.SystemSettingsOptions>(builder.Configuration.GetSection(Core.Configuration.SystemSettingsOptions.SectionName));
 
-        var jwtKey = builder.Configuration["JWT_SETTINGS_KEY"]
-                  ?? builder.Configuration["JwtSettings:Key"]
-                  ?? Environment.GetEnvironmentVariable("JWT_SETTINGS_KEY");
-
-        if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
-        {
-            if (builder.Environment.IsDevelopment())
-            {
-                jwtKey = "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!";
-            }
-            else
-            {
-                throw new InvalidOperationException("CRITICAL: JWT Secret Key (JWT_SETTINGS_KEY or JwtSettings:Key) must be configured in production and must be at least 32 characters long.");
-            }
-        }
-        else if (!builder.Environment.IsDevelopment() && (jwtKey.Contains("Default_Development_Secret_Key") || jwtKey.Equals("ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidOperationException("CRITICAL: Default or historically leaked development JWT secret key cannot be used in production environments.");
-        }
+        // Auditoría #3: misma resolución única que TokenService/AuthorizationTokenService para que
+        // JwtBearer valide tokens firmados por las otras instancias con idénticos bytes.
+        var jwtKeyBytes = Backend.API.Services.JwtSigningKeyResolver.ResolveKeyBytes(
+            builder.Configuration,
+            builder.Environment.IsDevelopment());
 
         var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SolucionesPos";
         var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "PosClient";
@@ -225,7 +211,7 @@ public static class ServiceCollectionExtensions
             options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(jwtKey)),
+                IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(jwtKeyBytes),
                 ValidateIssuer = true,
                 ValidIssuer = jwtIssuer,
                 ValidateAudience = true,

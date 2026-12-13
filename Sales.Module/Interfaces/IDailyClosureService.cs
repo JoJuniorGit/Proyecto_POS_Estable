@@ -2,6 +2,7 @@ using Core.Entities;
 using Sales.Module.DTOs;
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -40,7 +41,16 @@ public sealed record CloseShiftResult(
     // al formulario previo.
     decimal? ExpectedClosingBalanceUsd = null,
     decimal? ActualClosingBalanceUsd = null,
-    decimal? DifferenceUsd = null);
+    decimal? DifferenceUsd = null)
+{
+    /// <summary>
+    /// #2: resultado de la escritura best-effort de comprobantes. true = al menos un directorio
+    /// recibió los archivos; false = todos los intentos fallaron; null = desconocido (replay
+    /// idempotente, donde la escritura original no se repite).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ReceiptSaved { get; init; }
+}
 
 public sealed record ShiftReportDetailResult(
     int PaymentMethodId,
@@ -76,7 +86,7 @@ public interface IDailyClosureService
 
     // 8.7-B5: los comprobantes se escriben DESPUÉS del commit de la transacción Serializable,
     // nunca dentro de ella (evita I/O de disco bloqueando aislamiento Serializable).
-    Task WriteClosedClosureReceiptsAsync(
+    Task<bool> WriteClosedClosureReceiptsAsync(
         DailyClosureResponseDto closure,
         UserRole? closingUserRole = null,
         CancellationToken cancellationToken = default);
