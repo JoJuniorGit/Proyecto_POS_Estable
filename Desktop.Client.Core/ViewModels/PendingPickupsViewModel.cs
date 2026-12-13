@@ -228,6 +228,12 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         ? "1 mostrada"
         : $"{FilteredPickups.Count} mostradas";
 
+    public string DetailItemsCountLabel => DetailPickup is null
+        ? string.Empty
+        : (DetailPickup.Items?.Count ?? 0) == 1
+            ? "1 ítem"
+            : $"{DetailPickup.Items?.Count ?? 0} ítems";
+
     public bool HasActiveFilters => !string.IsNullOrWhiteSpace(SearchQuery)
         || SelectedStatusFilter != PickupStatusFilter.All;
 
@@ -308,6 +314,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     partial void OnDetailPickupChanged(PendingPickupClientDto? value)
     {
         DetailModel = value is null ? null : OrderDetailProjection.FromPendingPickup(value);
+        OnPropertyChanged(nameof(DetailItemsCountLabel));
         CancelCopyFeedback();
         IsPhoneCopied = false;
         NotifyDetailNavigation();

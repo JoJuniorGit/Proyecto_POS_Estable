@@ -1811,7 +1811,7 @@
             CanGoNext="{Binding CanGoNextOrderDetail}"
             OpenReturnReceiptCommand="{Binding OpenReturnReceiptCommand}">
             <shared:OrderDetailSlideOverControl.BannerContent>
-                <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                <Border Background="{DynamicResource OdmWarningBgBrush}" BorderBrush="{DynamicResource OdmWarningIconBrush}" BorderThickness="1"
                         CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
                         Visibility="{Binding IsOrderDetailReadOnlyByLock, Converter={StaticResource BoolToVis}}"
                         AutomationProperties.AutomationId="CreditReceivables_DetailLockBanner">
@@ -1822,45 +1822,32 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <materialDesign:PackIcon Grid.Column="0" Kind="LockAlertOutline" Width="18" Height="18"
-                                                 Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                 Foreground="{DynamicResource OdmWarningIconBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Cartera en gestión por otra caja · Solo lectura"
-                                       FontSize="12" FontWeight="Bold" Foreground="#92400E"/>
+                                       FontSize="12" FontWeight="Bold" Foreground="{DynamicResource OdmWarningTextBrush}"/>
                             <TextBlock Text="{Binding OrderDetailLockBannerText}"
-                                       FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                       FontSize="11.5" Foreground="{DynamicResource OdmWarningTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                         </StackPanel>
                         <Button Grid.Column="2" Content="Forzar liberación"
                                 Command="{Binding ForceReleaseOrderDetailClaimCommand}"
                                 Visibility="{Binding CanForceReleaseOrderDetail, Converter={StaticResource BoolToVis}}"
                                 Style="{StaticResource EnterpriseSecondaryButtonStyle}"
                                 Height="30" Padding="10,0" Margin="10,0,0,0"
-                                Foreground="#92400E" BorderBrush="#D97706"
+                                Foreground="{DynamicResource OdmWarningTextBrush}" BorderBrush="{DynamicResource OdmWarningIconBrush}"
                                 AutomationProperties.AutomationId="CreditReceivables_DetailForceReleaseButton"/>
                     </Grid>
                 </Border>
             </shared:OrderDetailSlideOverControl.BannerContent>
 
             <shared:OrderDetailSlideOverControl.FooterActions>
-                <Grid HorizontalAlignment="Stretch">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0"
-                            Content="Devolver"
-                            Command="{Binding ReturnOrderDetailCommand}"
-                            Visibility="{Binding CanReturnOrderDetail, Converter={StaticResource BoolToVis}}"
-                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                            Height="34" Padding="14,0"
-                            Foreground="#6D28D9" BorderBrush="#DDD6FE"
-                            AutomationProperties.AutomationId="CreditReceivables_DetailReturnButton"/>
-                    <Button Grid.Column="2" Content="Cerrar (Esc)"
-                            Command="{Binding CloseOrderDetailCommand}"
-                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                            Height="32" Padding="14,0"
-                            HorizontalAlignment="Right"/>
-                </Grid>
+                <Button Content="Devolver"
+                        Command="{Binding ReturnOrderDetailCommand}"
+                        Visibility="{Binding CanReturnOrderDetail, Converter={StaticResource BoolToVis}}"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                        Height="32" Padding="14,0"
+                        Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                        AutomationProperties.AutomationId="CreditReceivables_DetailReturnButton"/>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>
     </Grid>

@@ -813,15 +813,7 @@
                 PreviousCommand="{Binding PreviousOrderDetailCommand}"
                 NextCommand="{Binding NextOrderDetailCommand}"
                 CanGoPrevious="{Binding CanGoPreviousOrderDetail}"
-                CanGoNext="{Binding CanGoNextOrderDetail}">
-                <shared:OrderDetailSlideOverControl.FooterActions>
-                    <Button Content="Cerrar (Esc)"
-                            Command="{Binding CloseOrderDetailCommand}"
-                            Style="{StaticResource CxcDialogSecondaryButtonStyle}"
-                            Height="32" Padding="14,0"
-                            HorizontalAlignment="Right"/>
-                </shared:OrderDetailSlideOverControl.FooterActions>
-            </shared:OrderDetailSlideOverControl>
+                CanGoNext="{Binding CanGoNextOrderDetail}"/>
         </Grid>
     </Border>
 </UserControl>

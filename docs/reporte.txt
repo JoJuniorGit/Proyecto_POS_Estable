@@ -22103,3 +22103,26 @@ C3. Web.Frontend -> 1476/1476; lint 0/0; vite build OK; index.html con 0 bytes C
 D. RESIDUAL
 D1. El equivalente local de tickets legacy sin totalReturnedUsd cae a solo USD.
 D2. Verificacion visual en navegador y app WPF pendiente.
+
+ANEXO CLII: PARIDAD WEB DEL DETALLE DE PEDIDO COMPARTIDO EN WPF (2026-12-12)
+
+A. ALCANCE
+A1. Se conserva el UserControl compartido OrderDetailSlideOverControl y sus 5 usos: Historial de Ventas, Pedidos Guardados, Retiros Pendientes, Cuentas por Cobrar y Pago de Credito.
+A2. Rediseno visual: cabecera plana con badge, pills, subtitulo y navegacion; tarjeta CLIENTE/CAJERO con divisoria y tooltips; articulos con pill 1 item/N items y unidad inline; pagos solo con registros; pie de una linea con USD inline, total violeta y tasa como metadato; barra con Esc para cerrar, Cerrar unico y acciones contextuales.
+A3. Modo claro/oscuro por tokens Odm* y DP ThemeVariant (detecta el tema MaterialDesign del host). El foco vuelve al elemento previo al cerrar.
+
+B. ARCHIVOS
+B1. Desktop.Client/Views/Shared/OrderDetailSlideOverControl.xaml/.xaml.cs.
+B2. Desktop.Client.Core/Presentation/OrderDetailDrawerModel.cs y ViewModels/PendingPickupsViewModel.cs.
+B3. Vistas: SalesHistoryView, PendingPickupsView, CreditReceivablesView y CreditPaymentDialog.
+B4. Tests: OrderDetailProjectionTests, OrderDetailSlideOverControlTests y OrderDetailUsageParityTests (nuevo).
+B5. odd/tasks/order-detail-web-parity-redesign.md.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5841/5841.
+C3. Focalizados OrderDetail -> 22/22; superficies relacionadas -> 108/108.
+
+D. RESIDUAL
+D1. Sin commit automatico ni paquetes nuevos.
+D2. Verificacion visual interactiva en la app WPF pendiente; la evidencia es de compilacion, XAML cargado en STA y pruebas de proyeccion/UI.

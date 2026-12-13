@@ -739,26 +739,13 @@
             CanGoNext="{Binding CanGoNextInvoice}"
             OpenReturnReceiptCommand="{Binding OpenReturnReceiptCommand}">
             <shared:OrderDetailSlideOverControl.FooterActions>
-                <Grid HorizontalAlignment="Stretch">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0"
-                            Content="Devolver"
-                            Command="{Binding ReturnSelectedSaleCommand}"
-                            Visibility="{Binding CanReturnSelectedSale, Converter={StaticResource BoolToVisibility}}"
-                            Style="{StaticResource SecondaryActionButtonStyle}"
-                            Height="34" Padding="14,0"
-                            Foreground="#6D28D9" BorderBrush="#DDD6FE"
-                            AutomationProperties.AutomationId="SalesHistory_ReturnButton"/>
-                    <Button Grid.Column="2" Content="Cerrar (Esc)"
-                            Command="{Binding CloseDetailCommand}"
-                            Style="{StaticResource SecondaryActionButtonStyle}"
-                            Height="32" Padding="14,0"
-                            HorizontalAlignment="Right"/>
-                </Grid>
+                <Button Content="Devolver"
+                        Command="{Binding ReturnSelectedSaleCommand}"
+                        Visibility="{Binding CanReturnSelectedSale, Converter={StaticResource BoolToVisibility}}"
+                        Style="{StaticResource SecondaryActionButtonStyle}"
+                        Height="32" Padding="14,0"
+                        Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                        AutomationProperties.AutomationId="SalesHistory_ReturnButton"/>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>
     </Grid>
