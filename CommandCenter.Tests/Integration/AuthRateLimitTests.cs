@@ -18,7 +18,9 @@ namespace CommandCenter.Tests.Integration;
 
 /// <summary>
 /// LOTE 22B (S4): el pipeline real debe respetar el <c>AuthRateLimit</c> declarado por
-/// <c>AuthController</c> (10/min) en lugar de reemplazarlo con el límite general de 200 rpm.
+/// <c>AuthController</c> en lugar de reemplazarlo con el límite general. El límite es
+/// configurable (<c>RateLimiting:AuthRateLimit</c>, default 60/min); este fixture lo fija
+/// en 3 para ejercer el binding real de configuración sin emitir decenas de peticiones.
 /// La inicialización de base se difiere y <c>IAuthService</c> se sustituye para no requerir
 /// PostgreSQL: el rate limiter es el real del pipeline.
 /// </summary>
@@ -30,6 +32,7 @@ public class AuthRateLimitTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Startup:DeferDatabaseInitialization", "true");
+                builder.UseSetting("RateLimiting:AuthRateLimit", "3");
                 builder.ConfigureServices(services =>
                 {
                     services.RemoveAll<IAuthService>();
@@ -38,7 +41,7 @@ public class AuthRateLimitTests
             });
 
     [Fact]
-    public async Task Login_UsesAuthRateLimit_EleventhRequestInWindowReturns429()
+    public async Task Login_WithConfiguredAuthRateLimit_FourthRequestInWindowReturns429()
     {
         using var factory = CreateFactory();
 
@@ -46,8 +49,8 @@ public class AuthRateLimitTests
         client.DefaultRequestHeaders.Add("X-Client-Version", "1.0.0");
         StartupReadiness.MarkReady();
 
-        var statuses = new List<HttpStatusCode>(11);
-        for (int attempt = 1; attempt <= 11; attempt++)
+        var statuses = new List<HttpStatusCode>(4);
+        for (int attempt = 1; attempt <= 4; attempt++)
         {
             using var response = await client.PostAsJsonAsync(
                 "/api/auth/login",
@@ -55,12 +58,12 @@ public class AuthRateLimitTests
             statuses.Add(response.StatusCode);
         }
 
-        for (int index = 0; index < 10; index++)
+        for (int index = 0; index < 3; index++)
         {
             Assert.NotEqual(HttpStatusCode.TooManyRequests, statuses[index]);
         }
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[10]);
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[3]);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ namespace Backend.API.Services;
 /// <summary>
 /// Validates user security stamps to enable immediate or micro-cached token revocation.
 /// Two tiers:
-///  - Standard reads: 45 s absolute micro-cache.
+///  - Standard reads: 10 s absolute micro-cache.
 ///  - Mutations / sensitive endpoints (<c>forceImmediateCheck</c>): ALWAYS query the database
 ///    (no grace window, 8.194 SEC-01) and cache the verified stamp for the strict 5 s window so
 ///    subsequent standard reads can reuse it. The parameter <c>forceImmediateCheck</c> never
@@ -32,7 +32,7 @@ public class SecurityStampValidator : ISecurityStampValidator
     private readonly IMemoryCache _cache;
     private readonly IHubContext<AuthorizationHub>? _authorizationHub;
     private readonly IHubContext<ExchangeRateHub>? _exchangeRateHub;
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StrictWindow = TimeSpan.FromSeconds(5);
     private sealed record CachedStamp(string Value, DateTime IssuedAtUtc);
 

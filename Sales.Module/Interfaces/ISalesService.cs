@@ -12,6 +12,12 @@ public record PaymentInfo(int PaymentMethodId, decimal Amount, decimal AmountLoc
     public string? CustomerCreditCurrency { get; init; }
 }
 
+/// <summary>
+/// Catalog snapshot of a payment method used to classify a tender (cash vs electronic) at
+/// checkout preview. Loaded in a single query by <see cref="ISalesService.GetPaymentMethodTenderInfosAsync"/>.
+/// </summary>
+public sealed record PaymentMethodTenderInfo(int Id, bool IsCash, bool RequiresReference, string? Currency);
+
 public interface ISalesService
 {
     Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
@@ -90,6 +96,15 @@ public interface ISalesService
     /// día → fail-open con la tasa cliente. Delega en el resolver compartido sin duplicar reglas.
     /// </summary>
     Task<decimal> ResolveCheckoutRateAsync(int saleId, decimal clientRate, System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Loads tender classification rows for the given payment methods in a single query.
+    /// The default implementation returns no rows so legacy compositions without a payment
+    /// catalog keep working; the real <c>SalesService</c> overrides it against the database.
+    /// </summary>
+    Task<IReadOnlyList<PaymentMethodTenderInfo>> GetPaymentMethodTenderInfosAsync(IReadOnlyCollection<int> paymentMethodIds, System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<PaymentMethodTenderInfo>>(new List<PaymentMethodTenderInfo>());
+
     Task<DeliveryReceiptDto> DeliverPartialAsync(
         int saleId,
         IReadOnlyList<(int SaleItemId, decimal Quantity)> items,

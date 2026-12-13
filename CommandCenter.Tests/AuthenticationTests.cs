@@ -220,10 +220,8 @@ public class AuthenticationTests
         Assert.NotNull(unauthResult.Value);
     }
 
-    [Theory]
-    [InlineData("pos:desktop")]
-    [InlineData("pos:web")]
-    public void JwtToken_WithExplicitScope_ContainsScopeClaim(string expectedScope)
+    [Fact]
+    public void JwtToken_ContainsRoleClaimWithoutScopeClaim()
     {
         var config = GetMockConfiguration();
         var tokenService = new TokenService(config);
@@ -232,19 +230,22 @@ public class AuthenticationTests
         {
             Id = 10,
             Cedula = "V-10101010",
-            Name = "Scope Test User",
+            Name = "Role Test User",
             Role = UserRole.Cashier
         };
 
-        string tokenString = tokenService.GenerateToken(user, expectedScope);
+        string tokenString = tokenService.GenerateToken(user);
         Assert.NotNull(tokenString);
 
         var handler = new JwtSecurityTokenHandler();
         var jwt = handler.ReadJwtToken(tokenString);
 
         var scopeClaim = jwt.Claims.FirstOrDefault(c => c.Type == "scope");
-        Assert.NotNull(scopeClaim);
-        Assert.Equal(expectedScope, scopeClaim.Value);
+        Assert.Null(scopeClaim);
+
+        var roleClaim = jwt.Claims.FirstOrDefault(c => c.Type == "role" || c.Type == ClaimTypes.Role);
+        Assert.NotNull(roleClaim);
+        Assert.Equal("Cashier", roleClaim.Value);
     }
 
     [Fact]
@@ -404,8 +405,11 @@ public class AuthenticationTests
         var handler = new JwtSecurityTokenHandler();
         var jwt = handler.ReadJwtToken(resultDto.Token);
         var scopeClaim = jwt.Claims.FirstOrDefault(c => c.Type == "scope");
-        Assert.NotNull(scopeClaim);
-        Assert.Equal("pos:api", scopeClaim.Value);
+        Assert.Null(scopeClaim);
+
+        var roleClaim = jwt.Claims.FirstOrDefault(c => c.Type == "role" || c.Type == ClaimTypes.Role);
+        Assert.NotNull(roleClaim);
+        Assert.Equal("Admin", roleClaim.Value);
     }
 
     [Fact]
@@ -594,36 +598,38 @@ public class AuthenticationTests
     }
 
     [Fact]
-    public void AuthorizationPolicies_EnforceScopeSeparation()
+    public void AuthorizationPolicies_EnforceRoleSeparation()
     {
         var options = new AuthorizationOptions();
-        options.AddPolicy("DesktopOnly", policy => policy.RequireClaim("scope", "pos:desktop"));
-        options.AddPolicy("WebOnly", policy => policy.RequireClaim("scope", "pos:web"));
+        options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
+        options.AddPolicy("CashierOnly", policy => policy.RequireRole("Cashier"));
 
-        var desktopPolicy = options.GetPolicy("DesktopOnly")!;
-        var webPolicy = options.GetPolicy("WebOnly")!;
+        var adminPolicy = options.GetPolicy("AdminOnly")!;
+        var cashierPolicy = options.GetPolicy("CashierOnly")!;
+        Assert.NotNull(adminPolicy);
+        Assert.NotNull(cashierPolicy);
 
-        var webIdentity = new ClaimsIdentity(new[]
+        var cashierIdentity = new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.NameIdentifier, "1"),
-            new Claim("scope", "pos:web")
+            new Claim(ClaimTypes.Role, "Cashier")
         }, "TestAuth");
-        var webPrincipal = new ClaimsPrincipal(webIdentity);
+        var cashierPrincipal = new ClaimsPrincipal(cashierIdentity);
 
-        var desktopIdentity = new ClaimsIdentity(new[]
+        var adminIdentity = new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.NameIdentifier, "2"),
-            new Claim("scope", "pos:desktop")
+            new Claim(ClaimTypes.Role, "Admin")
         }, "TestAuth");
-        var desktopPrincipal = new ClaimsPrincipal(desktopIdentity);
+        var adminPrincipal = new ClaimsPrincipal(adminIdentity);
 
-        // WebPrincipal debe satisfacer WebOnly pero fallar DesktopOnly
-        Assert.True(webPrincipal.HasClaim("scope", "pos:web"));
-        Assert.False(webPrincipal.HasClaim("scope", "pos:desktop"));
+        // Role-based only: the Cashier principal satisfies CashierOnly but not AdminOnly,
+        // and the Admin principal satisfies AdminOnly but not CashierOnly.
+        Assert.True(cashierPrincipal.HasClaim(ClaimTypes.Role, "Cashier"));
+        Assert.False(cashierPrincipal.HasClaim(ClaimTypes.Role, "Admin"));
 
-        // DesktopPrincipal debe satisfacer DesktopOnly pero fallar WebOnly
-        Assert.True(desktopPrincipal.HasClaim("scope", "pos:desktop"));
-        Assert.False(desktopPrincipal.HasClaim("scope", "pos:web"));
+        Assert.True(adminPrincipal.HasClaim(ClaimTypes.Role, "Admin"));
+        Assert.False(adminPrincipal.HasClaim(ClaimTypes.Role, "Cashier"));
     }
 
     private static void SetRequestScheme(DefaultHttpContext httpContext, bool isHttps)

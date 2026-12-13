@@ -326,6 +326,31 @@ public partial class SalesService
         }
     }
 
+    /// <summary>
+    /// Audit #1: tender classification rows for preview segregation, loaded in a single
+    /// query by payment method ids (IsCash, RequiresReference, Currency).
+    /// </summary>
+    public async Task<IReadOnlyList<PaymentMethodTenderInfo>> GetPaymentMethodTenderInfosAsync(
+        IReadOnlyCollection<int> paymentMethodIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paymentMethodIds);
+        if (paymentMethodIds.Count == 0)
+        {
+            return Array.Empty<PaymentMethodTenderInfo>();
+        }
+
+        return await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(paymentMethod => paymentMethodIds.Contains(paymentMethod.Id))
+            .Select(paymentMethod => new PaymentMethodTenderInfo(
+                paymentMethod.Id,
+                paymentMethod.IsCash,
+                paymentMethod.RequiresReference,
+                paymentMethod.Currency))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<int> CompleteSaleAsync(
         int saleId, 
         decimal exchangeRate, 
@@ -617,11 +642,12 @@ public partial class SalesService
 
                 await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
 
-            // 22A-S1: los pagos PREVIOS/PERSISTIDOS se valoran desde su ancla USD proyectada a la
-            // tasa de cierre. Los pagos NUEVOS conservan sus montos resueltos actuales (incluida
-            // la pierna local física), sin reemplazarlos por USD × tasa.
-            decimal existingPaidUsd = 0m;
-            decimal existingPaidBsS = 0m;
+            // 22A-S1 + Audit #4: resolve every tender ONCE into a single list. Persisted
+            // payments are valued from their USD anchor projected to the closing rate; new
+            // payments keep their resolved amounts (including the physical local leg), each
+            // digital-rounded exactly as the former totals loop did. The shared
+            // CheckoutPaymentTotals helper then computes totals + segregation in one pass.
+            var resolvedPayments = new List<ResolvedCheckoutPayment>(sale.Payments.Count);
             foreach (var existing in sale.Payments)
             {
                 var (existingUsd, existingBsS) = CheckoutCalculationService.ResolveProjectedPaymentValuation(
@@ -629,12 +655,26 @@ public partial class SalesService
                     existing.AmountBsS,
                     existing.ExchangeRate,
                     exchangeRate);
-                existingPaidUsd += existingUsd;
-                existingPaidBsS += existingBsS;
+
+                CheckoutPaymentTenderKind existingKind;
+                if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
+                {
+                    existingKind = CheckoutPaymentTenderKind.Wallet;
+                }
+                else if (existing.PaymentMethodId.HasValue
+                         && paymentMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
+                         && existingPm.IsCash)
+                {
+                    existingKind = CheckoutPaymentTenderKind.Cash;
+                }
+                else
+                {
+                    existingKind = CheckoutPaymentTenderKind.NonCash;
+                }
+
+                resolvedPayments.Add(new ResolvedCheckoutPayment(existingUsd, existingBsS, existingKind));
             }
 
-            decimal newPaymentsPaidUsd = 0m;
-            decimal newPaymentsPaidBsS = 0m;
             if (payments != null)
             {
                 foreach (var payment in payments)
@@ -643,12 +683,35 @@ public partial class SalesService
                         payment.Amount,
                         payment.AmountLocal,
                         exchangeRate);
-                    newPaymentsPaidUsd += PricingCalculator.RoundToDigital(newUsd);
-                    newPaymentsPaidBsS += PricingCalculator.RoundToDigital(newBsS);
+
+                    CheckoutPaymentTenderKind newKind;
+                    if (!string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency))
+                    {
+                        newKind = CheckoutPaymentTenderKind.Wallet;
+                    }
+                    else if (paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm) && pm.IsCash)
+                    {
+                        newKind = CheckoutPaymentTenderKind.Cash;
+                    }
+                    else
+                    {
+                        newKind = CheckoutPaymentTenderKind.NonCash;
+                    }
+
+                    resolvedPayments.Add(new ResolvedCheckoutPayment(
+                        PricingCalculator.RoundToDigital(newUsd),
+                        PricingCalculator.RoundToDigital(newBsS),
+                        newKind));
                 }
             }
 
-            decimal totalPaidUsd = PricingCalculator.RoundToDigital(existingPaidUsd + newPaymentsPaidUsd);
+            decimal toleranceBsS = 0.05m * exchangeRate;
+
+            // Shared totals + tender segregation (exact completion messages; wallet and
+            // non-cash tenders may not exceed the effective Bs.S total beyond tolerance).
+            var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, sale.TotalBsS, toleranceBsS);
+
+            decimal totalPaidUsd = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidUsd);
             decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
 
             // 8.185-T3 (S4/S5): remanente ESPEJO en el dominio Bs.S contra el TotalBsS EFECTIVO
@@ -656,80 +719,13 @@ public partial class SalesService
             // local proyectado y los nuevos su monto local real; la venta se rechaza solo si falta
             // cobertura en AMBOS dominios (0.05 USD por dominio), de modo que un pago exacto del
             // total efectivo —aunque difiera del canónico— liquida la venta sin falsos descuadres.
-            decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(existingPaidBsS + newPaymentsPaidBsS);
+            decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidBsS);
             decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
-            decimal toleranceBsS = 0.05m * exchangeRate;
             bool isUnderpaidInBothDomains = remainingBalanceUsd > 0.05m && remainingBalanceBsS > toleranceBsS;
 
-            // Segregación estricta de fuentes de pago: Saldo a Favor y métodos no-efectivo jamás
-            // pueden sobre-enterarse ni originar vuelto en efectivo físico.
-            decimal cashPaidBsS = 0m;
-            decimal nonCashCommercialPaidBsS = 0m;
-            decimal walletPaidBsS = 0m;
-            foreach (var existing in sale.Payments)
-                {
-                    var (_, existingBsS) = CheckoutCalculationService.ResolveProjectedPaymentValuation(
-                        existing.Amount,
-                        existing.AmountBsS,
-                        existing.ExchangeRate,
-                        exchangeRate);
-                    if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
-                    {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
-                    }
-                    else if (existing.PaymentMethodId.HasValue
-                             && paymentMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
-                             && existingPm.IsCash)
-                    {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + existingBsS);
-                    }
-                else
-                {
-                    nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + existingBsS);
-                }
-            }
-
-            if (payments != null)
-            {
-                foreach (var payment in payments)
-                {
-                    // 22A-S1: el pago nuevo conserva su monto local físico resuelto; la validación
-                    // de consistencia se mantiene y no se reemplaza por USD × tasa.
-                    var (_, resolvedBsS) = ResolveConsistentPaymentAmounts(
-                        payment.Amount,
-                        payment.AmountLocal,
-                        exchangeRate);
-                    if (resolvedBsS <= 0m)
-                    {
-                        continue;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency))
-                    {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + resolvedBsS);
-                    }
-                    else if (paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm) && pm.IsCash)
-                    {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + resolvedBsS);
-                    }
-                    else
-                    {
-                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + resolvedBsS);
-                    }
-                }
-            }
-
-            decimal targetAmountBsS = sale.TotalBsS;
-            decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
-            if (nonCashAndWalletPaidBsS > targetAmountBsS + toleranceBsS)
-            {
-                if (walletPaidBsS > targetAmountBsS + toleranceBsS)
-                {
-                    throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
-                }
-
-                throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.");
-            }
+            // Tender segregation already enforced by CheckoutPaymentTotals.Compute above;
+            // cash bucket is still needed by the physical change guard below.
+            decimal cashPaidBsS = paymentTotals.CashPaidBsS;
 
             if (isPendingPickup)
             {

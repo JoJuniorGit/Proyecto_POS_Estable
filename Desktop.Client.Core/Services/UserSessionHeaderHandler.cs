@@ -42,7 +42,7 @@ public class UserSessionHeaderHandler : DelegatingHandler
 
         // Cabecera meramente informativa y de telemetría/diagnóstico.
         // ADVERTENCIA DE SEGURIDAD: La API NO debe usar esta cabecera para autorización.
-        // La autorización y el aislamiento de plataformas se basan 100% en los claims criptográficos (scope: pos:desktop).
+        // Authorization is role-based from the JWT claims; this header is telemetry only.
         request.Headers.Remove("X-Client-Platform");
         request.Headers.Add("X-Client-Platform", "Desktop");
 

@@ -35,22 +35,12 @@ public class ServerPairingInfo
 
 public interface INetworkDiscoveryService
 {
-    ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true);
+    ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true, string? certThumbprint = null);
     List<NetworkInterfaceInfo> GetPhysicalIPv4Interfaces();
     bool TryClaimPairingToken(string? token);
 }
 
-/// <summary>
-/// 15C/S6: capacidad opcional para incluir la huella TLS activa en el payload de emparejamiento.
-/// Se mantiene separada de <see cref="INetworkDiscoveryService"/> para no romper mocks ni
-/// implementaciones existentes que solo conocen las tres coordenadas de red.
-/// </summary>
-public interface ICertificateAwareNetworkDiscoveryService
-{
-    ServerPairingInfo GetPairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint);
-}
-
-public class NetworkDiscoveryService : INetworkDiscoveryService, ICertificateAwareNetworkDiscoveryService
+public class NetworkDiscoveryService : INetworkDiscoveryService
 {
     private static readonly string[] VirtualKeywords = new[]
     {
@@ -130,10 +120,7 @@ public class NetworkDiscoveryService : INetworkDiscoveryService, ICertificateAwa
         return false;
     }
 
-    public ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true)
-        => CreatePairingInfo(httpPort, httpsPort, isHttpsEnabled, certThumbprint: null);
-
-    public ServerPairingInfo GetPairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint)
+    public ServerPairingInfo GetPairingInfo(int httpPort = 5000, int httpsPort = 5001, bool isHttpsEnabled = true, string? certThumbprint = null)
         => CreatePairingInfo(httpPort, httpsPort, isHttpsEnabled, certThumbprint);
 
     private ServerPairingInfo CreatePairingInfo(int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint)

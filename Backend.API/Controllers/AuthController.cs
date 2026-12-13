@@ -68,8 +68,7 @@ public class AuthController : ControllerBase
         }
 
         bool isWeb = string.Equals(platform, "Web", StringComparison.OrdinalIgnoreCase);
-        var scope = "pos:api";
-        var token = _tokenService.GenerateToken(user, scope);
+        var token = _tokenService.GenerateToken(user);
 
         if (isWeb && Response?.Cookies != null)
         {

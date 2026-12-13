@@ -52,7 +52,7 @@ public class Phase5ClientResilienceTests
             SecurityStamp = Guid.NewGuid().ToString()
         };
 
-        var token = tokenService.GenerateToken(user, "pos:desktop");
+        var token = tokenService.GenerateToken(user);
         var storage = new InMemoryTokenStorage(token);
         var session = new UserSession(storage);
 
@@ -71,7 +71,7 @@ public class Phase5ClientResilienceTests
     {
         // Build an expired token manually (exp = 1000, which is in 1970)
         string header = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-        string payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"sub\":\"10\",\"name\":\"Expired User\",\"role\":\"Cashier\",\"scope\":\"pos:desktop\",\"exp\":1000}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        string payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"sub\":\"10\",\"name\":\"Expired User\",\"role\":\"Cashier\",\"exp\":1000}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         string dummySig = "dummysignature123";
         string expiredToken = $"{header}.{payload}.{dummySig}";
 
@@ -87,29 +87,49 @@ public class Phase5ClientResilienceTests
     }
 
     [Fact]
-    public void UserSession_TryRestoreTokenFromStorage_IncompatibleWebScope_PurgesAndReturnsFalse()
+    public void UserSession_TryRestoreTokenFromStorage_TokenWithoutScopeClaim_RestoresSessionSuccessfully()
     {
         var tokenService = CreateTokenService();
         var user = new User
         {
             Id = 15,
             Cedula = "V-11223344",
-            Name = "Web Cashier",
-            Username = "webcashier",
+            Name = "Cashier",
+            Username = "cashier15",
             Role = UserRole.Cashier,
             SecurityStamp = Guid.NewGuid().ToString()
         };
 
-        // Generates token with scope: pos:web
-        var token = tokenService.GenerateToken(user, "pos:web");
+        // Role-only token (no scope claim): desktop restore must accept it.
+        var token = tokenService.GenerateToken(user);
         var storage = new InMemoryTokenStorage(token);
         var session = new UserSession(storage);
 
         bool result = session.TryRestoreTokenFromStorage();
 
-        Assert.False(result);
-        Assert.False(session.IsLoggedIn);
-        Assert.Null(storage.LoadToken()); // Confirms web token was purged from desktop storage
+        Assert.True(result);
+        Assert.True(session.IsLoggedIn);
+        Assert.Equal(15, session.CurrentUser?.Id);
+        Assert.Equal(token, storage.LoadToken());
+    }
+
+    [Fact]
+    public void UserSession_TryRestoreTokenFromStorage_ManualTokenWithoutScopeClaim_RestoresSessionSuccessfully()
+    {
+        // Token shape issued by login after the scope claim was removed: identity claims only.
+        string header = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        string payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"sub\":\"15\",\"name\":\"Cashier\",\"role\":\"Cashier\",\"security_stamp\":\"stamp123\",\"exp\":9999999999}")).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        string tokenWithoutScope = $"{header}.{payload}.dummysignature123";
+
+        var storage = new InMemoryTokenStorage(tokenWithoutScope);
+        var session = new UserSession(storage);
+
+        bool result = session.TryRestoreTokenFromStorage();
+
+        Assert.True(result);
+        Assert.True(session.IsLoggedIn);
+        Assert.Equal(15, session.CurrentUser?.Id);
+        Assert.Equal(tokenWithoutScope, storage.LoadToken());
     }
 
     [Theory]

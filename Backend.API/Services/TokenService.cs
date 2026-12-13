@@ -39,7 +39,7 @@ public class TokenService : ITokenService
         _expiryMinutes = expiryMinutes;
     }
 
-    public string GenerateToken(User user, string scope = "pos:desktop")
+    public string GenerateToken(User user)
     {
         var credentials = new SigningCredentials(_securityKey, SecurityAlgorithms.HmacSha256);
 
@@ -57,7 +57,6 @@ public class TokenService : ITokenService
             new Claim(ClaimTypes.Name, displayName),
             new Claim(ClaimTypes.Role, user.Role.ToString()),
             new Claim(ClaimTypes.SerialNumber, user.Cedula ?? string.Empty),
-            new Claim("scope", scope),
             new Claim("security_stamp", user.SecurityStamp),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };

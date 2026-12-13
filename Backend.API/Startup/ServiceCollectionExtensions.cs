@@ -66,6 +66,8 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<PdfPageDecoder>();
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
+        // Audit Round 2 (#6): singleton fail-fast gate shared by every scoped extraction service.
+        builder.Services.AddSingleton<IOcrExtractionGate, OcrExtractionGate>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
         builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         builder.Services.AddScoped<IManualPricePolicy, Core.Services.ManualPricePolicy>();
@@ -277,12 +279,14 @@ public static class ServiceCollectionExtensions
         {
             options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
 
+            var authPermit = Math.Max(1, builder.Configuration.GetValue<int>("RateLimiting:AuthRateLimit", 60));
+
             options.AddPolicy("AuthRateLimit", httpContext =>
                 System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 10,
+                        PermitLimit = authPermit,
                         Window = TimeSpan.FromMinutes(1),
                         QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
                         QueueLimit = 0

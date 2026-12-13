@@ -110,12 +110,9 @@ public class PairingController : ControllerBase
             if (int.TryParse(_configuration["Ports:Https"], out int configHttps)) httpsPort = configHttps;
         }
 
-        // 15C/S6: cuando el servicio soporta la huella TLS, se incluye en info y en el QR.
-        // Los mocks/implementaciones que solo conocen la interfaz base siguen funcionando igual.
+        // 15C/S6: la huella TLS activa viaja en el payload de emparejamiento y en el QR.
         var certThumbprint = _tlsCertificateInfo?.Sha256Thumbprint;
-        var info = _networkDiscoveryService is ICertificateAwareNetworkDiscoveryService certificateAware
-            ? certificateAware.GetPairingInfo(httpPort, httpsPort, isHttps, certThumbprint)
-            : _networkDiscoveryService.GetPairingInfo(httpPort, httpsPort, isHttps);
+        var info = _networkDiscoveryService.GetPairingInfo(httpPort, httpsPort, isHttps, certThumbprint);
 
         return Ok(info);
     }

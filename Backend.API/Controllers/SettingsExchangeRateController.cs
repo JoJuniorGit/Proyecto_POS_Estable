@@ -50,7 +50,10 @@ public class SettingsExchangeRateController : ControllerBase
 
     [HttpPost("exchange-rate")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult> SetExchangeRateAsync([FromBody] SetExchangeRateRequest request, CancellationToken cancellationToken = default)
+    public async Task<ActionResult> SetExchangeRateAsync(
+        [FromBody] SetExchangeRateRequest request,
+        CancellationToken cancellationToken = default,
+        [FromServices] Inventory.Module.Data.InventoryDbContext? inventoryDbContext = null)
     {
         if (!_currentUserService.CanMutateSettings)
         {
@@ -60,6 +63,37 @@ public class SettingsExchangeRateController : ControllerBase
             return this.ApiBadRequest("La tasa de cambio debe ser mayor a cero y menor o igual a 1.000.000.");
 
         var roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(request.Value);
+
+        // Audit Round 2 (#2): same advisory lock as sync-bcv/BcvExchangeRateJob so a manual
+        // upsert cannot race an automatic insert for today's date (PK violation). On
+        // non-Postgres providers TryAcquireAsync is a safe no-op. Direct constructions
+        // without DI (unit tests) pass no context and keep the previous unlocked behavior.
+        if (inventoryDbContext != null)
+        {
+            bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(inventoryDbContext, cancellationToken);
+            if (!lockAcquired)
+            {
+                await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
+                return this.ApiProblem(
+                    "Ya hay una sincronización del BCV en curso. Intente nuevamente en unos segundos.",
+                    StatusCodes.Status409Conflict,
+                    "Conflict");
+            }
+
+            try
+            {
+                if (_writeService != null)
+                {
+                    await _writeService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+                }
+
+                return Ok(new SettingValueResponseDto { Value = roundedRate, LastUpdated = DateTime.UtcNow });
+            }
+            finally
+            {
+                await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
+            }
+        }
 
         if (_writeService != null)
         {

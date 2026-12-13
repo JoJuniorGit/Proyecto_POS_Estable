@@ -103,7 +103,9 @@ public class ExchangeRateController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult> UpsertRateAsync(
         [FromBody] UpsertExchangeRateRequest request,
-        [FromServices] IExchangeRateWriteService? rateWriteService = null)
+        [FromServices] IExchangeRateWriteService? rateWriteService = null,
+        [FromServices] InventoryDbContext? inventoryDbContext = null,
+        CancellationToken cancellationToken = default)
     {
         if (!_currentUserService.CanMutateExchangeRate)
         {
@@ -116,9 +118,38 @@ public class ExchangeRateController : ControllerBase
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
 
         var effectiveWriteService = rateWriteService ?? _writeService;
-        if (effectiveWriteService != null)
+
+        // Audit Round 2 (#2): same advisory lock as sync-bcv/BcvExchangeRateJob so a manual
+        // upsert cannot race an automatic insert for today's date (PK violation). On
+        // non-Postgres providers TryAcquireAsync is a safe no-op. Direct constructions
+        // without DI (unit tests) pass no context and keep the previous unlocked behavior.
+        if (inventoryDbContext != null)
         {
-            await effectiveWriteService.UpsertTodayRateAsync(roundedRate);
+            bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(inventoryDbContext, cancellationToken);
+            if (!lockAcquired)
+            {
+                await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
+                return this.ApiProblem(
+                    "Ya hay una sincronización del BCV en curso. Intente nuevamente en unos segundos.",
+                    StatusCodes.Status409Conflict,
+                    "Conflict");
+            }
+
+            try
+            {
+                if (effectiveWriteService != null)
+                {
+                    await effectiveWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+                }
+            }
+            finally
+            {
+                await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
+            }
+        }
+        else if (effectiveWriteService != null)
+        {
+            await effectiveWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
         }
 
         var tz = await _timeZoneProvider.GetTimeZoneInfoAsync();

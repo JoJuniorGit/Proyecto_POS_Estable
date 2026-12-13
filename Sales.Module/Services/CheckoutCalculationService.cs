@@ -63,12 +63,20 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         bool useVesCashRules = await ResolveUsesVesCashRulesAsync(sale, cancellationToken);
         decimal totalBsS = await ResolveEffectiveTotalBsSAsync(sale, rate, useVesCashRules, cancellationToken);
 
-        decimal totalPaidUsd = 0m;
-        decimal totalPaidBsS = 0m;
-
         // 22A-S1: los pagos persistidos son la fuente de verdad de lo PREVIO. Se valoran siempre
         // con proyección a la tasa de cierre, aunque el request los omita o lleguen sin tasa.
         var persistedPayments = sale.Payments ?? new List<SalePaymentDto>();
+        var requestPayments = request.Payments != null
+            ? request.Payments.ToList()
+            : new List<SalePaymentDto>();
+
+        // Audit #1/#4: load referenced payment-method rows in a single query (wallet tenders
+        // are identified by a non-empty CustomerCreditCurrency and need no catalog row),
+        // resolve every tender once, then run the shared totals + segregation helper that
+        // completion also uses, so preview rejects with the exact same ArgumentException.
+        var tenderInfos = await LoadPaymentMethodTenderInfosAsync(persistedPayments, requestPayments, cancellationToken);
+
+        var resolvedPayments = new List<ResolvedCheckoutPayment>(persistedPayments.Count + requestPayments.Count);
         foreach (var existing in persistedPayments)
         {
             var (existingUsd, existingBsS) = ResolveProjectedPaymentValuation(
@@ -76,29 +84,35 @@ public class CheckoutCalculationService : ICheckoutCalculationService
                 existing.AmountBsS,
                 existing.ExchangeRate,
                 rate);
-            totalPaidUsd += existingUsd;
-            totalPaidBsS += existingBsS;
+            resolvedPayments.Add(new ResolvedCheckoutPayment(
+                existingUsd,
+                existingBsS,
+                ClassifyPreviewTender(IsPersistedWallet(existing), existing.PaymentMethodId, tenderInfos)));
         }
 
-        if (request.Payments != null)
+        // Los clientes de producción prependen los pagos previos al request; se descartan
+        // contra las filas persistidas para no contarlos dos veces. El resto son NUEVOS y
+        // conservan su pierna local real.
+        var matchedPersisted = new bool[persistedPayments.Count];
+        foreach (var p in requestPayments)
         {
-            // Los clientes de producción prependen los pagos previos al request; se descartan
-            // contra las filas persistidas para no contarlos dos veces. El resto son NUEVOS y
-            // conservan su pierna local real.
-            var matchedPersisted = new bool[persistedPayments.Count];
-            foreach (var p in request.Payments)
+            if (MatchesPersistedPayment(persistedPayments, matchedPersisted, p))
             {
-                if (MatchesPersistedPayment(persistedPayments, matchedPersisted, p))
-                {
-                    continue;
-                }
-
-                decimal paymentLocal = p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal;
-                var (pUsd, pBsS) = ResolvePreviewPaymentValuation(p.Amount, paymentLocal, p.ExchangeRate, rate);
-                totalPaidUsd += pUsd;
-                totalPaidBsS += pBsS;
+                continue;
             }
+
+            decimal paymentLocal = p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal;
+            var (pUsd, pBsS) = ResolvePreviewPaymentValuation(p.Amount, paymentLocal, p.ExchangeRate, rate);
+            bool isWallet = !string.IsNullOrWhiteSpace(p.CustomerCreditCurrency);
+            resolvedPayments.Add(new ResolvedCheckoutPayment(
+                pUsd,
+                pBsS,
+                ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos)));
         }
+
+        var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, totalBsS, 0.05m * rate);
+        decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
+        decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
 
         decimal remainingUsd = Math.Max(0m, totalUsd - totalPaidUsd);
         decimal remainingBsS = Math.Max(0m, totalBsS - totalPaidBsS);
@@ -242,6 +256,75 @@ public class CheckoutCalculationService : ICheckoutCalculationService
 
         var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor);
         return SalesService.ResolveNeverRoundDownFrom(value);
+    }
+
+    // Audit #1: single catalog query for every referenced non-wallet payment method.
+    private async Task<IReadOnlyDictionary<int, PaymentMethodTenderInfo>> LoadPaymentMethodTenderInfosAsync(
+        IReadOnlyList<SalePaymentDto> persistedPayments,
+        IReadOnlyList<SalePaymentDto> requestPayments,
+        CancellationToken cancellationToken)
+    {
+        var paymentMethodIds = new HashSet<int>();
+        foreach (var existing in persistedPayments)
+        {
+            if (!IsPersistedWallet(existing) && existing.PaymentMethodId != 0)
+            {
+                paymentMethodIds.Add(existing.PaymentMethodId);
+            }
+        }
+
+        foreach (var p in requestPayments)
+        {
+            if (string.IsNullOrWhiteSpace(p.CustomerCreditCurrency) && p.PaymentMethodId != 0)
+            {
+                paymentMethodIds.Add(p.PaymentMethodId);
+            }
+        }
+
+        if (paymentMethodIds.Count == 0)
+        {
+            return new Dictionary<int, PaymentMethodTenderInfo>();
+        }
+
+        var tenderTask = _salesService.GetPaymentMethodTenderInfosAsync(paymentMethodIds, cancellationToken);
+        var tenderInfos = tenderTask is null ? null : await tenderTask;
+        if (tenderInfos is null || tenderInfos.Count == 0)
+        {
+            return new Dictionary<int, PaymentMethodTenderInfo>();
+        }
+
+        var byId = new Dictionary<int, PaymentMethodTenderInfo>(tenderInfos.Count);
+        foreach (var tenderInfo in tenderInfos)
+        {
+            byId[tenderInfo.Id] = tenderInfo;
+        }
+
+        return byId;
+    }
+
+    private static bool IsPersistedWallet(SalePaymentDto payment)
+        => payment.CustomerCreditMovementId.HasValue
+           || !string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency);
+
+    private static CheckoutPaymentTenderKind ClassifyPreviewTender(
+        bool isWallet,
+        int paymentMethodId,
+        IReadOnlyDictionary<int, PaymentMethodTenderInfo> tenderInfos)
+    {
+        if (isWallet)
+        {
+            return CheckoutPaymentTenderKind.Wallet;
+        }
+
+        if (tenderInfos.TryGetValue(paymentMethodId, out var tenderInfo))
+        {
+            return tenderInfo.IsCash ? CheckoutPaymentTenderKind.Cash : CheckoutPaymentTenderKind.NonCash;
+        }
+
+        // No catalog rows (legacy compositions without a payment catalog) preserve the
+        // historical preview behavior; with a catalog present, an unknown id mirrors the
+        // completion persisted-payment else branch and counts as non-cash.
+        return tenderInfos.Count == 0 ? CheckoutPaymentTenderKind.Cash : CheckoutPaymentTenderKind.NonCash;
     }
 
     private const decimal PersistedPaymentMatchToleranceUsd = 0.01m;

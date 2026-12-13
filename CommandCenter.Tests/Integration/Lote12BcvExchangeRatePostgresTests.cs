@@ -1,11 +1,16 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Backend.API.Controllers;
 using Backend.API.Services;
 using Core.Entities;
 using Core.Helpers;
+using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Interfaces;
@@ -133,6 +138,80 @@ public class Lote12BcvExchangeRatePostgresTests
 
         var row = await context.ExchangeRateHistory.FirstAsync(r => r.Date == today);
         Assert.True(context.Entry(row).Property<bool>("IsManualOverride").CurrentValue);
+    }
+
+    [Fact]
+    public async Task ManualRateWrites_WhenBcvAdvisoryLockHeld_ReturnConflictWithoutInsert_ThenSucceedAfterRelease()
+    {
+        // Audit Round 2 (#2): both manual endpoints share the BCV advisory lock with the
+        // automatic job, so a manual upsert cannot race an automatic insert for today's date.
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(
+            applyMigrations: false,
+            applyInventoryMigrations: true);
+
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        await using var holder = database.CreateInventoryDbContext();
+        bool lockHeld = await BcvSyncAdvisoryLock.TryAcquireAsync(holder, CancellationToken.None);
+        Assert.True(lockHeld);
+        try
+        {
+            await using var attempt = database.CreateInventoryDbContext();
+            var attemptWriteService = CreateWriteService(attempt);
+            var user = new Mock<ICurrentUserService>();
+            user.Setup(u => u.CanMutateExchangeRate).Returns(true);
+            user.Setup(u => u.CanMutateSettings).Returns(true);
+            var settingsService = new SystemSettingsService(attempt);
+            var exchangeController = new ExchangeRateController(
+                new ExchangeRateHistoryService(attempt),
+                attemptWriteService,
+                new Core.Services.TimeZoneProvider(settingsService),
+                user.Object);
+            var settingsController = new SettingsExchangeRateController(
+                settingsService,
+                user.Object,
+                new ExchangeRateHistoryService(attempt),
+                attemptWriteService,
+                new Core.Services.TimeZoneProvider(settingsService));
+
+            var exchangeResult = await exchangeController.UpsertRateAsync(
+                new UpsertExchangeRateRequest { Value = 810m },
+                attemptWriteService,
+                attempt,
+                CancellationToken.None);
+            var exchangeProblem = Assert.IsType<ObjectResult>(exchangeResult);
+            Assert.Equal(StatusCodes.Status409Conflict, exchangeProblem.StatusCode);
+            Assert.Equal(
+                "Ya hay una sincronización del BCV en curso. Intente nuevamente en unos segundos.",
+                Assert.IsType<ProblemDetails>(exchangeProblem.Value).Detail);
+
+            var settingsResult = await settingsController.SetExchangeRateAsync(
+                new SetExchangeRateRequest { Value = 810m },
+                CancellationToken.None,
+                attempt);
+            var settingsProblem = Assert.IsType<ObjectResult>(settingsResult);
+            Assert.Equal(StatusCodes.Status409Conflict, settingsProblem.StatusCode);
+
+            await using var verifyHeld = database.CreateInventoryDbContext();
+            Assert.False(await verifyHeld.ExchangeRateHistory.AsNoTracking().AnyAsync(r => r.Date == today));
+
+            await BcvSyncAdvisoryLock.ReleaseAsync(holder, lockHeld);
+            lockHeld = false;
+
+            var retryResult = await exchangeController.UpsertRateAsync(
+                new UpsertExchangeRateRequest { Value = 810m },
+                attemptWriteService,
+                attempt,
+                CancellationToken.None);
+            Assert.IsType<OkObjectResult>(retryResult);
+
+            await using var verify = database.CreateInventoryDbContext();
+            var row = await verify.ExchangeRateHistory.AsNoTracking().SingleAsync(r => r.Date == today);
+            Assert.Equal(810m, row.Rate);
+        }
+        finally
+        {
+            await BcvSyncAdvisoryLock.ReleaseAsync(holder, lockHeld);
+        }
     }
 
     private static ExchangeRateWriteService CreateWriteService(InventoryDbContext context)

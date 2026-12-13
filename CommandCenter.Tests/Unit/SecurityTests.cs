@@ -367,25 +367,4 @@ public class SecurityTests
         Assert.DoesNotContain("sensitiveValue", logContent);
     }
 
-    [Fact]
-    public void Rate_Limiting_Partition_Configuration_Is_10_Per_Minute()
-    {
-        var limiterOptions = new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 10,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        };
-
-        using var limiter = new System.Threading.RateLimiting.FixedWindowRateLimiter(limiterOptions);
-
-        for (int i = 0; i < 10; i++)
-        {
-            var lease = limiter.AttemptAcquire(1);
-            Assert.True(lease.IsAcquired, $"Intento {i + 1} debería ser admitido.");
-        }
-
-        var rejectedLease = limiter.AttemptAcquire(1);
-        Assert.False(rejectedLease.IsAcquired, "El intento 11 debe ser rechazado por la política de Rate Limiting (429).");
-    }
 }

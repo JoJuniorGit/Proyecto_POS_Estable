@@ -22,7 +22,7 @@ public class ForwardedHeadersIntegrationTests
     public ForwardedHeadersIntegrationTests()
     {
         _networkDiscoveryMock = new Mock<INetworkDiscoveryService>();
-        _networkDiscoveryMock.Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>()))
+        _networkDiscoveryMock.Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>()))
             .Returns(new ServerPairingInfo
             {
                 ServerName = "POS-TEST",
@@ -233,8 +233,8 @@ public class ForwardedHeadersIntegrationTests
     {
         // Arrange
         _networkDiscoveryMock
-            .Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>()))
-            .Returns((int httpPort, int httpsPort, bool isHttpsEnabled) => new ServerPairingInfo
+            .Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>()))
+            .Returns((int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint) => new ServerPairingInfo
             {
                 HttpPort = httpPort,
                 HttpsPort = httpsPort,
@@ -269,8 +269,8 @@ public class ForwardedHeadersIntegrationTests
     {
         // Arrange
         _networkDiscoveryMock
-            .Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>()))
-            .Returns((int httpPort, int httpsPort, bool isHttpsEnabled) => new ServerPairingInfo
+            .Setup(s => s.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>()))
+            .Returns((int httpPort, int httpsPort, bool isHttpsEnabled, string? certThumbprint) => new ServerPairingInfo
             {
                 HttpPort = httpPort,
                 HttpsPort = httpsPort,

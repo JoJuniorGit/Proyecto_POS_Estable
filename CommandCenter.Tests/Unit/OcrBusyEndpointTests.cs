@@ -62,6 +62,30 @@ public class OcrBusyEndpointTests
     }
 
     [Fact]
+    public async Task OcrExtractionGate_WhenHeld_SecondAcquireFailsFastWithOcrBusyException()
+    {
+        using var gate = new OcrExtractionGate();
+
+        var lease = await gate.AcquireAsync(CancellationToken.None);
+        try
+        {
+            var exception = await Assert.ThrowsAsync<OcrBusyException>(
+                () => gate.AcquireAsync(CancellationToken.None));
+
+            Assert.Equal("Servicio OCR ocupado, intente nuevamente.", exception.Message);
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+
+        // Released: acquiring again succeeds (and a double dispose is harmless).
+        var secondLease = await gate.AcquireAsync(CancellationToken.None);
+        secondLease.Dispose();
+        secondLease.Dispose();
+    }
+
+    [Fact]
     public async Task OcrExtractAsync_WhenEngineBusy_Returns503SpanishProblemDetails()
     {
         var ocrMock = new Mock<IOcrExtractionService>();

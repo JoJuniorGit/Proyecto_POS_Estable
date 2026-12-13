@@ -204,7 +204,7 @@ public class Phase4SecurityHardeningTests
     public void ResolveCacheWindow_StrictMode_ReturnsStrictWindow()
     {
         Assert.Equal(TimeSpan.FromSeconds(5), SecurityStampValidator.ResolveCacheWindow(forceImmediateCheck: true));
-        Assert.Equal(TimeSpan.FromSeconds(45), SecurityStampValidator.ResolveCacheWindow(forceImmediateCheck: false));
+        Assert.Equal(TimeSpan.FromSeconds(10), SecurityStampValidator.ResolveCacheWindow(forceImmediateCheck: false));
     }
 
     [Fact]

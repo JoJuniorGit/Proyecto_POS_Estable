@@ -95,7 +95,7 @@ public static class PipelineExtensions
         // LOTE 22B (S4): el límite general (200 rpm) es el default para los endpoints sin política
         // propia. Se agrega como convención solo cuando el endpoint no declara ya
         // [EnableRateLimiting] ni [DisableRateLimiting]; antes RequireRateLimiting se añadía
-        // después y reemplazaba la política AuthRateLimit de AuthController (10/min).
+        // después y reemplazaba la política AuthRateLimit de AuthController (configurable, default 60/min).
         app.MapControllers().Add(endpointBuilder =>
         {
             bool hasExplicitRateLimit =

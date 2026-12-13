@@ -122,7 +122,7 @@ public class SecurityStampRevocationHubTests
         var validator = new SecurityStampValidator(db, cache, authorization.Context.Object, exchangeRate.Context.Object);
 
         // Puebla la caché con el sello vigente y luego lo rota en BD sin invalidar caché: un hit
-        // cacheado (ventana de 45 s) seguiría devolviendo true; solo la invalidación lo corta.
+        // cacheado (ventana de 10 s) seguiría devolviendo true; solo la invalidación lo corta.
         Assert.True(await validator.ValidateStampAsync(UserId, InitialStamp));
         var user = await db.Users.SingleAsync(u => u.Id == UserId);
         user.SecurityStamp = "stamp-rotado-8157";
@@ -161,6 +161,13 @@ public class SecurityStampRevocationHubTests
                     It.IsAny<CancellationToken>()),
                 Times.Once);
         }
+    }
+
+    [Fact]
+    public void ResolveCacheWindow_StandardMode_ReturnsTenSecondWindowAndStrictModeRemainsFiveSeconds()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), SecurityStampValidator.ResolveCacheWindow(forceImmediateCheck: false));
+        Assert.Equal(TimeSpan.FromSeconds(5), SecurityStampValidator.ResolveCacheWindow(forceImmediateCheck: true));
     }
 
     [Fact]

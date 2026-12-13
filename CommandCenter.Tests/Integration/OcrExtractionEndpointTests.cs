@@ -208,6 +208,7 @@ public class OcrExtractionEndpointTests
         builder.Services.AddSingleton<DocumentPageDecoder>();
         builder.Services.AddSingleton<InvoiceTableParser>();
         builder.Services.AddSingleton<IOcrEngine>(engine);
+        builder.Services.AddSingleton<IOcrExtractionGate, OcrExtractionGate>();
         builder.Services.AddScoped<IOcrExtractionService, OcrExtractionService>();
 
         var application = builder.Build();

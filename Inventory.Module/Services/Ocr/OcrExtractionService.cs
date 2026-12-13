@@ -55,6 +55,7 @@ public sealed class OcrExtractionService : IOcrExtractionService
     private readonly ImagePreprocessor _preprocessor;
     private readonly IOcrEngine _ocrEngine;
     private readonly InvoiceTableParser _parser;
+    private readonly IOcrExtractionGate _extractionGate;
     private readonly ILogger<OcrExtractionService> _logger;
 
     public OcrExtractionService(
@@ -62,6 +63,7 @@ public sealed class OcrExtractionService : IOcrExtractionService
         ImagePreprocessor preprocessor,
         IOcrEngine ocrEngine,
         InvoiceTableParser parser,
+        IOcrExtractionGate? extractionGate = null,
         ILogger<OcrExtractionService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(documentDecoder);
@@ -72,6 +74,9 @@ public sealed class OcrExtractionService : IOcrExtractionService
         _preprocessor = preprocessor;
         _ocrEngine = ocrEngine;
         _parser = parser;
+        // Audit Round 2 (#6): production DI injects the singleton gate; the fallback keeps
+        // direct constructions (tests without the seam) working with an isolated instance.
+        _extractionGate = extractionGate ?? new OcrExtractionGate();
         _logger = logger ?? NullLogger<OcrExtractionService>.Instance;
     }
 
@@ -81,6 +86,18 @@ public sealed class OcrExtractionService : IOcrExtractionService
     {
         ArgumentNullException.ThrowIfNull(request);
         var fileBytes = Validate(request);
+
+        // Audit Round 2 (#6): fail-fast gate for the ENTIRE extraction (decode + every pass/page).
+        // A busy gate surfaces OcrBusyException, which SupplierInvoicesController maps to 503.
+        using var gateLease = await _extractionGate.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        return await ExtractCoreAsync(request, fileBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<OcrExtractionResultDto> ExtractCoreAsync(
+        OcrExtractionRequestDto request,
+        ReadOnlyMemory<byte> fileBytes,
+        CancellationToken cancellationToken)
+    {
         var extension = Path.GetExtension(request.FileName);
 
         var pages = _documentDecoder.DecodePages(fileBytes, extension);
