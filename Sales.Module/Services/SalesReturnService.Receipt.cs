@@ -42,6 +42,10 @@ public partial class SalesReturnService
             ? cln
             : (settings.GetValueOrDefault("BusinessName") is { Length: > 0 } bn ? bn : "COMMANDCENTER POS");
 
+        var cashRefund = entity.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await LoadCashRefundInfoAsync(entity.OriginalOrderId, entity.ReturnNumber, cancellationToken)
+            : null;
+
         decimal? pocketBalanceAfter = null;
         if (entity.CustomerId.HasValue && entity.CreditNoteGeneratedBsS > 0m)
         {
@@ -77,6 +81,8 @@ public partial class SalesReturnService
             TotalReturnedUsd = entity.TotalReturnedUsd,
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            CashRefundedUsd = cashRefund?.RefundedUsd ?? 0m,
+            CashRefundedBsS = cashRefund?.RefundedBsS ?? 0m,
             CreditLotReceiptNumber = entity.CreditLot?.ReceiptNumber,
             PocketVesBalanceAfter = pocketBalanceAfter,
             LocalCurrencyCode = profile.LocalPocketCode,

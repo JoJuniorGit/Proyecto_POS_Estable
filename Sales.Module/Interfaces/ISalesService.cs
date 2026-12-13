@@ -77,18 +77,6 @@ public interface ISalesService
         => CancelCreditSaleAsync(saleId, reason, actingUserId, cancellationToken);
 
     /// <summary>
-    /// T3b2 (F2b, S5/S7): registra la devolución total o parcial de una venta a crédito. El valor
-    /// por línea se calcula server-side sobre la base EFECTIVA (SubtotalBsS / tasa de emisión) y
-    /// reduce primero el saldo; el excedente efectivamente pagado (overpago) se reembolsa por caja
-    /// (Expense, origen CreditRefund) a la tasa congelada del último abono. La devolución acumulada
-    /// por ítem nunca excede la cantidad vendida y la clave de idempotencia replica sin nuevos
-    /// movimientos.
-    /// </summary>
-    Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
-        => RegisterCreditReturnAsync(saleId, request, actingUserId, cancellationToken);
-
-    /// <summary>
     /// 8.152 (SEC-08): resuelve la tasa efectiva del checkout-preview con el MISMO anclaje del
     /// completar venta: desvío ≤ tolerancia configurada (<c>RateDeviationTolerancePct</c>) → tasa
     /// cliente redondeada al techo; desvío mayor a la tolerancia → tasa BCV del día; desvío
@@ -104,6 +92,15 @@ public interface ISalesService
     /// </summary>
     Task<IReadOnlyList<PaymentMethodTenderInfo>> GetPaymentMethodTenderInfosAsync(IReadOnlyCollection<int> paymentMethodIds, System.Threading.CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<PaymentMethodTenderInfo>>(new List<PaymentMethodTenderInfo>());
+
+    /// <summary>
+    /// Audit Round 2 (#1): whether the payment-method catalog has any row at all. Checkout
+    /// preview uses it to tell a genuinely empty (legacy) catalog from referenced ids that
+    /// simply missed the catalog query. Default false keeps legacy compositions without a
+    /// catalog on their historical behavior; the real <c>SalesService</c> probes the table.
+    /// </summary>
+    Task<bool> HasAnyPaymentMethodAsync(System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
 
     Task<DeliveryReceiptDto> DeliverPartialAsync(
         int saleId,

@@ -18,7 +18,8 @@ public enum SalesReturnResolutionType
 {
     StoreCredit = 0,
     MerchandiseExchange = 1,
-    CxCDebtReductionOnly = 2
+    CxCDebtReductionOnly = 2,
+    CxCDebtReductionWithCashRefund = 3
 }
 
 public sealed class ReturnableSaleItemDto
@@ -170,6 +171,8 @@ public sealed class SalesReturnPreviewDto
     public bool ReceivableSettled { get; set; }
     public decimal AvailableCreditBsS { get; set; }
     public decimal AvailableCreditUsd { get; set; }
+    public decimal EligibleCashRefundUsd { get; set; }
+    public decimal EligibleCashRefundBsS { get; set; }
     public decimal TotalGoodConditionUnits { get; set; }
     public decimal TotalDamagedMermaUnits { get; set; }
     public decimal TotalCustodyReleasedUnits { get; set; }
@@ -196,6 +199,10 @@ public sealed class SalesReturnResultDto
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal OpenDebtAfterUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public decimal CashRefundedUsd { get; set; }
+    public decimal CashRefundedBsS { get; set; }
+    public decimal? CashRefundRate { get; set; }
+    public int? CashTransactionId { get; set; }
     public int? CreditLotId { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? NewCustomerLocalPocketBalance { get; set; }
@@ -253,6 +260,8 @@ public sealed class SalesReturnTicketDto
     public decimal TotalReturnedUsd { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public decimal CashRefundedUsd { get; set; }
+    public decimal CashRefundedBsS { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? PocketVesBalanceAfter { get; set; }
     public string LocalCurrencyCode { get; set; } = "VES";

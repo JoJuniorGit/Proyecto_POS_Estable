@@ -643,6 +643,147 @@ public sealed class SalesReturnPostgresTests
         using var conflictResp = await client2.SendAsync(conflictReq);
         Assert.Equal(HttpStatusCode.Conflict, conflictResp.StatusCode);
     }
+
+    // Step 2 Wave 1 (S3): cash refund of verified CxC overpayment through the general returns
+    // engine on real PostgreSQL (advisory locks + locked drawer session). PG lane only: without
+    // TEST_POSTGRES_CONNECTION the collection fixture keeps this test out of local runs.
+    [Fact]
+    public async Task CxCExcessOverpaid_ReturnedInCash_CreatesPhysicalDrawerOutAndSettlesDebt()
+    {
+        await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_cxc_cash_a");
+        var admin = await app.CreateUserAsync(8601, UserRole.Admin, "Admin CxC Cash", "Pass123!");
+        var client = app.CreateHttpClient(app.IssueToken(admin));
+        var cust = await SeedCustomerAsync(app);
+        var prod = await SeedProductAsync(app, priceUsd: 10m, costUsd: 6m, stock: 10m);
+        var (bsCashId, _) = await EnsurePaymentMethodsAndShiftAsync(app, client);
+
+        int saleId;
+        int saleItemId;
+        await using (var db = app.CreateSalesDbContext())
+        {
+            var sale = new Sale
+            {
+                InvoiceNumber = await db.Sales.CountAsync() + 900,
+                CustomerId = cust.Id,
+                CustomerName = cust.Name,
+                CustomerCedula = cust.CedulaOrRif,
+                CashierId = admin.Id,
+                Date = DateTime.UtcNow,
+                Status = SaleStatus.Completed,
+                SaleType = SaleType.Merchandise,
+                DeliveryStatus = SaleDeliveryStatus.Delivered,
+                AppliedRate = Rate,
+                Subtotal = 30m,
+                TotalUSD = 30m,
+                SubtotalBsS = 1500m,
+                TotalBsS = 1500m,
+                Items =
+                {
+                    new SaleItem
+                    {
+                        ProductId = prod.Id,
+                        ProductName = prod.Name,
+                        Quantity = 3m,
+                        DeliveredQuantity = 3m,
+                        UnitPrice = 10m,
+                        UnitPriceBsS = 500m,
+                        Subtotal = 30m,
+                        SubtotalBsS = 1500m,
+                        UnitCostUSD = 6m,
+                        UnitCostLocal = 300m
+                    }
+                }
+            };
+            db.Sales.Add(sale);
+            await db.SaveChangesAsync();
+            saleId = sale.Id;
+            saleItemId = sale.Items.Single().Id;
+
+            var receivable = new Receivable
+            {
+                SaleId = sale.Id,
+                CustomerId = cust.Id,
+                OriginalUSD = 30m,
+                BalanceUSD = 10m,
+                OriginalBsS = 1500m,
+                HistoricalRate = Rate,
+                IssuedAtUtc = DateTime.UtcNow.AddDays(-2),
+                DueDateUtc = DateTime.UtcNow.AddDays(28),
+                Status = ReceivableStatus.Parcial
+            };
+            db.Receivables.Add(receivable);
+            await db.SaveChangesAsync();
+
+            var payment = new ReceivablePayment
+            {
+                CustomerId = cust.Id,
+                AmountUSD = 20m,
+                AmountBsS = 1000m,
+                PaymentRate = Rate,
+                PaymentMethodId = bsCashId,
+                ReceivedAtUtc = DateTime.UtcNow.AddDays(-1),
+                ReceivedByUserId = admin.Id,
+                IsVoided = false
+            };
+            db.ReceivablePayments.Add(payment);
+            await db.SaveChangesAsync();
+            db.CreditPaymentAllocations.Add(new CreditPaymentAllocation
+            {
+                ReceivablePaymentId = payment.Id,
+                ReceivableId = receivable.Id,
+                AmountUSD = 20m,
+                AmountBsS = 1000m,
+                FxDifferenceBsS = 0m
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using (var previewReq = PostJson($"/api/sales-returns/sales/{saleId}/preview", new PreviewSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            Items = { new SalesReturnLineRequest { OriginalOrderItemId = saleItemId, GoodConditionQty = 2m } }
+        }))
+        {
+            using var previewResp = await client.SendAsync(previewReq);
+            Assert.Equal(HttpStatusCode.OK, previewResp.StatusCode);
+            var preview = (await previewResp.Content.ReadFromJsonAsync<SalesReturnPreviewDto>(JsonOptions))!;
+            Assert.Equal(10m, preview.CxcDebtReducedUsd);
+            Assert.Equal(10m, preview.EligibleCashRefundUsd);
+            Assert.Equal(500m, preview.EligibleCashRefundBsS);
+        }
+
+        using (var req = PostJson($"/api/sales-returns/sales/{saleId}", new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items = { new SalesReturnLineRequest { OriginalOrderItemId = saleItemId, GoodConditionQty = 2m } }
+        }))
+        {
+            using var resp = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            var ret = (await resp.Content.ReadFromJsonAsync<SalesReturnResultDto>(JsonOptions))!;
+            Assert.Equal(SalesReturnResolutionType.CxCDebtReductionWithCashRefund, ret.ResolutionType);
+            Assert.Equal(10m, ret.CxcDebtReducedUsd);
+            Assert.Equal(10m, ret.CashRefundedUsd);
+            Assert.Equal(500m, ret.CashRefundedBsS);
+            Assert.NotNull(ret.CashTransactionId);
+        }
+
+        await using (var verifyDb = app.CreateSalesDbContext())
+        {
+            var receivableAfter = await verifyDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == saleId);
+            Assert.Equal(0m, receivableAfter.BalanceUSD);
+            Assert.Equal(ReceivableStatus.Pagada, receivableAfter.Status);
+
+            var cashTx = await verifyDb.CashTransactions.AsNoTracking()
+                .SingleAsync(t => t.SaleId == saleId && t.Source == CashTransactionSource.CreditRefund);
+            Assert.Equal(CashTransactionType.Expense, cashTx.Type);
+            Assert.True(cashTx.IsPhysicalCash);
+            Assert.Equal(10m, cashTx.AmountUsd);
+            Assert.Equal(500m, cashTx.AmountLocal);
+            Assert.Equal(bsCashId, cashTx.PaymentMethodId);
+        }
+    }
 }
 
 internal static class HttpResponseExtensions

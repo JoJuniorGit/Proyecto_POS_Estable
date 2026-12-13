@@ -259,9 +259,11 @@ public class SalesReturnsController : ControllerBase
                 return this.ApiConflict(ex.Message);
             }
 
-            int resolvedResolution = preview.AvailableCreditBsS <= 0m
-                ? (int)SalesReturnResolutionType.CxCDebtReductionOnly
-                : (int)request.ResolutionType;
+            int resolvedResolution = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                ? (int)request.ResolutionType
+                : preview.AvailableCreditBsS <= 0m
+                    ? (int)SalesReturnResolutionType.CxCDebtReductionOnly
+                    : (int)request.ResolutionType;
             effectiveResolution = resolvedResolution;
 
             var exchangeCustomPrices = ExtractExchangeCustomPrices(request, resolvedResolution);

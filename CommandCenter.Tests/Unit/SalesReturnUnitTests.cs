@@ -52,7 +52,7 @@ public sealed class SalesReturnUnitTests
         public Mock<IMonetaryProfileService> MonetaryProfile { get; } = new();
         private readonly Dictionary<string, string?> _settingsStore = new();
 
-        public ReturnHarness(int returnWindowDays = 0, bool dualMode = true, bool useInMemorySales = false)
+        public ReturnHarness(int returnWindowDays = 0, bool dualMode = true, bool useInMemorySales = false, ITimeZoneProvider? timeZoneProvider = null)
         {
             if (useInMemorySales)
             {
@@ -106,7 +106,8 @@ public sealed class SalesReturnUnitTests
                 CreditService,
                 Settings.Object,
                 MonetaryProfile.Object,
-                todayRateProvider: rateProvider.Object);
+                todayRateProvider: rateProvider.Object,
+                timeZoneProvider: timeZoneProvider);
 
             var tzProvider = new Core.Services.TimeZoneProvider(Settings.Object);
             ProfitabilityService = new ProfitabilityService(SalesDb, tzProvider, MonetaryProfile.Object, InventoryService);
@@ -731,5 +732,102 @@ public sealed class SalesReturnUnitTests
 
         var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == fractionalProd.Id);
         Assert.Equal(10.5m, updatedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_CreditGraceStatus_UsesStoreTimeZoneAroundMidnight()
+    {
+        // Arrange a fixed-offset store zone whose local date differs from the Venezuela
+        // date right now (ahead when Caracas is past ~06:00, behind otherwise), so the
+        // due instant below discriminates store-zone vs Venezuela grace evaluation.
+        var nowUtc = DateTime.UtcNow;
+        var venezuelaToday = TimeZoneHelper.GetVenezuelaDate(nowUtc);
+        TimeZoneInfo? storeZone = null;
+        DateOnly storeToday = default;
+        foreach (var offsetHours in new[] { 14, 13, 12 })
+        {
+            var candidate = TimeZoneInfo.CreateCustomTimeZone(
+                "Wave2Ahead" + offsetHours + Guid.NewGuid().ToString("N")[..8],
+                TimeSpan.FromHours(offsetHours), "Wave2 Ahead", "Wave2 Ahead");
+            var candidateToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, candidate));
+            if (candidateToday == venezuelaToday.AddDays(1))
+            {
+                storeZone = candidate;
+                storeToday = candidateToday;
+                break;
+            }
+        }
+
+        bool expectedOverdue;
+        DateTime dueDateUtc;
+        if (storeZone != null)
+        {
+            expectedOverdue = true;
+            var storeMidnightUtc = TimeZoneInfo.ConvertTimeToUtc(
+                new DateTime(storeToday.Year, storeToday.Month, storeToday.Day, 0, 0, 0, DateTimeKind.Unspecified), storeZone);
+            dueDateUtc = storeMidnightUtc.AddHours(-1);
+        }
+        else
+        {
+            storeZone = TimeZoneInfo.CreateCustomTimeZone(
+                "Wave2Behind" + Guid.NewGuid().ToString("N")[..8],
+                TimeSpan.FromHours(-12), "Wave2 Behind", "Wave2 Behind");
+            storeToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, storeZone));
+            Assert.Equal(venezuelaToday.AddDays(-1), storeToday);
+            expectedOverdue = false;
+            var storeMidnightUtc = TimeZoneInfo.ConvertTimeToUtc(
+                new DateTime(storeToday.Year, storeToday.Month, storeToday.Day, 0, 0, 0, DateTimeKind.Unspecified), storeZone);
+            dueDateUtc = storeMidnightUtc.AddHours(1);
+        }
+
+        // Arrangement sanity: store-zone evaluation and Venezuela evaluation must disagree.
+        Assert.Equal(expectedOverdue,
+            CreditService.IsOverdueBeyondGrace(dueDateUtc, 0, storeToday, storeZone));
+        Assert.Equal(!expectedOverdue,
+            CreditService.IsOverdueBeyondGrace(dueDateUtc, 0, venezuelaToday));
+
+        var tzProvider = new Mock<ITimeZoneProvider>();
+        tzProvider.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(storeZone);
+        tzProvider.Setup(t => t.GetTimeZoneIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync(storeZone.Id);
+
+        using var h = new ReturnHarness(timeZoneProvider: tzProvider.Object);
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        cust.CreditGraceDays = 0;
+        await h.SalesDb.SaveChangesAsync();
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+
+        var receivable = new Receivable
+        {
+            SaleId = sale.Id,
+            CustomerId = cust.Id,
+            OriginalUSD = 30m,
+            BalanceUSD = 30m,
+            OriginalBsS = 1500m,
+            HistoricalRate = Rate,
+            IssuedAtUtc = sale.Date,
+            DueDateUtc = dueDateUtc,
+            Status = ReceivableStatus.Vigente
+        };
+        h.SalesDb.Receivables.Add(receivable);
+        await h.SalesDb.SaveChangesAsync();
+
+        await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionOnly,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 1m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        h.SalesDb.ChangeTracker.Clear();
+        var persisted = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.Id == receivable.Id);
+        Assert.Equal(20m, persisted.BalanceUSD);
+        Assert.Equal(expectedOverdue ? ReceivableStatus.Vencida : ReceivableStatus.Parcial, persisted.Status);
     }
 }

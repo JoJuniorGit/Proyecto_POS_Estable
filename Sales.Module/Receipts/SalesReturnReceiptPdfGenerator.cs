@@ -117,6 +117,12 @@ public static class SalesReturnReceiptPdfGenerator
             y -= 16;
         }
 
+        if (ticket.CashRefundedBsS > 0m)
+        {
+            WriteLeft(sb, $"REEMBOLSO EN EFECTIVO: {ticket.LocalCurrencySymbol} {MoneyFormat.Number(ticket.CashRefundedBsS, format)} ($ {MoneyFormat.Number(ticket.CashRefundedUsd, format)})", 48, y, "/F2 9.5 Tf", "0.15 0.2 0.3 rg");
+            y -= 16;
+        }
+
         if (ticket.ExchangeAppliedBsS is > 0m)
         {
             WriteLeft(sb, $"APLICADO A CAMBIO POR MERCANCIA: {ticket.LocalCurrencySymbol} {MoneyFormat.Number(ticket.ExchangeAppliedBsS.Value, format)}", 48, y, "/F2 9.5 Tf", "0.2 0.25 0.33 rg");
@@ -141,7 +147,9 @@ public static class SalesReturnReceiptPdfGenerator
             WriteLeft(sb, $"Obs: {Truncate(ticket.Notes, 82)}", 48, y, "/F1 8.5 Tf", "0.35 0.4 0.48 rg");
         }
 
-        WriteLeft(sb, "Documento sin egreso de efectivo en caja (politica cero reembolso en efectivo).", 48, 72, "/F1 8 Tf", "0.45 0.5 0.58 rg");
+        WriteLeft(sb, ticket.CashRefundedUsd > 0m
+            ? "Reembolso en efectivo asentado en caja (egreso fisico). Conserve este comprobante."
+            : "Documento sin egreso de efectivo en caja (politica cero reembolso en efectivo).", 48, 72, "/F1 8 Tf", "0.45 0.5 0.58 rg");
         return sb.ToString();
     }
 

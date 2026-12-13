@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
+using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -50,6 +51,51 @@ public class ManagementClaimPostgresTests
             cashDrawer.Object,
             Mock.Of<ISystemSettingsService>(),
             creditService: new CreditService(context));
+    }
+
+    private static SalesReturnService CreateSalesReturnService(SalesDbContext context)
+    {
+        var inventory = new Mock<IInventoryService>();
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        inventory
+            .Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SaleProductInfoDto>());
+
+        var settingsStore = new Dictionary<string, string?>
+        {
+            [SettingKeys.Returns.ReturnWindowDays] = "0",
+            [SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0",
+            [SettingKeys.AllowNegativeStock] = "False"
+        };
+        var settings = new Mock<ISystemSettingsService>();
+        settings.Setup(s => s.GetSettingAsync(It.IsAny<string>()))
+            .ReturnsAsync((string k) => settingsStore.GetValueOrDefault(k));
+        settings.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
+                keys.Distinct().ToDictionary(k => k, k => settingsStore.GetValueOrDefault(k)));
+
+        var profile = new Mock<IMonetaryProfileService>();
+        profile.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            new MonetaryProfileDto
+            {
+                Mode = MonetaryMode.Dual,
+                PrimaryCurrencyCode = "USD",
+                PrimaryCurrencySymbol = "$",
+                SecondaryCurrencyCode = "VES",
+                SecondaryCurrencySymbol = "Bs.S"
+            });
+
+        var rateProvider = new Mock<ITodayExchangeRateProvider>();
+        rateProvider.Setup(r => r.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+
+        return new SalesReturnService(
+            context,
+            inventory.Object,
+            new CashDrawerService(context),
+            Mock.Of<ICustomerCreditService>(),
+            settings.Object,
+            profile.Object,
+            todayRateProvider: rateProvider.Object);
     }
 
     private static async Task<(int CashierAId, int CashierBId, int AdminId)> SeedActorsAsync(SalesDbContext context)
@@ -389,15 +435,18 @@ public class ManagementClaimPostgresTests
             ctxExecB));
 
         var sale2ItemId = await ctxB.SaleItems.Where(i => i.SaleId == rec2.SaleId).Select(i => i.Id).SingleAsync();
-        await Assert.ThrowsAsync<ResourceLockedException>(() => salesB.RegisterCreditReturnAsync(
+        var returnsB = CreateSalesReturnService(ctxB);
+        await Assert.ThrowsAsync<ResourceLockedException>(() => returnsB.ExecuteReturnAsync(
             rec2.SaleId,
-            new CreditReturnRequest
+            new CreateSalesReturnRequest
             {
-                Items = new List<CreditReturnItemRequest> { new() { SaleItemId = sale2ItemId, Quantity = 1m } },
-                Reason = "Devolución concurrente"
+                ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items = { new SalesReturnLineRequest { OriginalOrderItemId = sale2ItemId, GoodConditionQty = 1m } }
             },
             adminId,
-            new ClaimExecutionContext { ActingUserId = adminId, SessionId = "sess-cxc-B", Terminal = "CAJA-02" }));
+            adminId,
+            claimContext: new ClaimExecutionContext { ActingUserId = adminId, SessionId = "sess-cxc-B", Terminal = "CAJA-02" }));
 
         // Cero pagos o mutaciones creados
         await using var verifyCtx = database.CreateSalesDbContext();

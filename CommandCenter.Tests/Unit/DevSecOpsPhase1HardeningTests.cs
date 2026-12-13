@@ -333,31 +333,6 @@ public class DevSecOpsPhase1HardeningTests
     }
 
     [Fact]
-    public async Task RegisterCreditReturnAsync_PromotesBodyIdempotencyKeyToHeader()
-    {
-        var salesService = new Mock<ISalesService>();
-        salesService
-            .Setup(s => s.GetSaleAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SaleDto { Id = 10, Status = "Completed", CashierId = 42 });
-        salesService
-            .Setup(s => s.RegisterCreditReturnAsync(It.IsAny<int>(), It.IsAny<CreditReturnRequest>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CreditReturnResultDto { ReturnId = 202 });
-
-        var controller = CreateController(salesService.Object, "Manager");
-        var request = new CreditReturnRequest
-        {
-            IdempotencyKey = "ret-key-test-02",
-            Reason = "Devolución de prueba",
-            Items = new List<CreditReturnItemRequest> { new() { SaleItemId = 1, Quantity = 1m } }
-        };
-
-        var result = await controller.RegisterCreditReturnAsync(10, request, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal("ret-key-test-02", controller.Request.Headers["Idempotency-Key"].ToString());
-    }
-
-    [Fact]
     public async Task SupplierInvoiceService_ConfirmAsync_AttachesIdempotencyKeyHeader()
     {
         HttpRequestMessage? capturedRequest = null;

@@ -477,7 +477,7 @@ public class CreditPersistenceTests
                 RefundRate = 30.5000m,
                 CreatedAtUtc = FixedUtc.AddDays(2),
                 Reason = "Devolución parcial aprobada",
-                IdempotencyKey = "credit-return-001"
+                IdempotencyKey = "sales-return-001"
             };
             creditReturn.Items.Add(new CreditReturnItem
             {
@@ -506,7 +506,7 @@ public class CreditPersistenceTests
             Assert.Equal("Devolución parcial aprobada", persisted.Reason);
             Assert.Null(persisted.CashTransactionId);
             Assert.Null(persisted.CreatedByUserId);
-            Assert.Equal("credit-return-001", persisted.IdempotencyKey);
+            Assert.Equal("sales-return-001", persisted.IdempotencyKey);
 
             var persistedLine = Assert.Single(persisted.Items);
             Assert.Equal(sale.Items[0].Id, persistedLine.SaleItemId);
@@ -521,7 +521,7 @@ public class CreditPersistenceTests
                 CustomerId = customer.Id,
                 ReturnedUSD = 1m,
                 CreatedAtUtc = FixedUtc,
-                IdempotencyKey = "credit-return-001"
+                IdempotencyKey = "sales-return-001"
             });
             await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
             context.ChangeTracker.Clear();

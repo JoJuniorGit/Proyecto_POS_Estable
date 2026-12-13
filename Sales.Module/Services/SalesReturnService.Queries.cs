@@ -163,6 +163,10 @@ public partial class SalesReturnService
         var computed = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
         bool isGeneral = customerForValidation == null || !CustomerCreditService.IsCustomerEligibleForAdvance(customerForValidation);
 
+        var cashPlan = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await ResolveCashRefundPlanAsync(sale, receivable, computed.ExcessUsd, cancellationToken)
+            : null;
+
         return new SalesReturnPreviewDto
         {
             OriginalSaleId = sale.Id,
@@ -177,6 +181,8 @@ public partial class SalesReturnService
             ReceivableSettled = computed.OpenDebtBeforeUsd > BalanceToleranceUsd && computed.OpenDebtAfterUsd == 0m,
             AvailableCreditBsS = computed.AvailableCreditBsS,
             AvailableCreditUsd = computed.ExcessUsd,
+            EligibleCashRefundUsd = cashPlan?.RefundUsd ?? 0m,
+            EligibleCashRefundBsS = cashPlan?.RefundBsS ?? 0m,
             TotalGoodConditionUnits = computed.TotalGoodUnits,
             TotalDamagedMermaUnits = computed.TotalDamagedUnits,
             TotalCustodyReleasedUnits = computed.TotalCustodyUnits,
@@ -225,7 +231,11 @@ public partial class SalesReturnService
             return null;
         }
 
-        return BuildResultDto(entity, entity.OriginalOrder, entity.ExchangeOrder, entity.CreditLot, entity.Receivable, newPocketBalance: null, isReplay: false);
+        var cashRefund = entity.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await LoadCashRefundInfoAsync(entity.OriginalOrderId, entity.ReturnNumber, cancellationToken)
+            : null;
+
+        return BuildResultDto(entity, entity.OriginalOrder, entity.ExchangeOrder, entity.CreditLot, entity.Receivable, newPocketBalance: null, isReplay: false, cashRefund);
     }
 
     private sealed record ComputedReturnImpact(
@@ -404,7 +414,8 @@ public partial class SalesReturnService
         CustomerCreditLot? lot,
         Receivable? receivable,
         decimal? newPocketBalance,
-        bool isReplay)
+        bool isReplay,
+        CashRefundInfo? cashRefund = null)
     {
         return new SalesReturnResultDto
         {
@@ -425,6 +436,10 @@ public partial class SalesReturnService
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             OpenDebtAfterUsd = receivable?.BalanceUSD ?? 0m,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            CashRefundedUsd = cashRefund?.RefundedUsd ?? 0m,
+            CashRefundedBsS = cashRefund?.RefundedBsS ?? 0m,
+            CashRefundRate = cashRefund?.Rate,
+            CashTransactionId = cashRefund?.TransactionId,
             CreditLotId = entity.CreditLotId,
             CreditLotReceiptNumber = lot?.ReceiptNumber,
             NewCustomerLocalPocketBalance = newPocketBalance,

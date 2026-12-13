@@ -122,6 +122,7 @@ public partial class SalesReturnService : ISalesReturnService
         SalesReturnResolutionType.StoreCredit => "Acreditar a Saldo a Favor (Bs.S)",
         SalesReturnResolutionType.MerchandiseExchange => "Cambio por Mercancía",
         SalesReturnResolutionType.CxCDebtReductionOnly => "Descuento directo en CxC",
+        SalesReturnResolutionType.CxCDebtReductionWithCashRefund => "Descuento en CxC + Reembolso en Efectivo",
         _ => resolution.ToString()
     };
 
