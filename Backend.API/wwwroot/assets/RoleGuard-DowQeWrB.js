@@ -1,0 +1,1 @@
+import{A as e,X as t,n,t as r}from"./AccessDenied-Qil4kZTm.js";var i=t();function a({view:t,message:a,children:o}){let{user:s}=e();return n(s?.role,t)?o:(0,i.jsx)(r,{message:a})}export{a as t};
