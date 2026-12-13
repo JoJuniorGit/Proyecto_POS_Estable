@@ -272,7 +272,7 @@
                 <Border Grid.Column="6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
                     <StackPanel>
                         <TextBlock Text="UTILIZACIÓN" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                        <TextBlock Text="{Binding UtilizationPercent, StringFormat='{}{0:N2}%'}"
+                        <TextBlock Text="{Binding UtilizationPercent, StringFormat='{}{0:N2}%', ConverterCulture='es-VE'}"
                                    AutomationProperties.AutomationId="CreditStatement_Utilization"
                                    FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
                     </StackPanel>
@@ -306,13 +306,13 @@
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   RowHeight="34">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="FACTURA" Binding="{Binding InvoiceDisplay}" Width="1.2*" MinWidth="110"
+                                <DataGridTextColumn Header="FACTURA" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding InvoiceDisplay}" Width="1.2*" MinWidth="110"
                                                     ElementStyle="{StaticResource CreditStatementBoldCellTextStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"/>
-                                <DataGridTextColumn Header="EMISIÓN" Binding="{Binding IssuedAtUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
+                                <DataGridTextColumn Header="EMISIÓN" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding IssuedAtUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
                                                     ElementStyle="{StaticResource CreditStatementTextCellStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"/>
-                                <DataGridTextColumn Header="VENCIMIENTO" Binding="{Binding DueDateUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
+                                <DataGridTextColumn Header="VENCIMIENTO" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding DueDateUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
                                                     ElementStyle="{StaticResource CreditStatementTextCellStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"/>
                                 <DataGridTextColumn Header="{Binding Data.ReceivablesBalanceHeader, Source={StaticResource StatementProxy}}" Binding="{Binding BalanceUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="1.1*" MinWidth="110"
@@ -366,10 +366,10 @@
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   RowHeight="34">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="FECHA" Binding="{Binding ReceivedAtDisplay}" Width="1.5*" MinWidth="150"
+                                <DataGridTextColumn Header="FECHA" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding ReceivedAtDisplay}" Width="1.5*" MinWidth="150"
                                                     ElementStyle="{StaticResource CreditStatementTextCellStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"/>
-                                <DataGridTextColumn Header="MÉTODO" Binding="{Binding PaymentMethodName}" Width="1.6*" MinWidth="140"
+                                <DataGridTextColumn Header="MÉTODO" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding PaymentMethodName}" Width="1.6*" MinWidth="140"
                                                     ElementStyle="{StaticResource CreditStatementTextCellStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"/>
                                 <DataGridTextColumn Header="{Binding Data.PaymentsAmountPrimaryHeader, Source={StaticResource StatementProxy}}" Binding="{Binding AmountUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="1.0*"
@@ -382,7 +382,7 @@
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"
                                                     Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
                                 <!-- 8.211-T4c2b4 (S9): la tasa y el diferencial realizado solo existen en Dual. -->
-                                <DataGridTextColumn Header="TASA" Binding="{Binding PaymentRate, StringFormat='{}{0:N2}'}" Width="0.8*"
+                                <DataGridTextColumn Header="TASA" Binding="{Binding PaymentRate, StringFormat='{}{0:N2}', ConverterCulture='es-VE'}" Width="0.8*"
                                                     HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
                                                     CellStyle="{StaticResource CreditStatementCellStyle}"

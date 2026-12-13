@@ -485,7 +485,7 @@
                                            Foreground="#64748B"
                                            Typography.NumeralAlignment="Tabular">
                                     <Run Text="Tasa detectada: " />
-                                    <Run Text="{Binding DetectedExchangeRate, StringFormat=N2, TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text="{Binding DetectedExchangeRate, StringFormat=N2, ConverterCulture='es-VE', TargetNullValue='—', Mode=OneWay}" FontWeight="SemiBold" />
                                 </TextBlock>
                             </WrapPanel>
                         </StackPanel>
@@ -584,7 +584,7 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Código" Binding="{Binding SupplierCode}" Width="Auto" MinWidth="78" ElementStyle="{StaticResource OcrGridTextStyle}" />
                                     <DataGridTextColumn Header="Descripción" Binding="{Binding Name}" Width="*" MinWidth="130" ElementStyle="{StaticResource OcrGridTextStyle}" />
-                                    <DataGridTextColumn Header="Cant." Binding="{Binding Quantity, StringFormat=N2}" Width="Auto" MinWidth="62" ElementStyle="{StaticResource OcrGridTextStyle}" />
+                                    <DataGridTextColumn Header="Cant." Binding="{Binding Quantity, StringFormat=N2, ConverterCulture='es-VE'}" Width="Auto" MinWidth="62" ElementStyle="{StaticResource OcrGridTextStyle}" />
                                     <DataGridTextColumn Header="Costo Unit." Binding="{Binding UnitCost, StringFormat=N4}" Width="Auto" MinWidth="90" ElementStyle="{StaticResource OcrGridTextStyle}" />
                                     <DataGridTextColumn Header="Factor" Binding="{Binding ExtractedConversionFactor, StringFormat=N0, TargetNullValue='1'}" Width="Auto" MinWidth="62" ElementStyle="{StaticResource OcrGridTextStyle}" />
                                     <DataGridTextColumn Header="Conf. %" Binding="{Binding NameConfidence, StringFormat=N0}" Width="Auto" MinWidth="66" ElementStyle="{StaticResource OcrGridTextStyle}" />
@@ -616,7 +616,7 @@
                     BorderBrush="#E2E8F0"
                     BorderThickness="1,0,0,0"
                     Padding="14">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,12">
                     <StackPanel>
                         <!-- Card 1: Visual preprocessing -->
                         <Border Style="{StaticResource OcrCardStyle}">
@@ -660,7 +660,7 @@
                                                    Foreground="#334155"
                                                    Typography.NumeralAlignment="Tabular">
                                             <Run Text="Contraste: " />
-                                            <Run Text="{Binding ContrastFactor, StringFormat=N2, Mode=OneWay}" FontWeight="Bold" />
+                                            <Run Text="{Binding ContrastFactor, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}" FontWeight="Bold" />
                                         </TextBlock>
                                         <Slider Minimum="0.5" Maximum="3.0" TickFrequency="0.1" IsSnapToTickEnabled="True"
                                                 FocusVisualStyle="{x:Null}"

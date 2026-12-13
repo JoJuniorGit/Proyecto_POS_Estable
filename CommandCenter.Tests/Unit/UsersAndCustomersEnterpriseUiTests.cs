@@ -462,10 +462,10 @@ public sealed class UsersAndCustomersEnterpriseUiTests
             session,
             customerVm);
 
-        Assert.Equal("Dejar vacío para valor por defecto", vm.PasswordPlaceholder);
+        Assert.Equal("Deje vacío para valor por defecto", vm.PasswordPlaceholder);
 
         vm.SelectedUser = new UserDto { Id = 1, Cedula = "V-1", Name = "Editor" };
-        Assert.Equal("Dejar vacío para conservar la actual", vm.PasswordPlaceholder);
+        Assert.Equal("Deje vacío para conservar la actual", vm.PasswordPlaceholder);
     }
 
     [Fact]

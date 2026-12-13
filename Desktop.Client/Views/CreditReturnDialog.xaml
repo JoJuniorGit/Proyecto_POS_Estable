@@ -275,7 +275,7 @@
                                                          VerticalAlignment="Center"
                                                          Loaded="QuantityInput_Loaded"/>
 
-                                                <Button Grid.Column="1" Content="Máx"
+                                                <Button Grid.Column="1" Content="Máx" Height="34"
                                                         Command="{Binding UseMaxCommand}"
                                                         AutomationProperties.AutomationId="CreditReturn_MaxQuantityButton"
                                                         Style="{StaticResource CreditReturnMaxButtonStyle}"
@@ -325,7 +325,6 @@
 
                 <TextBox AutomationProperties.AutomationId="CreditReturn_ReasonInput"
                          Text="{Binding Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         MaxLength="500"
                          Height="68"
                          TextWrapping="Wrap"
                          AcceptsReturn="True"

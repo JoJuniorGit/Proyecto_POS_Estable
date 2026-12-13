@@ -265,7 +265,7 @@ public partial class SettingsViewModel
             Core.Logging.ClientStateLogger.LogError(
                 $"Error al cargar las reglas de comisión: {ex.Message}",
                 nameof(SettingsViewModel));
-            FeeRuleStatus = $"No se pudieron cargar las reglas de comisión: {ex.Message}";
+            FeeRuleStatus = "No se pudieron cargar las reglas de comisión. Inténtelo de nuevo.";
         }
         finally
         {
@@ -439,7 +439,7 @@ public partial class SettingsViewModel
             Core.Logging.ClientStateLogger.LogError(
                 $"Error al guardar la regla de comisión: {ex.Message}",
                 nameof(SettingsViewModel));
-            FeeRuleStatus = $"No se pudo guardar la regla de comisión: {ex.Message}";
+            FeeRuleStatus = "No se pudo guardar la regla de comisión. Verifique los valores e intente nuevamente.";
             _dialogService?.ShowError(
                 "Reglas de comisión",
                 "No se pudo guardar la regla de comisión. Verifique los valores e intente nuevamente.");
@@ -551,7 +551,7 @@ public partial class SettingsViewModel
             Core.Logging.ClientStateLogger.LogError(
                 $"Error al desactivar la regla de comisión: {ex.Message}",
                 nameof(SettingsViewModel));
-            FeeRuleStatus = $"No se pudo desactivar la regla de comisión: {ex.Message}";
+            FeeRuleStatus = "No se pudo desactivar la regla de comisión. Inténtelo de nuevo.";
             _dialogService?.ShowError(
                 "Reglas de comisión",
                 "No se pudo desactivar la regla de comisión. Intente nuevamente.");

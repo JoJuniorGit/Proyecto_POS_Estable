@@ -956,14 +956,14 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="1">
-                                    <TextBlock Text="Margen detal" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="Margen al detalle" Style="{StaticResource ProductFieldLabel}"/>
                                     <TextBlock Text="{Binding VariantContext.ParentRetailMargin, StringFormat={}{0:0.##} %}"
                                                FontSize="13" FontWeight="Bold" Foreground="#0F172A"
                                                Typography.NumeralAlignment="Tabular"/>
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Precio detal" Style="{StaticResource ProductFieldLabel}"/>
+                                    <TextBlock Text="Precio al detalle" Style="{StaticResource ProductFieldLabel}"/>
                                     <TextBlock Text="{Binding VariantContext.ParentRetailPrice, Converter={StaticResource PrimaryAmountConverter}}"
                                                FontSize="13" FontWeight="Bold" Foreground="#0F172A"
                                                Typography.NumeralAlignment="Tabular"/>
@@ -1122,7 +1122,7 @@
                                 <TextBlock Text="Precios de Venta" Style="{StaticResource ProductCardTitle}"/>
 
                                 <!-- Detal -->
-                                <TextBlock Text="Venta al Detal" Style="{StaticResource ProductSectionLabel}"/>
+                                <TextBlock Text="Venta al detalle" Style="{StaticResource ProductSectionLabel}"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="1*"/>

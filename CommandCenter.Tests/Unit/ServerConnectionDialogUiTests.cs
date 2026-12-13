@@ -40,7 +40,7 @@ public class ServerConnectionDialogUiTests
         Assert.Contains("Background=\"#FFFFFF\"", xaml, StringComparison.Ordinal);
         Assert.Contains("BorderBrush=\"#CBD5E1\"", xaml, StringComparison.Ordinal);
         Assert.Contains("CornerRadius=\"12\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Padding=\"24,18\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("Margin=\"24,18,24,12\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Background=\"#F8FAFC\"", xaml, StringComparison.Ordinal);
         Assert.Contains("BorderThickness=\"0,0,0,1\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Padding=\"24,16\"", xaml, StringComparison.Ordinal);

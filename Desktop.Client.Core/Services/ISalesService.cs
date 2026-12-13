@@ -144,7 +144,7 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string PendingUnitsLabel =>
-        $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} uds. pendientes";
+        $"{PendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} uds. pendientes";
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasLargePendingVolume => PendingUnits >= 50m;
@@ -174,8 +174,8 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string DeliveryProgressLabel =>
-        $"{DeliveredUnits.ToString("0.###", CultureInfo.InvariantCulture)} de " +
-        $"{TotalUnits.ToString("0.###", CultureInfo.InvariantCulture)} unidades entregadas " +
+        $"{DeliveredUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} de " +
+        $"{TotalUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} unidades entregadas " +
         $"({ProgressPercent.ToString("0", CultureInfo.InvariantCulture)}%)";
 
     [System.Text.Json.Serialization.JsonIgnore]
@@ -190,7 +190,7 @@ public class PendingPickupClientDto
                 ? "unidad pendiente por entregar"
                 : "unidades pendientes por entregar";
             return $"{pendingLines} {productLabel} · " +
-                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
+                   $"{pendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} {unitLabel}";
         }
     }
 
@@ -204,7 +204,7 @@ public class PendingPickupClientDto
             decimal pendingUnits = PendingUnits;
             string unitLabel = pendingUnits == 1m ? "unidad" : "unidades";
             return $"{pendingLines} {productLabel} · " +
-                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
+                   $"{pendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} {unitLabel}";
         }
     }
 
@@ -238,8 +238,8 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string PendingRatioLabel =>
-        $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} / " +
-        $"{TotalUnits.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
+        $"{PendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} / " +
+        $"{TotalUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} uds.";
 }
 
 public class PendingPickupItemDto

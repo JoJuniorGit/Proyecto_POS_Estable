@@ -110,12 +110,12 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
     }
 
     public string PasswordHint => IsEditing 
-        ? "Contraseña (Dejar en blanco para conservar actual)" 
+        ? "Contraseña (Deje en blanco para conservar la actual)" 
         : "Contraseña (Opcional, por defecto Usuario)";
 
     public string PasswordPlaceholder => IsEditing
-        ? "Dejar vacío para conservar la actual"
-        : "Dejar vacío para valor por defecto";
+        ? "Deje vacío para conservar la actual"
+        : "Deje vacío para valor por defecto";
 
     public string UserPasswordHelpText => IsEditing
         ? "Deje vacío para conservar la contraseña actual."

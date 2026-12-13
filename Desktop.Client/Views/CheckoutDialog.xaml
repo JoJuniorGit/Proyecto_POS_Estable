@@ -992,7 +992,7 @@
             <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0"
                     BorderThickness="0,1,0,0" CornerRadius="0,0,10,10" Padding="24,14">
                 <Grid>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="Cancelar"
                                 Command="{x:Static materialDesign:DialogHost.CloseDialogCommand}"
                                 CommandParameter="{x:Null}"

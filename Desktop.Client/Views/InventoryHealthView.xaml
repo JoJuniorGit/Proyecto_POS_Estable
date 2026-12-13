@@ -134,7 +134,9 @@
                                 <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#4C1D95"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.55"/>
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#E2E8F0"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                                 <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -1157,13 +1159,13 @@
                                                     ElementStyle="{StaticResource HealthLeftCellTextStyle}"/>
 
                                 <DataGridTextColumn Header="STOCK"
-                                                    Binding="{Binding StockQuantity, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding StockQuantity, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Width="70"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
 
                                 <DataGridTextColumn Header="VALOR USD"
-                                                    Binding="{Binding InventoryValueUsd, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding InventoryValueUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Width="90"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
@@ -1280,18 +1282,18 @@
 
                                 <DataGridTextColumn Header="PRODUCTOS"
                                                     Binding="{Binding ProductCount}"
-                                                    Width="78"
+                                                    Width="105"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
 
                                 <DataGridTextColumn Header="STOCK"
-                                                    Binding="{Binding StockQuantity, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding StockQuantity, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Width="72"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
 
                                 <DataGridTextColumn Header="VALOR USD"
-                                                    Binding="{Binding InventoryValueUsd, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding InventoryValueUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Width="92"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
@@ -1326,7 +1328,7 @@
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>
 
                                 <DataGridTextColumn Header="CAPITAL INMOV."
-                                                    Binding="{Binding ImmobilizedCapitalUsd, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding ImmobilizedCapitalUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Width="115"
                                                     HeaderStyle="{StaticResource HealthColumnHeaderRightStyle}"
                                                     ElementStyle="{StaticResource HealthRightCellTextStyle}"/>

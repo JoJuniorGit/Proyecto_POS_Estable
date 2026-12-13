@@ -183,7 +183,7 @@
                                          Style="{StaticResource EmbeddedTextBoxStyle}"
                                          FontSize="16" FontWeight="SemiBold" Foreground="#0F172A"
                                          TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="0,00" Margin="0,0,11,0"
+                                <TextBlock Text="0" Margin="0,0,11,0"
                                            HorizontalAlignment="Right" VerticalAlignment="Center"
                                            FontSize="16" Foreground="#94A3B8"
                                            Typography.NumeralAlignment="Tabular"

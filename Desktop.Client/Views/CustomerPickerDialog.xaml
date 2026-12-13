@@ -8,7 +8,7 @@
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:CustomerPickerViewModel}"
-        Title="Seleccionar / Cambiar Cliente"
+        Title="Seleccionar / cambiar cliente"
         Width="712"
         Height="652"
         MinWidth="672"
@@ -506,7 +506,7 @@
                                                          VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Seleccionar / Cambiar Cliente"
+                                <TextBlock Text="Seleccionar / cambiar cliente"
                                            FontSize="19"
                                            FontWeight="Bold"
                                            Foreground="#0F172A"/>

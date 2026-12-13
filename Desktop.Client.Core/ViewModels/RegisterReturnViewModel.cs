@@ -216,13 +216,13 @@ public partial class ReturnLineEntryViewModel : ObservableObject
 
     private string FormatStepQty(decimal value)
         => IsFractional
-            ? value.ToString("0.###", CultureInfo.InvariantCulture)
+            ? value.ToString("0.###", Core.Helpers.MoneyFormat.Culture)
             : Math.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
 
     /// <summary>Formato de cantidad compartido con las filas de presentación.</summary>
     public string FormatQuantity(decimal value) => FormatQty(value);
 
-    private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", Core.Helpers.MoneyFormat.Culture);
 
     private static decimal ParseNonNegative(string? text, bool allowFraction)
     {

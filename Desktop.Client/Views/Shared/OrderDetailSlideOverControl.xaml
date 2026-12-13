@@ -484,7 +484,7 @@
                                         Background="{DynamicResource OdmPillBgBrush}"
                                         BorderBrush="{DynamicResource OdmPillBorderBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="999" Padding="10,2">
+                                        CornerRadius="10" Padding="10,2">
                                     <TextBlock Text="{Binding Model.ItemsCountLabel, ElementName=Root, Mode=OneWay}"
                                                FontSize="11" FontWeight="Bold"
                                                Foreground="{DynamicResource OdmPillTextBrush}"
@@ -545,7 +545,7 @@
                                                                        Visibility="{Binding UnitLabel, Converter={StaticResource SharedStringToVisibility}}"/>
                                                         </StackPanel>
                                                         <TextBlock Grid.Column="2"
-                                                                   Text="{Binding UnitPriceFormatted}"
+                                                                   Text="{Binding UnitPriceFormatted}" TextTrimming="CharacterEllipsis"
                                                                    ToolTip="{Binding UnitPriceFormatted}"
                                                                    FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}"
                                                                    TextAlignment="Right"
@@ -553,7 +553,7 @@
                                                                    Margin="0,0,8,0"
                                                                    Typography.NumeralAlignment="Tabular"/>
                                                         <TextBlock Grid.Column="3"
-                                                                   Text="{Binding SubtotalFormatted}"
+                                                                   Text="{Binding SubtotalFormatted}" ToolTip="{Binding SubtotalFormatted}" TextTrimming="CharacterEllipsis"
                                                                    FontSize="12" FontWeight="Bold"
                                                                    Foreground="{DynamicResource OdmTextBrush}"
                                                                    TextAlignment="Right"
@@ -604,11 +604,11 @@
                                                             <ColumnDefinition Width="Auto"/>
                                                         </Grid.ColumnDefinitions>
                                                         <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                            <TextBlock Text="{Binding MethodName}"
+                                                            <TextBlock Text="{Binding MethodName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding MethodName}"
                                                                        FontSize="12" FontWeight="SemiBold"
                                                                        Foreground="{DynamicResource OdmTextBrush}"/>
                                                             <Border Background="{DynamicResource OdmAccentSoftBrush}"
-                                                                    CornerRadius="999"
+                                                                    CornerRadius="10"
                                                                     Padding="8,1"
                                                                     Margin="0,3,0,0"
                                                                     HorizontalAlignment="Left"
@@ -659,7 +659,7 @@
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding DateFormatted}" FontSize="10.5"
                                                                    Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,2,0,0"/>
-                                                        <Border Background="{DynamicResource OdmSuccessBgBrush}" CornerRadius="999"
+                                                        <Border Background="{DynamicResource OdmSuccessBgBrush}" CornerRadius="10"
                                                                 Padding="8,2" Margin="0,4,0,0" HorizontalAlignment="Left"
                                                                 Visibility="{Binding HasExchangeBadge, Converter={StaticResource SharedBoolToVisibility}}">
                                                             <TextBlock Text="{Binding ExchangeBadge}" FontSize="10" FontWeight="Bold"
@@ -753,12 +753,17 @@
                         </Grid>
 
                         <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <TextBlock x:Name="FooterHint"
+                                       Grid.Column="0"
                                        Text="Esc para cerrar"
                                        FontSize="11.5"
                                        Foreground="{DynamicResource OdmTextMutedBrush}"
-                                       VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Button x:Name="CloseFooterButton"
                                         Content="Cerrar"
                                         Command="{Binding CloseCommand, ElementName=Root}"

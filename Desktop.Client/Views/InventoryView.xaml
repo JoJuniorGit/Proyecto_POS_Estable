@@ -280,7 +280,7 @@
                     <!-- 8.179-T2 (S4): filtro por categoría (incluye subárbol); "Todas" = sin filtro -->
                     <ComboBox ItemsSource="{Binding CategoryFilterOptions}"
                               SelectedItem="{Binding SelectedCategoryFilter, Mode=TwoWay}"
-                              DisplayMemberPath="Path"
+                              DisplayMemberPath="Path" materialDesign:HintAssist.Hint="Todas las categorías"
                               AutomationProperties.AutomationId="Inventory_CategoryFilterCombo"
                               Style="{StaticResource EnterpriseComboBoxStyle}"
                               Height="40"
@@ -456,9 +456,6 @@
                         <!-- CTA completa, anclada a la columna derecha Auto -->
                         <Button Command="{Binding OpenBulkPriceEditCommand}"
                                 AutomationProperties.AutomationId="Inventory_BulkPriceEditButton"
-                                Background="#6D28D9"
-                                BorderBrush="#6D28D9"
-                                Foreground="#FFFFFF"
                                 Height="34"
                                 Padding="14,0"
                                 materialDesign:ButtonAssist.CornerRadius="6"
@@ -466,9 +463,24 @@
                                 ToolTipService.BetweenShowDelay="50"
                                 ToolTipService.ShowDuration="8000"
                                 ToolTip="Abrir edición masiva de precios para los productos seleccionados (Ctrl+E)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignRaisedButton}">
+                                    <Setter Property="Background" Value="#6D28D9"/>
+                                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="1"/>
+                                            <Setter Property="Background" Value="#CBD5E1"/>
+                                            <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                            <Setter Property="Foreground" Value="#0F172A"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <materialDesign:PackIcon Kind="CurrencyUsd" Width="16" Height="16" Margin="0,0,6,0" Foreground="#FFFFFF"/>
-                                <TextBlock Text="Editar precios" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
+                                <materialDesign:PackIcon Kind="CurrencyUsd" Width="16" Height="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="Editar precios" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

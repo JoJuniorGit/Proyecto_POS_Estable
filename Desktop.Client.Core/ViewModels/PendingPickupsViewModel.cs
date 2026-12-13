@@ -187,7 +187,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
 
     public decimal UnitsToDeliver => Pickups.Sum(p => p.PendingUnits);
 
-    public string UnitsToDeliverDisplay => $"{UnitsToDeliver.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
+    public string UnitsToDeliverDisplay => $"{UnitsToDeliver.ToString("0.###", MoneyFormat.Culture)} uds.";
 
     public bool IsDualCurrency => !CurrencyDisplay.IsSingle;
 

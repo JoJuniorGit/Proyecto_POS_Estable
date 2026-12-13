@@ -13,6 +13,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="ManagementEditorStyles.xaml"/>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
@@ -143,7 +144,10 @@
             </Border>
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="24,20">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                </ScrollViewer.Resources>
+                <StackPanel Margin="24,20,24,28">
 
                     <TextBlock Text="Cédula o RIF *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,4"
@@ -425,7 +429,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="UTILIZACIÓN" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                                            <TextBlock Text="{Binding CreditProfile.UtilizationPercent, StringFormat='{}{0:N2}%', FallbackValue='—'}"
+                                            <TextBlock Text="{Binding CreditProfile.UtilizationPercent, StringFormat='{}{0:N2}%', ConverterCulture='es-VE', FallbackValue='—'}"
                                                        AutomationProperties.AutomationId="Customers_CreditUtilization"
                                                        FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
                                         </StackPanel>

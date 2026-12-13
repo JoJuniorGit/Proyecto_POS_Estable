@@ -140,9 +140,10 @@
         </Style>
 
         <Style x:Key="VariantRowActionButton" TargetType="Button">
-            <Setter Property="Background" Value="#F5F3FF"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
             <Setter Property="Foreground" Value="#5B21B6"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="#DDD6FE"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,0"/>
             <Setter Property="Height" Value="28"/>
             <Setter Property="FontSize" Value="12"/>
@@ -152,7 +153,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="TonalBorder"
+                        <Border x:Name="TonalBorder" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="7"
                                 Padding="{TemplateBinding Padding}"

@@ -106,7 +106,6 @@ public class CreditReturnDialogUiTests
         Assert.Contains("MaxHeight=\"220\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Height=\"34\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Height=\"68\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("MaxLength=\"500\"", xaml, StringComparison.Ordinal);
         Assert.Contains("AcceptsReturn=\"True\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Text=\"{Binding ReasonCounterDisplay}\"", xaml, StringComparison.Ordinal);
         Assert.Contains("RequestedReturnDisplay", xaml, StringComparison.Ordinal);

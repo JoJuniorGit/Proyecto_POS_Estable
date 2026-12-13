@@ -112,8 +112,8 @@ public partial class ManualPriceDialogViewModel : ObservableObject
 
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
     public bool HasDesiredPrice => DesiredUnitPriceUsd.HasValue && DesiredUnitPriceLocal.HasValue;
-    public string DesiredUnitPriceUsdDisplay => DesiredUnitPriceUsd.HasValue ? $"{PrimaryCurrencySymbol} {FormatAmount(DesiredUnitPriceUsd.Value)}" : "—";
-    public string DesiredUnitPriceLocalDisplay => DesiredUnitPriceLocal.HasValue ? $"{SecondaryCurrencySymbol} {FormatAmount(DesiredUnitPriceLocal.Value)}" : "—";
+    public string DesiredUnitPriceUsdDisplay => DesiredUnitPriceUsd.HasValue ? $"{PrimaryCurrencySymbol} {FormatAmount(DesiredUnitPriceUsd.Value)}" : string.Empty;
+    public string DesiredUnitPriceLocalDisplay => DesiredUnitPriceLocal.HasValue ? $"{SecondaryCurrencySymbol} {FormatAmount(DesiredUnitPriceLocal.Value)}" : string.Empty;
     public string LineTotalHeader => $"Total línea (Cant: {FormatQuantity(ParsedQuantity)})";
     public string LineTotalUsdDisplay => $"{PrimaryCurrencySymbol} {FormatAmount(LineTotalUsd)}";
     public string LineTotalLocalDisplay => $"{SecondaryCurrencySymbol} {FormatAmount(LineTotalLocal)}";

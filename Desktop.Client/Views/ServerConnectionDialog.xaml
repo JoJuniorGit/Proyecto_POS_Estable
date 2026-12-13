@@ -338,9 +338,8 @@
             <!-- Body -->
             <ScrollViewer Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          Padding="24,18">
-                <StackPanel>
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24,18,24,12">
 
                     <!-- Mode -->
                     <TextBlock Text="Modo de operación"

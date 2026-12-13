@@ -22201,3 +22201,29 @@ C3. Paridad Settings: grep HEAD vs controladores nuevos 26=26 rutas/verbos/atrib
 D. RESIDUAL
 D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto; opencode.json excluido del commit (churn de configuracion ajeno a las olas).
 D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).
+
+ANEXO CLVI: AUDITORIA VISUAL EXHAUSTIVA DESKTOP.CLIENT (2026-12-13)
+
+A. ALCANCE
+A1. Inventario completo Desktop.Client (76 XAML): 26 estados de vista + 49 modales capturados con tools/WpfModalGallery a 1366 DIP y vistas a 1920 DIP; MainWindow, PaymentMethodCreationDialog y OrderDetailSlideOverControl auditados por XAML (sin slug en el harness).
+A2. Fixes localizados solo XAML/estilos en Desktop.Client: estados vacios solapados (MinHeight 240 en PendingOrders/CxC/Pagadas/Anticipos; fila MinHeight 220 + overlay en fila del grid en Facturas), padding de tarjeta en Tasa de Cambio, plural registro/registros (RegistroPluralConverter nuevo), combo Conteo con ToString en records de opcion, INGRESAR/RETIRAR, refresh enmarcado, alturas y alineacion vertical, headers de Estado de Cuenta unificados, footer de Checkout a la derecha, checkbox FIFO oculto, pill Parcial con borde, contador duplicado de devolucion eliminado (validacion 500 en VM), scrollbar fina en tickets y editor, titulos y copy en usted formal, contraste de estados deshabilitados (POS/Editar precios/Salud), trimming nav y slide-over, radios de pills 999 -> 10/11/12, preview de moneda acotada en Settings, hints solapados retirados.
+A3. Desktop.Client.Core solo formato de presentacion: excepciones crudas a texto amable (StockCount, reglas de comision x3), cantidades 0.### a MoneyFormat.Culture es-VE (PendingPickups, ISalesService DTO displays, RegisterReturn), guiones de precio manual a vacio, ToString Label en records de opcion de conteo. Sin logica, contratos ni flujos alterados.
+A4. Cultura es-VE en bindings display N2 (ConverterCulture): 33 lineas en 13 vistas/modales (POS, Caja, CxC, Importacion, Salud, OCR, proveedor, variantes, etc.); inputs editables TwoWay intencionalmente intactos.
+A5. Post-fix: recaptura completa 26/26 vistas 1366 + 26/26 a 1920 + 49/49 modales sin FAIL; auditoria before/after por lotes con spot-checks; unico lote de correccion (contraste deshabilitado x3, marco de refresh, overlay de Facturas) reverificado limpio. Sin regresion de atajos/foco/bindings/AutomationId (diff auditado).
+A6. Expectativas de test actualizadas por los cambios intencionales de copy/contrato: PasswordHint, PasswordPlaceholder (copia corta canonica en usted), PairingQr (Asegurese), CreditReturn (sin assert MaxLength; validacion en VM), ReturnReceipt (MaxHeight 380), ServerConnection (Margin de inset). El expander de credito volvio a expandido por defecto: contrato de diseno testeado (CreditProfile_UsesAnExpandedEnterpriseAccordion).
+
+B. ARCHIVOS
+B1. Desktop.Client: MainWindow + 35 vistas/modales/controles (incluye Shared/OrderDetailSlideOverControl) + Converters/RegistroPluralConverter.cs (nuevo).
+B2. Desktop.Client.Core: Services/ISalesService.cs; ViewModels/ManualPriceDialogViewModel.cs, PendingPickupsViewModel.cs, RegisterReturnViewModel.cs, SettingsViewModel.PaymentMethodFees.cs, StockCountViewModel.cs, UsersManagementViewModel.cs, UsersManagementViewModel.Modals.cs.
+B3. Tests: UserPasswordAndStockFormattingTests, UsersAndCustomersEnterpriseUiTests, PairingQrDialogUiTests, CreditReturnDialogUiTests, ReturnReceiptEnterpriseUiTests, ServerConnectionDialogUiTests (solo expectativas de copy/contrato).
+B4. odd/tasks/desktop-client-visual-audit.md + este ANEXO.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5912/5912, 10/10 lotes.
+C3. Lane WpfUi Release -> 98/98, 2/2 lotes. E2E standalone no ejecutado (interrumpido; lane WpfUi cubre la UI).
+C4. Capturas before/after 26+26+49 sin FAIL tras correcciones; artefactos temporales eliminados (git status sin PNG sin trackear).
+
+D. RESIDUAL
+D1. Solo sugerencias (no implementadas): estiramiento POS/Settings a 1920, migracion visual de Rentabilidad, conteos/paginacion en cero de Retiros (logica VM), gate de totales vacio en Registrar devolucion, template compartido de combo (raiz), vacios por altura fija de ventana (BulkPriceEdit, categorias, variantes, checkout), paginadores con glifos, foco visible en botones del slide-over, dimension de PaymentMethodCreationDialog a 125% DPI, campo de credito bajo el fold con expander expandido.
+D2. Lane Postgres no ejecutada en este entorno.

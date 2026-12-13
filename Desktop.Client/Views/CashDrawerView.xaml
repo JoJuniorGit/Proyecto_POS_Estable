@@ -314,15 +314,18 @@
                             <TextBlock Text="Gestión de saldo, ingresos y movimientos en efectivo" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
-                        <Button Grid.Column="3"
-                                Command="{Binding RefreshCommand}"
-                                AutomationProperties.AutomationId="CashDrawer_RefreshButton"
-                                Style="{DynamicResource MaterialDesignIconButton}"
-                                VerticalAlignment="Center"
-                                ToolTip="Refrescar datos de caja"
-                                Foreground="{DynamicResource PrimaryHueMidBrush}">
-                            <materialDesign:PackIcon Kind="Refresh" Width="24" Height="24"/>
-                        </Button>
+                        <Border Grid.Column="3" Width="40" Height="40" CornerRadius="20"
+                                Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <Button Command="{Binding RefreshCommand}"
+                                    AutomationProperties.AutomationId="CashDrawer_RefreshButton"
+                                    Style="{DynamicResource MaterialDesignIconButton}"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    ToolTip="Refrescar datos de caja"
+                                    Foreground="{DynamicResource PrimaryHueMidBrush}">
+                                <materialDesign:PackIcon Kind="Refresh" Width="24" Height="24"/>
+                            </Button>
+                        </Border>
                     </Grid>
 
                     <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
@@ -331,7 +334,7 @@
                                 IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6" ToolTip="Ingresar efectivo a caja (Solo Administradores)" Foreground="#27AE60" BorderBrush="#27AE60" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ArrowDownThick" VerticalAlignment="Center"/>
-                                <TextBlock Text="CASH IN" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
+                                <TextBlock Text="INGRESAR" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
                             </StackPanel>
                         </Button>
 
@@ -340,7 +343,7 @@
                                 IsEnabled="{Binding IsAdmin}" Style="{DynamicResource MaterialDesignOutlinedButton}" Margin="0,0,10,6" ToolTip="Retirar efectivo de caja (Solo Administradores)" Foreground="#C0392B" BorderBrush="#C0392B" Visibility="{Binding IsSessionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ArrowUpThick" VerticalAlignment="Center"/>
-                                <TextBlock Text="CASH OUT" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
+                                <TextBlock Text="RETIRAR" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
                             </StackPanel>
                         </Button>
 
@@ -1415,7 +1418,7 @@
 
                                 <!-- Exchange rate only exists in Dual -->
                                 <DataGridTextColumn Header="TASA" HeaderStyle="{StaticResource RightAlignedHeaderStyle}"
-                                                    Binding="{Binding ExchangeRate, StringFormat={}{0:N2}}"
+                                                    Binding="{Binding ExchangeRate, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                     Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
                                                     Width="80">
                                     <DataGridTextColumn.ElementStyle>

@@ -718,7 +718,7 @@
                                             <TextBlock Text="{Binding OriginalUnitPriceDisplay}" FontSize="11.5"
                                                        Foreground="#64748B" Margin="0,2,0,0"
                                                        Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Text="{Binding Line.Source.OriginalUnitPriceUsd, StringFormat={}$ {0:N2}}"
+                                            <TextBlock Text="{Binding Line.Source.OriginalUnitPriceUsd, StringFormat='$ {0:N2}', ConverterCulture='es-VE'}"
                                                        FontSize="11" Foreground="#94A3B8" Margin="0,1,0,0"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Visibility="{Binding Data.ReturnableSale.IsDual, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"/>

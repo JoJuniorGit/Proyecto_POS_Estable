@@ -87,7 +87,7 @@
                                   SelectedValuePath="Code"
                                   DisplayMemberPath="Label"
                                   Visibility="{Binding IsAdvancesDualMode, Converter={StaticResource BoolToVis}}"
-                                  Width="150" Height="34" Margin="0,3,8,3"
+                                  Width="185" Height="34" Margin="0,3,8,3"
                                   Style="{StaticResource MaterialDesignOutlinedComboBox}" Padding="10,4"/>
 
                         <Button Content="Filtrar" Command="{Binding ApplyAdvancesFiltersCommand}"
@@ -110,7 +110,7 @@
             </Border>
 
             <!-- DataGrid -->
-            <DataGrid Grid.Row="1"
+            <DataGrid Grid.Row="1" MinHeight="240"
                       ItemsSource="{Binding CustomerAdvances}"
                       SelectedItem="{Binding SelectedCustomerAdvance, Mode=TwoWay}"
                       AutoGenerateColumns="False"
@@ -145,7 +145,7 @@
                     <DataGridTextColumn Header="SALDO Bs.S" Width="1.2*"
                                         HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}"
                                         Visibility="{Binding Data.IsAdvancesDualMode, Source={StaticResource Proxy}, Converter={StaticResource BoolToVis}}"
-                                        Binding="{Binding BalanceLocal, StringFormat='Bs.S {0:N2}'}">
+                                        Binding="{Binding BalanceLocal, StringFormat='Bs.S {0:N2}', ConverterCulture='es-VE'}">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
@@ -159,7 +159,7 @@
 
                     <DataGridTextColumn Header="SALDO USD" Width="1.1*"
                                         HeaderStyle="{StaticResource AdvRightColumnHeaderStyle}"
-                                        Binding="{Binding BalanceUsd, StringFormat='$ {0:N2}'}">
+                                        Binding="{Binding BalanceUsd, StringFormat='$ {0:N2}', ConverterCulture='es-VE'}">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
@@ -242,20 +242,28 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding AdvancesPageSummary}" VerticalAlignment="Center" FontSize="12" Foreground="#475569"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="«" Command="{Binding AdvancesFirstPageCommand}" IsEnabled="{Binding CanAdvancesFirst}"
-                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"/>
-                        <Button Content="‹" Command="{Binding AdvancesPreviousPageCommand}" IsEnabled="{Binding CanAdvancesPreviousPage}"
-                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0"/>
+                        <Button Command="{Binding AdvancesFirstPageCommand}" IsEnabled="{Binding CanAdvancesFirst}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0" ToolTip="Primera Página">
+                            <materialDesign:PackIcon Kind="PageFirst" Width="16" Height="16"/>
+                        </Button>
+                        <Button Command="{Binding AdvancesPreviousPageCommand}" IsEnabled="{Binding CanAdvancesPreviousPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="0,0,4,0" ToolTip="Página anterior">
+                            <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16"/>
+                        </Button>
                         <TextBox Text="{Binding AdvancesTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource EnterpriseGoToPageTextBoxStyle}" Margin="4,0,4,0">
                             <TextBox.InputBindings>
                                 <KeyBinding Key="Return" Command="{Binding GoToAdvancesPageCommand}"/>
                             </TextBox.InputBindings>
                         </TextBox>
-                        <Button Content="›" Command="{Binding AdvancesNextPageCommand}" IsEnabled="{Binding CanAdvancesNextPage}"
-                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="4,0,4,0"/>
-                        <Button Content="»" Command="{Binding AdvancesLastPageCommand}" IsEnabled="{Binding CanAdvancesLast}"
-                                Style="{StaticResource EnterprisePagerButtonStyle}"/>
+                        <Button Command="{Binding AdvancesNextPageCommand}" IsEnabled="{Binding CanAdvancesNextPage}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" Margin="4,0,4,0" ToolTip="Página siguiente">
+                            <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16"/>
+                        </Button>
+                        <Button Command="{Binding AdvancesLastPageCommand}" IsEnabled="{Binding CanAdvancesLast}"
+                                Style="{StaticResource EnterprisePagerButtonStyle}" ToolTip="Última página">
+                            <materialDesign:PackIcon Kind="PageLast" Width="16" Height="16"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>

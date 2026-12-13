@@ -649,7 +649,7 @@
                                                      VerticalAlignment="Top"
                                                      Margin="0,1,10,0"/>
                             <TextBlock Grid.Column="1"
-                                       Text="Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja."
+                                       Text="Asegúrese de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja."
                                        FontSize="12.5"
                                        FontWeight="Medium"
                                        Foreground="#1E3A8A"

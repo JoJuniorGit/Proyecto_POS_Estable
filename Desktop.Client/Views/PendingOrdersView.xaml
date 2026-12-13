@@ -560,6 +560,7 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse Width="8" Height="8" Fill="#059669" Margin="0,0,6,0"
                                      VerticalAlignment="Center"/>
+                            <TextBlock Text="Tasa:" FontSize="13" FontWeight="SemiBold" Foreground="#065F46" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding ExchangeRateDisplay, Mode=OneWay}"
                                        FontSize="14" FontWeight="Bold" Foreground="#064E3B"
                                        VerticalAlignment="Center"
@@ -608,7 +609,7 @@
                               HorizontalGridLinesBrush="#E2E8F0"
                               VerticalGridLinesBrush="Transparent"
                               HeadersVisibility="Column"
-                              ColumnHeaderHeight="44"
+                              ColumnHeaderHeight="44" MinHeight="240"
                               ColumnHeaderStyle="{StaticResource PendingColumnHeaderStyle}"
                               RowStyle="{StaticResource PendingRowStyle}"
                               CellStyle="{StaticResource PendingCellStyle}"

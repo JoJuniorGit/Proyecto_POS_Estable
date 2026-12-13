@@ -815,7 +815,7 @@
                     </Grid>
                 </Border>
 
-                <DataGrid x:Name="CxcReceivablesGrid" Grid.Row="1" ItemsSource="{Binding Receivables}"
+                <DataGrid x:Name="CxcReceivablesGrid" Grid.Row="1" MinHeight="240" ItemsSource="{Binding Receivables}"
                           SelectedItem="{Binding SelectedReceivable, Mode=TwoWay}"
                           AutomationProperties.AutomationId="CreditReceivables_DataGrid"
                           AutoGenerateColumns="False"
@@ -1265,7 +1265,7 @@
                                Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
                                Margin="0,12,0,0"/>
                     <TextBlock Text="Ajuste los filtros o actualice la cartera para volver a intentarlo."
-                               Foreground="#94A3B8" FontSize="11.5"
+                               Foreground="#64748B" FontSize="11.5"
                                Margin="0,4,0,0" HorizontalAlignment="Center"/>
                 </StackPanel>
                     <Border Grid.Row="2" Style="{StaticResource EnterprisePaginationFooterStyle}"
@@ -1400,7 +1400,7 @@
                                             <TextBlock FontSize="18" FontWeight="Bold" Foreground="#047857" Margin="0,2,0,0">
                                                 <Run Text="{Binding AdvanceDrawerDetail.LocalCurrencySymbol, Mode=OneWay}"/>
                                                 <Run Text=" "/>
-                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceLocal, StringFormat=N2, Mode=OneWay}"/>
+                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceLocal, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}"/>
                                             </TextBlock>
                                         </StackPanel>
                                         <Button Content="Devolver Efec." Command="{Binding OpenCashRefundModalCommand}" CommandParameter="VES"
@@ -1416,7 +1416,7 @@
                                             <TextBlock FontSize="18" FontWeight="Bold" Foreground="#6D28D9" Margin="0,2,0,0">
                                                 <Run Text="{Binding AdvanceDrawerDetail.PrimaryCurrencySymbol, Mode=OneWay}"/>
                                                 <Run Text=" "/>
-                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceUsd, StringFormat=N2, Mode=OneWay}"/>
+                                                <Run Text="{Binding AdvanceDrawerDetail.BalanceUsd, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}"/>
                                             </TextBlock>
                                         </StackPanel>
                                         <Button Content="Devolver Efec." Command="{Binding OpenCashRefundModalCommand}" CommandParameter="USD"
@@ -1469,11 +1469,11 @@
                                                         <Run Text="Original: "/>
                                                         <Run Text="{Binding CurrencyDisplay, Mode=OneWay}"/>
                                                         <Run Text=" "/>
-                                                        <Run Text="{Binding OriginalAmount, StringFormat=N2, Mode=OneWay}"/>
+                                                        <Run Text="{Binding OriginalAmount, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}"/>
                                                         <Run Text="  ·  Disponible: "/>
                                                         <Run Text="{Binding CurrencyDisplay, Mode=OneWay}" FontWeight="Bold"/>
                                                         <Run Text=" " FontWeight="Bold"/>
-                                                        <Run Text="{Binding RemainingAmount, StringFormat=N2, Mode=OneWay}" FontWeight="Bold"/>
+                                                        <Run Text="{Binding RemainingAmount, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}" FontWeight="Bold"/>
                                                     </TextBlock>
                                                     <TextBlock FontSize="11" Foreground="#64748B" Margin="0,2,0,0">
                                                         <Run Text="{Binding PaymentMethodName, TargetNullValue='Saldo acreditado', Mode=OneWay}"/>
@@ -1540,9 +1540,9 @@
                                                     </TextBlock>
                                                     <TextBlock FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Right">
                                                         <Run Text="Saldo: "/>
-                                                        <Run Text="{Binding BalanceBefore, StringFormat=N2, Mode=OneWay}"/>
+                                                        <Run Text="{Binding BalanceBefore, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}"/>
                                                         <Run Text=" → "/>
-                                                        <Run Text="{Binding BalanceAfter, StringFormat=N2, Mode=OneWay}"/>
+                                                        <Run Text="{Binding BalanceAfter, StringFormat=N2, ConverterCulture='es-VE', Mode=OneWay}"/>
                                                     </TextBlock>
                                                 </StackPanel>
                                             </Grid>

@@ -44,7 +44,7 @@ public sealed class ReturnReceiptEnterpriseUiTests
         Assert.Contains("WindowStartupLocation=\"CenterOwner\"", source, StringComparison.Ordinal);
         Assert.Contains("Padding=\"20,14\"", source, StringComparison.Ordinal);
         Assert.Contains("Padding=\"20,12\"", source, StringComparison.Ordinal);
-        Assert.Contains("MaxHeight=\"280\"", source, StringComparison.Ordinal);
+        Assert.Contains("MaxHeight=\"380\"", source, StringComparison.Ordinal);
         Assert.Contains("Text=\"Comprobante de devolución\"", source, StringComparison.Ordinal);
         Assert.Contains("Nota de crédito / respaldo de devolución registrada.", source, StringComparison.Ordinal);
         Assert.Contains("Content=\"Cerrar\"", source, StringComparison.Ordinal);

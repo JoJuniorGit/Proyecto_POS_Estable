@@ -164,12 +164,15 @@
 
             <Style x:Key="CxcStatusPillStyle" TargetType="Border">
                 <Setter Property="Background" Value="#F1F5F9"/>
-                <Setter Property="CornerRadius" Value="999"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="10"/>
                 <Setter Property="Padding" Value="7,2"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding StatusDisplay}" Value="En mora">
                         <Setter Property="Background" Value="#FEF2F2"/>
+                        <Setter Property="BorderBrush" Value="#FECACA"/>
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
@@ -704,7 +707,7 @@
 
                                                     <CheckBox Grid.Column="0"
                                                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                              IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                              IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}" Visibility="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}"
                                                               Style="{StaticResource SettingsCheckBoxStyle}"
                                                               Width="18" Height="18"
                                                               VerticalAlignment="Center" Margin="0,0,10,0"/>

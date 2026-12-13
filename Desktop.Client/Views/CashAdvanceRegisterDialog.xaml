@@ -274,7 +274,7 @@
                                 <TextBlock Typography.NumeralAlignment="Tabular">
                                     <Run Text="{Binding Name, Mode=OneWay}"/>
                                     <Run Text=" ("/><Run Text="{Binding CurrencyCode, Mode=OneWay}"/><Run Text=") — Disponible: "/>
-                                    <Run Text="{Binding CurrencySymbol, Mode=OneWay}"/><Run Text="{Binding CurrentBalance, StringFormat='{}{0:N2}', Mode=OneWay}"/>
+                                    <Run Text="{Binding CurrencySymbol, Mode=OneWay}"/><Run Text="{Binding CurrentBalance, StringFormat='{}{0:N2}', ConverterCulture='es-VE', Mode=OneWay}"/>
                                 </TextBlock>
                             </DataTemplate>
                         </ComboBox.ItemTemplate>

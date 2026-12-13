@@ -877,7 +877,7 @@
                         </DataGridTemplateColumn>
 
                         <DataGridTextColumn Header="Margen Detal %"
-                                            Binding="{Binding ProfitMarginRetail, StringFormat={}{0:N2}%}"
+                                            Binding="{Binding ProfitMarginRetail, StringFormat={}{0:N2}%, ConverterCulture='es-VE'}"
                                             MinWidth="120" Width="SizeToCells"
                                             ElementStyle="{StaticResource ImportNumberCellStyle}"/>
 
@@ -894,7 +894,7 @@
                         </DataGridTemplateColumn>
 
                         <DataGridTextColumn Header="Margen Mayor %"
-                                            Binding="{Binding ProfitMarginWholesale, StringFormat={}{0:N2}%}"
+                                            Binding="{Binding ProfitMarginWholesale, StringFormat={}{0:N2}%, ConverterCulture='es-VE'}"
                                             MinWidth="125" Width="SizeToCells"
                                             ElementStyle="{StaticResource ImportNumberCellStyle}"/>
 
@@ -911,7 +911,7 @@
                         </DataGridTemplateColumn>
 
                         <DataGridTextColumn Header="Cant. Mayor"
-                                            Binding="{Binding MinWholesaleQuantity, StringFormat={}{0:N2}}"
+                                            Binding="{Binding MinWholesaleQuantity, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                             MinWidth="100" Width="SizeToCells"
                                             ElementStyle="{StaticResource ImportNumberCellStyle}"/>
 
@@ -949,7 +949,7 @@
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
 
-                        <DataGridTextColumn Header="Stock" Binding="{Binding StockQuantity, StringFormat={}{0:N2}}"
+                        <DataGridTextColumn Header="Stock" Binding="{Binding StockQuantity, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                             MinWidth="90" Width="SizeToCells"
                                             ElementStyle="{StaticResource ImportNumberCellStyle}"/>
 

@@ -15,7 +15,12 @@
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
 
     <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Window.InputBindings>
@@ -94,10 +99,16 @@
                 <!-- Detalle del comprobante -->
                 <Border Margin="0,10,0,0" Background="#FFFFFF" BorderBrush="#E2E8F0"
                         BorderThickness="1" CornerRadius="10" Padding="14,12">
-                    <ScrollViewer MaxHeight="280"
+                    <ScrollViewer MaxHeight="380"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False" FocusVisualStyle="{x:Null}">
+                                  
+    <ScrollViewer.Resources>
+                                  
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                                  
+    </ScrollViewer.Resources>
                         <TextBlock Text="{Binding ThermalPreviewText, Mode=OneWay}"
                                    FontFamily="Consolas" FontSize="12.5" Foreground="#1E293B"
                                    TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight"

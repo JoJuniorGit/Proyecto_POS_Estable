@@ -93,7 +93,7 @@ public sealed class PairingQrDialogUiTests
         Assert.Contains("BorderThickness\" Value=\"1.2\"", source, StringComparison.Ordinal);
         Assert.Contains("FocusVisualStyle\" Value=\"{x:Null}\"", source, StringComparison.Ordinal);
         Assert.Contains("PairingFooterCloseButtonStyle", source, StringComparison.Ordinal);
-        Assert.Contains("Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
+        Assert.Contains("Asegúrese de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
         Assert.Contains("HttpsStatusText", source, StringComparison.Ordinal);
         Assert.Contains("IsCancel=\"True\"", source, StringComparison.Ordinal);
 

@@ -159,7 +159,7 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" MinHeight="220" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
@@ -541,7 +541,7 @@
 
                 <!-- 4. Costo primario (USD or the profile primary code) -->
                 <DataGridTextColumn Header="{Binding Data.PrimaryCostHeader, Source={StaticResource ViewModelProxy}}"
-                                    Binding="{Binding UnitCostUSD, Mode=OneWay, StringFormat={}{0:N2}}"
+                                    Binding="{Binding UnitCostUSD, Mode=OneWay, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                     Width="110" MinWidth="95"
                                     HeaderStyle="{StaticResource RightAlignedColumnHeader}">
                     <DataGridTextColumn.ElementStyle>
@@ -560,7 +560,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
-                                <TextBlock Text="{Binding UnitCostDocument, Mode=OneWay, StringFormat={}{0:N2}}"
+                                <TextBlock Text="{Binding UnitCostDocument, Mode=OneWay, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                            VerticalAlignment="Center"
                                            HorizontalAlignment="Right"
                                            Margin="8,0"
@@ -802,7 +802,7 @@
             </DataGrid.Columns>
             </DataGrid>
 
-            <Border Grid.Row="2" Background="#FFFFFF" IsHitTestVisible="False">
+            <Border Grid.Row="1" Background="#FFFFFF" IsHitTestVisible="False">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Collapsed"/>
