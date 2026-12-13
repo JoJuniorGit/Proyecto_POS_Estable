@@ -1,8 +1,8 @@
 # Order Detail: paridad visual Web en el slide-over compartido
 
 Objetivo: rediseñar `OrderDetailSlideOverControl` (WPF) para igualar la densidad, jerarquía y pie compacto de `OrderDetailModal` (Web), manteniendo los 5 usos y sin tocar `Web.Frontend` ni `Backend.API`.
-Branch: `V0.15` (rama actual; sin commits automáticos por pedido explícito).
-Delivery: 1 work unit WPF (modelo + control + 4 vistas) y 1 work unit de pruebas; sin commit.
+Branch: `V0.15` (rama actual; commit y push autorizados explícitamente por el usuario al cierre).
+Delivery: 1 work unit de etiquetas de presentación y 1 work unit WPF (control + 4 vistas + pruebas + ANEXO).
 Test runner: `dotnet build CommandCenter.slnx -c Release`; `pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker -MaxBatchSize 1000`.
 
 ## Specs
@@ -21,10 +21,10 @@ S9. Alcance: solo `Desktop.Client`/`Desktop.Client.Core`/tests; sin paquetes NuG
 
 | ID | Specs | Route | Estado | Evidencia |
 | --- | --- | --- | --- | --- |
-| T1 | S4-S6 | inline | hecho | `ItemsCountLabel`, `FooterMetadataLabel` y `DetailItemsCountLabel` |
-| T2 | S2-S3,S6-S8 | inline | hecho | control con tokens `Odm*`, `ThemeVariant`, foco y footer compacto |
-| T3 | S1,S6 | inline | hecho | 4 footers solo con acciones contextuales; `Cerrar` único del control |
-| T4 | S8 | inline tests | hecho | 22 tests focalizados + 108 de superficies relacionadas |
+| T1 | S4-S6 | inline | hecho | `ItemsCountLabel`/`FooterMetadataLabel`; commit `e5c07f3` |
+| T2 | S2-S3,S6-S8 | inline | hecho | control con tokens `Odm*`, `ThemeVariant`, foco; commit `3a6e74b` |
+| T3 | S1,S6 | inline | hecho | 4 footers con acciones contextuales; commit `3a6e74b` |
+| T4 | S8 | inline tests | hecho | 22 focalizados + 108 relacionados; commit `3a6e74b` |
 | T5 | S9 | build + suite | hecho | build 0/0; Lane NoDocker 5841/5841 |
 
 ## Log
@@ -61,3 +61,5 @@ L1 (2026-12-12): Pedido del usuario, verbatim:
 L2 (2026-12-12): Decisión de implementación: el control ya existía desde el ANEXO XCIX. Se conserva su contrato (`Model`, `IsOpen`, navegación, slots) y se rediseña solo la capa visual. `Cerrar` pasa a ser un botón único del control; las vistas dejan de duplicarlo y aportan solo acciones contextuales. La pluralización y el metadato de pie se resuelven en el modelo de presentación para poder probarlos sin WPF. El modo oscuro se implementa con tokens `DynamicResource` y la DP `ThemeVariant` (Light/Dark), con detección del tema MaterialDesign del host al cargar.
 
 L3 (2026-12-12): Verificación. `dotnet build CommandCenter.slnx -c Release` -> 0 advertencias / 0 errores. `pwsh scripts/Run-DotNetTestsBatched.ps1 -Configuration Release -Lane NoDocker -MaxBatchSize 1000` -> 5841/5841 en 10 lotes. Focalizados `OrderDetail` -> 22/22; superficies relacionadas (historial, pedidos, retiros, CxC, pago de crédito) -> 108/108. Los slots inline de `PendingPickupsView`/`CreditReceivablesView` resolvieron los tokens del control en STA y cambiaron a la paleta oscura en la prueba de UI. Sin commit automático.
+
+L4 (2026-12-12): El usuario autorizó explícitamente commit y push de todos los cambios pendientes. Se crearon `e5c07f3` (etiquetas de presentación) y `3a6e74b` (rediseño + pruebas + ANEXO CLII) y se actualizó este documento.
