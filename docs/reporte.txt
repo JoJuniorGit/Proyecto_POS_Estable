@@ -22227,3 +22227,22 @@ C4. Capturas before/after 26+26+49 sin FAIL tras correcciones; artefactos tempor
 D. RESIDUAL
 D1. Solo sugerencias (no implementadas): estiramiento POS/Settings a 1920, migracion visual de Rentabilidad, conteos/paginacion en cero de Retiros (logica VM), gate de totales vacio en Registrar devolucion, template compartido de combo (raiz), vacios por altura fija de ventana (BulkPriceEdit, categorias, variantes, checkout), paginadores con glifos, foco visible en botones del slide-over, dimension de PaymentMethodCreationDialog a 125% DPI, campo de credito bajo el fold con expander expandido.
 D2. Lane Postgres no ejecutada en este entorno.
+ANEXO CLVII: CORRECCION DE AUDITORIA RONDA 2, PARIDAD DE TENDER EN CHECKOUT-PREVIEW (2026-12-13)
+
+A. ALCANCE
+A1. #1 (fallback de catalogo): el preview ya no trata un tender desconocido como efectivo segun el conteo de filas cargadas por ID. ISalesService suma HasAnyPaymentMethodAsync (default false para composiciones legacy sin catalogo) y SalesService lo implementa con AnyAsync + AsNoTracking sobre PaymentMethods. CheckoutCalculationService solo sondea el catalogo cuando un tender no-wallet no tiene fila (persistido o del request, incluido PaymentMethodId=0); el fallback a efectivo queda solo para catalogo genuinamente vacio y con catalogo presente el id desconocido cuenta como no-efectivo, espejo del else de pagos persistidos al completar.
+A2. #1 (return-backed): SalePaymentDto suma SalesReturnId (solo poblado server-side desde el mapeo de entidad) y el preview clasifica como wallet el pago persistido con movimiento de credito, con respaldo de devolucion (venta de intercambio) o con moneda de bolsillo, misma regla que CompleteSaleCoreAsync y HoldOrders.
+A3. Tests de la auditoria: 4 casos nuevos en CheckoutCalculationServiceTests (id bogus con catalogo presente, id 0 sin bolsillo con catalogo presente, id bogus sin catalogo = fallback legacy con vuelto, pago persistido return-backed con sobrepago = mensaje wallet exacto); OCR suma liberacion del gate tras cancelacion a mitad de extraccion; la lane Postgres suma la asercion del detalle 409 en el endpoint de settings. Observado RED (3 fallos "No exception was thrown") antes del fix y GREEN despues.
+
+B. ARCHIVOS
+B1. Sales.Module: Interfaces/ISalesService.cs, Services/CheckoutCalculationService.cs, Services/SalesService.Checkout.cs, Services/SalesService.Mapping.cs. Core: DTOs/SaleDto.cs.
+B2. Tests: Unit/CheckoutCalculationServiceTests.cs, Unit/OcrExtractionServiceTests.cs, Integration/Lote12BcvExchangeRatePostgresTests.cs.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane FastUnit Release -> 5563/5563, 11/11 lotes. Focalizados Release: CheckoutCalculationServiceTests 26/26 (RED previo: 3 fallos esperados, 23 verdes); OcrExtractionServiceTests + OcrBusyEndpointTests 31/31.
+C3. Lane NoDocker Release -> 5919/5919, 10/10 lotes.
+
+D. RESIDUAL
+D1. Sin paquetes nuevos, sin cambios en Web.Frontend ni Desktop.Client (el campo DTO es aditivo y solo server-side). HoldOrders conserva su segregacion inline espejo (mensajes identicos); no se migro al helper compartido en este fix para no tocar esa ruta financiera.
+D2. Lane Postgres no ejecutada en este entorno (sin TEST_POSTGRES_CONNECTION); la nueva asercion 409 compila dentro del build de la suite y el carril Docker sigue cubriendo la contencion real.
