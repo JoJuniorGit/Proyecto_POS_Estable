@@ -121,7 +121,8 @@ public partial class SalesService
                 CurrencyCode = p.CurrencyCode,
                 OriginalAmount = p.OriginalAmount,
                 CustomerCreditCurrency = p.CustomerCreditMovementId.HasValue ? p.CurrencyCode : null,
-                CustomerCreditMovementId = p.CustomerCreditMovementId
+                CustomerCreditMovementId = p.CustomerCreditMovementId,
+                SalesReturnId = p.SalesReturnId
             }).ToList()
         };
     }

@@ -74,7 +74,7 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // are identified by a non-empty CustomerCreditCurrency and need no catalog row),
         // resolve every tender once, then run the shared totals + segregation helper that
         // completion also uses, so preview rejects with the exact same ArgumentException.
-        var tenderInfos = await LoadPaymentMethodTenderInfosAsync(persistedPayments, requestPayments, cancellationToken);
+        var (tenderInfos, hasPaymentMethodCatalog) = await LoadPaymentMethodTenderInfosAsync(persistedPayments, requestPayments, cancellationToken);
 
         var resolvedPayments = new List<ResolvedCheckoutPayment>(persistedPayments.Count + requestPayments.Count);
         foreach (var existing in persistedPayments)
@@ -87,7 +87,7 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             resolvedPayments.Add(new ResolvedCheckoutPayment(
                 existingUsd,
                 existingBsS,
-                ClassifyPreviewTender(IsPersistedWallet(existing), existing.PaymentMethodId, tenderInfos)));
+                ClassifyPreviewTender(IsPersistedWallet(existing), existing.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog)));
         }
 
         // Los clientes de producción prependen los pagos previos al request; se descartan
@@ -107,7 +107,7 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             resolvedPayments.Add(new ResolvedCheckoutPayment(
                 pUsd,
                 pBsS,
-                ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos)));
+                ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog)));
         }
 
         var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, totalBsS, 0.05m * rate);
@@ -259,7 +259,10 @@ public class CheckoutCalculationService : ICheckoutCalculationService
     }
 
     // Audit #1: single catalog query for every referenced non-wallet payment method.
-    private async Task<IReadOnlyDictionary<int, PaymentMethodTenderInfo>> LoadPaymentMethodTenderInfosAsync(
+    // Audit Round 2 (#1): the returned HasCatalog flag distinguishes a genuinely empty
+    // catalog from referenced ids that all missed the by-id query; only the former may
+    // fall back to cash for an unknown tender.
+    private async Task<(IReadOnlyDictionary<int, PaymentMethodTenderInfo> TenderInfos, bool HasCatalog)> LoadPaymentMethodTenderInfosAsync(
         IReadOnlyList<SalePaymentDto> persistedPayments,
         IReadOnlyList<SalePaymentDto> requestPayments,
         CancellationToken cancellationToken)
@@ -281,35 +284,53 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             }
         }
 
-        if (paymentMethodIds.Count == 0)
+        IReadOnlyDictionary<int, PaymentMethodTenderInfo> byId = new Dictionary<int, PaymentMethodTenderInfo>();
+        if (paymentMethodIds.Count > 0)
         {
-            return new Dictionary<int, PaymentMethodTenderInfo>();
+            var tenderTask = _salesService.GetPaymentMethodTenderInfosAsync(paymentMethodIds, cancellationToken);
+            var tenderInfos = tenderTask is null ? null : await tenderTask;
+            if (tenderInfos is not null && tenderInfos.Count > 0)
+            {
+                var loaded = new Dictionary<int, PaymentMethodTenderInfo>(tenderInfos.Count);
+                foreach (var tenderInfo in tenderInfos)
+                {
+                    loaded[tenderInfo.Id] = tenderInfo;
+                }
+
+                byId = loaded;
+            }
         }
 
-        var tenderTask = _salesService.GetPaymentMethodTenderInfosAsync(paymentMethodIds, cancellationToken);
-        var tenderInfos = tenderTask is null ? null : await tenderTask;
-        if (tenderInfos is null || tenderInfos.Count == 0)
+        // Probe catalog presence only when some non-wallet tender has no catalog row: that
+        // is the sole case where it decides the cash-vs-non-cash fallback. All-known
+        // tenders and wallet-only previews skip the extra query, and legacy compositions
+        // (default false) keep the historical empty-catalog cash fallback.
+        bool hasUnknownNonWalletTender =
+            persistedPayments.Any(p => !IsPersistedWallet(p) && !byId.ContainsKey(p.PaymentMethodId))
+            || requestPayments.Any(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency) && !byId.ContainsKey(p.PaymentMethodId));
+
+        bool hasCatalog = false;
+        if (hasUnknownNonWalletTender)
         {
-            return new Dictionary<int, PaymentMethodTenderInfo>();
+            var catalogTask = _salesService.HasAnyPaymentMethodAsync(cancellationToken);
+            hasCatalog = catalogTask is not null && await catalogTask;
         }
 
-        var byId = new Dictionary<int, PaymentMethodTenderInfo>(tenderInfos.Count);
-        foreach (var tenderInfo in tenderInfos)
-        {
-            byId[tenderInfo.Id] = tenderInfo;
-        }
-
-        return byId;
+        return (byId, hasCatalog);
     }
 
+    // Persisted wallet-like tenders: customer-credit pocket debit or merchandise-return
+    // credit (exchange sale); completion segregates both as wallet.
     private static bool IsPersistedWallet(SalePaymentDto payment)
         => payment.CustomerCreditMovementId.HasValue
+           || payment.SalesReturnId.HasValue
            || !string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency);
 
     private static CheckoutPaymentTenderKind ClassifyPreviewTender(
         bool isWallet,
         int paymentMethodId,
-        IReadOnlyDictionary<int, PaymentMethodTenderInfo> tenderInfos)
+        IReadOnlyDictionary<int, PaymentMethodTenderInfo> tenderInfos,
+        bool hasPaymentMethodCatalog)
     {
         if (isWallet)
         {
@@ -321,10 +342,10 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             return tenderInfo.IsCash ? CheckoutPaymentTenderKind.Cash : CheckoutPaymentTenderKind.NonCash;
         }
 
-        // No catalog rows (legacy compositions without a payment catalog) preserve the
-        // historical preview behavior; with a catalog present, an unknown id mirrors the
+        // Cash fallback only for a genuinely empty catalog (legacy compositions without
+        // payment-method rows). With any catalog row present, an unknown id mirrors the
         // completion persisted-payment else branch and counts as non-cash.
-        return tenderInfos.Count == 0 ? CheckoutPaymentTenderKind.Cash : CheckoutPaymentTenderKind.NonCash;
+        return hasPaymentMethodCatalog ? CheckoutPaymentTenderKind.NonCash : CheckoutPaymentTenderKind.Cash;
     }
 
     private const decimal PersistedPaymentMatchToleranceUsd = 0.01m;

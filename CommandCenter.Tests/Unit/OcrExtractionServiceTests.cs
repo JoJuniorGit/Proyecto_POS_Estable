@@ -444,6 +444,25 @@ public class OcrExtractionServiceTests
         Assert.Single(result.Lines);
     }
 
+    [Fact]
+    public async Task ExtractAsync_WhenCancelledWhileRunning_ReleasesGateForSubsequentCall()
+    {
+        var gate = new OcrExtractionGate();
+        var engine = new BlockingStubOcrEngine();
+        var service = CreateService(engine, gate);
+
+        using var cts = new CancellationTokenSource();
+        var running = service.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null), cts.Token);
+        await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+
+        var fast = CreateService(new StubOcrEngine(_ => Page([.. GenericHeader(), .. DataRow("Café", "2", "4,50", 130)])), gate);
+        var result = await fast.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null));
+        Assert.Single(result.Lines);
+    }
+
     private OcrExtractionService CreateService(IOcrEngine engine)
         // Isolated gate per service instance: parallel tests never contend with each other.
         => CreateService(engine, new OcrExtractionGate());

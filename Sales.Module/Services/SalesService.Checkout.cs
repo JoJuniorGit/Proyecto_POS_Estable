@@ -351,6 +351,17 @@ public partial class SalesService
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Audit Round 2 (#1): catalog-presence probe for checkout preview. True when the
+    /// payment-method table has any row, regardless of the referenced ids.
+    /// </summary>
+    public async Task<bool> HasAnyPaymentMethodAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentMethods
+            .AsNoTracking()
+            .AnyAsync(cancellationToken);
+    }
+
     public async Task<int> CompleteSaleAsync(
         int saleId, 
         decimal exchangeRate, 
@@ -539,6 +550,10 @@ public partial class SalesService
                 await _inventoryService.EnrollInTransactionAsync(rawDbTx, cancellationToken);
             }
 
+            bool committed = false;
+            int? completedInvoiceNumber = null;
+            IReadOnlyList<SaleItemSnapshot> completedSnapshot = Array.Empty<SaleItemSnapshot>();
+
             try
             {
                 if (_context.Database.IsNpgsql())
@@ -580,10 +595,7 @@ public partial class SalesService
                     if (transaction != null)
                     {
                         await transaction.RollbackAsync(cancellationToken);
-                        if (_inventoryService != null)
-                        {
-                            await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                        }
+                        await DetachInventorySafelyAsync();
                     }
 
                     _logger?.LogInformation("[SalesService] Idempotency (post-lock): Venta #{SaleId} ya se encontraba completada con Factura N° {InvoiceNumber}. Retornando consecutivo.", saleId, sale.InvoiceNumber.Value);
@@ -1040,127 +1052,25 @@ public partial class SalesService
                 throw new ArgumentException("El monto ingresado no cubre la totalidad de la venta. El flujo de cobro requiere liquidación al 100%. Para abonos parciales o guardar pedidos en espera, utilice la opción 'Guardar en Espera'.");
             }
 
-            // Es liquidación total
-            sale.Status = SaleStatus.Completed;
-            ClearHoldClaim(sale);
-            sale.DeliveryStatus = isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered;
-            sale.Date = DateTime.UtcNow;
-            sale.AppliedRate = RoundSnapshotRate(exchangeRate, monetaryProfile);
-            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
-            // 8.211-T3c2 (S6): snapshots aditivos de importes con los totales ya definitivos.
-            // 8.211-T3c3b2 (S4): en Single no hay secundaria y la tasa efectiva es identidad.
-            // 8.211-T3c3c1 (S4): la fuente es Bcv para USD/VES y Manual para el resto de Dual.
-            // No recalculan nada: copian los totales canónicos de esta fase.
-            sale.PrimaryAmount = sale.TotalUSD;
-            sale.SecondaryAmount = monetaryProfile.MonetaryMode == "Dual" ? sale.TotalBsS : null;
-            sale.AppliedRateSource = ResolveAppliedRateSource(monetaryProfile);
-            // 22A-S1: el pagado final suma la valoración de los pagos previos (ancla USD proyectada)
-            // y los montos reales de los pagos nuevos; no suma piernas locales históricas.
-            sale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(totalPaidBsSDomain);
+            // Es liquidación total: el helper compartido (Wave2 S2) congela totales, redondeo,
+            // stock y outbox más abajo; el remanente financiado se crea dentro, antes del stock.
 
-            // Paso 14 (S4/S9): costo local inmutable de cada línea con la tasa snapshot de la
-            // venta. Solo se materializa al completar; las ediciones pendientes no lo escriben.
-            ApplyLocalCostSnapshots(sale);
-
-            // 8.149 (SEC-01): `roundingAdjustment` queda en la firma por compatibilidad del contrato (API/WPF),
-            // pero se ignora: el ajuste se recalcula con la misma valoración previa/nueva del preview
-            // (22A-S1).
-            decimal remainingUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
-            sale.RoundingAdjustment = remainingUsd <= 0.01m
-                ? PricingCalculator.RoundToDigital(totalPaidBsSDomain - sale.TotalBsS)
-                : 0m;
-
-            // 8.187-T2 (F2a, S2/S6): el remanente efectivo financiado se constituye como Cuenta por
-            // Cobrar DESPUÉS de fijar los totales definitivos de la factura y ANTES de persistir:
-            // la obligación y la venta entran en el mismo SaveChanges/transacción (factura al emitir).
-            if (hasFinancedRemainder)
-            {
-                await CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken);
-            }
-
-            // Synchronous Stock Deduction inside Transaction (H-SAL-2 / H-INV-1 / A1)
-            var productsDict = new Dictionary<int, SaleProductInfoDto>();
-            if (_inventoryService != null && sale.Items != null)
-            {
-                var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
-                var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken);
-                if (fetched != null)
-                {
-                    productsDict = fetched.ToDictionary(p => p.Id);
-                }
-
-                var stockDeductions = new List<StockDeductionRequest>();
-                foreach (var item in sale.Items)
-                {
-                    if (productsDict.TryGetValue(item.ProductId, out var product) && product.IsCashAdvance)
-                    {
-                        continue;
-                    }
-
-                    stockDeductions.Add(new StockDeductionRequest(
-                        item.ProductId,
-                        -item.Quantity,
-                        $"Sale #{sale.Id}",
-                        sale.Id));
-                }
-
-                if (stockDeductions.Count > 0)
-                {
-                    var allowNegativeStock = await IsAllowNegativeStockEnabledAsync();
-                    await _inventoryService.UpdateStockBatchAsync(
-                        stockDeductions,
-                        userId: cashierId?.ToString(),
-                        allowNegativeStock: allowNegativeStock,
-                        cancellationToken: cancellationToken);
-                }
-            }
-
-            // Generar consecutivo fiscal solo después de validar pagos, cupo CxC, liquidez y stock.
-            if (!sale.InvoiceNumber.HasValue)
-            {
-                sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
-            }
-
-            foreach (var cashTx in addedCashIncomeTransactions)
-            {
-                cashTx.Description = $"Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            foreach (var changeTx in _context.CashTransactions.Local
-                .Where(t => t.SaleId == sale.Id && t.Description == $"__CHANGE_SALE_{sale.Id}__"))
-            {
-                changeTx.Description = $"Vuelto Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            foreach (var creditMove in _context.CustomerCreditMovements.Local
-                .Where(m => m.RelatedSaleId == sale.Id && m.MovementType == CustomerCreditMovementType.PosConsumption))
-            {
-                creditMove.Reason = $"Cobro en POS - Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            // Transactional Outbox Message creation (A1 / H-SAL-2)
-            var outboxPayload = JsonSerializer.Serialize(new
-            {
-                SaleId = sale.Id,
-                InvoiceNumber = sale.InvoiceNumber.Value,
-                Date = sale.Date,
-                TotalUSD = sale.TotalUSD,
-                TotalBsS = sale.TotalBsS,
-                CashierId = sale.CashierId,
-                IdempotencyKey = idempotencyKey,
-                Items = sale.Items?.Select(i => new { i.ProductId, i.Quantity, i.UnitPrice, i.Subtotal }).ToList()
-            });
-
-            _context.OutboxMessages.Add(new OutboxMessage
-            {
-                Id = Guid.NewGuid(),
-                EventType = "SaleCompleted",
-                Payload = outboxPayload,
-                CreatedAtUtc = DateTime.UtcNow,
-                NextRetryUtc = DateTime.UtcNow,
-                Status = "Pending",
-                RetryCount = 0
-            });
+            completedSnapshot = await FinalizeCompletedSaleAsync(
+                sale,
+                monetaryProfile,
+                exchangeRate,
+                calculationRate: exchangeRate,
+                totalPaidUsd,
+                totalPaidBsSDomain,
+                stockUserId: cashierId?.ToString(),
+                addedCashIncomeTransactions,
+                changeMarker: $"__CHANGE_SALE_{sale.Id}__",
+                deliveryStatus: isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered,
+                beforeStockDeduction: hasFinancedRemainder
+                    ? () => CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken)
+                    : null,
+                idempotencyKey: idempotencyKey,
+                cancellationToken: cancellationToken);
 
             // Persistencia de IdempotentRequest dentro de la transacción compartida si se proveyó clave y hash
             if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
@@ -1173,7 +1083,7 @@ public partial class SalesService
                     RequestPath = idempotentRequestPath ?? $"/api/sales/{saleId}/complete",
                     PayloadHash = idempotencyPayloadHash,
                     StatusCode = 200,
-                    ResponseBody = JsonSerializer.Serialize(sale.InvoiceNumber.Value),
+                    ResponseBody = JsonSerializer.Serialize(sale.InvoiceNumber!.Value),
                     UserId = actingUserId,
                     CreatedAtUtc = DateTime.UtcNow,
                     ExpiresAtUtc = DateTime.UtcNow.Add(_idempotencyTtl)
@@ -1189,61 +1099,57 @@ public partial class SalesService
             if (transaction != null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                }
+                committed = true;
+                await DetachInventorySafelyAsync();
             }
-
-            await NotifyHoldOrdersChangedAsync();
-
-            // 8.211-T4a (S10/F4a): el comprobante impreso usa los códigos snapshot de la venta y
-            // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
-            // ya confirmada por no poder leer settings.
-            _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, sale.InvoiceNumber.Value);
-
-            try
+            else
             {
-                var itemsSnapshot = (sale.Items ?? Enumerable.Empty<SaleItem>())
-                    .Where(i => !productsDict.TryGetValue(i.ProductId, out var prod) || !prod.IsCashAdvance)
-                    .Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity))
-                    .ToList();
-                var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, itemsSnapshot, sale.InvoiceNumber.Value);
-                await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "[SalesService] Publicación de evento secundario SaleMadeEvent falló, pero la venta y el Outbox están garantizados en base de datos.");
+                committed = true;
             }
 
-            return sale.InvoiceNumber.Value;
+            completedInvoiceNumber = sale.InvoiceNumber!.Value;
         }
         catch (OperationCanceledException opEx)
         {
-            if (transaction != null)
+            if (!committed && transaction != null)
             {
                 await transaction.RollbackAsync(System.Threading.CancellationToken.None);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(System.Threading.CancellationToken.None);
-                }
+                await DetachInventorySafelyAsync();
             }
             _logger?.LogWarning(opEx, "[TX_ROLLBACK] CorrelationId={CorrelationId}, SaleId={SaleId}, Reason=OperationCanceled", correlationId, saleId);
             throw;
         }
         catch (Exception ex)
         {
-            if (transaction != null)
+            if (!committed && transaction != null)
             {
                 await transaction.RollbackAsync(System.Threading.CancellationToken.None);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(System.Threading.CancellationToken.None);
-                }
+                await DetachInventorySafelyAsync();
             }
             _logger?.LogError(ex, "[TX_ROLLBACK] CorrelationId={CorrelationId}, SaleId={SaleId}, Reason={Reason}", correlationId, saleId, ex.Message);
             throw;
         }
+
+        // Post-commit notifications live outside the rollback try/catch: the sale is already
+        // persisted, so a notification failure must never roll back or surface as a 500.
+        await NotifyHoldOrdersChangedAsync();
+
+        // 8.211-T4a (S10/F4a): el comprobante impreso usa los códigos snapshot de la venta y
+        // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
+        // ya confirmada por no poder leer settings.
+        _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, completedInvoiceNumber!.Value);
+
+        try
+        {
+            var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, completedSnapshot, completedInvoiceNumber.Value);
+            await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Publicación de evento secundario SaleMadeEvent falló, pero la venta y el Outbox están garantizados en base de datos.");
+        }
+
+        return completedInvoiceNumber.Value;
         });
     }
 

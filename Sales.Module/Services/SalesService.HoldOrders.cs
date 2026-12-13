@@ -42,7 +42,7 @@ public partial class SalesService
         bool allowsFractionalLocalCash = AllowsFractionalLocalCash(monetaryProfile);
         int holdAttempt = 0;
         Sale sale = null!;
-        List<(int ProductId, decimal Quantity)>? completedItemsSnapshot = null;
+        IReadOnlyList<SaleItemSnapshot>? completedItemsSnapshot = null;
 
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
@@ -60,6 +60,8 @@ public partial class SalesService
                     await _inventoryService.EnrollInTransactionAsync(txn.GetDbTransaction(), cancellationToken);
                 }
             }
+
+            bool committed = false;
 
             try
             {
@@ -458,103 +460,20 @@ public partial class SalesService
                         }
                     }
 
-                    // Descuento síncrono de inventario ANTES de generar consecutivo fiscal.
-                    if (_inventoryService != null && sale.Items != null)
-                    {
-                        var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
-                        var productsDict = new Dictionary<int, SaleProductInfoDto>();
-                        var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken);
-                        if (fetched != null && fetched.Count > 0)
-                        {
-                            productsDict = fetched.ToDictionary(p => p.Id);
-                        }
-
-                        var stockDeductions = new List<StockDeductionRequest>();
-                        foreach (var item in sale.Items)
-                        {
-                            if (productsDict.TryGetValue(item.ProductId, out var product) && product.IsCashAdvance)
-                            {
-                                continue;
-                            }
-
-                            stockDeductions.Add(new StockDeductionRequest(
-                                item.ProductId,
-                                -item.Quantity,
-                                $"Sale #{sale.Id}",
-                                sale.Id));
-                        }
-
-                        if (stockDeductions.Count > 0)
-                        {
-                            var allowNegativeStock = await IsAllowNegativeStockEnabledAsync();
-                            await _inventoryService.UpdateStockBatchAsync(
-                                stockDeductions,
-                                allowNegativeStock: allowNegativeStock,
-                                cancellationToken: cancellationToken);
-                        }
-                    }
-
-                    var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0m && p.AmountBsS == 0m).ToList();
-                    foreach (var paymentToRemove in paymentsToRemove)
-                    {
-                        sale.Payments.Remove(paymentToRemove);
-                    }
-
-                    if (!sale.InvoiceNumber.HasValue)
-                    {
-                        sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
-                    }
-
-                    sale.Status = SaleStatus.Completed;
-                    sale.Date = DateTime.UtcNow;
-                    // 22A-S1: el pagado final suma los pagos previos proyectados y los nuevos
-                    // montos reales; las filas SalePayment quedan intactas.
-                    sale.FinalPaidAmountBsS = totalPaidBsS;
-                    sale.PrimaryAmount = sale.TotalUSD;
-                    sale.SecondaryAmount = sale.TotalBsS;
-                    sale.AppliedRateSource = ResolveAppliedRateSource(monetaryProfile);
-                    sale.PrimaryCurrencyCode = monetaryProfile.PrimaryCurrencyCode;
-                    sale.SecondaryCurrencyCode = monetaryProfile.SecondaryCurrencyCode;
-                    sale.MonetaryMode = monetaryProfile.MonetaryMode;
-                    ApplyLocalCostSnapshots(sale);
-                    ClearHoldClaim(sale);
-
-                    foreach (var cashTx in addedCashIncomeTransactions)
-                    {
-                        cashTx.Description = $"Factura N° {sale.InvoiceNumber.Value}";
-                    }
-
-                    foreach (var changeTx in _context.CashTransactions.Local
-                        .Where(t => t.SaleId == sale.Id && t.Description == $"__CHANGE_HOLD_{sale.Id}__"))
-                    {
-                        changeTx.Description = $"Vuelto Factura N° {sale.InvoiceNumber.Value}";
-                    }
-
-                    foreach (var creditMove in _context.CustomerCreditMovements.Local
-                        .Where(m => m.RelatedSaleId == sale.Id && m.MovementType == CustomerCreditMovementType.PosConsumption))
-                    {
-                        creditMove.Reason = $"Cobro en POS - Factura N° {sale.InvoiceNumber.Value}";
-                    }
-
-                    _context.OutboxMessages.Add(new OutboxMessage
-                    {
-                        Id = Guid.NewGuid(),
-                        EventType = "SaleCompleted",
-                        Payload = JsonSerializer.Serialize(new
-                        {
-                            SaleId = sale.Id,
-                            InvoiceNumber = sale.InvoiceNumber.Value,
-                            Date = sale.Date,
-                            TotalUSD = sale.TotalUSD,
-                            TotalBsS = sale.TotalBsS,
-                            CashierId = sale.CashierId
-                        }),
-                        CreatedAtUtc = DateTime.UtcNow,
-                        NextRetryUtc = DateTime.UtcNow,
-                        Status = "Pending"
-                    });
-
-                    completedItemsSnapshot = sale.Items?.Select(i => (i.ProductId, i.Quantity)).ToList();
+                    // Wave2 S2: el cierre 100% pagado se congela en el helper compartido con checkout
+                    // (redondeo, snapshot sin adelantos y userId de stock incluidos).
+                    completedItemsSnapshot = await FinalizeCompletedSaleAsync(
+                        sale,
+                        monetaryProfile,
+                        anchoredHoldRate,
+                        calculationRate,
+                        totalPaidUsd,
+                        totalPaidBsS,
+                        stockUserId: actingUserId?.ToString(),
+                        addedCashIncomeTransactions,
+                        changeMarker: $"__CHANGE_HOLD_{sale.Id}__",
+                        idempotencyKey: idempotencyKey,
+                        cancellationToken: cancellationToken);
                 }
                 else
                 {
@@ -574,24 +493,27 @@ public partial class SalesService
                 if (txn != null)
                 {
                     await txn.CommitAsync(cancellationToken);
-                    if (_inventoryService != null)
-                    {
-                        await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                    }
+                    committed = true;
+                    await DetachInventorySafelyAsync();
+                }
+                else
+                {
+                    committed = true;
                 }
             }
             catch (Exception ex)
             {
-                if (txn != null)
+                if (!committed)
                 {
-                    await txn.RollbackAsync(CancellationToken.None);
-                    if (_inventoryService != null)
+                    if (txn != null)
                     {
-                        await _inventoryService.DetachFromTransactionAsync(CancellationToken.None);
+                        await txn.RollbackAsync(CancellationToken.None);
+                        await DetachInventorySafelyAsync();
                     }
+                    _logger?.LogError(ex, "[SalesService] Error en HoldSaleAsync para venta #{SaleId}. Transacción revertida.", saleId);
+                    throw;
                 }
-                _logger?.LogError(ex, "[SalesService] Error en HoldSaleAsync para venta #{SaleId}. Transacción revertida.", saleId);
-                throw;
+                _logger?.LogWarning(ex, "[SalesService] Fallo post-commit en HoldSaleAsync para venta #{SaleId}; la venta ya quedó persistida.", saleId);
             }
             finally
             {
@@ -603,8 +525,7 @@ public partial class SalesService
         {
             try
             {
-                var itemsSnapshot = completedItemsSnapshot.Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity)).ToList();
-                var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, itemsSnapshot, sale.InvoiceNumber.Value);
+                var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, completedItemsSnapshot, sale.InvoiceNumber.Value);
                 await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
             }
             catch (Exception ex)
@@ -839,6 +760,7 @@ public partial class SalesService
             if (txn != null)
             {
                 await txn.CommitAsync(cancellationToken);
+                await DetachInventorySafelyAsync();
             }
 
             return sale;

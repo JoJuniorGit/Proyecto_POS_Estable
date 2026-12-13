@@ -152,6 +152,11 @@ public class SalePaymentDto
     // y estas propiedades identifican el bolsillo virtual y su asiento del libro mayor.
     public string? CustomerCreditCurrency { get; set; }
     public int? CustomerCreditMovementId { get; set; }
+
+    // Audit Round 2 (#1): persisted payment backed by a merchandise return (exchange sale).
+    // Wallet-like for tender segregation in checkout preview; only populated server-side
+    // from the entity mapping, never trusted from request payloads.
+    public int? SalesReturnId { get; set; }
 }
 
 public class HoldSaleRequestDto
