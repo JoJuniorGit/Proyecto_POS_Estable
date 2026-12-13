@@ -98,7 +98,22 @@ public static class SalesReturnReceiptPdfGenerator
 
         if (ticket.CxcDebtReducedUsd > 0m)
         {
-            WriteLeft(sb, $"DESCUENTO APLICADO A CxC: $ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)}", 48, y, "/F2 9.5 Tf", "0.2 0.25 0.33 rg");
+            // Bs.S principal + equivalencia USD: la tasa se deriva de los totales congelados del
+            // ticket (local / USD), nunca de la tasa del día.
+            decimal cxcLocal = 0m;
+            if (ticket.TotalReturnedUsd > 0m)
+            {
+                cxcLocal = System.Math.Round(
+                    ticket.CxcDebtReducedUsd * (ticket.TotalReturnedBsS / ticket.TotalReturnedUsd),
+                    2,
+                    System.MidpointRounding.AwayFromZero);
+            }
+
+            string cxcLine = cxcLocal > 0m
+                ? $"DESCUENTO APLICADO A CxC: {ticket.LocalCurrencySymbol} {MoneyFormat.Number(cxcLocal, format)} ($ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)})"
+                : $"DESCUENTO APLICADO A CxC: $ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)}";
+
+            WriteLeft(sb, cxcLine, 48, y, "/F2 9.5 Tf", "0.2 0.25 0.33 rg");
             y -= 16;
         }
 

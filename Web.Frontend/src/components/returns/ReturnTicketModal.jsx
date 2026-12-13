@@ -40,7 +40,16 @@ export function formatReturnTicketLines(ticket) {
   lines.push('----------------------------------------');
   lines.push(`TOTAL DEVUELTO: Bs.S ${formatNumberEs(Number(ticket.totalReturnedBsS || 0), 2, 'Venezuelan')}`);
   if (Number(ticket.cxcDebtReducedUsd) > 0) {
-    lines.push(`Abonado a deuda CxC: $ ${formatNumberEs(Number(ticket.cxcDebtReducedUsd), 2, 'Venezuelan')}`);
+    // Bs.S principal + equivalencia USD con la tasa congelada del ticket (local / USD).
+    const cxcUsd = Number(ticket.cxcDebtReducedUsd) || 0;
+    const totalUsd = Number(ticket.totalReturnedUsd) || 0;
+    const rate = totalUsd > 0 ? (Number(ticket.totalReturnedBsS) || 0) / totalUsd : 0;
+    const cxcLocal = rate > 0 ? Math.round(cxcUsd * rate * 100) / 100 : 0;
+    const localSymbol = ticket.localCurrencySymbol || 'Bs.S';
+
+    lines.push(cxcLocal > 0
+      ? `Abonado a deuda CxC: ${localSymbol} ${formatNumberEs(cxcLocal, 2, 'Venezuelan')} (USD ${formatNumberEs(cxcUsd, 2, 'Venezuelan')})`
+      : `Abonado a deuda CxC: $ ${formatNumberEs(cxcUsd, 2, 'Venezuelan')}`);
   }
   if (Number(ticket.creditNoteGeneratedBsS) > 0) {
     lines.push(`Nota de Crédito VES: Bs.S ${formatNumberEs(Number(ticket.creditNoteGeneratedBsS), 2, 'Venezuelan')}`);

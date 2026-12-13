@@ -536,10 +536,19 @@ function CreditReceivablesPageContent() {
     await loadList();
     setPaidRefreshKey((current) => current + 1);
     setActionError(null);
+
+    // Deuda CxC descontada: Bs.S principal con equivalencia USD a la tasa congelada del cierre.
+    const cxcUsd = Number(result?.cxcDebtReducedUsd || 0);
+    const cxcRate = Number(result?.originalExchangeRate || 0);
+    const cxcLocal = cxcRate > 0 ? Math.round(cxcUsd * cxcRate * 100) / 100 : 0;
+    const cxcDisplay = cxcLocal > 0
+      ? `Bs.S ${formatNumberEs(cxcLocal, 2)} (USD ${formatNumberEs(cxcUsd, 2)})`
+      : formatPrimary(cxcUsd);
+
     setSuccessMessage({
       text: Number(result?.creditNoteGeneratedBsS) > 0
-        ? `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${formatPrimary(result.cxcDebtReducedUsd || 0)} · Nota de Crédito Bs.S ${formatNumberEs(result.creditNoteGeneratedBsS, 2)}.`
-        : `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${formatPrimary(result?.cxcDebtReducedUsd || 0)}. Saldo restante: ${formatPrimary(result?.openDebtAfterUsd || 0)}.`,
+        ? `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${cxcDisplay} · Nota de Crédito Bs.S ${formatNumberEs(result.creditNoteGeneratedBsS, 2)}.`
+        : `Devolución ${result.returnNumber} registrada. Deuda CxC descontada: ${cxcDisplay}. Saldo restante: ${formatPrimary(result?.openDebtAfterUsd || 0)}.`,
       paymentId: null,
     });
     const ticket = await resolveReturnTicket(result);

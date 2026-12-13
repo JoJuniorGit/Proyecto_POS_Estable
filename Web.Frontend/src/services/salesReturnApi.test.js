@@ -345,6 +345,7 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
         reasonLabel: 'Producto defectuoso',
         resolutionLabel: 'Saldo a Favor VES',
         totalReturnedBsS: 500,
+        totalReturnedUsd: 10,
         cxcDebtReducedUsd: 2.5,
         creditNoteGeneratedBsS: 300,
         creditLotReceiptNumber: 'NC-DEV-2026-000042',
@@ -358,7 +359,7 @@ describe('Fase 2 — Devoluciones, Cambios y Notas de Crédito (Web POS)', () =>
     assert.match(text, /Factura origen N° 000123/);
     assert.match(text, /Fecha: \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/);
     assert.doesNotMatch(text, /\b(AM|PM)\b/);
-    assert.match(text, /Abonado a deuda CxC: \$ 2,50/);
+    assert.match(text, /Abonado a deuda CxC: Bs\.S 125,00 \(USD 2,50\)/);
     assert.match(text, /Nota de Crédito VES: Bs\.S 300,00/);
     assert.match(text, /Recibo Billetera: NC-DEV-2026-000042/);
     assert.match(text, /Cambio Factura: N° 000124/);

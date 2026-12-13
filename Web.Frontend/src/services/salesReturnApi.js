@@ -122,6 +122,7 @@ export async function resolveReturnTicket(result) {
         resolutionLabel: result.resolutionLabel || '',
         exchangeInvoiceNumber: result.exchangeInvoiceNumber || null,
         totalReturnedBsS: result.totalReturnedBsS || 0,
+        totalReturnedUsd: result.totalReturnedUsd || 0,
         cxcDebtReducedUsd: result.cxcDebtReducedUsd || 0,
         creditNoteGeneratedBsS: result.creditNoteGeneratedBsS || 0,
         creditLotReceiptNumber: result.creditLotReceiptNumber || null,
