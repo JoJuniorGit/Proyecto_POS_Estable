@@ -482,6 +482,114 @@ public class DualSecondaryCurrencySupplierInvoiceTests
         Assert.Equal(CurrencyCodes.Usd, savedInvoice.Currency);
     }
 
+    // S8 (#10 backend half): a Dual USD/COP store recalculates the local tagged price with the
+    // active manual pair rate, never with the BCV (VES) history rate.
+    [Fact]
+    public async Task ConfirmAsync_DualCop_UsdInvoice_RecalculatesLocalPriceWithManualPairRate()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var product = AddProduct(context, "SKU-CONFIRM-COP-LOCAL", costUsd: 0m, stock: 0m);
+        var invoice = await AddInvoiceAsync(
+            context,
+            CurrencyCodes.Usd,
+            1m,
+            1000m,
+            1000m,
+            product);
+        // A decoy BCV row: the COP local price must not be derived from it.
+        context.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+        var line = Assert.Single(invoice.Lines);
+        var manualRates = CreateManualRateMock("COP", CopRate);
+        var service = CreateService(
+            context,
+            profile: CreateDualProfileMock("COP").Object,
+            manualRates: manualRates.Object,
+            bcv: CreateThrowingBcvProvider().Object);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(
+            new[] { new ConfirmLineDto(line.Id, true, null, null) }));
+
+        var savedProduct = await context.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+        Assert.Equal(1000m, savedProduct.CostPriceUSD);
+        Assert.Equal(1200m, savedProduct.PriceRetailUSD);
+        Assert.Equal(PricingCalculator.ToBsSCeiling(1200m, CopRate), savedProduct.PriceBsS);
+        manualRates.Verify(
+            serviceMock => serviceMock.GetRateAsync("USD", "COP", It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_DualCop_SecondaryInvoice_RecalculatesLocalPriceWithValidatedManualRateOnce()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var product = AddProduct(context, "SKU-CONFIRM-COP-LOCAL2", costUsd: 0m, stock: 0m);
+        var invoice = await AddInvoiceAsync(
+            context,
+            "COP",
+            4000.1235m,
+            1000m,
+            PricingCalculator.CalculateInvoiceUnitCostUsd(1000m, 1m, "COP", 4000.1235m),
+            product);
+        var line = Assert.Single(invoice.Lines);
+        var manualRates = CreateManualRateMock("COP", CopQuote);
+        var service = CreateService(
+            context,
+            profile: CreateDualProfileMock("COP").Object,
+            manualRates: manualRates.Object,
+            bcv: CreateThrowingBcvProvider().Object);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(
+            new[] { new ConfirmLineDto(line.Id, true, null, null) }));
+
+        var savedProduct = await context.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+        // Retail 0.25 * 1.20 = 0.30 USD; local price uses the validated snapshot rate (4dp).
+        Assert.Equal(0.30m, savedProduct.PriceRetailUSD);
+        Assert.Equal(PricingCalculator.ToBsSCeiling(0.30m, 4000.1235m), savedProduct.PriceBsS);
+        manualRates.Verify(
+            serviceMock => serviceMock.GetRateAsync("USD", "COP", It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_DualVes_RecalculatesLocalPriceWithBcvRate()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var product = AddProduct(context, "SKU-CONFIRM-VES-LOCAL", costUsd: 0m, stock: 0m);
+        var invoice = await AddInvoiceAsync(
+            context,
+            CurrencyCodes.BsS,
+            50m,
+            1000m,
+            20m,
+            product);
+        context.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+        var line = Assert.Single(invoice.Lines);
+        var bcv = new Mock<ITodayExchangeRateProvider>();
+        bcv.Setup(provider => provider.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50m);
+        var service = CreateService(context, profile: CreateDualProfileMock("VES").Object, bcv: bcv.Object);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(
+            new[] { new ConfirmLineDto(line.Id, true, null, null) }));
+
+        var savedProduct = await context.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+        // Retail 20 * 1.20 = 24 USD at the BCV 50 rate (exact legacy parity).
+        Assert.Equal(24m, savedProduct.PriceRetailUSD);
+        Assert.Equal(PricingCalculator.ToBsSCeiling(24m, 50m), savedProduct.PriceBsS);
+    }
+
     private static SupplierInvoiceService CreateService(
         InventoryDbContext context,
         IMonetaryProfileService? profile = null,

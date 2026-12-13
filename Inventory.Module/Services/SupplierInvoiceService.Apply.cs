@@ -165,7 +165,10 @@ public partial class SupplierInvoiceService
                     var orderedLines = SupplierInvoiceApplyOrdering.OrderForApply(invoice.Lines);
                     // Lote 7: la cotización Bs.S del catálogo se recalcula una vez por confirm
                     // cuando el precio detal cambia (misma regla de techo que ProductCrud).
-                    var todayBsSRate = await GetCurrentBsSRateAsync(cancellationToken);
+                    // S8: en Dual no-VES la tasa local es la del par activo (validada/manual),
+                    // nunca la histórica BCV; en Dual USD/VES y legacy se conserva la BCV.
+                    var todayBsSRate = currencyResolution.ValidatedProfileRate
+                        ?? await ResolveActiveLocalRateAsync(monetaryProfile, cancellationToken);
 
                     // 8.155 (REQ-AIO-01): precargas batch antes del loop.
                     var applicableLines = orderedLines
@@ -735,7 +738,7 @@ public partial class SupplierInvoiceService
     /// secondary (positive rate validated against the profile source); no configured profile keeps
     /// the historical USD/Bs.S contract. A target primary/USD always forces rate 1.
     /// </summary>
-    private async Task<(string Currency, decimal AppliedRate)> ResolveConfirmCurrencyAsync(
+    private async Task<(string Currency, decimal AppliedRate, decimal? ValidatedProfileRate)> ResolveConfirmCurrencyAsync(
         SupplierInvoice invoice,
         ConfirmSupplierInvoiceRequestDto request,
         MonetaryProfileDto? profile,
@@ -764,7 +767,7 @@ public partial class SupplierInvoiceService
             }
 
             // Single is an identity regime: any request rate is ignored and the snapshot stays 1.
-            return (ToPresentationCurrency(primaryIso), 1m);
+            return (ToPresentationCurrency(primaryIso), 1m, null);
         }
 
         var secondaryIso = CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode)
@@ -772,7 +775,7 @@ public partial class SupplierInvoiceService
 
         if (string.Equals(targetIso, primaryIso, StringComparison.Ordinal))
         {
-            return (ToPresentationCurrency(primaryIso), 1m);
+            return (ToPresentationCurrency(primaryIso), 1m, null);
         }
 
         if (!string.Equals(targetIso, secondaryIso, StringComparison.Ordinal))
@@ -800,13 +803,13 @@ public partial class SupplierInvoiceService
 
         // 8.211-T3d: a Dual secondary validates its effective rate against the profile source:
         // VES stays on BCV, the other secondaries use the exact daily manual pair (fail-closed).
-        await ValidateSecondaryRateAgainstProfileAsync(
+        var validatedProfileRate = await ValidateSecondaryRateAgainstProfileAsync(
             appliedRate,
             primaryIso,
             secondaryIso,
             cancellationToken);
 
-        return (presentation, appliedRate);
+        return (presentation, appliedRate, validatedProfileRate);
     }
 
     /// <summary>
@@ -814,7 +817,7 @@ public partial class SupplierInvoiceService
     /// requires a positive rate and keeps the historical BCV ±10% validation only when the client
     /// sends a correction (the staged snapshot was already accepted at creation time).
     /// </summary>
-    private async Task<(string Currency, decimal AppliedRate)> ResolveLegacyConfirmCurrencyAsync(
+    private async Task<(string Currency, decimal AppliedRate, decimal? ValidatedProfileRate)> ResolveLegacyConfirmCurrencyAsync(
         SupplierInvoice invoice,
         ConfirmSupplierInvoiceRequestDto request,
         string targetIso,
@@ -822,7 +825,7 @@ public partial class SupplierInvoiceService
     {
         if (string.Equals(targetIso, CurrencyCodes.Usd, StringComparison.Ordinal))
         {
-            return (CurrencyCodes.Usd, 1m);
+            return (CurrencyCodes.Usd, 1m, null);
         }
 
         if (!string.Equals(targetIso, "VES", StringComparison.Ordinal))
@@ -850,7 +853,7 @@ public partial class SupplierInvoiceService
             await ValidateRequestedRateAgainstOfficialAsync(appliedRate, cancellationToken);
         }
 
-        return (CurrencyCodes.BsS, appliedRate);
+        return (CurrencyCodes.BsS, appliedRate, null);
     }
 
     /// <summary>
@@ -858,7 +861,7 @@ public partial class SupplierInvoiceService
     /// A missing service or quote fails closed, and the 18,4 invoice rate is compared with the
     /// same ±10% tolerance as BCV.
     /// </summary>
-    private async Task ValidateSecondaryRateAgainstProfileAsync(
+    private async Task<decimal?> ValidateSecondaryRateAgainstProfileAsync(
         decimal effectiveRate,
         string primaryIso,
         string secondaryIso,
@@ -867,7 +870,7 @@ public partial class SupplierInvoiceService
         if (string.Equals(secondaryIso, "VES", StringComparison.Ordinal))
         {
             await ValidateRequestedRateAgainstOfficialAsync(effectiveRate, cancellationToken);
-            return;
+            return null;
         }
 
         if (_currencyRateService is null)
@@ -916,6 +919,56 @@ public partial class SupplierInvoiceService
                 $"La tasa {effectiveRate:0.####} excede ±{MaxConfirmRateDeviation:P0} de la tasa manual del par {primaryIso}/{secondaryIso} ({officialRate:0.####}). " +
                 "Corrija la tasa o solicite autorización antes de confirmar la factura.",
                 nameof(effectiveRate));
+        }
+
+        return officialRate;
+    }
+
+    /// <summary>
+    /// S8: tasa local del catálogo según el perfil activo. Dual no-VES resuelve el par manual
+    /// del día; cualquier otro régimen conserva la histórica BCV. Sin fuente disponible devuelve
+    /// 0 y el confirm conserva el PriceBsS previo (la validación de la factura ya es fail-closed).
+    /// </summary>
+    private async Task<decimal> ResolveActiveLocalRateAsync(
+        MonetaryProfileDto? profile,
+        CancellationToken cancellationToken)
+    {
+        if (profile is null || profile.Mode != MonetaryMode.Dual)
+        {
+            return await GetCurrentBsSRateAsync(cancellationToken);
+        }
+
+        var primaryIso = CurrencyCodeNormalizer.NormalizeToIso(profile.PrimaryCurrencyCode);
+        var secondaryIso = CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode);
+        if (primaryIso is null || secondaryIso is null
+            || string.Equals(secondaryIso, "VES", StringComparison.Ordinal))
+        {
+            return await GetCurrentBsSRateAsync(cancellationToken);
+        }
+
+        if (_currencyRateService is null)
+        {
+            return 0m;
+        }
+
+        try
+        {
+            var quote = await _currencyRateService.GetRateAsync(primaryIso, secondaryIso, null, cancellationToken);
+            return quote.Rate > 0m
+                ? PricingCalculator.RoundExchangeRate(quote.Rate, PricingCalculator.RateSnapshotDecimals)
+                : 0m;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "[SupplierInvoice] No se pudo obtener la tasa manual del par {Pair} para el precio local del catálogo.",
+                $"{primaryIso}/{secondaryIso}");
+            return 0m;
         }
     }
 
@@ -986,8 +1039,8 @@ public partial class SupplierInvoiceService
     private static void ValidateApprovedLine(SupplierInvoiceLine line, ConfirmLineDto confirmation)
     {
         // Lote 7: un costo 0 no puede borrar el costo/precios del producto (línea promocional o
-        // error de carga). El mensaje cubre también las correcciones revalidadas tras el apply.
-        EnsurePositiveUnitCost(line);
+        // error de carga). El chequeo positivo vive tras las correcciones (antes de tocar
+        // stock/costos) para que una corrección del revisor pueda rescatar una línea en 0.
         if (line.UnitCostUSD > MaxInvoiceNumericValue)
         {
             throw new ArgumentException("Approved supplier invoice unit cost exceeds the maximum supported value.", nameof(line));

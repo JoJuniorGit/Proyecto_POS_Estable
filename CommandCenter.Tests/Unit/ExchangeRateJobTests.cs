@@ -9,6 +9,7 @@ using Backend.API.Hubs;
 using Backend.API.Jobs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
@@ -501,6 +502,185 @@ public class ExchangeRateJobTests
             It.IsAny<Exception?>(),
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.AtLeastOnce);
+    }
+
+    // S4 (#2+#17 backend): the BCV path only applies to Dual USD/VES; every other profile is a
+    // clean no-op (no scrape, no write, no recalculation, no broadcast).
+    [Theory]
+    [InlineData("Single", "USD", null)]
+    [InlineData("Single", "COP", null)]
+    [InlineData("Dual", "USD", "COP")]
+    [InlineData("Dual", "USD", "EUR")]
+    public async Task BcvExchangeRateJob_UnderNonBcvProfile_IsCleanNoOp(string mode, string primary, string? secondary)
+    {
+        var contextOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var dbContext = new InventoryDbContext(contextOptions);
+
+        var scraperMock = new Mock<BcvScraperService>(new HttpClient(), new Mock<ILogger<BcvScraperService>>().Object, null!);
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new BcvOfficialUsdQuote(804.63001m, null, "test"));
+
+        var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
+        var hubClientsMock = new Mock<IHubClients>();
+        var clientProxyMock = new Mock<IClientProxy>();
+        hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+        hubClientsMock.Setup(c => c.All).Returns(clientProxyMock.Object);
+        hubClientsMock.Setup(c => c.Group(ExchangeRateHub.NonDriverGroup)).Returns(clientProxyMock.Object);
+
+        var inventoryMock = new Mock<IInventoryService>();
+        var salesMock = new Mock<ISalesService>();
+        var profileMock = CreateProfileMock(mode, primary, secondary);
+
+        var rateWriteService = new ExchangeRateWriteService(
+            dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object,
+            monetaryProfileService: profileMock.Object);
+
+        var services = new ServiceCollection();
+        services.AddSingleton(scraperMock.Object);
+        services.AddSingleton(dbContext);
+        services.AddSingleton(hubContextMock.Object);
+        services.AddSingleton(inventoryMock.Object);
+        services.AddSingleton(salesMock.Object);
+        services.AddSingleton<IExchangeRateWriteService>(rateWriteService);
+        services.AddSingleton<IMonetaryProfileService>(profileMock.Object);
+
+        var serviceProvider = services.BuildServiceProvider();
+        var job = new BcvExchangeRateJob(
+            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new Mock<ILogger<BcvExchangeRateJob>>().Object,
+            new ConfigurationBuilder().Build());
+
+        await job.SyncRateAsync(CancellationToken.None);
+
+        Assert.Empty(await dbContext.ExchangeRateHistory.ToListAsync());
+        scraperMock.Verify(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()), Times.Never);
+        inventoryMock.Verify(i => i.InvalidateTodayExchangeRateCache(), Times.Never);
+        salesMock.Verify(s => s.RecalculateOnHoldSalesAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        clientProxyMock.Verify(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Single", "USD", null)]
+    [InlineData("Single", "COP", null)]
+    [InlineData("Dual", "USD", "COP")]
+    [InlineData("Dual", "USD", "EUR")]
+    public async Task ExchangeRateWriteService_UnderNonBcvProfile_IsCleanNoOp(string mode, string primary, string? secondary)
+    {
+        var contextOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var dbContext = new InventoryDbContext(contextOptions);
+
+        var hubContextMock = new Mock<IHubContext<ExchangeRateHub>>();
+        var hubClientsMock = new Mock<IHubClients>();
+        var clientProxyMock = new Mock<IClientProxy>();
+        hubContextMock.Setup(h => h.Clients).Returns(hubClientsMock.Object);
+        hubClientsMock.Setup(c => c.All).Returns(clientProxyMock.Object);
+        hubClientsMock.Setup(c => c.Group(ExchangeRateHub.NonDriverGroup)).Returns(clientProxyMock.Object);
+
+        var inventoryMock = new Mock<IInventoryService>();
+        var salesMock = new Mock<ISalesService>();
+        var service = new ExchangeRateWriteService(
+            dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object,
+            monetaryProfileService: CreateProfileMock(mode, primary, secondary).Object);
+
+        var result = await service.UpsertRateAsync(900m, TimeZoneHelper.GetVenezuelaDate(), isManualOverride: false);
+
+        Assert.Equal(ExchangeRateWriteOutcome.Unchanged, result.Outcome);
+        Assert.False(result.Changed);
+        Assert.Empty(await dbContext.ExchangeRateHistory.ToListAsync());
+        inventoryMock.Verify(i => i.InvalidateTodayExchangeRateCache(), Times.Never);
+        salesMock.Verify(s => s.RecalculateOnHoldSalesAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        clientProxyMock.Verify(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // S5 (#14): a rejected spike must report the rejected new rate as Rate and keep the last
+    // persisted rate in PreviousRate, so the controller message shows both distinct values.
+    [Fact]
+    public async Task ExchangeRateWriteService_SpikeRejected_ReportsNewRateAndPreviousRate()
+    {
+        var contextOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var dbContext = new InventoryDbContext(contextOptions);
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        dbContext.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = today.AddDays(-1),
+            Rate = 100m,
+            UpdatedAt = DateTime.UtcNow.AddDays(-1)
+        });
+        await dbContext.SaveChangesAsync();
+
+        var service = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object);
+
+        var result = await service.UpsertRateAsync(130m, today, isManualOverride: false);
+
+        Assert.Equal(ExchangeRateWriteOutcome.SpikeRejected, result.Outcome);
+        Assert.Equal(130m, result.Rate);
+        Assert.Equal(100m, result.PreviousRate);
+        Assert.False(await dbContext.ExchangeRateHistory.AsNoTracking().AnyAsync(r => r.Date == today));
+    }
+
+    [Fact]
+    public async Task ExchangeRateController_SyncBcvSpikeRejected_MessageShowsNewAndPersistedRates()
+    {
+        var contextOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var dbContext = new InventoryDbContext(contextOptions);
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        dbContext.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = today.AddDays(-1),
+            Rate = 100m,
+            UpdatedAt = DateTime.UtcNow.AddDays(-1)
+        });
+        await dbContext.SaveChangesAsync();
+
+        var scraperMock = new Mock<BcvScraperService>(new HttpClient(), new Mock<ILogger<BcvScraperService>>().Object, null!);
+        scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(new BcvOfficialUsdQuote(130m, null, "test"));
+
+        var writeService = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object);
+        var userMock = new Mock<ICurrentUserService>();
+        userMock.Setup(u => u.CanMutateExchangeRate).Returns(true);
+        var tzMock = new Mock<ITimeZoneProvider>();
+        tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>()))
+              .ReturnsAsync(TimeZoneHelper.GetVenezuelaTimeZone());
+
+        var controller = new ExchangeRateController(
+            new ExchangeRateHistoryService(dbContext),
+            writeService,
+            tzMock.Object,
+            userMock.Object);
+
+        var actionResult = await controller.SyncBcvAsync(
+            scraperMock.Object, writeService, dbContext, confirmSpike: false, CancellationToken.None);
+
+        var problem = Assert.IsType<ObjectResult>(actionResult);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+        var detail = Assert.IsType<ProblemDetails>(problem.Value).Detail;
+        Assert.Contains(130m.ToString("F4", System.Globalization.CultureInfo.CurrentCulture), detail, StringComparison.Ordinal);
+        Assert.Contains(100m.ToString("F4", System.Globalization.CultureInfo.CurrentCulture), detail, StringComparison.Ordinal);
+    }
+
+    private static Mock<IMonetaryProfileService> CreateProfileMock(string mode, string primary, string? secondary)
+    {
+        var mock = new Mock<IMonetaryProfileService>();
+        mock.Setup(s => s.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MonetaryProfileDto
+            {
+                Mode = Enum.Parse<MonetaryMode>(mode),
+                PrimaryCurrencyCode = primary,
+                PrimaryCurrencySymbol = primary,
+                SecondaryCurrencyCode = secondary,
+                SecondaryCurrencySymbol = secondary,
+                IsConfigured = true
+            });
+        return mock;
     }
 
     private sealed class ExposedBcvExchangeRateJob : BcvExchangeRateJob

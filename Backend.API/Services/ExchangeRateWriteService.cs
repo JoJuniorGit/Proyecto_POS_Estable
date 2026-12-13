@@ -2,6 +2,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Hubs;
+using Core.Common;
+using Core.DTOs;
 using Core.Entities;
 using Core.Logging;
 using Inventory.Module.Data;
@@ -22,19 +24,22 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
     private readonly ISalesService? _salesService;
     private readonly IHubContext<ExchangeRateHub>? _hubContext;
     private readonly ILogger<ExchangeRateWriteService>? _logger;
+    private readonly Core.Interfaces.IMonetaryProfileService? _monetaryProfileService;
 
     public ExchangeRateWriteService(
         InventoryDbContext context,
         Core.Interfaces.IInventoryService inventoryService,
         ISalesService? salesService = null,
         IHubContext<ExchangeRateHub>? hubContext = null,
-        ILogger<ExchangeRateWriteService>? logger = null)
+        ILogger<ExchangeRateWriteService>? logger = null,
+        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null)
     {
         _context = context;
         _inventoryService = inventoryService;
         _salesService = salesService;
         _hubContext = hubContext;
         _logger = logger;
+        _monetaryProfileService = monetaryProfileService;
     }
 
     public async Task<bool> UpsertTodayRateAsync(decimal roundedRate, CancellationToken cancellationToken = default)
@@ -57,6 +62,17 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         CancellationToken cancellationToken = default)
     {
         roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(roundedRate);
+
+        // S4: this service exclusively writes the USD/VES (BCV) history; under any other profile
+        // the write is a clean no-op (no persistence, recalculation or broadcast).
+        if (!await IsBcvProfileAsync(cancellationToken))
+        {
+            _logger?.LogInformation(
+                "[BCV Rate] Escritura omitida: el perfil monetario activo no es Dual USD/VES (fecha {Date}, tasa {Rate}).",
+                effectiveDate,
+                roundedRate);
+            return new ExchangeRateWriteResult(ExchangeRateWriteOutcome.Unchanged, effectiveDate, roundedRate);
+        }
 
         if (roundedRate <= 0m || roundedRate >= 1_000_000m)
         {
@@ -115,7 +131,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
                     return new ExchangeRateWriteResult(
                         ExchangeRateWriteOutcome.SpikeRejected,
                         effectiveDate,
-                        previousRate.Value,
+                        roundedRate,
                         previousRate);
                 }
             }
@@ -190,6 +206,19 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
             effectiveDate,
             roundedRate,
             previousRate);
+    }
+
+    private async Task<bool> IsBcvProfileAsync(CancellationToken cancellationToken)
+    {
+        if (_monetaryProfileService is null)
+        {
+            return true;
+        }
+
+        var profile = await _monetaryProfileService.GetAsync(cancellationToken);
+        return profile.Mode == MonetaryMode.Dual
+            && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.PrimaryCurrencyCode), "USD", StringComparison.Ordinal)
+            && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode), "VES", StringComparison.Ordinal);
     }
 
     private async Task<bool> ContributesToActiveRateAsync(

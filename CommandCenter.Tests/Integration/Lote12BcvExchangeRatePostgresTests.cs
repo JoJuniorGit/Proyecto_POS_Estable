@@ -190,6 +190,9 @@ public class Lote12BcvExchangeRatePostgresTests
                 attempt);
             var settingsProblem = Assert.IsType<ObjectResult>(settingsResult);
             Assert.Equal(StatusCodes.Status409Conflict, settingsProblem.StatusCode);
+            Assert.Equal(
+                "Ya hay una sincronización del BCV en curso. Intente nuevamente en unos segundos.",
+                Assert.IsType<ProblemDetails>(settingsProblem.Value).Detail);
 
             await using var verifyHeld = database.CreateInventoryDbContext();
             Assert.False(await verifyHeld.ExchangeRateHistory.AsNoTracking().AnyAsync(r => r.Date == today));

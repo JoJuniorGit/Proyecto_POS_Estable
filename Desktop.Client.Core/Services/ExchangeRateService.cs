@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Core.Common;
+using Core.DTOs;
 using Core.Helpers;
 using Core.Logging;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Net.Security;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -83,28 +83,8 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
             var baseAddress = httpClient.BaseAddress ?? new Uri("https://localhost:5001/");
             var hubUri = new Uri(baseAddress, "hubs/exchange-rate");
 
-            _hubConnection = new HubConnectionBuilder()
-                .WithUrl(hubUri, options =>
-                {
-                    options.AccessTokenProvider = CreateAccessTokenProvider(hubUri, userSession);
-                    options.HttpMessageHandlerFactory = handler =>
-                    {
-                        if (handler is HttpClientHandler clientHandler)
-                        {
-                            // 8.16-R18: pinning TOFU compartido. Acepta certificados válidos o, en hosts
-                            // privados/locales, autofirmados bajo Trust-On-First-Use (primer fingerprint
-                            // registrado; certificados distintos posteriores son rechazados). Ya no se acepta
-                            // cualquier certificado inválido por el único hecho de ser loopback.
-                            clientHandler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) =>
-                            {
-                                return CertificatePinning.IsTrusted(message.RequestUri?.Host ?? baseAddress.Host, cert, errors);
-                            };
-                        }
-                        return handler;
-                    };
-                })
-                .WithAutomaticReconnect()
-                .Build();
+            // S4: builder + TOFU pinning + JWT provider are the identical segment; Closed/Reconnected below stay service-specific.
+            _hubConnection = AuthenticatedHubClient.BuildHubConnection(hubUri, userSession, baseAddress.Host, nameof(ExchangeRateService));
 
             _hubConnection.Closed += error =>
             {
@@ -188,21 +168,8 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         }
     }
 
-    public static Func<Task<string?>> CreateAccessTokenProvider(Uri hubUri, UserSession? userSession)
-    {
-        ArgumentNullException.ThrowIfNull(hubUri);
-
-        return () =>
-        {
-            if (hubUri.Scheme == "http" && !hubUri.IsLoopback)
-            {
-                ClientStateLogger.LogWarning("[SECURITY] Intentando enviar token SignalR sobre HTTP no loopback. Bloqueado.", nameof(ExchangeRateService));
-                return Task.FromResult<string?>(null);
-            }
-
-            return Task.FromResult(userSession?.Token);
-        };
-    }
+    public static Func<Task<string?>> CreateAccessTokenProvider(Uri hubUri, UserSession? userSession) =>
+        AuthenticatedHubClient.CreateAccessTokenProvider(hubUri, userSession, nameof(ExchangeRateService));
 
     private void OnSessionChanged()
     {
@@ -479,22 +446,8 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         }
     }
 
-    internal void CancelInFlightStart()
-    {
-        var cts = Volatile.Read(ref _startCts);
-        if (cts is null)
-        {
-            return;
-        }
-
-        try
-        {
-            cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-    }
+    internal void CancelInFlightStart() =>
+        AuthenticatedHubClient.CancelInFlightStart(Volatile.Read(ref _startCts));
 
     /// <summary>
     /// 8.157 (SEC-07): mantiene la identidad del socket de tasa sincronizada con la sesión activa.
@@ -539,42 +492,13 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     }
 
     /// <summary>8.157 (SEC-07): lógica pura de sincronización por token; expuesta internal para pruebas.</summary>
-    internal static async Task<string?> SyncHubConnectionForSessionAsync(
+    internal static Task<string?> SyncHubConnectionForSessionAsync(
         HubConnectionState state,
         string? connectedToken,
         string? currentSessionToken,
         Func<Task> stopAsync,
-        Func<Task<bool>> startAsync)
-    {
-        ArgumentNullException.ThrowIfNull(stopAsync);
-        ArgumentNullException.ThrowIfNull(startAsync);
-
-        if (string.IsNullOrWhiteSpace(currentSessionToken))
-        {
-            if (state != HubConnectionState.Disconnected)
-            {
-                await stopAsync().ConfigureAwait(false);
-            }
-
-            return null;
-        }
-
-        if (state != HubConnectionState.Disconnected
-            && !string.Equals(connectedToken, currentSessionToken, StringComparison.Ordinal))
-        {
-            await stopAsync().ConfigureAwait(false);
-            state = HubConnectionState.Disconnected;
-            connectedToken = null;
-        }
-
-        if (state == HubConnectionState.Disconnected)
-        {
-            var started = await startAsync().ConfigureAwait(false);
-            return started ? currentSessionToken : null;
-        }
-
-        return connectedToken;
-    }
+        Func<Task<bool>> startAsync) =>
+        AuthenticatedHubClient.SyncHubConnectionForSessionAsync(state, connectedToken, currentSessionToken, stopAsync, startAsync);
 
     private async Task StopHubForSessionChangeAsync()
     {
@@ -635,12 +559,20 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     /// ante fallos). Inseguro de marcar/deadlocarse porque los hilos de fondo ya no retienen el
     /// semáforo mientras esperan al dispatcher (ver BroadcastRateChange).
     /// </summary>
+    // S5: BCV/VES pair ceilings to 2dp; a non-VES Dual quote (e.g. USD/EUR 0.9185) keeps its precision.
+    // No profile loaded yet defaults in CurrencyDisplay to Dual USD/VES, so it ceilings too.
+    private static decimal NormalizeRateForActiveProfile(decimal rate) =>
+        CurrencyDisplay.Mode == MonetaryMode.Dual
+        && string.Equals(CurrencyDisplay.LocalCurrencyCode, "VES", StringComparison.OrdinalIgnoreCase)
+            ? PricingCalculator.RoundExchangeRateCeiling(rate)
+            : rate;
+
     public void SetCurrentRateSynchronously(decimal newRate)
     {
         _semaphore.Wait();
         try
         {
-            newRate = PricingCalculator.RoundExchangeRateCeiling(newRate);
+            newRate = NormalizeRateForActiveProfile(newRate);
             if (_currentRate != newRate)
             {
                 _currentRate = newRate;
@@ -658,7 +590,7 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         await _semaphore.WaitAsync();
         try
         {
-            newRate = PricingCalculator.RoundExchangeRateCeiling(newRate);
+            newRate = NormalizeRateForActiveProfile(newRate);
             if (_currentRate != newRate)
             {
                 _currentRate = newRate;
@@ -846,47 +778,11 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     /// 8.157 (SEC-07): detiene la conexion si no esta ya desconectada; devuelve la excepcion de stop
     /// o null (fail-soft: un stop fallido no impide la notificacion). Expuesto internal para pruebas.
     /// </summary>
-    internal static async Task<Exception?> TryStopHubForRevocationAsync(HubConnectionState state, Func<Task> stopAsync)
-    {
-        ArgumentNullException.ThrowIfNull(stopAsync);
+    internal static Task<Exception?> TryStopHubForRevocationAsync(HubConnectionState state, Func<Task> stopAsync) =>
+        AuthenticatedHubClient.TryStopHubForRevocationAsync(state, stopAsync);
 
-        if (state == HubConnectionState.Disconnected)
-        {
-            return null;
-        }
-
-        try
-        {
-            await stopAsync().ConfigureAwait(false);
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return ex;
-        }
-    }
-
-    private void RaiseForceDisconnected()
-    {
-        if (Volatile.Read(ref _isDisposed) != 0)
-        {
-            return;
-        }
-
-        if (Interlocked.CompareExchange(ref _forceDisconnectRaised, 1, 0) != 0)
-        {
-            return;
-        }
-
-        try
-        {
-            ForceDisconnected?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            ClientStateLogger.LogWarning($"[SIGNALR] Un suscriptor de ForceDisconnected fallo: {ex.Message}", nameof(ExchangeRateService));
-        }
-    }
+    private void RaiseForceDisconnected() =>
+        AuthenticatedHubClient.RaiseForceDisconnectedOnce(ref _forceDisconnectRaised, Volatile.Read(ref _isDisposed), this, ForceDisconnected, nameof(ExchangeRateService));
 
     public async Task<(decimal Rate, DateTime? LastUpdated)> GetCurrentRateAsync()
     {
@@ -921,7 +817,7 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
 
         var json = await response.Content.ReadFromJsonAsync<ExchangeRateResponse>(_jsonOptions);
         decimal effectiveRate = json?.Value ?? rate;
-        effectiveRate = PricingCalculator.RoundExchangeRateCeiling(effectiveRate);
+        effectiveRate = NormalizeRateForActiveProfile(effectiveRate);
 
         _lastUpdated = json?.UpdatedAt ?? DateTime.UtcNow;
         await UpdateRateLocallyAsync(effectiveRate);

@@ -130,6 +130,60 @@ public class SupplierInvoiceApplyTests
         Assert.Empty(await context.StockMovements.ToListAsync());
     }
 
+    // S7 (#4+#17 backend): a staged $0 cost is not rejected up-front; the reviewer's positive
+    // correction is applied first and only the post-correction cost must be positive.
+    [Fact]
+    public async Task ConfirmAsync_ZeroStagedCost_SucceedsWithPositiveCorrection()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("APPLY-ZERO-CORRECTED", 4m, 6m, 20m);
+        var line = CreateLine(product, 2m, 0m);
+        line.UnitCostDocument = 0m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, null, null, UnitCostDocument: 15.00m)
+        }));
+
+        var savedLine = await context.SupplierInvoiceLines.SingleAsync(candidate => candidate.Id == line.Id);
+        var savedProduct = await context.Products.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == product.Id);
+        Assert.Equal(15.00m, savedLine.UnitCostDocument);
+        Assert.Equal(15.00m, savedLine.UnitCostUSD);
+        // WAC: (6 * 4 + 2 * 15) / 8 = 6.75.
+        Assert.Equal(6.75m, savedProduct.CostPriceUSD);
+        Assert.Equal(8m, savedProduct.StockQuantity);
+        var savedInvoice = await context.SupplierInvoices.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == invoice.Id);
+        Assert.Equal(SupplierInvoiceStatus.Applied, savedInvoice.Status);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_ZeroStagedCost_WithoutCorrection_StillRejected()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("APPLY-ZERO-UNCORRECTED", 4m, 6m, 20m);
+        var line = CreateLine(product, 1m, 0m);
+        line.UnitCostDocument = 0m;
+        var invoice = await AddInvoiceAsync(context, line);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => service.ConfirmAsync(
+            invoice.Id,
+            new ConfirmSupplierInvoiceRequestDto(new[]
+            {
+                new ConfirmLineDto(line.Id, true, null, null)
+            })));
+
+        Assert.Contains("greater than zero", exception.Message, StringComparison.OrdinalIgnoreCase);
+        var savedInvoice = await context.SupplierInvoices.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == invoice.Id);
+        Assert.Equal(SupplierInvoiceStatus.Draft, savedInvoice.Status);
+        Assert.Empty(await context.StockMovements.ToListAsync());
+    }
+
     [Fact]
     public async Task ConfirmAsync_UsesWeightedAverageCostForExistingStock()
     {
