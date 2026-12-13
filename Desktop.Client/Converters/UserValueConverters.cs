@@ -155,6 +155,15 @@ public class AreEqualMultiValueConverter : IMultiValueConverter
         => throw new NotImplementedException();
 }
 
+/// <summary>Normaliza microetiquetas bilingües del detalle (CAJERO / ATENDIDO POR) al mismo casing.</summary>
+public class UppercaseTextConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value?.ToString()?.ToUpperInvariant() ?? string.Empty;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotImplementedException();
+}
+
 public class TitleCaseConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

@@ -713,7 +713,6 @@
         <!-- 4. SLIDE-OVER DE RETIRO (Reutilizando OrderDetailSlideOverControl) -->
         <shared:OrderDetailSlideOverControl
             Panel.ZIndex="50"
-            DrawerWidth="580"
             IsOpen="{Binding IsDetailOpen}"
             Model="{Binding DetailModel}"
             CloseCommand="{Binding CloseDetailCommand}"
@@ -927,18 +926,18 @@
                             Command="{Binding ReturnDetailPickupCommand}"
                             Visibility="{Binding CanReturnDetailPickup, Converter={StaticResource BoolToVis}}"
                             Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                            Height="32" Padding="14,0" Margin="0,0,8,0"
+                            Height="36" MinWidth="88" Padding="18,0" Margin="0,0,8,0"
                             Foreground="#6D28D9" BorderBrush="#DDD6FE"
                             AutomationProperties.AutomationId="PendingPickups_ReturnButton"/>
                     <Button Content="Entrega Parcial"
                             Command="{Binding DetailPartialDeliveryCommand}"
                             Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                            Height="32" Padding="14,0" Margin="0,0,8,0"
+                            Height="36" MinWidth="96" Padding="18,0" Margin="0,0,8,0"
                             AutomationProperties.AutomationId="PendingPickups_ConfirmButton"/>
                     <Button Content="Entregar Todo (100%)"
                             Command="{Binding DetailDeliverAllCommand}"
                             Style="{StaticResource EnterprisePrimaryButtonStyle}"
-                            Height="32" Padding="16,0"
+                            Height="36" MinWidth="128" Padding="20,0"
                             AutomationProperties.AutomationId="PendingPickups_DeliverAllButton"/>
                 </StackPanel>
             </shared:OrderDetailSlideOverControl.FooterActions>

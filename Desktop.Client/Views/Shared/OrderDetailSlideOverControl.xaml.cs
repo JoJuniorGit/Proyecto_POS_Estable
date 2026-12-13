@@ -17,8 +17,8 @@ public enum OrderDetailThemeVariant
 }
 
 /// <summary>
-/// Shared right-side inspector used by Historial de Ventas, Pedidos Guardados, Retiros Pendientes,
-/// Cuentas por Cobrar and the credit-payment dialog. The control owns the chrome, palette,
+/// Shared centered order-detail modal used by Historial de Ventas, Pedidos Guardados, Retiros
+/// Pendientes, Cuentas por Cobrar and the credit-payment dialog. The control owns the chrome, palette,
 /// keyboard/backdrop dismissal, focus restoration and layout; callers own the projected model,
 /// navigation commands and contextual footer actions.
 /// </summary>
@@ -76,7 +76,7 @@ public partial class OrderDetailSlideOverControl : UserControl
         nameof(DrawerWidth),
         typeof(double),
         typeof(OrderDetailSlideOverControl),
-        new FrameworkPropertyMetadata(520d));
+        new FrameworkPropertyMetadata(720d));
 
     public static readonly DependencyProperty BodyContentProperty = DependencyProperty.Register(
         nameof(BodyContent),
@@ -203,6 +203,7 @@ public partial class OrderDetailSlideOverControl : UserControl
     {
         InitializeComponent();
         ApplyPalette(ThemeVariant);
+        SizeChanged += (_, _) => SyncModalConstraints();
         Loaded += OnLoaded;
         Unloaded += (_, _) => DetachWindowHook();
     }
@@ -300,6 +301,25 @@ public partial class OrderDetailSlideOverControl : UserControl
 
     private static void OnThemeVariantChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         => ((OrderDetailSlideOverControl)d).ApplyPalette((OrderDetailThemeVariant)e.NewValue);
+
+    // El XAML fija el valor inicial para 1366x768; al cambiar el viewport el modal mantiene una
+    // altura siempre fija (MinHeight = MaxHeight = 85% del alto disponible) y nunca desborda
+    // el ancho del host (p. ej. el diálogo de pago).
+    private void SyncModalConstraints()
+    {
+        if (double.IsFinite(ActualWidth) && ActualWidth > 48d)
+        {
+            var maxWidth = ActualWidth - 48d;
+            DrawerPanel.MaxWidth = maxWidth;
+            DrawerPanel.MinWidth = Math.Min(640d, maxWidth);
+        }
+
+        if (double.IsFinite(ActualHeight) && ActualHeight > 0d)
+        {
+            DrawerPanel.MaxHeight = ActualHeight * 0.85d;
+            DrawerPanel.MinHeight = DrawerPanel.MaxHeight;
+        }
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {

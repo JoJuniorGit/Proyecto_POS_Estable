@@ -18,6 +18,7 @@
 
             <BooleanToVisibilityConverter x:Key="SharedBoolToVisibility"/>
             <converters:StringToVisibilityConverter x:Key="SharedStringToVisibility"/>
+            <converters:UppercaseTextConverter x:Key="SharedUppercaseText"/>
 
             <!-- Paleta por defecto (clara); el code-behind la reemplaza según ThemeVariant. -->
             <SolidColorBrush x:Key="OdmBackdropBrush" Color="#4D0F172A"/>
@@ -111,8 +112,9 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource OdmSecondaryBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="Foreground" Value="{DynamicResource OdmSecondaryTextBrush}"/>
-                <Setter Property="Height" Value="32"/>
-                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="Height" Value="36"/>
+                <Setter Property="MinWidth" Value="88"/>
+                <Setter Property="Padding" Value="20,0"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -162,18 +164,25 @@
         <Border Background="{DynamicResource OdmBackdropBrush}"
                 MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
 
-        <!-- Panel derecho plano (sin sombra) -->
+        <!-- Panel modal centrado plano (sin sombra): ancho Web y altura SIEMPRE fija
+             (MinHeight = MaxHeight = 85% del viewport, SyncModalConstraints); la lista scrollea adentro. -->
         <Border x:Name="DrawerPanel"
                 Width="{Binding DrawerWidth, ElementName=Root}"
-                MaxWidth="720"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Stretch"
+                MinWidth="640"
+                MinHeight="653"
+                MaxHeight="653"
+                Margin="24"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
                 Background="{DynamicResource OdmSurfaceBrush}"
                 BorderBrush="{DynamicResource OdmBorderBrush}"
-                BorderThickness="1,0,0,0"
+                BorderThickness="1"
+                CornerRadius="14"
+                ClipToBounds="True"
+                SnapsToDevicePixels="True"
                 AutomationProperties.AutomationId="OrderDetail_SlideOver">
             <Border.RenderTransform>
-                <TranslateTransform X="0"/>
+                <TranslateTransform Y="0"/>
             </Border.RenderTransform>
             <Border.Style>
                 <Style TargetType="Border">
@@ -182,8 +191,10 @@
                             <DataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
-                                                         From="48" To="0" Duration="0:0:0.18">
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.18"/>
+                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         From="10" To="0" Duration="0:0:0.18">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseOut"/>
                                             </DoubleAnimation.EasingFunction>
@@ -208,6 +219,7 @@
                         Background="{DynamicResource OdmSurfaceBrush}"
                         BorderBrush="{DynamicResource OdmBorderBrush}"
                         BorderThickness="0,0,0,1"
+                        CornerRadius="14,14,0,0"
                         Padding="22,16">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -404,17 +416,19 @@
                                     <TextBlock Text="{Binding Model.CustomerDocument, ElementName=Root, Mode=OneWay}"
                                                FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,2,0,0"
                                                TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Model.CustomerDocument, ElementName=Root, Mode=OneWay}"
                                                Visibility="{Binding Model.CustomerDocument, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
                                     <TextBlock Text="{Binding Model.CustomerPhone, ElementName=Root, Mode=OneWay}"
                                                FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,1,0,0"
                                                TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Model.CustomerPhone, ElementName=Root, Mode=OneWay}"
                                                Visibility="{Binding Model.CustomerPhone, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
                                 </StackPanel>
 
                                 <Border Grid.Column="1" Background="{DynamicResource OdmBorderBrush}" Margin="0,2,0,2"/>
 
                                 <StackPanel Grid.Column="2" Margin="16,0,0,0">
-                                    <TextBlock Text="{Binding Model.OperatorLabel, ElementName=Root, Mode=OneWay}"
+                                    <TextBlock Text="{Binding Model.OperatorLabel, ElementName=Root, Mode=OneWay, Converter={StaticResource SharedUppercaseText}}"
                                                Style="{StaticResource DrawerCaptionStyle}"/>
                                     <Grid Margin="0,3,0,0">
                                         <Grid.ColumnDefinitions>
@@ -553,7 +567,7 @@
                                                                    Margin="0,0,8,0"
                                                                    Typography.NumeralAlignment="Tabular"/>
                                                         <TextBlock Grid.Column="3"
-                                                                   Text="{Binding SubtotalFormatted}" ToolTip="{Binding SubtotalFormatted}" TextTrimming="CharacterEllipsis"
+                                                                   Text="{Binding SubtotalFormatted}" TextTrimming="CharacterEllipsis"
                                                                    FontSize="12" FontWeight="Bold"
                                                                    Foreground="{DynamicResource OdmTextBrush}"
                                                                    TextAlignment="Right"
@@ -708,7 +722,8 @@
                         Background="{DynamicResource OdmSurfaceBrush}"
                         BorderBrush="{DynamicResource OdmBorderBrush}"
                         BorderThickness="0,1,0,0"
-                        Padding="22,12">
+                        CornerRadius="0,0,14,14"
+                        Padding="22,14">
                     <StackPanel>
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>

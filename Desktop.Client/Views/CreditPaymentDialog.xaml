@@ -809,7 +809,6 @@
             <shared:OrderDetailSlideOverControl
                 Grid.RowSpan="4"
                 Panel.ZIndex="100"
-                DrawerWidth="560"
                 IsOpen="{Binding IsOrderDetailOpen}"
                 Model="{Binding OrderDetailModel}"
                 CloseCommand="{Binding CloseOrderDetailCommand}"

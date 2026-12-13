@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -83,7 +84,7 @@ public class OrderDetailSlideOverControlTests
             var customBody = Assert.IsType<ContentPresenter>(control.FindName("CustomBodyPresenter"));
             var summaryRow = Assert.IsType<TextBlock>(control.FindName("SummaryRow"));
 
-            Assert.Equal(520d, drawerPanel.Width);
+            Assert.Equal(720d, drawerPanel.Width);
             Assert.Equal(Visibility.Visible, defaultBody.Visibility);
             Assert.Equal(Visibility.Collapsed, customBody.Visibility);
             Assert.Equal(Visibility.Visible, summaryRow.Visibility);
@@ -98,6 +99,124 @@ public class OrderDetailSlideOverControlTests
             Assert.Equal(Visibility.Collapsed, defaultBody.Visibility);
             Assert.Equal(Visibility.Visible, customBody.Visibility);
         });
+    }
+
+    [Fact]
+    public void Modal_IsCenteredFixedHeightAt1366And1920()
+    {
+        RunSta(() =>
+        {
+            var control = new OrderDetailSlideOverControl { IsOpen = true, Model = SampleModel(2) };
+            control.Measure(new Size(1366, 768));
+            control.Arrange(new Rect(0, 0, 1366, 768));
+            control.UpdateLayout();
+
+            var panel = Assert.IsType<Border>(control.FindName("DrawerPanel"));
+            Assert.Equal(HorizontalAlignment.Center, panel.HorizontalAlignment);
+            Assert.Equal(VerticalAlignment.Center, panel.VerticalAlignment);
+            Assert.Equal(new CornerRadius(14), panel.CornerRadius);
+            Assert.Equal(new Thickness(1), panel.BorderThickness);
+            Assert.Equal(720d, panel.ActualWidth);
+            Assert.True(Math.Abs(panel.MaxHeight - (768d * 0.85d)) < 0.6d, $"MaxHeight={panel.MaxHeight}");
+            Assert.Equal(panel.MaxHeight, panel.MinHeight);
+            Assert.True(
+                Math.Abs(panel.ActualHeight - (768d * 0.85d)) < 1.5d,
+                $"ActualHeight={panel.ActualHeight} (height must always equal the 85% cap, even for short orders)");
+            var origin = panel.TranslatePoint(new Point(0, 0), control);
+            Assert.True(Math.Abs(origin.X - ((1366d - panel.ActualWidth) / 2d)) < 1.5d, $"X={origin.X}");
+            Assert.True(Math.Abs(origin.Y - ((768d - panel.ActualHeight) / 2d)) < 15d, $"Y={origin.Y} H={panel.ActualHeight}");
+
+            var close = Assert.IsType<Button>(control.FindName("CloseFooterButton"));
+            Assert.Equal(36d, close.Height);
+            Assert.True(close.MinWidth >= 88d, $"MinWidth={close.MinWidth}");
+            Assert.True(close.Padding.Left >= 20d, $"Padding.Left={close.Padding.Left}");
+
+            var texts = EnumerateDescendants(control).OfType<TextBlock>().ToList();
+            Assert.Contains(texts, text => text.Text == "ATENDIDO POR");
+            var subtotals = texts
+                .Where(text => text.Text == "Bs.S 100,00" && text.FontWeight == FontWeights.Bold)
+                .ToList();
+            Assert.True(subtotals.Count >= 2, $"bold subtotals found={subtotals.Count}");
+            Assert.All(subtotals, text => Assert.Null(text.ToolTip));
+
+            control.Measure(new Size(1920, 1080));
+            control.Arrange(new Rect(0, 0, 1920, 1080));
+            control.UpdateLayout();
+
+            Assert.Equal(720d, panel.ActualWidth);
+            Assert.True(Math.Abs(panel.MaxHeight - (1080d * 0.85d)) < 0.6d, $"MaxHeight1080={panel.MaxHeight}");
+            Assert.Equal(panel.MaxHeight, panel.MinHeight);
+            Assert.True(Math.Abs(panel.ActualHeight - (1080d * 0.85d)) < 1.5d, $"ActualHeight1080={panel.ActualHeight}");
+        });
+    }
+
+    [Fact]
+    public void Modal_LongOrderCapsHeightScrollsBodyAndKeepsFooterInside()
+    {
+        RunSta(() =>
+        {
+            var control = new OrderDetailSlideOverControl { IsOpen = true, Model = SampleModel(25) };
+            control.Measure(new Size(1366, 768));
+            control.Arrange(new Rect(0, 0, 1366, 768));
+            control.UpdateLayout();
+
+            var panel = Assert.IsType<Border>(control.FindName("DrawerPanel"));
+            Assert.Equal(panel.MaxHeight, panel.MinHeight);
+            Assert.True(
+                Math.Abs(panel.ActualHeight - (768d * 0.85d)) < 1.5d,
+                $"ActualHeight={panel.ActualHeight} (long order must cap at 85% of viewport)");
+            var scroller = Assert.IsType<ScrollViewer>(FindDescendant<ScrollViewer>(control));
+            Assert.True(scroller.ScrollableHeight > 0, $"ScrollableHeight={scroller.ScrollableHeight}");
+
+            var close = Assert.IsType<Button>(control.FindName("CloseFooterButton"));
+            var closeOrigin = close.TranslatePoint(new Point(0, 0), panel);
+            Assert.True(
+                closeOrigin.Y + close.ActualHeight <= panel.ActualHeight + 12d,
+                $"close Y={closeOrigin.Y} H={close.ActualHeight} panelH={panel.ActualHeight}");
+            Assert.True(closeOrigin.X + close.ActualWidth <= panel.ActualWidth + 1d);
+        });
+    }
+
+    private static OrderDetailDrawerModel SampleModel(int itemCount) => new()
+    {
+        Title = "Factura N° 000123",
+        Subtitle = "Emitida: 01/12/2026",
+        StatusLabel = "Completada",
+        StatusTone = OrderDetailStatusTone.Success,
+        CustomerName = "María Rodríguez",
+        CustomerDocument = "V-12345678",
+        OperatorLabel = "Atendido por",
+        OperatorName = "Cajero Uno",
+        IsDualCurrency = true,
+        RateLabel = "Tasa aplicada",
+        RateFormatted = "1 USD = 60,00 Bs.S",
+        PrimaryTotalLabel = "Total",
+        PrimaryTotalFormatted = "Bs.S 1.234,56",
+        SecondaryTotalFormatted = "USD 20,50",
+        ShowPaymentsSection = true,
+        Items = Enumerable.Range(1, itemCount)
+            .Select(index => new OrderDetailLineItemModel
+            {
+                ProductName = $"Producto de prueba {index}",
+                QuantityFormatted = "1",
+                UnitLabel = "Kg",
+                UnitPriceFormatted = "Bs.S 100,00",
+                SubtotalFormatted = "Bs.S 100,00"
+            })
+            .ToList()
+    };
+
+    private static IEnumerable<DependencyObject> EnumerateDescendants(DependencyObject root)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (var descendant in EnumerateDescendants(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     [Fact]
