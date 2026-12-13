@@ -6,12 +6,18 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
+using Sales.Module.Interfaces;
+using Sales.Module.Services;
 using Xunit;
 
 namespace CommandCenter.Tests.Integration;
@@ -648,7 +654,7 @@ public sealed class SalesReturnPostgresTests
     // engine on real PostgreSQL (advisory locks + locked drawer session). PG lane only: without
     // TEST_POSTGRES_CONNECTION the collection fixture keeps this test out of local runs.
     [Fact]
-    public async Task CxCExcessOverpaid_ReturnedInCash_CreatesPhysicalDrawerOutAndSettlesDebt()
+    public async Task CxCExcessOverpaid_ReturnedInCash_CreatesPhysicalDrawerOutOnSettledSale()
     {
         await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_cxc_cash_a");
         var admin = await app.CreateUserAsync(8601, UserRole.Admin, "Admin CxC Cash", "Pass123!");
@@ -704,7 +710,7 @@ public sealed class SalesReturnPostgresTests
                 SaleId = sale.Id,
                 CustomerId = cust.Id,
                 OriginalUSD = 30m,
-                BalanceUSD = 10m,
+                BalanceUSD = 0m,
                 OriginalBsS = 1500m,
                 HistoricalRate = Rate,
                 IssuedAtUtc = DateTime.UtcNow.AddDays(-2),
@@ -717,8 +723,8 @@ public sealed class SalesReturnPostgresTests
             var payment = new ReceivablePayment
             {
                 CustomerId = cust.Id,
-                AmountUSD = 20m,
-                AmountBsS = 1000m,
+                AmountUSD = 10m,
+                AmountBsS = 500m,
                 PaymentRate = Rate,
                 PaymentMethodId = bsCashId,
                 ReceivedAtUtc = DateTime.UtcNow.AddDays(-1),
@@ -731,8 +737,8 @@ public sealed class SalesReturnPostgresTests
             {
                 ReceivablePaymentId = payment.Id,
                 ReceivableId = receivable.Id,
-                AmountUSD = 20m,
-                AmountBsS = 1000m,
+                AmountUSD = 10m,
+                AmountBsS = 500m,
                 FxDifferenceBsS = 0m
             });
             await db.SaveChangesAsync();
@@ -747,7 +753,8 @@ public sealed class SalesReturnPostgresTests
             using var previewResp = await client.SendAsync(previewReq);
             Assert.Equal(HttpStatusCode.OK, previewResp.StatusCode);
             var preview = (await previewResp.Content.ReadFromJsonAsync<SalesReturnPreviewDto>(JsonOptions))!;
-            Assert.Equal(10m, preview.CxcDebtReducedUsd);
+            Assert.Equal(0m, preview.CxcDebtReducedUsd);
+            Assert.True(preview.CanRefundMoney);
             Assert.Equal(10m, preview.EligibleCashRefundUsd);
             Assert.Equal(500m, preview.EligibleCashRefundBsS);
         }
@@ -763,7 +770,9 @@ public sealed class SalesReturnPostgresTests
             Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
             var ret = (await resp.Content.ReadFromJsonAsync<SalesReturnResultDto>(JsonOptions))!;
             Assert.Equal(SalesReturnResolutionType.CxCDebtReductionWithCashRefund, ret.ResolutionType);
-            Assert.Equal(10m, ret.CxcDebtReducedUsd);
+            Assert.Equal("Reembolso de dinero", ret.ResolutionLabel);
+            Assert.Equal(0m, ret.CxcDebtReducedUsd);
+            Assert.Equal(10m, ret.RefundedUsd);
             Assert.Equal(10m, ret.CashRefundedUsd);
             Assert.Equal(500m, ret.CashRefundedBsS);
             Assert.NotNull(ret.CashTransactionId);
@@ -773,7 +782,13 @@ public sealed class SalesReturnPostgresTests
         {
             var receivableAfter = await verifyDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == saleId);
             Assert.Equal(0m, receivableAfter.BalanceUSD);
-            Assert.Equal(ReceivableStatus.Pagada, receivableAfter.Status);
+
+            var persistedReturn = await verifyDb.SalesReturns.AsNoTracking().SingleAsync(r => r.OriginalOrderId == saleId);
+            Assert.Equal(10m, persistedReturn.RefundedUsd);
+            Assert.Equal(500m, persistedReturn.RefundedLocal);
+            Assert.True(persistedReturn.RefundIsPhysicalCash);
+            Assert.NotNull(persistedReturn.CashShiftId);
+            Assert.NotNull(persistedReturn.RefundCashTransactionId);
 
             var cashTx = await verifyDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.SaleId == saleId && t.Source == CashTransactionSource.CreditRefund);
@@ -782,7 +797,419 @@ public sealed class SalesReturnPostgresTests
             Assert.Equal(10m, cashTx.AmountUsd);
             Assert.Equal(500m, cashTx.AmountLocal);
             Assert.Equal(bsCashId, cashTx.PaymentMethodId);
+            Assert.Equal(cashTx.Id, persistedReturn.RefundCashTransactionId);
+            Assert.Equal(cashTx.SessionId, persistedReturn.CashShiftId);
         }
+    }
+
+    // ---- Money Refund pre-pilot PG proofs (Major #2): invariants SQLite cannot exercise ----
+
+    private static Mock<IMonetaryProfileService> ClosureProfileMock()
+    {
+        var mock = new Mock<IMonetaryProfileService>();
+        mock.Setup(p => p.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Dual,
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            SecondaryCurrencyCode = "VES",
+            SecondaryCurrencySymbol = "Bs.S",
+            IsConfigured = true
+        });
+        return mock;
+    }
+
+    private static Mock<ISystemSettingsService> ClosureSettingsMock()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [SettingKeys.Returns.ReturnWindowDays] = "0",
+            [SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0",
+            [SettingKeys.AllowNegativeStock] = "False",
+            [SettingKeys.Pricing.DefaultCashBsRoundingRule] = "ExactMath"
+        };
+        var mock = new Mock<ISystemSettingsService>();
+        mock.Setup(s => s.GetSettingAsync(It.IsAny<string>())).ReturnsAsync((string k) => values.GetValueOrDefault(k));
+        mock.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) => keys.Distinct().ToDictionary(k => k, k => values.GetValueOrDefault(k)));
+        return mock;
+    }
+
+    // Real drawer service on purpose: the closure must take the genuine
+    // pg_advisory_xact_lock(sessionId) that serializes against the refund path.
+    private static DailyClosureService CreateRealClosureService(Sales.Module.Data.SalesDbContext db)
+    {
+        var rateProvider = new Mock<ITodayExchangeRateProvider>();
+        rateProvider.Setup(r => r.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Rate);
+        var drawer = new CashDrawerService(db, ClosureProfileMock().Object);
+        return new DailyClosureService(db, rateProvider.Object, drawer, ClosureSettingsMock().Object, ClosureProfileMock().Object);
+    }
+
+    private static async Task EnableElectronicPayoutAsync(AuthorizationEndToEndApplication app, int pagoMovilId)
+    {
+        await using var db = app.CreateSalesDbContext();
+        var method = await db.PaymentMethods.FirstAsync(p => p.Id == pagoMovilId);
+        method.AllowsRefundPayout = true;
+        method.RequiresReference = true;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task MoneyRefundBackfill_SqlLinksPhysicalRefund_ExcludesCreditLinkedAndFlagsMethods()
+    {
+        await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_bf_sql");
+        var admin = await app.CreateUserAsync(8602, UserRole.Admin, "Admin Backfill", "Pass123!");
+        var cust = await SeedCustomerAsync(app);
+
+        int cashMethodId;
+        int cardMethodId;
+        int pagoMovilMethodId;
+        int sessionId;
+        int saleId;
+        int txAId;
+        int srAId;
+        int srBId;
+        await using (var db = app.CreateSalesDbContext())
+        {
+            var session = new CashDrawerSession
+            {
+                Status = CashDrawerStatus.Open,
+                OpeningBalanceLocal = 1000m,
+                OpeningBalanceUsd = 20m,
+                OpeningExchangeRate = Rate
+            };
+            db.CashDrawerSessions.Add(session);
+
+            var cash = new PaymentMethod { Name = "Efectivo Backfill", IsCash = true, IsActive = true, Currency = "Bs.S", DisplayOrder = 2, AllowsRefundPayout = false };
+            var card = new PaymentMethod { Name = "Tarjeta Backfill", IsCash = false, IsActive = true, Currency = "Bs.S", DisplayOrder = 5, AllowsRefundPayout = true };
+            var pagoMovil = new PaymentMethod { Name = "Pago Móvil Backfill", IsCash = false, IsActive = true, Currency = "Bs.S", DisplayOrder = 6, RequiresReference = true, AllowsRefundPayout = false };
+            db.PaymentMethods.AddRange(cash, card, pagoMovil);
+            await db.SaveChangesAsync();
+            cashMethodId = cash.Id;
+            cardMethodId = card.Id;
+            pagoMovilMethodId = pagoMovil.Id;
+            sessionId = session.Id;
+
+            var sale = new Sale
+            {
+                InvoiceNumber = await db.Sales.CountAsync() + 900,
+                CustomerId = cust.Id,
+                CustomerName = cust.Name,
+                CustomerCedula = cust.CedulaOrRif,
+                CashierId = admin.Id,
+                Date = DateTime.UtcNow.AddDays(-1),
+                Status = SaleStatus.Completed,
+                SaleType = SaleType.Merchandise,
+                DeliveryStatus = SaleDeliveryStatus.Delivered,
+                AppliedRate = Rate,
+                Subtotal = 30m,
+                TotalUSD = 30m,
+                SubtotalBsS = 1500m,
+                TotalBsS = 1500m
+            };
+            db.Sales.Add(sale);
+            await db.SaveChangesAsync();
+            saleId = sale.Id;
+
+            var receivable = new Receivable
+            {
+                SaleId = sale.Id,
+                CustomerId = cust.Id,
+                OriginalUSD = 30m,
+                BalanceUSD = 0m,
+                OriginalBsS = 1500m,
+                HistoricalRate = Rate,
+                IssuedAtUtc = DateTime.UtcNow.AddDays(-2),
+                DueDateUtc = DateTime.UtcNow.AddDays(28),
+                Status = ReceivableStatus.Parcial
+            };
+            db.Receivables.Add(receivable);
+            await db.SaveChangesAsync();
+
+            var srA = new SalesReturn
+            {
+                ReturnNumber = "DEV-90001",
+                OriginalOrderId = sale.Id,
+                CustomerId = cust.Id,
+                CustomerName = cust.Name,
+                CustomerCedula = cust.CedulaOrRif,
+                ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                TotalReturnedBsS = 625m,
+                TotalReturnedUsd = 12.50m,
+                OriginalExchangeRate = Rate,
+                RefundedUsd = 0m,
+                RefundedLocal = 0m,
+                RefundIsPhysicalCash = null,
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+            };
+            var txA = new CashTransaction
+            {
+                SessionId = session.Id,
+                TransactionTime = DateTime.UtcNow.AddDays(-1),
+                Type = CashTransactionType.Expense,
+                Source = CashTransactionSource.CreditRefund,
+                AmountUsd = 12.50m,
+                AmountLocal = 625m,
+                ExchangeRate = Rate,
+                Description = $"Reembolso devolución [DEV-90001] venta N° {sale.InvoiceNumber}",
+                SaleId = sale.Id,
+                IsPhysicalCash = true,
+                PaymentMethodId = cash.Id,
+                CurrencyCode = "Bs.S",
+                ReferenceNumber = "REF-BF-1"
+            };
+            var srB = new SalesReturn
+            {
+                ReturnNumber = "DEV-90002",
+                OriginalOrderId = sale.Id,
+                CustomerId = cust.Id,
+                CustomerName = cust.Name,
+                CustomerCedula = cust.CedulaOrRif,
+                ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                TotalReturnedBsS = 250m,
+                TotalReturnedUsd = 5m,
+                OriginalExchangeRate = Rate,
+                RefundedUsd = 0m,
+                RefundedLocal = 0m,
+                RefundIsPhysicalCash = null,
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+            };
+            var txB = new CashTransaction
+            {
+                SessionId = session.Id,
+                TransactionTime = DateTime.UtcNow.AddDays(-1),
+                Type = CashTransactionType.Expense,
+                Source = CashTransactionSource.CreditRefund,
+                AmountUsd = 5m,
+                AmountLocal = 250m,
+                ExchangeRate = Rate,
+                Description = $"Reembolso devolución [DEV-90002] venta N° {sale.InvoiceNumber}",
+                SaleId = sale.Id,
+                IsPhysicalCash = true,
+                PaymentMethodId = cash.Id,
+                CurrencyCode = "Bs.S",
+                ReferenceNumber = "REF-BF-2"
+            };
+            db.SalesReturns.AddRange(srA, srB);
+            db.CashTransactions.AddRange(txA, txB);
+            await db.SaveChangesAsync();
+            srAId = srA.Id;
+            srBId = srB.Id;
+            txAId = txA.Id;
+
+            // Legacy CreditReturn linked to txB: the NOT EXISTS guard must keep srB unlinked.
+            db.CreditReturns.Add(new CreditReturn
+            {
+                SaleId = sale.Id,
+                ReceivableId = receivable.Id,
+                CustomerId = cust.Id,
+                ReturnedUSD = 5m,
+                RefundedUSD = 5m,
+                RefundedBsS = 250m,
+                RefundRate = Rate,
+                CashTransactionId = txB.Id,
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Exact backfill SQL from migration 20261213195800_AddMoneyRefundPayoutColumns (:128-154).
+        const string backfillPaymentMethodsSql =
+            "UPDATE \"PaymentMethods\" SET \"AllowsRefundPayout\" = CASE "
+            + "WHEN \"Name\" ILIKE '%tarjeta%' OR \"Name\" ILIKE '%card%' THEN false "
+            + "WHEN \"IsCash\" = true OR \"Name\" ILIKE '%transfer%' OR \"Name\" ILIKE '%pago m_vil%' OR \"Name\" ILIKE '%pago movil%' OR \"Name\" ILIKE '%zelle%' THEN true "
+            + "ELSE false END;";
+        const string backfillSalesReturnsSql =
+            "UPDATE \"SalesReturns\" AS sr SET "
+            + "\"RefundCashTransactionId\" = ct.\"Id\", "
+            + "\"RefundedUsd\" = ct.\"AmountUsd\", "
+            + "\"RefundedLocal\" = ct.\"AmountLocal\", "
+            + "\"RefundRate\" = ct.\"ExchangeRate\", "
+            + "\"RefundIsPhysicalCash\" = ct.\"IsPhysicalCash\", "
+            + "\"RefundPayoutMethodId\" = ct.\"PaymentMethodId\", "
+            + "\"RefundCurrencyCode\" = ct.\"CurrencyCode\", "
+            + "\"RefundReferenceNumber\" = ct.\"ReferenceNumber\", "
+            + "\"CashShiftId\" = COALESCE(sr.\"CashShiftId\", ct.\"SessionId\") "
+            + "FROM \"CashTransactions\" AS ct "
+            + "WHERE sr.\"ResolutionType\" = 3 "
+            + "AND ct.\"Source\" = 8 AND ct.\"Type\" = 1 "
+            + "AND ct.\"SaleId\" = sr.\"OriginalOrderId\" "
+            + "AND ct.\"Description\" LIKE '%[' || sr.\"ReturnNumber\" || ']%' "
+            + "AND NOT EXISTS (SELECT 1 FROM \"CreditReturns\" AS cr WHERE cr.\"CashTransactionId\" = ct.\"Id\");";
+
+        await using (var sqlDb = app.CreateSalesDbContext())
+        {
+            await sqlDb.Database.ExecuteSqlRawAsync(backfillPaymentMethodsSql);
+            await sqlDb.Database.ExecuteSqlRawAsync(backfillSalesReturnsSql);
+
+            var srA = await sqlDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == srAId);
+            Assert.Equal(12.50m, srA.RefundedUsd);
+            Assert.Equal(625m, srA.RefundedLocal);
+            Assert.Equal(Rate, srA.RefundRate);
+            Assert.True(srA.RefundIsPhysicalCash);
+            Assert.Equal(txAId, srA.RefundCashTransactionId);
+            Assert.Equal(cashMethodId, srA.RefundPayoutMethodId);
+            Assert.Equal("Bs.S", srA.RefundCurrencyCode);
+            Assert.Equal("REF-BF-1", srA.RefundReferenceNumber);
+            Assert.Equal(sessionId, srA.CashShiftId);
+
+            var srB = await sqlDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == srBId);
+            Assert.Null(srB.RefundCashTransactionId);
+            Assert.Null(srB.RefundPayoutMethodId);
+            Assert.Null(srB.RefundIsPhysicalCash);
+            Assert.Equal(0m, srB.RefundedUsd);
+            Assert.Equal(0m, srB.RefundedLocal);
+
+            Assert.True(await sqlDb.PaymentMethods.AsNoTracking().Where(p => p.Id == cashMethodId).Select(p => p.AllowsRefundPayout).SingleAsync());
+            Assert.False(await sqlDb.PaymentMethods.AsNoTracking().Where(p => p.Id == cardMethodId).Select(p => p.AllowsRefundPayout).SingleAsync());
+            Assert.True(await sqlDb.PaymentMethods.AsNoTracking().Where(p => p.Id == pagoMovilMethodId).Select(p => p.AllowsRefundPayout).SingleAsync());
+            Assert.Equal(saleId, (await sqlDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == srAId)).OriginalOrderId);
+        }
+    }
+
+    [Fact]
+    public async Task ElectronicRefund_RacingShiftClose_NeverOrphansInClosedShift()
+    {
+        await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_ref_close");
+        var admin = await app.CreateUserAsync(8603, UserRole.Admin, "Admin Race Close", "Pass123!");
+        var client = app.CreateHttpClient(app.IssueToken(admin));
+        var cust = await SeedCustomerAsync(app);
+        var prod = await SeedProductAsync(app, priceUsd: 20m, costUsd: 10m, stock: 10m);
+        var (bsCashId, pagoMovilId) = await EnsurePaymentMethodsAndShiftAsync(app, client);
+        await EnableElectronicPayoutAsync(app, pagoMovilId);
+
+        var sale = await CompleteCashSaleAsync(client, cust.Id, prod.Id, qty: 1m, unitPriceUsd: 20m, bsCashId);
+        int itemId = sale.Items.Single().Id;
+
+        var barrier = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var refundTask = Task.Run(async () =>
+        {
+            await barrier.Task;
+            using var req = PostJson($"/api/sales-returns/sales/{sale.Id}", new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                RefundPayoutMethodId = pagoMovilId,
+                RefundReferenceNumber = "REF-RACE-B",
+                Items = { new SalesReturnLineRequest { OriginalOrderItemId = itemId, GoodConditionQty = 1m } }
+            });
+            using var resp = await client.SendAsync(req);
+            return resp.StatusCode;
+        });
+
+        var closureTask = Task.Run(async () =>
+        {
+            await barrier.Task;
+            await using var cDb = app.CreateSalesDbContext();
+            var closureService = CreateRealClosureService(cDb);
+            return await closureService.CreateClosureFromCommandAsync(
+                new CreateClosureCommand(DateTime.UtcNow, admin.Id.ToString(), "Cierre concurrente refund", Array.Empty<DeclaredPaymentAmount>()),
+                CancellationToken.None);
+        });
+
+        barrier.SetResult(true);
+        var refundStatus = await refundTask;
+        var closureResult = await closureTask;
+        Assert.True(closureResult.ClosureId > 0);
+
+        await using var verifyDb = app.CreateSalesDbContext();
+        var closedSession = await verifyDb.CashDrawerSessions.AsNoTracking().SingleAsync(s => s.Status == CashDrawerStatus.Closed);
+        var newSession = await verifyDb.CashDrawerSessions.AsNoTracking().SingleAsync(s => s.Status == CashDrawerStatus.Open);
+        var returns = await verifyDb.SalesReturns.AsNoTracking().Where(r => r.OriginalOrderId == sale.Id).ToListAsync();
+        var txs = await verifyDb.CashTransactions.AsNoTracking()
+            .Where(t => t.SaleId == sale.Id && t.Source == CashTransactionSource.CreditRefund).ToListAsync();
+
+        // Physical drawer of the closed shift is untouched by the electronic payout in every branch:
+        // opening Bs.S 1000 + cash sale Bs.S 1000.
+        var verifyDrawer = new CashDrawerService(verifyDb, ClosureProfileMock().Object);
+        Assert.Equal(2000m, await verifyDrawer.GetPhysicalBalanceAsync(closedSession.Id, PettyCashCurrency.BsS));
+
+        if (refundStatus == HttpStatusCode.OK)
+        {
+            var persistedReturn = Assert.Single(returns);
+            var tx = Assert.Single(txs);
+            Assert.False(tx.IsPhysicalCash);
+            Assert.Equal(tx.Id, persistedReturn.RefundCashTransactionId);
+            Assert.Equal(20m, persistedReturn.RefundedUsd);
+            Assert.Equal(1000m, persistedReturn.RefundedLocal);
+
+            if (persistedReturn.CashShiftId == closedSession.Id)
+            {
+                // Refund committed first: it must be inside the closure electronic audit.
+                Assert.Equal(closedSession.Id, tx.SessionId);
+                await using var closureDb = app.CreateSalesDbContext();
+                var closureDto = await CreateRealClosureService(closureDb).GetClosureAsync(closureResult.ClosureId);
+                Assert.NotNull(closureDto);
+                Assert.Contains(closureDto!.ElectronicRefunds ?? Array.Empty<ElectronicRefundClosureDto>(),
+                    r => r.ReturnNumber == persistedReturn.ReturnNumber);
+            }
+            else
+            {
+                // Refund resolved the session after rollover: it landed in the NEW open shift,
+                // never as an orphan movement inside the closed one.
+                Assert.Equal(newSession.Id, persistedReturn.CashShiftId);
+                Assert.Equal(newSession.Id, tx.SessionId);
+            }
+        }
+        else
+        {
+            // Closure committed first: clean rejection, no return and no orphan movement.
+            Assert.Empty(returns);
+            Assert.Empty(txs);
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentElectronicRefunds_TotalRefundedNeverExceedsNetReceivedCap()
+    {
+        await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_ref_cap");
+        var admin1 = await app.CreateUserAsync(8604, UserRole.Admin, "Admin Cap 1", "Pass123!");
+        var admin2 = await app.CreateUserAsync(8605, UserRole.Admin, "Admin Cap 2", "Pass123!");
+        var client1 = app.CreateHttpClient(app.IssueToken(admin1));
+        var client2 = app.CreateHttpClient(app.IssueToken(admin2));
+        var cust = await SeedCustomerAsync(app);
+        var prod = await SeedProductAsync(app, priceUsd: 20m, costUsd: 10m, stock: 10m);
+        var (bsCashId, pagoMovilId) = await EnsurePaymentMethodsAndShiftAsync(app, client1);
+        await EnableElectronicPayoutAsync(app, pagoMovilId);
+
+        // Fully paid sale: 2 units x $20 = $40 net received is the refund cap.
+        var sale = await CompleteCashSaleAsync(client1, cust.Id, prod.Id, qty: 2m, unitPriceUsd: 20m, bsCashId);
+        int itemId = sale.Items.Single().Id;
+
+        var barrier = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<HttpStatusCode> RefundFullAsync(HttpClient c, string reference)
+        {
+            await barrier.Task;
+            using var req = PostJson($"/api/sales-returns/sales/{sale.Id}", new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                RefundPayoutMethodId = pagoMovilId,
+                RefundReferenceNumber = reference,
+                Items = { new SalesReturnLineRequest { OriginalOrderItemId = itemId, GoodConditionQty = 2m } }
+            });
+            using var resp = await c.SendAsync(req);
+            return resp.StatusCode;
+        }
+
+        var t1 = Task.Run(() => RefundFullAsync(client1, "REF-CAP-1"));
+        var t2 = Task.Run(() => RefundFullAsync(client2, "REF-CAP-2"));
+        barrier.SetResult(true);
+        var statuses = await Task.WhenAll(t1, t2);
+
+        Assert.Equal(1, statuses.Count(s => s == HttpStatusCode.OK));
+        Assert.Equal(1, statuses.Count(s => s is HttpStatusCode.BadRequest or HttpStatusCode.Conflict));
+
+        await using var verifyDb = app.CreateSalesDbContext();
+        var returns = await verifyDb.SalesReturns.AsNoTracking().Where(r => r.OriginalOrderId == sale.Id).ToListAsync();
+        var totalRefundedUsd = returns.Sum(r => r.RefundedUsd);
+        Assert.True(totalRefundedUsd <= sale.TotalUSD,
+            $"Total refunded {totalRefundedUsd} exceeds net-received cap {sale.TotalUSD}.");
+        Assert.Equal(40m, totalRefundedUsd);
+        Assert.Single(returns);
     }
 }
 

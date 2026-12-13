@@ -97,6 +97,15 @@ public sealed class RequestAuthorizationContract : IValidatableObject
 
     public List<SalesReturnExchangeCustomPriceContract>? ExchangeCustomPrices { get; set; }
 
+    [Range(1, int.MaxValue)]
+    public int? RefundPayoutMethodId { get; set; }
+
+    [StringLength(10)]
+    public string? RefundCurrencyCode { get; set; }
+
+    [StringLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
     [StringLength(100)]
     public string? Terminal { get; set; }
 

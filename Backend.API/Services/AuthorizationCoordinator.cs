@@ -459,7 +459,10 @@ public class AuthorizationCoordinator : IAuthorizationCoordinator
             CustomerId = request.CustomerId,
             ExchangePriceListType = AuthorizationContextCanonicalizer.NormalizePriceListType(request.ExchangePriceListType),
             ReturnLines = returnLines,
-            ExchangeCustomPrices = exchangeCustomPrices
+            ExchangeCustomPrices = exchangeCustomPrices,
+            RefundPayoutMethodId = request.RefundPayoutMethodId,
+            RefundCurrencyCode = request.RefundPayoutMethodId.HasValue ? request.RefundCurrencyCode : null,
+            RefundReferenceNumber = request.RefundPayoutMethodId.HasValue ? request.RefundReferenceNumber : null
         };
 
         var payload = AuthorizationContextCanonicalizer.BuildSalesReturnPayload(operation, resolvedReturnCustomerName);

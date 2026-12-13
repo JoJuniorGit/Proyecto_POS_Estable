@@ -11,7 +11,7 @@ using Core.DTOs;
 
 namespace Desktop.Client.Services;
 
-public class SalesReturnClientService : ISalesReturnClientService
+public class SalesReturnClientService : ISalesReturnClientService, IRefundPayoutMethodsProvider
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -34,6 +34,18 @@ public class SalesReturnClientService : ISalesReturnClientService
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
+    public async Task<IReadOnlyList<PaymentMethodDto>> GetRefundPayoutMethodsAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync("api/PaymentMethods/active", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return new List<PaymentMethodDto>();
+        }
+
+        return await response.Content.ReadFromJsonAsync<List<PaymentMethodDto>>(JsonOptions, cancellationToken)
+            ?? new List<PaymentMethodDto>();
+    }
+
     public async Task<ReturnableSaleDto> GetReturnableSaleAsync(
         int saleId,
         CancellationToken cancellationToken = default)
@@ -54,11 +66,11 @@ public class SalesReturnClientService : ISalesReturnClientService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var response = await _httpClient.PostAsJsonAsync(
-            $"api/sales-returns/sales/{saleId}/preview",
-            request,
-            JsonOptions,
-            cancellationToken);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales-returns/sales/{saleId}/preview")
+        {
+            Content = JsonContent.Create(request, options: JsonOptions)
+        };
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -228,7 +240,7 @@ public class SalesReturnClientService : ISalesReturnClientService
         return saved?.Days ?? days;
     }
 
-    private static bool TryBuildAuthorizationException(
+    private bool TryBuildAuthorizationException(
         string body,
         int saleId,
         int fallbackResolutionType,

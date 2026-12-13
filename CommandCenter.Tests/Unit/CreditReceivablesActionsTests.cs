@@ -54,6 +54,40 @@ public class CreditReceivablesActionsTests
         }
     };
 
+    // Wave 2 Money Refund: a 100%-paid upfront sale has no open debt, so money refund is offered.
+    private static ReturnableSaleDto FullyPaidSale() => new()
+    {
+        SaleId = 11,
+        InvoiceNumber = 21,
+        CustomerId = 7,
+        CustomerName = "Ana Pérez",
+        CustomerCedula = "V-12345678",
+        IsGeneralCustomer = false,
+        HasOpenReceivable = false,
+        HadCreditReceivable = false,
+        CanRefundMoney = true,
+        OpenDebtUsd = 0m,
+        OriginalExchangeRate = 40m,
+        IsDual = true,
+        LocalCurrencySymbol = "Bs.S",
+        IsWithinReturnWindow = true,
+        IsEligible = true,
+        Items = new List<ReturnableSaleItemDto>
+        {
+            new()
+            {
+                OriginalOrderItemId = 901,
+                ProductId = 1,
+                ProductName = "Producto A",
+                OriginalQuantity = 3m,
+                AvailableDeliveredQuantity = 3m,
+                TotalAvailableToReturnQuantity = 3m,
+                OriginalUnitPriceBsS = 2000m,
+                OriginalUnitPriceUsd = 50m
+            }
+        }
+    };
+
     private static UserSession Session(UserRole role)
     {
         var session = new UserSession();
@@ -62,11 +96,12 @@ public class CreditReceivablesActionsTests
     }
 
     private static Mock<ISalesReturnClientService> ReturnsService(
-        Func<PreviewSalesReturnRequest, SalesReturnPreviewDto> preview)
+        Func<PreviewSalesReturnRequest, SalesReturnPreviewDto> preview,
+        ReturnableSaleDto? sale = null)
     {
         var returns = new Mock<ISalesReturnClientService>();
         returns.Setup(r => r.GetReturnableSaleAsync(11, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(OpenReceivableSale());
+            .ReturnsAsync(sale ?? FullyPaidSale());
         returns.Setup(r => r.PreviewReturnAsync(11, It.IsAny<PreviewSalesReturnRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int _, PreviewSalesReturnRequest req, CancellationToken _) => preview(req));
         return returns;
@@ -96,8 +131,20 @@ public class CreditReceivablesActionsTests
         }
     }
 
+    // Resolution 3 is fail-closed without a payout method (Web parity): these flows need an
+    // explicit cash payout method instead of the removed legacy null-method route.
+    private static Mock<IPaymentService> CashPayoutPayments()
+    {
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetActiveMethodsAsync()).ReturnsAsync(new List<PaymentMethodDto>
+        {
+            new() { Id = 1, Name = "Efectivo", IsCash = true, IsActive = true, AllowsRefundPayout = true, Currency = "Bs.S" }
+        });
+        return payments;
+    }
+
     [Fact]
-    public async Task CashRefundSelection_WithOpenReceivable_OffersOptionPreviewsEligibleAndConfirmsWithClaimLease()
+    public async Task MoneyRefundSelection_OnFullyPaidSale_OffersOptionPreviewsEligibleAndConfirmsWithClaimLease()
     {
         var returns = ReturnsService(PreviewFor);
         CreateSalesReturnRequest? capturedRequest = null;
@@ -127,12 +174,14 @@ public class CreditReceivablesActionsTests
 
         var dialogs = new Mock<IDialogService>();
         var claimContext = new SalesReturnClaimClientContext(ClaimToken, RequireActiveClaim: true);
-        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Manager), claimContext);
+        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Manager), claimContext, paymentService: CashPayoutPayments().Object);
         await vm.InitializeAsync();
 
         var cashOption = vm.ResolutionOptions.SingleOrDefault(
             o => o.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund);
         Assert.NotNull(cashOption);
+        Assert.True(vm.CanRefundMoney);
+        Assert.Equal("Devolución de dinero", cashOption!.Label);
 
         vm.Lines.Single().GoodConditionQtyText = "2";
         vm.SelectedResolution = cashOption;
@@ -176,7 +225,7 @@ public class CreditReceivablesActionsTests
 
         var dialogs = new Mock<IDialogService>();
         var claimContext = new SalesReturnClaimClientContext(ClaimToken, RequireActiveClaim: true);
-        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Manager), claimContext);
+        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Manager), claimContext, paymentService: CashPayoutPayments().Object);
         await vm.InitializeAsync();
 
         vm.Lines.Single().GoodConditionQtyText = "2";
@@ -200,6 +249,7 @@ public class CreditReceivablesActionsTests
     public async Task CashRefund_WhenCashier_RequiresSupervisorAuthorizationAndRetriesWithToken()
     {
         var returns = ReturnsService(PreviewFor);
+        var attempts = new List<CreateSalesReturnRequest>();
         string? tokenOnRetry = null;
         returns.Setup(r => r.ExecuteReturnAsync(
                 11,
@@ -207,6 +257,8 @@ public class CreditReceivablesActionsTests
                 null,
                 It.IsAny<SalesReturnClaimClientContext?>(),
                 It.IsAny<CancellationToken>()))
+            .Callback<int, CreateSalesReturnRequest, string?, SalesReturnClaimClientContext?, CancellationToken>(
+                (_, req, _, _, _) => attempts.Add(req))
             .ThrowsAsync(new SalesReturnAuthorizationException(
                 "El reembolso en efectivo requiere autorización.", 11,
                 (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund, 4000m, 7));
@@ -217,7 +269,7 @@ public class CreditReceivablesActionsTests
                 It.IsAny<SalesReturnClaimClientContext?>(),
                 It.IsAny<CancellationToken>()))
             .Callback<int, CreateSalesReturnRequest, string?, SalesReturnClaimClientContext?, CancellationToken>(
-                (_, _, token, _, _) => tokenOnRetry = token)
+                (_, req, token, _, _) => { tokenOnRetry = token; attempts.Add(req); })
             .ReturnsAsync(new SalesReturnResultDto
             {
                 Id = 56,
@@ -240,7 +292,7 @@ public class CreditReceivablesActionsTests
             });
 
         var claimContext = new SalesReturnClaimClientContext(ClaimToken, RequireActiveClaim: true);
-        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Cashier), claimContext);
+        using var vm = new RegisterReturnViewModel(11, returns.Object, dialogs.Object, Session(UserRole.Cashier), claimContext, paymentService: CashPayoutPayments().Object);
         await vm.InitializeAsync();
 
         vm.Lines.Single().GoodConditionQtyText = "2";
@@ -256,15 +308,19 @@ public class CreditReceivablesActionsTests
         Assert.NotNull(authCtx);
         Assert.Equal((int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund, authCtx!.ResolutionType);
         Assert.Equal("SUPERVISOR-TOKEN", tokenOnRetry);
+        Assert.Equal(2, attempts.Count);
+        Assert.Same(attempts[0], attempts[1]);
+        Assert.False(string.IsNullOrWhiteSpace(attempts[0].IdempotencyKey));
+        Assert.Equal(attempts[0].IdempotencyKey, attempts[1].IdempotencyKey);
         Assert.NotNull(vm.DialogResult?.CompletedReturn);
         Assert.True(closed);
     }
 
     [Fact]
-    public async Task CashRefundSelection_WithoutEligibleExcess_BlocksConfirmWithSpanishValidation()
+    public async Task MoneyRefund_WhenOpenDebtPending_HidesOptionAndShowsHelperNote()
     {
         var returns = new Mock<ISalesReturnClientService>();
-        var sale = OpenReceivableSale(openDebtUsd: 100m);
+        var sale = OpenReceivableSale(openDebtUsd: 40m);
         returns.Setup(r => r.GetReturnableSaleAsync(11, It.IsAny<CancellationToken>())).ReturnsAsync(sale);
 
         using var vm = new RegisterReturnViewModel(
@@ -275,12 +331,10 @@ public class CreditReceivablesActionsTests
         vm.Lines.Single().GoodConditionQtyText = "2";
         var cashOption = vm.ResolutionOptions.SingleOrDefault(
             o => o.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund);
-        Assert.NotNull(cashOption);
-
-        vm.SelectedResolution = cashOption;
-
-        Assert.False(vm.CanConfirm);
-        Assert.Contains("reembolso en efectivo", vm.ValidationMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(cashOption);
+        Assert.False(vm.CanRefundMoney);
+        Assert.True(vm.ShowMoneyRefundDebtNote);
+        Assert.Contains("solo reducen la deuda pendiente", vm.MoneyRefundDebtNoteDisplay, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

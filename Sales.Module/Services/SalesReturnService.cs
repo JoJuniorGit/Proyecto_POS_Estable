@@ -122,7 +122,7 @@ public partial class SalesReturnService : ISalesReturnService
         SalesReturnResolutionType.StoreCredit => "Acreditar a Saldo a Favor (Bs.S)",
         SalesReturnResolutionType.MerchandiseExchange => "Cambio por Mercancía",
         SalesReturnResolutionType.CxCDebtReductionOnly => "Descuento directo en CxC",
-        SalesReturnResolutionType.CxCDebtReductionWithCashRefund => "Descuento en CxC + Reembolso en Efectivo",
+        SalesReturnResolutionType.CxCDebtReductionWithCashRefund => "Reembolso de dinero",
         _ => resolution.ToString()
     };
 
@@ -141,6 +141,13 @@ public partial class SalesReturnService : ISalesReturnService
             TotalReturnedUsd = entity.TotalReturnedUsd,
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            RefundPayoutMethodId = entity.RefundPayoutMethodId,
+            RefundPayoutMethodName = entity.RefundPayoutMethodName,
+            RefundCurrencyCode = entity.RefundCurrencyCode,
+            RefundReferenceNumber = entity.RefundReferenceNumber,
+            RefundedUsd = entity.RefundedUsd,
+            RefundedLocal = entity.RefundedLocal,
+            RefundIsPhysicalCash = entity.RefundIsPhysicalCash,
             ExchangeOrderId = entity.ExchangeOrderId,
             ExchangeInvoiceNumber = entity.ExchangeOrder?.InvoiceNumber,
             CreatedByUserName = entity.CreatedByUser?.Name ?? (entity.CreatedByUserId.HasValue ? $"Usuario #{entity.CreatedByUserId.Value}" : "Sistema"),

@@ -11,6 +11,7 @@ public class CreatePaymentMethodDto
 
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
+    public bool AllowsRefundPayout { get; set; }
     public int DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -59,6 +60,7 @@ public class UpdatePaymentMethodDto
 
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
+    public bool AllowsRefundPayout { get; set; }
     public int DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -74,6 +76,7 @@ public class PaymentMethodDto
     public bool IsActive { get; set; } = true;
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
+    public bool AllowsRefundPayout { get; set; }
     public string Currency { get; set; } = "Bs.S";
     public int DisplayOrder { get; set; }
     public bool IsDeleted { get; set; }

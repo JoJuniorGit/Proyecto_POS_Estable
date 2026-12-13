@@ -868,6 +868,50 @@
                     </Grid>
                 </Border>
 
+                <!-- Wave 2 Money Refund: electronic refunds audit (hidden when no records). -->
+                <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="0"
+                        Visibility="{Binding HasElectronicRefunds, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.AutomationId="DailyClosure_ElectronicRefundsSection">
+                    <StackPanel>
+                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
+                            <StackPanel>
+                                <TextBlock Text="Devoluciones electrónicas"
+                                           FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="Reembolsos por transferencia / pago móvil registrados en el turno; no afectan el efectivo físico en caja."
+                                           FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding ElectronicRefunds}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="24,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120"/>
+                                                <ColumnDefinition Width="150"/>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="140"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding ReturnNumber}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding InvoiceDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding DateDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding PaymentMethodName}" FontSize="12" Foreground="#334155" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding ReferenceDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding AmountDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="6" Text="{Binding CashierName}" FontSize="12" Foreground="#334155" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="7" Text="{Binding AuthorizerDisplay}" FontSize="12" Foreground="#334155" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
                 <!-- Observaciones del arqueo -->
                 <Grid Margin="0,16,0,0">
                     <Grid.ColumnDefinitions>

@@ -134,6 +134,22 @@ public partial class DailyClosureService
                     sb.AppendLine($"  Reducción CxC por Devolución: USD {MoneyFormat.Number(ccs.ReturnCxcReducedUsd, format)}");
                 }
             }
+            if (closure.ElectronicRefunds is { Count: > 0 } electronicRefunds)
+            {
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("DEVOLUCIONES ELECTRÓNICAS (INFORMATIVO):");
+                foreach (var refund in electronicRefunds)
+                {
+                    string reference = string.IsNullOrWhiteSpace(refund.RefundReferenceNumber)
+                        ? string.Empty
+                        : $" Ref: {refund.RefundReferenceNumber}";
+                    sb.AppendLine(
+                        $"  {refund.ReturnNumber} Factura {(refund.InvoiceNumber?.ToString() ?? refund.SaleId.ToString())} "
+                        + $"{refund.RefundPayoutMethodName} {refund.RefundCurrencyCode} {MoneyFormat.Number(refund.RefundedLocal, format)}"
+                        + $" (USD {MoneyFormat.Number(refund.RefundedUsd, format)}){reference}"
+                        + $" Cajero: {refund.CashierName} Autorizador: {refund.AuthorizedByUserName ?? "-"}");
+                }
+            }
             sb.AppendLine("==========================================================================================");
         }
 

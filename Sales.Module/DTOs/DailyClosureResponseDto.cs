@@ -25,7 +25,46 @@ public sealed record DailyClosureResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     decimal? DifferenceUsd = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    CustomerCreditClosureSummaryDto? CustomerCreditSummary = null);
+    CustomerCreditClosureSummaryDto? CustomerCreditSummary = null,
+    // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface. Null (omitted from
+    // JSON) when the closure window has no electronic refund payouts.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ElectronicRefundClosureDto>? ElectronicRefunds = null);
+
+/// <summary>
+/// Money Refund Wave 1 (2A): one electronic (non-physical-cash) refund payout of the closure
+/// window. The <c>PaymentMethodName</c>/<c>ReferenceNumber</c>/<c>Amount</c> aliases mirror the
+/// names the Wave 2 clients bind, so both contract spellings resolve to the same snapshot.
+/// </summary>
+public sealed record ElectronicRefundClosureDto(
+    string ReturnNumber,
+    int SaleId,
+    int? InvoiceNumber,
+    DateTime CreatedAt,
+    string? RefundPayoutMethodName,
+    string? RefundCurrencyCode,
+    string? RefundReferenceNumber,
+    decimal RefundedUsd,
+    decimal RefundedLocal,
+    string CashierName,
+    string? AuthorizedByUserName)
+{
+    public DateTime CreatedAtUtc => CreatedAt;
+
+    public string? PaymentMethodName => RefundPayoutMethodName;
+
+    public string? CurrencyCode => RefundCurrencyCode;
+
+    public string? ReferenceNumber => RefundReferenceNumber;
+
+    public decimal AmountUsd => RefundedUsd;
+
+    public decimal AmountBsS => RefundedLocal;
+
+    public decimal Amount => string.Equals(RefundCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+        ? RefundedUsd
+        : RefundedLocal;
+}
 
 public sealed record CustomerCreditClosureSummaryDto(
     decimal AdvancesLocal,

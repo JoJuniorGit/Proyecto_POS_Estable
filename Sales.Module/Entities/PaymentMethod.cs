@@ -14,6 +14,10 @@ public class PaymentMethod
 
     public bool RequiresReference { get; set; } = false;
     public bool IsCash { get; set; } = false;
+
+    // Money Refund Wave 1 (1A): explicit opt-in for using this method as a return payout
+    // target (physical cash or electronic transfer). Card/Tarjeta stays false by default.
+    public bool AllowsRefundPayout { get; set; } = false;
     public int DisplayOrder { get; set; } = 0;
     public bool IsDeleted { get; set; } = false;
 

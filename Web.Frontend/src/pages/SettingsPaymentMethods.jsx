@@ -121,6 +121,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
   const [newMethodName, setNewMethodName] = useState('');
   const [newMethodIsCash, setNewMethodIsCash] = useState(false);
   const [newMethodRequiresRef, setNewMethodRequiresRef] = useState(false);
+  const [newMethodAllowsRefundPayout, setNewMethodAllowsRefundPayout] = useState(false);
   const [newMethodFeeType, setNewMethodFeeType] = useState(FEE_TYPE_PERCENTAGE);
   const [newMethodPercentage, setNewMethodPercentage] = useState('');
   const [newMethodFixedAmount, setNewMethodFixedAmount] = useState('');
@@ -162,6 +163,20 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
     } catch (err) {
       console.error('[SettingsPage] Error actualizando método:', err);
       setMessage({ type: 'danger', text: err?.message || 'Error al cambiar estado del método.' });
+      loadMethods();
+    }
+  };
+
+  // Wave 2 Money Refund (S2): mirrors the reference toggle; create/edit DTOs carry
+  // allowsRefundPayout so only flagged methods are offered as refund payouts.
+  const handleToggleRefundPayout = async (method) => {
+    const updated = { ...method, allowsRefundPayout: !method.allowsRefundPayout };
+    setMethods((prev) => prev.map((m) => (m.id === method.id ? updated : m)));
+    try {
+      await updatePaymentMethod(method.id, updated);
+    } catch (err) {
+      console.error('[SettingsPage] Error actualizando devoluciones de dinero:', err);
+      setMessage({ type: 'danger', text: err?.message || 'Error al actualizar devoluciones de dinero.' });
       loadMethods();
     }
   };
@@ -268,6 +283,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
         isActive: true,
         isCash: newMethodIsCash,
         requiresReference: newMethodRequiresRef,
+        allowsRefundPayout: newMethodAllowsRefundPayout,
         displayOrder: nextDisplayOrder,
         commission,
       };
@@ -275,6 +291,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
       setNewMethodName('');
       setNewMethodIsCash(false);
       setNewMethodRequiresRef(false);
+      setNewMethodAllowsRefundPayout(false);
       setNewMethodFeeType(FEE_TYPE_PERCENTAGE);
       setNewMethodPercentage('');
       setNewMethodFixedAmount('');
@@ -432,6 +449,16 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   >
                     {method.requiresReference ? 'Sí' : 'No'}
                   </button>
+                  <span className="set-method-meta-label">Devolución de dinero</span>
+                  <button
+                    type="button"
+                    className={`ent-pill set-pill-button ${method.allowsRefundPayout ? 'is-accent' : ''}`}
+                    onClick={() => handleToggleRefundPayout(method)}
+                    title="Permitir para devoluciones de dinero"
+                    aria-label={`Alternar devoluciones de dinero para ${method.name}`}
+                  >
+                    {method.allowsRefundPayout ? 'Sí' : 'No'}
+                  </button>
                   {renderOrderButtons(method, index)}
                 </div>
               </article>
@@ -449,6 +476,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                       <th>Tipo</th>
                       <th>Moneda</th>
                       <th>Requiere Referencia</th>
+                      <th>Devolución de dinero</th>
                       <th>Estado Activo</th>
                       <th className="is-center" />
                     </tr>
@@ -456,7 +484,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   <tbody>
                     {methods.length === 0 ? (
                       <tr className="ent-empty-row">
-                        <td colSpan={7} className="ent-empty-cell">
+                        <td colSpan={8} className="ent-empty-cell">
                           <div className="ent-empty">
                             <span className="ent-empty-icon" aria-hidden="true">
                               <CreditCard size={24} />
@@ -495,6 +523,18 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                             aria-label={`Alternar requerimiento de referencia para ${method.name}`}
                           >
                             {method.requiresReference ? 'Sí' : 'No'}
+                          </button>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.allowsRefundPayout ? 'is-accent' : ''}`}
+                            onClick={() => handleToggleRefundPayout(method)}
+                            title="Permitir para devoluciones de dinero"
+                            aria-label={`Permitir devoluciones de dinero para ${method.name}`}
+                            aria-pressed={method.allowsRefundPayout ? 'true' : 'false'}
+                          >
+                            {method.allowsRefundPayout ? 'Sí' : 'No'}
                           </button>
                         </td>
                         <td>
@@ -580,6 +620,16 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   onChange={(e) => setNewMethodRequiresRef(e.target.checked)}
                 />
                 <span>Requiere referencia</span>
+              </label>
+            </div>
+            <div className="set-check-field">
+              <label className="set-check-label">
+                <input
+                  type="checkbox"
+                  checked={newMethodAllowsRefundPayout}
+                  onChange={(e) => setNewMethodAllowsRefundPayout(e.target.checked)}
+                />
+                <span>Permitir para devoluciones de dinero</span>
               </label>
             </div>
           </div>

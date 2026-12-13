@@ -216,6 +216,14 @@ describe('SettingsPaymentMethods - Bloque 6: CTA, copy y CSS (S6/S8/S9)', () => 
     }
   });
 
+  it('Wave 2 Money Refund: el alta envía allowsRefundPayout y el toggle lo persiste en edición', () => {
+    assert.match(renderCreateForm(), /Permitir para devoluciones de dinero/);
+    assert.ok(source.includes('allowsRefundPayout: newMethodAllowsRefundPayout'));
+    assert.match(source, /handleToggleRefundPayout/);
+    assert.match(source, /allowsRefundPayout:\s*!method\.allowsRefundPayout/);
+    assert.match(source, /Devolución de dinero/);
+  });
+
   it('mantiene el acento morado y los tokens de éxito claro/oscuro', () => {
     assert.match(settingsCss, /accent-color:\s*#7C3AED/i);
     assert.match(settingsCss, /--set-success:\s*#065F46/);

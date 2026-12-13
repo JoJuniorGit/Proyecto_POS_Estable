@@ -40,17 +40,24 @@ public class Lote10AuthorizationHardeningUnitTests
         decimal damaged = 1m,
         decimal custody = 0m,
         string? priceList = "Wholesale",
-        IReadOnlyList<SalesReturnLineContext>? lines = null) => new()
+        IReadOnlyList<SalesReturnLineContext>? lines = null,
+        int resolutionType = (int)Core.DTOs.SalesReturnResolutionType.MerchandiseExchange,
+        int? refundPayoutMethodId = null,
+        string? refundCurrencyCode = null,
+        string? refundReferenceNumber = null) => new()
         {
             SaleId = 445,
-            ResolutionType = (int)Core.DTOs.SalesReturnResolutionType.MerchandiseExchange,
+            ResolutionType = resolutionType,
             TotalReturnedBsS = 1500m,
             CustomerId = 9,
             ExchangePriceListType = priceList,
             ReturnLines = lines ?? new List<SalesReturnLineContext>
             {
                 new() { OriginalOrderItemId = 11, GoodConditionQty = good, DamagedMermaQty = damaged, CustodyReleasedQty = custody }
-            }
+            },
+            RefundPayoutMethodId = refundPayoutMethodId,
+            RefundCurrencyCode = refundCurrencyCode,
+            RefundReferenceNumber = refundReferenceNumber
         };
 
     [Fact]
@@ -88,6 +95,77 @@ public class Lote10AuthorizationHardeningUnitTests
         Assert.Contains("\"damagedMermaQty\":2", payload.ContextJson);
         Assert.Contains("\"exchangePriceListType\":\"Wholesale\"", payload.ContextJson);
         Assert.Contains("\"customerName\":\"Cliente Real\"", payload.ContextJson);
+    }
+
+    [Theory]
+    [InlineData(Core.DTOs.SalesReturnResolutionType.StoreCredit)]
+    [InlineData(Core.DTOs.SalesReturnResolutionType.MerchandiseExchange)]
+    [InlineData(Core.DTOs.SalesReturnResolutionType.CxCDebtReductionOnly)]
+    public void ComputeSalesReturnHash_NonRefundResolutions_ByteIdenticalToLegacyHash(
+        Core.DTOs.SalesReturnResolutionType resolution)
+    {
+        // Money Refund Wave 1: with no payout method selected the canonical string is exactly
+        // the pre-change one, so tokens issued before the change keep validating.
+        string legacyCanonical =
+            "{\"saleId\":445,\"resolutionType\":" + (int)resolution
+            + ",\"totalReturnedBsS\":1500,\"customerId\":9,\"exchangePriceListType\":\"Wholesale\""
+            + ",\"returnLines\":[{\"originalOrderItemId\":11,\"goodConditionQty\":2,\"damagedMermaQty\":1,\"custodyReleasedQty\":0}]}";
+        string expected = Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(legacyCanonical)));
+
+        var context = ReturnContext(resolutionType: (int)resolution);
+        Assert.Equal(expected, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(context));
+    }
+
+    [Fact]
+    public void ComputeSalesReturnHash_MoneyRefund_BindsPayoutMethodCurrencyAndReference()
+    {
+        var baseline = ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            refundPayoutMethodId: 4,
+            refundCurrencyCode: "Bs.S",
+            refundReferenceNumber: "REF-9");
+        string baselineHash = AuthorizationContextCanonicalizer.ComputeSalesReturnHash(baseline);
+
+        Assert.Equal(baselineHash, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            refundPayoutMethodId: 4,
+            refundCurrencyCode: "bs.s",
+            refundReferenceNumber: "  REF-9  ")));
+
+        Assert.NotEqual(baselineHash, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            refundPayoutMethodId: 3,
+            refundCurrencyCode: "Bs.S",
+            refundReferenceNumber: "REF-9")));
+
+        Assert.NotEqual(baselineHash, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            refundPayoutMethodId: 4,
+            refundCurrencyCode: "USD",
+            refundReferenceNumber: "REF-9")));
+
+        Assert.NotEqual(baselineHash, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            refundPayoutMethodId: 4,
+            refundCurrencyCode: "Bs.S",
+            refundReferenceNumber: "REF-10")));
+
+        // Dropping the payout method restores the legacy (pre-change) hash shape exactly:
+        // resolution 3 without a selected payout method hashes byte-identically to before.
+        string legacyCanonicalRes3 =
+            "{\"saleId\":445,\"resolutionType\":3,\"totalReturnedBsS\":1500,\"customerId\":9,\"exchangePriceListType\":\"Wholesale\""
+            + ",\"returnLines\":[{\"originalOrderItemId\":11,\"goodConditionQty\":2,\"damagedMermaQty\":1,\"custodyReleasedQty\":0}]}";
+        string legacyHashRes3 = Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(legacyCanonicalRes3)));
+        Assert.Equal(legacyHashRes3, AuthorizationContextCanonicalizer.ComputeSalesReturnHash(ReturnContext(
+            resolutionType: (int)Core.DTOs.SalesReturnResolutionType.CxCDebtReductionWithCashRefund)));
+        Assert.NotEqual(baselineHash, legacyHashRes3);
+
+        var payload = AuthorizationContextCanonicalizer.BuildSalesReturnPayload(baseline, "Cliente Real");
+        Assert.Contains("\"refundPayoutMethodId\":4", payload.ContextJson);
+        Assert.Contains("\"refundCurrencyCode\":\"BS.S\"", payload.ContextJson);
+        Assert.Contains("\"refundReferenceNumber\":\"REF-9\"", payload.ContextJson);
     }
 
     [Fact]

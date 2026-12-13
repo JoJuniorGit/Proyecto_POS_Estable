@@ -266,10 +266,26 @@ public static class AuthorizationContextCanonicalizer
             sb.Append(']');
         }
 
+        // Money Refund Wave 1: payout fields join the hash ONLY when a payout method was
+        // selected (same conditional pattern as exchangeCustomPrices), so non-refund
+        // resolutions and legacy refund tokens keep byte-identical hashes.
+        if (context.RefundPayoutMethodId != null)
+        {
+            sb.Append(",\"refundPayoutMethodId\":").Append(context.RefundPayoutMethodId.Value.ToString(CultureInfo.InvariantCulture))
+              .Append(",\"refundCurrencyCode\":").Append(JsonSerializer.Serialize(NormalizeRefundCurrencyCode(context.RefundCurrencyCode)))
+              .Append(",\"refundReferenceNumber\":").Append(JsonSerializer.Serialize(NormalizeRefundReference(context.RefundReferenceNumber)));
+        }
+
         sb.Append('}');
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
+
+    internal static string? NormalizeRefundCurrencyCode(string? currencyCode)
+        => string.IsNullOrWhiteSpace(currencyCode) ? null : currencyCode.Trim().ToUpperInvariant();
+
+    internal static string? NormalizeRefundReference(string? referenceNumber)
+        => string.IsNullOrWhiteSpace(referenceNumber) ? null : referenceNumber.Trim();
 
     public static string? NormalizePriceListType(string? priceListType)
         => string.IsNullOrWhiteSpace(priceListType)
@@ -310,7 +326,10 @@ public static class AuthorizationContextCanonicalizer
             customerName = boundedName,
             exchangePriceListType = NormalizePriceListType(context.ExchangePriceListType),
             returnLines,
-            exchangeCustomPrices
+            exchangeCustomPrices,
+            refundPayoutMethodId = context.RefundPayoutMethodId,
+            refundCurrencyCode = NormalizeRefundCurrencyCode(context.RefundCurrencyCode),
+            refundReferenceNumber = NormalizeRefundReference(context.RefundReferenceNumber)
         });
     }
 }
@@ -417,6 +436,12 @@ public sealed record SalesReturnAuthorizationContext
     public IReadOnlyList<SalesReturnLineContext>? ReturnLines { get; init; }
 
     public IReadOnlyList<SalesReturnExchangeCustomPriceContext>? ExchangeCustomPrices { get; init; }
+
+    public int? RefundPayoutMethodId { get; init; }
+
+    public string? RefundCurrencyCode { get; init; }
+
+    public string? RefundReferenceNumber { get; init; }
 }
 
 /// <summary>Lote 10 (S1): linea devuelta ligada al hash (incluye merma y custodia liberada).</summary>

@@ -15,6 +15,7 @@ import {
   RETURN_RESOLUTION_TYPES,
 } from '../../services/salesReturnApi';
 import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
+import { getActivePaymentMethods } from '../../services/paymentApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
 import { formatNumberEs } from '../../utils/formatters';
@@ -48,6 +49,53 @@ export function computeCxcReducedBsS(cxcReducedUsd, rate) {
   const appliedRate = Number(rate) || 0;
   if (usd <= 0 || appliedRate <= 0) return 0;
   return Math.round(usd * appliedRate * 100) / 100;
+}
+
+/**
+ * Wave 2 Money Refund gate (S1/S8): "Devolución de dinero" is offered only for 100%-paid
+ * sales. The server flag wins when present; a pending debt always hides it.
+ */
+export function canRefundMoneyForSale(sale) {
+  if (!sale) return false;
+  const openDebtUsd = Number(sale.openDebtUsd ?? 0) || 0;
+  if (openDebtUsd > 0) return false;
+  if (sale.canRefundMoney != null) return sale.canRefundMoney === true;
+  return true;
+}
+
+export function showMoneyRefundDebtNote(sale) {
+  return Boolean(sale) && (Number(sale.openDebtUsd ?? 0) || 0) > 0;
+}
+
+/** Payout selector source (S5): strictly methods flagged allowsRefundPayout === true. */
+export function filterRefundPayoutMethods(methods) {
+  if (!Array.isArray(methods)) return [];
+  return methods.filter((method) => method?.allowsRefundPayout === true);
+}
+
+/**
+ * Client-side payout gate (S5/S7): a money refund needs a payout method, and the bank
+ * reference is mandatory only when the selected method requires it.
+ */
+export function validateRefundPayout({ resolutionType, selectedMethod, referenceNumber } = {}) {
+  if (Number(resolutionType) !== RETURN_RESOLUTION_TYPES.MoneyRefund) return null;
+  if (!selectedMethod) return 'Seleccione un método de devolución de dinero.';
+  if (selectedMethod.requiresReference === true && !String(referenceNumber ?? '').trim()) {
+    return 'Ingrese el número de referencia de la devolución.';
+  }
+  return null;
+}
+
+export function refundPayoutKind(method) {
+  if (!method) return '';
+  return method.isCash ? 'Efectivo' : 'Transferencia / Pago Móvil';
+}
+
+export function refundPayoutStatus(method) {
+  if (!method) return '';
+  return method.isCash
+    ? 'Egreso físico de caja'
+    : 'Registro electrónico en turno · no afecta efectivo en caja';
 }
 
 
@@ -100,6 +148,10 @@ export default function RegisterReturnModal({
   const [reassignedCustomer, setReassignedCustomer] = useState(null);
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
   const [isExhaustedOpen, setIsExhaustedOpen] = useState(false);
+  // Wave 2 Money Refund: payout methods strictly flagged allowsRefundPayout (S5).
+  const [refundPayoutMethods, setRefundPayoutMethods] = useState([]);
+  const [refundPayoutMethodId, setRefundPayoutMethodId] = useState(null);
+  const [refundReferenceNumber, setRefundReferenceNumber] = useState('');
 
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -118,6 +170,8 @@ export default function RegisterReturnModal({
     setReasonCategory(0);
     setResolutionType(RETURN_RESOLUTION_TYPES.StoreCredit);
     setIsExhaustedOpen(false);
+    setRefundPayoutMethodId(null);
+    setRefundReferenceNumber('');
 
     getReturnableSale(saleId)
       .then((data) => {
@@ -139,6 +193,29 @@ export default function RegisterReturnModal({
         if (!cancelled) setLoading(false);
       });
 
+    return () => { cancelled = true; };
+  }, [isOpen, saleId]);
+
+  // Wave 2 Money Refund: active payout methods via the existing payment-methods service,
+  // filtered strictly to allowsRefundPayout. A load failure leaves the money-refund
+  // option without methods; validation then blocks only that resolution.
+  useEffect(() => {
+    if (!isOpen || !saleId) return;
+    let cancelled = false;
+    getActivePaymentMethods()
+      .then((methods) => {
+        if (cancelled) return;
+        const payoutMethods = filterRefundPayoutMethods(methods);
+        setRefundPayoutMethods(payoutMethods);
+        const preferred = payoutMethods.find((method) => method.isCash) || payoutMethods[0] || null;
+        setRefundPayoutMethodId((prev) => {
+          if (prev != null && payoutMethods.some((method) => method.id === prev)) return prev;
+          return preferred?.id ?? null;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRefundPayoutMethods([]);
+      });
     return () => { cancelled = true; };
   }, [isOpen, saleId]);
 
@@ -219,12 +296,18 @@ export default function RegisterReturnModal({
         reassignCustomerId: reassignedCustomer?.id ?? null,
         resolutionType,
         items: selectedItemsPayload,
+        ...(resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund
+          ? {
+              refundPayoutMethodId: refundPayoutMethodId ?? null,
+              refundReferenceNumber: refundReferenceNumber.trim() || null,
+            }
+          : {}),
       })
         .then((res) => setPreview(res))
         .catch(() => {});
     }, 150);
     return () => clearTimeout(timer);
-  }, [isOpen, saleId, saleData, selectedItemsPayload, reassignedCustomer, resolutionType]);
+  }, [isOpen, saleId, saleData, selectedItemsPayload, reassignedCustomer, resolutionType, refundPayoutMethodId, refundReferenceNumber]);
 
   const localSymbol = saleData?.localCurrencySymbol || 'Bs.S';
   const localTotalReturnedBsS = preview?.totalReturnedBsS
@@ -256,6 +339,23 @@ export default function RegisterReturnModal({
   const hasLineError = parsedLines.some((l) => Boolean(l.lineError));
   const isSingleMode = monetaryMode === MONETARY_MODE_SINGLE;
   const inputsDisabled = submitting || loading || !saleData?.isEligible;
+  // Wave 2 Money Refund (S1/S8): server flag with open-debt fallback, identical across
+  // History, PendingPickups and CreditReceivables entry points (single modal).
+  const canRefundMoney = canRefundMoneyForSale(saleData);
+  const showDebtNote = showMoneyRefundDebtNote(saleData);
+  const selectedRefundPayoutMethod = refundPayoutMethods.find(
+    (method) => method.id === refundPayoutMethodId
+  ) || null;
+  const isMoneyRefund = resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund;
+  const trimmedRefundReference = refundReferenceNumber.trim();
+  const refundPreviewBsS = preview?.refundedLocal ?? preview?.eligibleCashRefundBsS ?? null;
+  const refundPreviewUsd = preview?.refundedUsd ?? preview?.eligibleCashRefundUsd ?? null;
+
+  const payoutValidationError = validateRefundPayout({
+    resolutionType,
+    selectedMethod: selectedRefundPayoutMethod,
+    referenceNumber: refundReferenceNumber,
+  });
 
   const validationError = useMemo(() => {
     if (!saleData) return null;
@@ -264,8 +364,9 @@ export default function RegisterReturnModal({
     if (totalSelected <= 0) return NEUTRAL_FOOTER_MESSAGE;
     if (requiresNotes && !notes.trim()) return "La observación es obligatoria para merma o motivo 'Otro'.";
     if (needsRegisteredCustomer) return 'CLIENTE GENERAL no puede recibir Saldo a Favor. Cambie a Cambio por Mercancía o seleccione un cliente registrado.';
+    if (payoutValidationError) return payoutValidationError;
     return null;
-  }, [saleData, hasLineError, parsedLines, totalSelected, requiresNotes, notes, needsRegisteredCustomer]);
+  }, [saleData, hasLineError, parsedLines, totalSelected, requiresNotes, notes, needsRegisteredCustomer, payoutValidationError]);
 
   const footerState = useMemo(() => {
     if (error) return { tone: 'error', message: error };
@@ -416,6 +517,12 @@ export default function RegisterReturnModal({
           notes: notes.trim() || null,
           reassignCustomerId: reassignedCustomer?.id ?? null,
           items: selectedItemsPayload,
+          ...(effectiveRes === RETURN_RESOLUTION_TYPES.MoneyRefund
+            ? {
+                refundPayoutMethodId: refundPayoutMethodId ?? null,
+                refundReferenceNumber: trimmedRefundReference || null,
+              }
+            : {}),
         });
         const idempotencyKey = attemptHolderRef.current.getKey(attemptSignature);
         const attemptStartedAt = Date.now();
@@ -428,6 +535,16 @@ export default function RegisterReturnModal({
             notes: notes.trim() || null,
             reassignCustomerId: reassignedCustomer?.id ?? null,
             items: selectedItemsPayload,
+            // Money Refund (S5/S6): payout binding travels on execute; refundCurrencyCode
+            // is not part of the execute DTO (server re-derives it for the 403 hash) but
+            // is carried in the authorization context built from this payload.
+            ...(effectiveRes === RETURN_RESOLUTION_TYPES.MoneyRefund
+              ? {
+                  refundPayoutMethodId: refundPayoutMethodId ?? null,
+                  refundReferenceNumber: trimmedRefundReference || null,
+                  refundCurrencyCode: selectedRefundPayoutMethod?.currency?.trim() || null,
+                }
+              : {}),
           },
           requestOptions: {
             idempotencyKey,
@@ -784,10 +901,10 @@ export default function RegisterReturnModal({
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
-              {hasPositiveCredit ? (
+              {hasPositiveCredit || canRefundMoney ? (
                 <>
                   <label className="rr-field-label" htmlFor={`${fieldId}-resolution`}>
-                    Resolución (cero efectivo)
+                    {canRefundMoney ? 'Resolución' : 'Resolución (cero efectivo)'}
                   </label>
                   <select
                     id={`${fieldId}-resolution`}
@@ -795,14 +912,87 @@ export default function RegisterReturnModal({
                     value={resolutionType}
                     onChange={(e) => setResolutionType(Number(e.target.value))}
                     disabled={submitting}
+                    data-testid="return-resolution-select"
                   >
                     <option value={RETURN_RESOLUTION_TYPES.StoreCredit}>Acreditar a Saldo a Favor (Bs.S)</option>
                     <option value={RETURN_RESOLUTION_TYPES.MerchandiseExchange}>Cambio por Mercancía</option>
+                    {canRefundMoney && (
+                      <option value={RETURN_RESOLUTION_TYPES.MoneyRefund}>Devolución de dinero</option>
+                    )}
                   </select>
                 </>
               ) : isCxcOnly ? (
                 <p className="rr-hint">Imputación íntegra contra la deuda CxC abierta (sin saldo excedente).</p>
               ) : null}
+              {showDebtNote && (
+                <p className="rr-hint" data-testid="money-refund-debt-note">
+                  Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente.
+                </p>
+              )}
+              {isMoneyRefund && (
+                <div className="rr-payout" data-testid="refund-payout-panel">
+                  <label className="rr-field-label" htmlFor={`${fieldId}-refund-payout`}>
+                    Método de devolución de dinero
+                  </label>
+                  <div className="rr-payout-row">
+                    <select
+                      id={`${fieldId}-refund-payout`}
+                      className="rr-input"
+                      value={refundPayoutMethodId ?? ''}
+                      onChange={(e) => setRefundPayoutMethodId(e.target.value ? Number(e.target.value) : null)}
+                      disabled={submitting || inputsDisabled}
+                      data-testid="refund-payout-method-select"
+                    >
+                      {refundPayoutMethods.length === 0 && (
+                        <option value="">Sin métodos disponibles</option>
+                      )}
+                      {refundPayoutMethods.map((method) => (
+                        <option key={method.id} value={method.id}>{method.name}</option>
+                      ))}
+                    </select>
+                    {!isSingleMode && selectedRefundPayoutMethod?.currency && (
+                      <span className="rr-currency-badge" data-testid="refund-payout-currency">
+                        {selectedRefundPayoutMethod.currency}
+                      </span>
+                    )}
+                  </div>
+                  {selectedRefundPayoutMethod?.requiresReference === true && (
+                    <div className="rr-payout-field">
+                      <label className="rr-field-label" htmlFor={`${fieldId}-refund-reference`}>
+                        Número de referencia <span className="rr-required">*</span>
+                      </label>
+                      <input
+                        id={`${fieldId}-refund-reference`}
+                        type="text"
+                        className="rr-input"
+                        value={refundReferenceNumber}
+                        onChange={(e) => setRefundReferenceNumber(e.target.value)}
+                        disabled={submitting || inputsDisabled}
+                        maxLength={100}
+                        autoComplete="off"
+                        placeholder="Referencia bancaria"
+                        aria-invalid={payoutValidationError ? 'true' : undefined}
+                        data-testid="refund-reference-input"
+                      />
+                    </div>
+                  )}
+                  {selectedRefundPayoutMethod ? (
+                    <p className="rr-hint" data-testid="refund-payout-status">
+                      {refundPayoutKind(selectedRefundPayoutMethod)} · {refundPayoutStatus(selectedRefundPayoutMethod)}
+                    </p>
+                  ) : (
+                    <p className="rr-hint">No hay métodos habilitados para devoluciones de dinero.</p>
+                  )}
+                  {(refundPreviewBsS != null || refundPreviewUsd != null) && (
+                    <p className="rr-payout-preview" data-testid="refund-payout-preview" aria-live="polite">
+                      Monto a devolver:{' '}
+                      {refundPreviewBsS != null && <span>{localSymbol} {formatNumberEs(refundPreviewBsS)}</span>}
+                      {refundPreviewBsS != null && refundPreviewUsd != null && ' · '}
+                      {refundPreviewUsd != null && <span>$ {formatNumberEs(refundPreviewUsd)}</span>}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="rr-field">

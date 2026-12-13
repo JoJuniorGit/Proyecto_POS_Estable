@@ -74,6 +74,7 @@ public sealed class ReturnableSaleDto
     public bool IsWithinReturnWindow { get; set; }
     public bool IsEligible { get; set; }
     public string? IneligibilityReason { get; set; }
+    public bool CanRefundMoney { get; set; }
     public List<ReturnableSaleItemDto> Items { get; set; } = new();
     public List<SalesReturnSummaryDto> PreviousReturns { get; set; } = new();
 }
@@ -92,6 +93,11 @@ public sealed class PreviewSalesReturnRequest
 {
     public int? ReassignCustomerId { get; set; }
     public SalesReturnResolutionType ResolutionType { get; set; } = SalesReturnResolutionType.StoreCredit;
+    public int? RefundPayoutMethodId { get; set; }
+
+    [MaxLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
     public List<SalesReturnLineRequest> Items { get; set; } = new();
 }
 
@@ -131,6 +137,11 @@ public sealed class CreateSalesReturnRequest
     public string? Notes { get; set; }
 
     public int? ReassignCustomerId { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+
+    [MaxLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
     public List<SalesReturnLineRequest> Items { get; set; } = new();
     public ReturnExchangeOrderRequest? ExchangeOrder { get; set; }
 
@@ -173,6 +184,14 @@ public sealed class SalesReturnPreviewDto
     public decimal AvailableCreditUsd { get; set; }
     public decimal EligibleCashRefundUsd { get; set; }
     public decimal EligibleCashRefundBsS { get; set; }
+    public bool CanRefundMoney { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public decimal TotalGoodConditionUnits { get; set; }
     public decimal TotalDamagedMermaUnits { get; set; }
     public decimal TotalCustodyReleasedUnits { get; set; }
@@ -203,6 +222,13 @@ public sealed class SalesReturnResultDto
     public decimal CashRefundedBsS { get; set; }
     public decimal? CashRefundRate { get; set; }
     public int? CashTransactionId { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public int? CreditLotId { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? NewCustomerLocalPocketBalance { get; set; }
@@ -231,6 +257,13 @@ public sealed class SalesReturnSummaryDto
     public decimal TotalReturnedUsd { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public int? ExchangeOrderId { get; set; }
     public int? ExchangeInvoiceNumber { get; set; }
     public string CreatedByUserName { get; set; } = string.Empty;
@@ -262,6 +295,13 @@ public sealed class SalesReturnTicketDto
     public decimal CreditNoteGeneratedBsS { get; set; }
     public decimal CashRefundedUsd { get; set; }
     public decimal CashRefundedBsS { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? PocketVesBalanceAfter { get; set; }
     public string LocalCurrencyCode { get; set; } = "VES";

@@ -126,6 +126,7 @@ public partial class SalesReturnService
             IsWithinReturnWindow = withinWindow,
             IsEligible = ineligibilityReason == null,
             IneligibilityReason = ineligibilityReason,
+            CanRefundMoney = ineligibilityReason == null && openDebtUsd <= BalanceToleranceUsd,
             Items = itemDtos,
             PreviousReturns = previousReturns.ToList()
         };
@@ -163,7 +164,20 @@ public partial class SalesReturnService
         var computed = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
         bool isGeneral = customerForValidation == null || !CustomerCreditService.IsCustomerEligibleForAdvance(customerForValidation);
 
-        var cashPlan = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+        // Money Refund Wave 1: money refund is eligible only on a 100%-paid sale (no open
+        // debt BEFORE the return). With pending debt the eligible refund is zero.
+        bool canRefundMoney = computed.OpenDebtBeforeUsd <= BalanceToleranceUsd;
+
+        RefundPayoutSelection? payoutSelection = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            && request.RefundPayoutMethodId.HasValue
+            ? await ResolveRefundPayoutSelectionAsync(
+                request.RefundPayoutMethodId.Value,
+                request.RefundReferenceNumber,
+                cancellationToken,
+                requireReferenceWhenMethodRequires: false)
+            : null;
+
+        var cashPlan = canRefundMoney && request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
             ? await ResolveCashRefundPlanAsync(sale, receivable, computed.ExcessUsd, cancellationToken)
             : null;
 
@@ -183,6 +197,14 @@ public partial class SalesReturnService
             AvailableCreditUsd = computed.ExcessUsd,
             EligibleCashRefundUsd = cashPlan?.RefundUsd ?? 0m,
             EligibleCashRefundBsS = cashPlan?.RefundBsS ?? 0m,
+            CanRefundMoney = canRefundMoney,
+            RefundPayoutMethodId = payoutSelection?.MethodId ?? request.RefundPayoutMethodId,
+            RefundPayoutMethodName = payoutSelection?.MethodName,
+            RefundCurrencyCode = payoutSelection?.CurrencyCode,
+            RefundReferenceNumber = payoutSelection?.ReferenceNumber,
+            RefundedUsd = cashPlan?.RefundUsd ?? 0m,
+            RefundedLocal = cashPlan?.RefundBsS ?? 0m,
+            RefundIsPhysicalCash = payoutSelection?.IsPhysicalCash,
             TotalGoodConditionUnits = computed.TotalGoodUnits,
             TotalDamagedMermaUnits = computed.TotalDamagedUnits,
             TotalCustodyReleasedUnits = computed.TotalCustodyUnits,
@@ -436,10 +458,17 @@ public partial class SalesReturnService
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             OpenDebtAfterUsd = receivable?.BalanceUSD ?? 0m,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
-            CashRefundedUsd = cashRefund?.RefundedUsd ?? 0m,
-            CashRefundedBsS = cashRefund?.RefundedBsS ?? 0m,
-            CashRefundRate = cashRefund?.Rate,
-            CashTransactionId = cashRefund?.TransactionId,
+            CashRefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            CashRefundedBsS = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            CashRefundRate = entity.RefundRate ?? cashRefund?.Rate,
+            CashTransactionId = entity.RefundCashTransactionId ?? cashRefund?.TransactionId,
+            RefundPayoutMethodId = entity.RefundPayoutMethodId ?? cashRefund?.PaymentMethodId,
+            RefundPayoutMethodName = entity.RefundPayoutMethodName,
+            RefundCurrencyCode = entity.RefundCurrencyCode ?? cashRefund?.CurrencyCode,
+            RefundReferenceNumber = entity.RefundReferenceNumber ?? cashRefund?.ReferenceNumber,
+            RefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            RefundedLocal = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            RefundIsPhysicalCash = entity.RefundIsPhysicalCash ?? (cashRefund is null ? null : cashRefund.IsPhysicalCash),
             CreditLotId = entity.CreditLotId,
             CreditLotReceiptNumber = lot?.ReceiptNumber,
             NewCustomerLocalPocketBalance = newPocketBalance,

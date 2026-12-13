@@ -240,6 +240,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 {
     private readonly int _saleId;
     private readonly ISalesReturnClientService _salesReturnService;
+    private readonly IPaymentService? _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
     private readonly SalesReturnClaimClientContext? _claimContext;
@@ -255,10 +256,12 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         ISalesReturnClientService salesReturnService,
         IDialogService dialogService,
         UserSession? userSession = null,
-        SalesReturnClaimClientContext? claimContext = null)
+        SalesReturnClaimClientContext? claimContext = null,
+        IPaymentService? paymentService = null)
     {
         _saleId = saleId;
         _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
+        _paymentService = paymentService;
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _userSession = userSession;
         _claimContext = claimContext;
@@ -274,17 +277,17 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         };
         _selectedReason = ReasonOptions[0];
 
-        ResolutionOptions = BuildResolutionOptions(includeCashRefund: false);
+        ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: false);
         _selectedResolution = ResolutionOptions[0];
     }
 
     public IReadOnlyList<ReturnReasonChoice> ReasonOptions { get; }
 
-    // La opción de reembolso en efectivo solo se ofrece cuando la venta tiene deuda CxC abierta;
-    // se reconstruye al cargar la venta (InitializeAsync) para no alterar los demás orígenes.
+    // Wave 2 Money Refund: "Devolución de dinero" (resolución 3) solo se ofrece en ventas pagadas
+    // en su totalidad (OpenDebtUsd &lt;= 0); se reconstruye al cargar la venta (InitializeAsync).
     public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; private set; }
 
-    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeCashRefund)
+    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeMoneyRefund)
     {
         var options = new List<ReturnResolutionChoice>
         {
@@ -298,12 +301,12 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
         };
 
-        if (includeCashRefund)
+        if (includeMoneyRefund)
         {
             options.Add(new ReturnResolutionChoice(
                 SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
-                "Deuda CxC + reembolso en efectivo",
-                "Primero reduce la deuda abierta en CxC y devuelve el excedente efectivamente pagado en efectivo desde caja."));
+                "Devolución de dinero",
+                "Devuelve el monto efectivamente pagado en efectivo desde caja o por transferencia / pago móvil, según el método elegido."));
         }
 
         return options;
@@ -321,6 +324,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isPreviewing;
     [ObservableProperty] private bool _isSubmitting;
     [ObservableProperty] private string? _errorMessage;
+    [ObservableProperty] private PaymentMethodDto? _selectedPayoutMethod;
+    [ObservableProperty] private string _refundReferenceNumber = string.Empty;
+
+    /// <summary>Wave 2: active methods strictly flagged AllowsRefundPayout (Card etc. excluded).</summary>
+    public ObservableCollection<PaymentMethodDto> RefundPayoutMethods { get; } = new();
 
     public RegisterReturnDialogResult? DialogResult { get; private set; }
 
@@ -366,6 +374,42 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public bool HasAnySelectedQuantity => TotalSelectedUnits > 0m;
 
     public bool HasOpenReceivable => ReturnableSale?.HasOpenReceivable == true;
+
+    /// <summary>
+    /// Wave 2 Money Refund gate: Wave 1 canRefundMoney flag AND no open debt (OpenDebtUsd &lt;= 0
+    /// within tolerance). Server sets the flag only when eligible with zero pending debt.
+    /// </summary>
+    public bool CanRefundMoney => ReturnableSale != null
+        && ReturnableSale.CanRefundMoney
+        && ReturnableSale.OpenDebtUsd <= 0.005m;
+
+    public bool ShowMoneyRefundDebtNote => ReturnableSale != null && ReturnableSale.OpenDebtUsd > 0m;
+
+    public string MoneyRefundDebtNoteDisplay => ShowMoneyRefundDebtNote
+        ? "Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente."
+        : string.Empty;
+
+    public bool ShowRefundReferenceInput => SelectedPayoutMethod?.RequiresReference == true;
+
+    public bool IsElectronicRefundPayout => SelectedPayoutMethod != null && !SelectedPayoutMethod.IsCash;
+
+    public int? RefundPayoutMethodId => SelectedPayoutMethod?.Id;
+
+    public string? RefundCurrencyCode => string.IsNullOrWhiteSpace(SelectedPayoutMethod?.Currency)
+        ? null
+        : SelectedPayoutMethod.Currency.Trim();
+
+    public string RefundPayoutCurrencyDisplay => SelectedPayoutMethod?.Currency ?? string.Empty;
+
+    public string RefundPayoutKindDisplay => SelectedPayoutMethod == null
+        ? string.Empty
+        : SelectedPayoutMethod.IsCash ? "Efectivo" : "Transferencia / Pago Móvil";
+
+    public string RefundPayoutStatusDisplay => SelectedPayoutMethod == null
+        ? string.Empty
+        : SelectedPayoutMethod.IsCash
+            ? "Egreso físico de caja"
+            : "Registro electrónico en turno · no afecta efectivo en caja";
 
     public bool IsEffectiveGeneralCustomer => ReassignedCustomer == null && ReturnableSale?.IsGeneralCustomer == true;
 
@@ -481,7 +525,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         get
         {
             if (Preview != null) return Preview.EligibleCashRefundUsd;
-            if (ReturnableSale == null || !ReturnableSale.HasOpenReceivable) return 0m;
+            if (ReturnableSale == null) return 0m;
             return Math.Max(0m, LocalTotalReturnedUsd - ReturnableSale.OpenDebtUsd);
         }
     }
@@ -508,8 +552,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         IsCashRefundResolutionSelected && _userSession?.IsAdmin != true && _userSession?.IsManager != true;
 
     public string CashRefundNoticeDisplay => RequiresSupervisorForCashRefund
-        ? "El reembolso en efectivo requiere autorización de un Administrador o Supervisor al confirmar."
-        : "El excedente se reembolsa en efectivo desde caja tras reducir la deuda CxC.";
+        ? "La devolución de dinero requiere autorización de un Administrador o Supervisor al confirmar."
+        : IsElectronicRefundPayout
+            ? "Registro electrónico en turno · no afecta efectivo en caja."
+            : "El monto se devuelve físicamente desde caja tras registrar la devolución.";
     public bool RequiresMandatoryNotes => SelectedReason?.Category == SalesReturnReasonCategory.Other || TotalMermaUnits > 0m;
 
     public string NotesHint => RequiresMandatoryNotes
@@ -541,12 +587,16 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 return "La observación es obligatoria cuando el motivo es 'Otro' o incluye unidades en merma.";
             if (IsCashRefundResolutionSelected)
             {
-                if (!HasOpenReceivable)
-                    return "El reembolso en efectivo solo aplica a devoluciones de ventas a crédito con deuda abierta en CxC.";
+                if (!CanRefundMoney)
+                    return "Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente; la devolución de dinero aplica a ventas pagadas en su totalidad.";
+                if (SelectedPayoutMethod == null)
+                    return "Seleccione un método de devolución válido antes de confirmar.";
+                if (ShowRefundReferenceInput && string.IsNullOrWhiteSpace(RefundReferenceNumber))
+                    return "Ingrese el número de referencia de la devolución de dinero.";
                 if (LocalAvailableCreditBsS <= 0.005m)
-                    return "Sin excedente sobre la deuda abierta en CxC: el reembolso en efectivo solo aplica al monto que supere dicha deuda.";
+                    return "Sin monto efectivamente pagado por devolver: la devolución de dinero no aplica a esta devolución.";
                 if (Preview != null && Preview.EligibleCashRefundUsd <= 0.005m && Preview.AvailableCreditUsd > 0.005m)
-                    return "El excedente no corresponde a dinero efectivamente pagado: no existe reembolso en efectivo elegible para esta devolución.";
+                    return "El excedente no corresponde a dinero efectivamente pagado: no existe devolución de dinero elegible para esta devolución.";
             }
             if (NeedsRegisteredCustomerForStoreCredit)
                 return "CLIENTE GENERAL no puede acumular Saldo a Favor. Cambie a 'Cambio por Mercancía' o asigne un cliente registrado.";
@@ -569,8 +619,9 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             var data = await _salesReturnService.GetReturnableSaleAsync(_saleId, cancellationToken);
             ReturnableSale = data;
-            ResolutionOptions = BuildResolutionOptions(includeCashRefund: data.HasOpenReceivable);
+            ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: data.CanRefundMoney && data.OpenDebtUsd <= 0.005m);
             OnPropertyChanged(nameof(ResolutionOptions));
+            await LoadRefundPayoutMethodsAsync(cancellationToken);
 
             Lines.Clear();
             foreach (var item in data.Items)
@@ -610,6 +661,62 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     {
         NotifyDerived();
         TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.CustomerPreview");
+    }
+
+    partial void OnSelectedPayoutMethodChanged(PaymentMethodDto? value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.PayoutMethodPreview");
+    }
+
+    partial void OnRefundReferenceNumberChanged(string value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.PayoutReferencePreview");
+    }
+
+    /// <summary>Filters strictly to AllowsRefundPayout == true and selects the first payout method.</summary>
+    public void ApplyRefundPayoutMethods(IEnumerable<PaymentMethodDto>? methods)
+    {
+        RefundPayoutMethods.Clear();
+        if (methods != null)
+        {
+            foreach (var method in methods
+                .Where(m => m.AllowsRefundPayout && m.IsActive && !m.IsDeleted)
+                .OrderBy(m => m.DisplayOrder)
+                .ThenBy(m => m.Id))
+            {
+                RefundPayoutMethods.Add(method);
+            }
+        }
+
+        SelectedPayoutMethod = RefundPayoutMethods.FirstOrDefault(m => m.IsCash) ?? RefundPayoutMethods.FirstOrDefault();
+        NotifyDerived();
+    }
+
+    private async Task LoadRefundPayoutMethodsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            IEnumerable<PaymentMethodDto>? methods = null;
+            if (_paymentService != null)
+            {
+                methods = await _paymentService.GetActiveMethodsAsync();
+            }
+            else if (_salesReturnService is IRefundPayoutMethodsProvider provider)
+            {
+                // Real-app path: ReturnFlowHelper constructs this VM with the sales-return service
+                // only, so the payout list comes from that same HttpClient plumbing.
+                methods = await provider.GetRefundPayoutMethodsAsync(cancellationToken);
+            }
+
+            ApplyRefundPayoutMethods(methods);
+        }
+        catch
+        {
+            // Load failed: the list stays empty and money-refund validation blocks confirm (fail-closed).
+            ApplyRefundPayoutMethods(null);
+        }
     }
 
     [RelayCommand]
@@ -716,6 +823,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             ReasonCategory = SelectedReason?.Category,
             Notes = notes,
             ReassignCustomerId = ReassignedCustomer?.Id,
+            RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+            RefundCurrencyCode = IsCashRefundResolutionSelected ? RefundCurrencyCode : null,
+            RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                ? RefundReferenceNumber.Trim()
+                : null,
             Items = selectedLines
         });
 
@@ -725,6 +837,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             ReasonCategory = SelectedReason?.Category ?? SalesReturnReasonCategory.DefectiveOrDamaged,
             Notes = notes,
             ReassignCustomerId = ReassignedCustomer?.Id,
+            RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+            RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                ? RefundReferenceNumber.Trim()
+                : null,
             Items = selectedLines,
             IdempotencyKey = _attemptKey.GetOrCreate(signature)
         };
@@ -855,6 +971,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             waitResult = await _dialogService.ShowAuthorizationWaitAsync(context, async token =>
             {
+                // Same request instance + same idempotency key; payout fields ride along unchanged.
                 authorizedResult = await _salesReturnService.ExecuteReturnAsync(
                     saleId,
                     request,
@@ -935,6 +1052,14 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     {
         if (_disposed || ReturnableSale == null || !ReturnableSale.IsEligible) return;
 
+        // Wave 2: never preview a money refund whose required bank reference is still blank.
+        if (IsCashRefundResolutionSelected && ShowRefundReferenceInput && string.IsNullOrWhiteSpace(RefundReferenceNumber))
+        {
+            Preview = null;
+            NotifyDerived();
+            return;
+        }
+
         var selectedLines = Lines
             .Where(l => l.TotalSelectedQty > 0m && !l.HasLineValidationError)
             .Select(l => new SalesReturnLineRequest
@@ -968,6 +1093,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 {
                     ReassignCustomerId = ReassignedCustomer?.Id,
                     ResolutionType = SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit,
+                    RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+                    RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                        ? RefundReferenceNumber.Trim()
+                        : null,
                     Items = selectedLines
                 },
                 newCts.Token);
@@ -1007,6 +1136,16 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectionSummary));
         OnPropertyChanged(nameof(HasAnySelectedQuantity));
         OnPropertyChanged(nameof(HasOpenReceivable));
+        OnPropertyChanged(nameof(CanRefundMoney));
+        OnPropertyChanged(nameof(ShowMoneyRefundDebtNote));
+        OnPropertyChanged(nameof(MoneyRefundDebtNoteDisplay));
+        OnPropertyChanged(nameof(ShowRefundReferenceInput));
+        OnPropertyChanged(nameof(IsElectronicRefundPayout));
+        OnPropertyChanged(nameof(RefundPayoutMethodId));
+        OnPropertyChanged(nameof(RefundCurrencyCode));
+        OnPropertyChanged(nameof(RefundPayoutCurrencyDisplay));
+        OnPropertyChanged(nameof(RefundPayoutKindDisplay));
+        OnPropertyChanged(nameof(RefundPayoutStatusDisplay));
         OnPropertyChanged(nameof(IsEffectiveGeneralCustomer));
         OnPropertyChanged(nameof(LocalTotalReturnedBsS));
         OnPropertyChanged(nameof(LocalTotalReturnedUsd));

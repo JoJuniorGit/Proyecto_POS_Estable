@@ -1072,6 +1072,60 @@
   }
 }
 
+/* Wave 2 Money Refund payout panel: flat inset surface, no shadow, tabular amounts. */
+.rr-payout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--rr-border);
+  border-radius: 8px;
+  background: var(--rr-surface-soft);
+  box-shadow: none;
+}
+
+.rr-payout-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rr-payout-row .rr-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.rr-currency-badge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--rr-border-strong);
+  border-radius: 999px;
+  background: var(--rr-surface);
+  color: var(--rr-muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rr-payout-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.rr-payout-preview {
+  margin: 2px 0 0;
+  color: var(--rr-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rr-row,
   .rr-exhausted-chevron {

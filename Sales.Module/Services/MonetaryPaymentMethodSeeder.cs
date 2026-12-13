@@ -23,13 +23,13 @@ namespace Sales.Module.Services;
 /// </summary>
 public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
 {
-    private sealed record CanonicalMethod(string Name, bool IsCash, bool RequiresReference, int DisplayOrder);
+    private sealed record CanonicalMethod(string Name, bool IsCash, bool RequiresReference, int DisplayOrder, bool AllowsRefundPayout);
 
     private static readonly CanonicalMethod[] CanonicalMethods =
     {
-        new("Efectivo", IsCash: true, RequiresReference: false, DisplayOrder: 1),
-        new("Tarjeta (Punto de Venta)", IsCash: false, RequiresReference: true, DisplayOrder: 2),
-        new("Transferencia / Pago Móvil", IsCash: false, RequiresReference: true, DisplayOrder: 3)
+        new("Efectivo", IsCash: true, RequiresReference: false, DisplayOrder: 1, AllowsRefundPayout: true),
+        new("Tarjeta (Punto de Venta)", IsCash: false, RequiresReference: true, DisplayOrder: 2, AllowsRefundPayout: false),
+        new("Transferencia / Pago Móvil", IsCash: false, RequiresReference: true, DisplayOrder: 3, AllowsRefundPayout: true)
     };
 
     private static readonly string[] LegacySeedNames = { "Cash", "Card", "Divisas (USD)" };
@@ -226,6 +226,7 @@ public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
             Name = name,
             IsActive = true,
             IsCash = canonical.IsCash,
+            AllowsRefundPayout = canonical.AllowsRefundPayout,
             RequiresReference = canonical.RequiresReference,
             DisplayOrder = displayOrder,
             Currency = primaryCurrency,
@@ -276,6 +277,12 @@ public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
         if (method.RequiresReference != canonical.RequiresReference)
         {
             method.RequiresReference = canonical.RequiresReference;
+            changed = true;
+        }
+
+        if (method.AllowsRefundPayout != canonical.AllowsRefundPayout)
+        {
+            method.AllowsRefundPayout = canonical.AllowsRefundPayout;
             changed = true;
         }
 

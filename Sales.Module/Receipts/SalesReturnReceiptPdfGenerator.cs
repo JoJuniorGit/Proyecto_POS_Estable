@@ -117,9 +117,25 @@ public static class SalesReturnReceiptPdfGenerator
             y -= 16;
         }
 
-        if (ticket.CashRefundedBsS > 0m)
+        decimal refundedLocalForPrint = ticket.RefundedLocal > 0m ? ticket.RefundedLocal : ticket.CashRefundedBsS;
+        decimal refundedUsdForPrint = ticket.RefundedUsd > 0m ? ticket.RefundedUsd : ticket.CashRefundedUsd;
+        if (refundedLocalForPrint > 0m || refundedUsdForPrint > 0m)
         {
-            WriteLeft(sb, $"REEMBOLSO EN EFECTIVO: {ticket.LocalCurrencySymbol} {MoneyFormat.Number(ticket.CashRefundedBsS, format)} ($ {MoneyFormat.Number(ticket.CashRefundedUsd, format)})", 48, y, "/F2 9.5 Tf", "0.15 0.2 0.3 rg");
+            bool isPhysical = ticket.RefundIsPhysicalCash ?? true;
+            string payoutMethodName = !string.IsNullOrWhiteSpace(ticket.RefundPayoutMethodName)
+                ? ticket.RefundPayoutMethodName
+                : isPhysical ? "Efectivo" : "Pago electrónico";
+            string channel = isPhysical
+                ? "Efectivo - egreso fisico de caja"
+                : "Pago electrónico · sin egreso físico de caja";
+            string reference = string.IsNullOrWhiteSpace(ticket.RefundReferenceNumber)
+                ? string.Empty
+                : $" Ref: {ticket.RefundReferenceNumber}";
+            WriteLeft(sb, Truncate(
+                $"REEMBOLSO DE DINERO ({payoutMethodName}): {ticket.LocalCurrencySymbol} {MoneyFormat.Number(refundedLocalForPrint, format)} ($ {MoneyFormat.Number(refundedUsdForPrint, format)})",
+                96), 48, y, "/F2 9.5 Tf", "0.15 0.2 0.3 rg");
+            y -= 14;
+            WriteLeft(sb, Truncate($"{channel}{reference}", 96), 48, y, "/F1 8.5 Tf", "0.15 0.2 0.3 rg");
             y -= 16;
         }
 
@@ -147,8 +163,13 @@ public static class SalesReturnReceiptPdfGenerator
             WriteLeft(sb, $"Obs: {Truncate(ticket.Notes, 82)}", 48, y, "/F1 8.5 Tf", "0.35 0.4 0.48 rg");
         }
 
-        WriteLeft(sb, ticket.CashRefundedUsd > 0m
-            ? "Reembolso en efectivo asentado en caja (egreso fisico). Conserve este comprobante."
+        bool hasMoneyRefund = ticket.RefundedUsd > 0m || ticket.RefundedLocal > 0m
+            || ticket.CashRefundedUsd > 0m || ticket.CashRefundedBsS > 0m;
+        bool refundIsPhysical = ticket.RefundIsPhysicalCash ?? true;
+        WriteLeft(sb, hasMoneyRefund
+            ? refundIsPhysical
+                ? "Reembolso de dinero en efectivo asentado en caja (egreso fisico). Conserve este comprobante."
+                : "Reembolso de dinero electronico asentado sin egreso fisico de caja. Conserve este comprobante."
             : "Documento sin egreso de efectivo en caja (politica cero reembolso en efectivo).", 48, 72, "/F1 8 Tf", "0.45 0.5 0.58 rg");
         return sb.ToString();
     }

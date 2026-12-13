@@ -113,6 +113,13 @@ export function buildAuthorizationRequestPayload(context = {}) {
     for (const field of SALES_RETURN_FIELDS) {
       payload[field] = context[field] ?? null;
     }
+    // Money Refund (S6): payout fields join the request only when a payout method was
+    // selected, mirroring the backend contract and keeping non-refund payloads identical.
+    if (context?.refundPayoutMethodId != null) {
+      payload.refundPayoutMethodId = context.refundPayoutMethodId;
+      payload.refundCurrencyCode = context.refundCurrencyCode ?? null;
+      payload.refundReferenceNumber = context.refundReferenceNumber ?? null;
+    }
     return payload;
   }
 

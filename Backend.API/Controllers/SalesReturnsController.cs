@@ -242,6 +242,8 @@ public class SalesReturnsController : ControllerBase
                     {
                         ReassignCustomerId = request.ReassignCustomerId,
                         ResolutionType = request.ResolutionType,
+                        RefundPayoutMethodId = request.RefundPayoutMethodId,
+                        RefundReferenceNumber = request.RefundReferenceNumber,
                         Items = request.Items
                     },
                     cancellationToken);
@@ -275,7 +277,16 @@ public class SalesReturnsController : ControllerBase
                 CustomerId = request.ReassignCustomerId ?? preview.EffectiveCustomerId,
                 ExchangePriceListType = AuthorizationContextCanonicalizer.NormalizePriceListType(request.ExchangeOrder?.PriceListType),
                 ReturnLines = BuildReturnLines(request),
-                ExchangeCustomPrices = exchangeCustomPrices.Count > 0 ? exchangeCustomPrices : null
+                ExchangeCustomPrices = exchangeCustomPrices.Count > 0 ? exchangeCustomPrices : null,
+                RefundPayoutMethodId = resolvedResolution == (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund && request.RefundPayoutMethodId.HasValue
+                    ? request.RefundPayoutMethodId
+                    : null,
+                RefundCurrencyCode = resolvedResolution == (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund && request.RefundPayoutMethodId.HasValue
+                    ? preview.RefundCurrencyCode
+                    : null,
+                RefundReferenceNumber = resolvedResolution == (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund && request.RefundPayoutMethodId.HasValue
+                    ? request.RefundReferenceNumber
+                    : null
             };
 
             string? token = Request?.Headers != null && Request.Headers.TryGetValue(AuthorizationTokenHeader, out var values)
@@ -519,6 +530,13 @@ public class SalesReturnsController : ControllerBase
         if (ctx.ExchangeCustomPrices is { Count: > 0 })
         {
             contextMap["exchangeCustomPrices"] = ctx.ExchangeCustomPrices;
+        }
+
+        if (ctx.RefundPayoutMethodId != null)
+        {
+            contextMap["refundPayoutMethodId"] = ctx.RefundPayoutMethodId;
+            contextMap["refundCurrencyCode"] = ctx.RefundCurrencyCode;
+            contextMap["refundReferenceNumber"] = ctx.RefundReferenceNumber;
         }
 
         return new Dictionary<string, object?>

@@ -90,6 +90,7 @@ public class PaymentMethodsController : ControllerBase
             Name = dto.Name,
             RequiresReference = dto.RequiresReference,
             IsCash = dto.IsCash,
+            AllowsRefundPayout = dto.AllowsRefundPayout,
             DisplayOrder = dto.DisplayOrder,
             IsActive = dto.IsActive,
             // Vacío = derivar del nombre; una moneda explícita manda.
@@ -150,6 +151,7 @@ public class PaymentMethodsController : ControllerBase
                 Name = dto.Name,
                 RequiresReference = dto.RequiresReference,
                 IsCash = dto.IsCash,
+                AllowsRefundPayout = dto.AllowsRefundPayout,
                 DisplayOrder = dto.DisplayOrder,
                 IsActive = dto.IsActive,
                 // Vacío = conservar la moneda persistida (un renombre no la cambia).

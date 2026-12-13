@@ -220,6 +220,31 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
         }
 
+        // Money Refund Wave 1 (2A): electronic refund payouts net against their own
+        // (non-cash) payment method, in a branch mutually exclusive with the physical ledger
+        // below. They never fall into the unattributed first-cash-method bucket.
+        var electronicRefundMovements = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => !ct.IsPhysicalCash
+                && ct.Source == CashTransactionSource.CreditRefund
+                && ct.PaymentMethodId != null
+                && ct.TransactionTime >= startUtc
+                && ct.TransactionTime < endUtc)
+            .Select(ct => new { ct.Type, ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .ToListAsync(cancellationToken);
+
+        foreach (var refund in electronicRefundMovements)
+        {
+            decimal signedLocal = refund.Type == CashTransactionType.Expense ? -refund.AmountLocal : refund.AmountLocal;
+            decimal signedUsd = refund.Type == CashTransactionType.Expense ? -refund.AmountUsd : refund.AmountUsd;
+            expectedByMethod[refund.PaymentMethodId] = expectedByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedLocal;
+            expectedUsdByMethod[refund.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedUsd;
+            if (refund.AmountUsd == 0m && refund.AmountLocal != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(refund.PaymentMethodId);
+            }
+        }
+
         // Libro físico del turno. Solo aporta las fuentes que NO están ya representadas por los
         // cobros anteriores ni por la entidad de caja chica; de lo contrario el esperado se duplicaría:
         //   - SalePayment Income      -> ya sumado en SalePayments.
@@ -440,7 +465,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
+        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
     }
 
     private async Task<DailyClosure?> LoadClosureEntityAsync(int id, CancellationToken cancellationToken = default)
@@ -471,7 +497,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
+        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
     }
 
     /// <summary>
@@ -872,11 +899,19 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
+        var electronicRefunds = await BuildElectronicRefundsAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            cancellationToken);
 
-        return ShiftReportMapper.MapClosure(persisted, pettyCashSummary, creditSummary);
+        return ShiftReportMapper.MapClosure(
+            persisted,
+            pettyCashSummary,
+            creditSummary,
+            electronicRefunds.Count > 0 ? electronicRefunds : null);
     }
 
-    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
+    private async Task<(DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive)> ResolvePersistedClosureWindowAsync(
         DailyClosure closure,
         CancellationToken cancellationToken)
     {
@@ -896,8 +931,62 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         bool endInclusive = closure.ClosureDate < endUtc;
         var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
+        return (startUtc, effectiveEndUtc, endInclusive);
+    }
 
+    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
         return await BuildCustomerCreditSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+    }
+
+    private async Task<IReadOnlyList<ElectronicRefundClosureDto>?> BuildPersistedClosureElectronicRefundsAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        var refunds = await BuildElectronicRefundsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+        return refunds.Count > 0 ? refunds : null;
+    }
+
+    // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface for the window,
+    // read from the persisted SalesReturn payout snapshot (never parsed from Description).
+    private async Task<IReadOnlyList<ElectronicRefundClosureDto>> BuildElectronicRefundsAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken,
+        bool endInclusive = false)
+    {
+        var returns = await _context.SalesReturns
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(r => r.OriginalOrder)
+            .Include(r => r.CreatedByUser)
+            .Include(r => r.AuthorizedByUser)
+            .Where(r => r.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                && r.RefundIsPhysicalCash == false
+                && r.CreatedAtUtc >= startUtc
+                && (endInclusive ? r.CreatedAtUtc <= endUtc : r.CreatedAtUtc < endUtc))
+            .OrderBy(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+        return returns
+            .Select(r => new ElectronicRefundClosureDto(
+                r.ReturnNumber,
+                r.OriginalOrderId,
+                r.OriginalOrder?.InvoiceNumber,
+                r.CreatedAtUtc,
+                r.RefundPayoutMethodName,
+                r.RefundCurrencyCode,
+                r.RefundReferenceNumber,
+                r.RefundedUsd,
+                r.RefundedLocal,
+                r.CreatedByUser?.Name ?? (r.CreatedByUserId.HasValue ? $"Usuario #{r.CreatedByUserId.Value}" : "Sistema"),
+                r.AuthorizedByUser?.Name ?? (r.AuthorizedByUserId.HasValue ? $"Usuario #{r.AuthorizedByUserId.Value}" : null)))
+            .ToList();
     }
 
     private async Task<CustomerCreditClosureSummaryDto?> BuildCustomerCreditSummaryAsync(

@@ -40,6 +40,7 @@ public class PaymentMethodService : IPaymentMethodService
             IsActive = method.IsActive,
             RequiresReference = method.RequiresReference,
             IsCash = method.IsCash,
+            AllowsRefundPayout = method.AllowsRefundPayout,
             Currency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name),
             DisplayOrder = method.DisplayOrder,
             IsDeleted = method.IsDeleted
@@ -156,6 +157,7 @@ public class PaymentMethodService : IPaymentMethodService
             IsActive = dto.IsActive,
             RequiresReference = dto.RequiresReference,
             IsCash = dto.IsCash,
+            AllowsRefundPayout = dto.AllowsRefundPayout,
             DisplayOrder = dto.DisplayOrder,
             IsDeleted = false,
             // La moneda explícita manda; sin ella se deriva del nombre como hasta 8.200.
@@ -229,6 +231,7 @@ public class PaymentMethodService : IPaymentMethodService
         existing.RequiresReference = dto.RequiresReference;
         existing.DisplayOrder = dto.DisplayOrder;
         existing.IsCash = dto.IsCash;
+        existing.AllowsRefundPayout = dto.AllowsRefundPayout;
 
         try
         {
@@ -263,6 +266,7 @@ public class PaymentMethodService : IPaymentMethodService
             Name = method.Name,
             RequiresReference = method.RequiresReference,
             IsCash = method.IsCash,
+            AllowsRefundPayout = method.AllowsRefundPayout,
             DisplayOrder = method.DisplayOrder,
             IsActive = method.IsActive,
             Currency = method.Currency ?? string.Empty

@@ -286,6 +286,25 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private async Task UpdateRefundPayoutRequirementAsync(PaymentMethodDto method)
+    {
+        // Wave 2 Money Refund: the checkbox already flipped AllowsRefundPayout; persist or revert.
+        try
+        {
+            await _paymentService.UpdateAsync(method);
+            RefreshPaymentMethodOrderFlags();
+            WeakReferenceMessenger.Default.Send(new PaymentMethodsChangedMessage());
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al actualizar el uso en devoluciones del método de pago: {ex.Message}", nameof(SettingsViewModel));
+            if (_dialogService != null) _dialogService.ShowError("Error", "No se pudo actualizar el uso en devoluciones de dinero del método de pago. Intente nuevamente.");
+            method.AllowsRefundPayout = !method.AllowsRefundPayout; // Revert
+            OnPropertyChanged(nameof(PaymentMethods));
+        }
+    }
+
+    [RelayCommand]
     private async Task TogglePaymentTypeAsync(PaymentMethodDto method)
     {
         if (method == null) return;
@@ -306,7 +325,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                     IsCash = updated.IsCash,
                     Currency = updated.Currency,
                     DisplayOrder = updated.DisplayOrder,
-                    IsDeleted = updated.IsDeleted
+                    IsDeleted = updated.IsDeleted,
+                    AllowsRefundPayout = updated.AllowsRefundPayout
                 };
             }
             RefreshPaymentMethodOrderFlags();
@@ -396,7 +416,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                     IsCash = updated.IsCash,
                     Currency = updated.Currency,
                     DisplayOrder = updated.DisplayOrder,
-                    IsDeleted = updated.IsDeleted
+                    IsDeleted = updated.IsDeleted,
+                    AllowsRefundPayout = updated.AllowsRefundPayout
                 };
             }
             RefreshPaymentMethodOrderFlags();

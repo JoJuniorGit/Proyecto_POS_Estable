@@ -346,6 +346,17 @@ public partial class SalesReturnService
 
                 var impact = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
 
+                // Money Refund Wave 1 gate: evaluated on the locked OpenDebtBeforeUsd, after
+                // FOR UPDATE and claim validation, before any plan creation. Resolution 3 is
+                // refused outright (400) with pending debt; it never silently downgrades.
+                if ((request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                        || effectiveResolution == (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
+                    && impact.OpenDebtBeforeUsd > BalanceToleranceUsd)
+                {
+                    throw new ArgumentException(
+                        "Las ventas a crédito con deuda pendiente solo permiten rebaja de deuda; no admiten devolución de dinero.");
+                }
+
                 if ((request.ReasonCategory == SalesReturnReasonCategory.Other || impact.TotalDamagedUnits > 0m)
                     && string.IsNullOrWhiteSpace(normalizedNotes))
                 {
@@ -377,12 +388,21 @@ public partial class SalesReturnService
                 // sets authorizedByUserId for Admin/Manager or consumes a supervisor token in-tx
                 // (which stamps it here); no stamp means a Cashier acted without authorization.
                 CashRefundPlan? cashRefundPlan = null;
+                RefundPayoutSelection? refundPayoutSelection = null;
                 if (resolvedResolution == SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
                 {
                     if (!authorizedByUserId.HasValue)
                     {
                         throw new UnauthorizedAccessException(
                             "El reembolso en efectivo de la devolución requiere autorización de un Administrador o Supervisor.");
+                    }
+
+                    if (request.RefundPayoutMethodId.HasValue)
+                    {
+                        refundPayoutSelection = await ResolveRefundPayoutSelectionAsync(
+                            request.RefundPayoutMethodId.Value,
+                            request.RefundReferenceNumber,
+                            cancellationToken);
                     }
 
                     cashRefundPlan = await ResolveCashRefundPlanAsync(sale, receivable, impact.ExcessUsd, cancellationToken)
@@ -650,9 +670,22 @@ public partial class SalesReturnService
                 }
                 else if (resolvedResolution == SalesReturnResolutionType.CxCDebtReductionWithCashRefund && cashRefundPlan != null)
                 {
-                    // Debt reduction already applied above; settle the physical cash-out in this
-                    // same transaction (persisted by the SaveChanges below, rolled back on failure).
-                    cashRefundTransaction = await CreatePhysicalCashRefundAsync(sale, salesReturn, cashRefundPlan, cancellationToken);
+                    // Debt reduction already applied above; settle the payout in this same
+                    // transaction (persisted by the SaveChanges below, rolled back on failure).
+                    // Both channels anchor the return to the open shift under the drawer lock.
+                    var payoutOutcome = await CreateRefundPayoutAsync(
+                        sale, salesReturn, cashRefundPlan, refundPayoutSelection, cancellationToken);
+                    cashRefundTransaction = payoutOutcome.Transaction;
+                    salesReturn.CashShiftId = payoutOutcome.SessionId;
+                    salesReturn.RefundPayoutMethodId = payoutOutcome.Selection.MethodId;
+                    salesReturn.RefundCashTransaction = payoutOutcome.Transaction;
+                    salesReturn.RefundPayoutMethodName = payoutOutcome.Selection.MethodName;
+                    salesReturn.RefundCurrencyCode = payoutOutcome.Selection.CurrencyCode;
+                    salesReturn.RefundReferenceNumber = payoutOutcome.Selection.ReferenceNumber;
+                    salesReturn.RefundedUsd = cashRefundPlan.RefundUsd;
+                    salesReturn.RefundedLocal = cashRefundPlan.RefundBsS;
+                    salesReturn.RefundRate = cashRefundPlan.Rate;
+                    salesReturn.RefundIsPhysicalCash = payoutOutcome.Selection.IsPhysicalCash;
                 }
 
                 await _context.SaveChangesAsync(cancellationToken);
@@ -665,7 +698,15 @@ public partial class SalesReturnService
 
                 var cashRefundInfo = cashRefundTransaction == null
                     ? null
-                    : new CashRefundInfo(cashRefundTransaction.AmountUsd, cashRefundTransaction.AmountLocal, cashRefundTransaction.ExchangeRate, cashRefundTransaction.Id);
+                    : new CashRefundInfo(
+                        cashRefundTransaction.AmountUsd,
+                        cashRefundTransaction.AmountLocal,
+                        cashRefundTransaction.ExchangeRate,
+                        cashRefundTransaction.Id,
+                        cashRefundTransaction.IsPhysicalCash,
+                        cashRefundTransaction.PaymentMethodId,
+                        cashRefundTransaction.CurrencyCode,
+                        cashRefundTransaction.ReferenceNumber);
 
                 var resultDto = BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false, cashRefundInfo);
 
@@ -689,10 +730,15 @@ public partial class SalesReturnService
                     await DetachInventorySafelyAsync();
                 }
 
-                if (cashRefundTransaction != null)
+                if (cashRefundTransaction != null && cashRefundTransaction.IsPhysicalCash)
                 {
                     Core.Logging.AppLogger.LogSecurityAudit(
                         $"[SALES_RETURN_CASH_REFUND] ReturnId={salesReturn.Id}, ReturnNumber={salesReturn.ReturnNumber}, SaleId={sale.Id}, ActorUserId={actorUserId}, CashTransactionId={cashRefundTransaction.Id}, RefundedUsd={cashRefundTransaction.AmountUsd}, RefundedLocal={cashRefundTransaction.AmountLocal}, Currency={cashRefundTransaction.CurrencyCode}");
+                }
+                else if (cashRefundTransaction != null)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[SALES_RETURN_ELECTRONIC_REFUND] ReturnId={salesReturn.Id}, ReturnNumber={salesReturn.ReturnNumber}, SaleId={sale.Id}, ActorUserId={actorUserId}, CashTransactionId={cashRefundTransaction.Id}, RefundedUsd={cashRefundTransaction.AmountUsd}, RefundedLocal={cashRefundTransaction.AmountLocal}, Currency={cashRefundTransaction.CurrencyCode}, PaymentMethodId={cashRefundTransaction.PaymentMethodId}, ReferenceNumber={cashRefundTransaction.ReferenceNumber}");
                 }
 
                 return resultDto;

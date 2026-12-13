@@ -469,6 +469,9 @@ public partial class ProfitabilityService
                 sr.ExchangeAppliedBsS,
                 sr.TotalReturnedUsd,
                 sr.CxcDebtReducedUsd,
+                sr.ResolutionType,
+                sr.RefundedUsd,
+                sr.RefundedLocal,
                 sr.OriginalExchangeRate,
                 SaleAppliedRate = sale.AppliedRate
             };
@@ -540,6 +543,16 @@ public partial class ProfitabilityService
             decimal reversedUsd = reversedBsS > 0m
                 ? PricingCalculator.EffectiveUsdFromBsS(reversedBsS, effectiveRate, fallbackUsd)
                 : 0m;
+
+            // Money Refund Wave 1: third disjoint reversal term, strictly for money-refund
+            // (resolution 3) returns. The persisted RefundedUsd/RefundedLocal snapshot is
+            // added as-is (never reconverted); Accrued profitability is untouched.
+            if (sr.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
+            {
+                reversedUsd += sr.RefundedUsd;
+                reversedBsS += sr.RefundedLocal;
+            }
+
             decimal mermaCogs = mermaCogsByReturnId.GetValueOrDefault(sr.Id);
 
             if (reversedBsS == 0m && reversedUsd == 0m && mermaCogs == 0m)

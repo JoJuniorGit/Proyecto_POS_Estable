@@ -41,6 +41,12 @@ public class DailyClosureDto
     public bool? ReceiptSaved { get; set; }
 
     public List<ClosureDetailDto> Details { get; set; } = new();
+
+    /// <summary>
+    /// Wave 2 Money Refund: electronic refunds of the shift (assumed Wave 1 JSON property
+    /// "electronicRefunds"). Null/empty on today's backend keeps the audit section hidden.
+    /// </summary>
+    public List<ElectronicRefundClientDto> ElectronicRefunds { get; set; } = new();
 }
 
 public class ClosureDetailDto

@@ -480,7 +480,9 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             _allPhysicalTransactions.Clear();
             if (history != null && history.Count > 0)
             {
-                _allPhysicalTransactions.AddRange(history.Take(HistoryWindowSize));
+                // Wave 2 Money Refund: the movement ledger stays 100% physical; electronic
+                // refunds are audited in Daily Closure and never count as drawer cash.
+                _allPhysicalTransactions.AddRange(history.Where(t => t.IsPhysicalCash).Take(HistoryWindowSize));
             }
 
             if (ActiveSession != null)

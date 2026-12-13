@@ -303,6 +303,38 @@ public sealed class SalesReturnCashRefundTests
         await h.SalesDb.SaveChangesAsync();
     }
 
+    private static async Task AddElectronicPaymentMethodAsync(
+        CashRefundHarness h, int id, string name, string currency,
+        bool allowsRefundPayout = true, bool requiresReference = true, bool isActive = true)
+    {
+        h.SalesDb.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = id,
+            Name = name,
+            IsCash = false,
+            AllowsRefundPayout = allowsRefundPayout,
+            RequiresReference = requiresReference,
+            IsActive = isActive,
+            DisplayOrder = id,
+            Currency = currency
+        });
+        await h.SalesDb.SaveChangesAsync();
+    }
+
+    private static void SetSingleProfile(CashRefundHarness h, string primaryCode)
+    {
+        h.MonetaryProfile.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            new MonetaryProfileDto
+            {
+                Mode = MonetaryMode.Single,
+                PrimaryCurrencyCode = primaryCode,
+                PrimaryCurrencySymbol = primaryCode,
+                SecondaryCurrencyCode = primaryCode,
+                SecondaryCurrencySymbol = primaryCode,
+                IsConfigured = true
+            });
+    }
+
     private static void SetDualProfile(CashRefundHarness h, string secondaryCode)
     {
         h.MonetaryProfile.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
@@ -323,10 +355,14 @@ public sealed class SalesReturnCashRefundTests
         return (await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == productId)).StockQuantity;
     }
 
-    private static CreateSalesReturnRequest CashRefundRequest(Sale sale, decimal qty, string? idempotencyKey = null) => new()
+    private static CreateSalesReturnRequest CashRefundRequest(
+        Sale sale, decimal qty, string? idempotencyKey = null,
+        int? refundPayoutMethodId = null, string? refundReferenceNumber = null) => new()
     {
         ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
         ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+        RefundPayoutMethodId = refundPayoutMethodId,
+        RefundReferenceNumber = refundReferenceNumber,
         IdempotencyKey = idempotencyKey,
         Items =
         {
@@ -357,18 +393,23 @@ public sealed class SalesReturnCashRefundTests
             }
         });
 
+        // Money Refund Wave 1: with $10 open debt BEFORE the return, money refund is not
+        // eligible; the preview still shows the debt-reduction impact of the return.
         Assert.Equal(20m, preview.TotalReturnedUsd);
         Assert.Equal(10m, preview.CxcDebtReducedUsd);
         Assert.Equal(0m, preview.OpenDebtAfterUsd);
-        Assert.Equal(10m, preview.EligibleCashRefundUsd);
-        Assert.Equal(500m, preview.EligibleCashRefundBsS);
+        Assert.Equal(10m, preview.OpenDebtBeforeUsd);
+        Assert.False(preview.CanRefundMoney);
+        Assert.Equal(0m, preview.EligibleCashRefundUsd);
+        Assert.Equal(0m, preview.EligibleCashRefundBsS);
+        Assert.Equal(0m, preview.RefundedUsd);
     }
 
     [Fact]
-    public async Task Preview_CashRefundCappedAtVerifiedReceived_ShowsOnlyNetPaid()
+    public async Task Preview_CashRefundOnFullyPaidSale_ShowsEligibleRefundAndCanRefundMoney()
     {
         using var h = new CashRefundHarness();
-        var (_, _, _, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 5m, balanceUsd: 10m);
+        var (_, _, _, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
 
         var preview = await h.ReturnService.PreviewReturnAsync(sale.Id, new PreviewSalesReturnRequest
         {
@@ -383,6 +424,35 @@ public sealed class SalesReturnCashRefundTests
             }
         });
 
+        Assert.Equal(20m, preview.TotalReturnedUsd);
+        Assert.Equal(0m, preview.CxcDebtReducedUsd);
+        Assert.True(preview.CanRefundMoney);
+        Assert.Equal(20m, preview.EligibleCashRefundUsd);
+        Assert.Equal(1000m, preview.EligibleCashRefundBsS);
+        Assert.Equal(20m, preview.RefundedUsd);
+        Assert.Equal(1000m, preview.RefundedLocal);
+    }
+
+    [Fact]
+    public async Task Preview_CashRefundCappedAtVerifiedReceived_ShowsOnlyNetPaid()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, _, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 5m, balanceUsd: 0m);
+
+        var preview = await h.ReturnService.PreviewReturnAsync(sale.Id, new PreviewSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 2m
+                }
+            }
+        });
+
+        Assert.True(preview.CanRefundMoney);
         Assert.Equal(5m, preview.EligibleCashRefundUsd);
         Assert.Equal(250m, preview.EligibleCashRefundBsS);
     }
@@ -391,17 +461,23 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_CashRefundCxCExcess_CreatesPhysicalCashOutAndReducesDebtAndDrawer()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         var session = await h.OpenDrawerWithBsSAsync(2000m);
         Assert.Equal(2000m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
 
         Assert.Equal(SalesReturnResolutionType.CxCDebtReductionWithCashRefund, res.ResolutionType);
-        Assert.Equal(10m, res.CxcDebtReducedUsd);
+        Assert.Equal("Reembolso de dinero", res.ResolutionLabel);
+        Assert.Equal(0m, res.CxcDebtReducedUsd);
         Assert.Equal(0m, res.OpenDebtAfterUsd);
-        Assert.Equal(10m, res.CashRefundedUsd);
-        Assert.Equal(500m, res.CashRefundedBsS);
+        Assert.Equal(20m, res.CashRefundedUsd);
+        Assert.Equal(1000m, res.CashRefundedBsS);
+        Assert.Equal(20m, res.RefundedUsd);
+        Assert.Equal(1000m, res.RefundedLocal);
+        Assert.Equal(BsCashMethodId, res.RefundPayoutMethodId);
+        Assert.Equal("Bs.S", res.RefundCurrencyCode);
+        Assert.True(res.RefundIsPhysicalCash);
         Assert.Equal(Rate, res.CashRefundRate);
         Assert.NotNull(res.CashTransactionId);
 
@@ -410,37 +486,48 @@ public sealed class SalesReturnCashRefundTests
         Assert.Equal(CashTransactionType.Expense, cashTx.Type);
         Assert.Equal(CashTransactionSource.CreditRefund, cashTx.Source);
         Assert.True(cashTx.IsPhysicalCash);
-        Assert.Equal(10m, cashTx.AmountUsd);
-        Assert.Equal(500m, cashTx.AmountLocal);
+        Assert.Equal(20m, cashTx.AmountUsd);
+        Assert.Equal(1000m, cashTx.AmountLocal);
         Assert.Equal(Rate, cashTx.ExchangeRate);
         Assert.Equal(BsCashMethodId, cashTx.PaymentMethodId);
         Assert.Equal("Bs.S", cashTx.CurrencyCode);
         Assert.Equal(sale.Id, cashTx.SaleId);
         Assert.Contains(res.ReturnNumber, cashTx.Description, StringComparison.Ordinal);
 
-        Assert.Equal(1500m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
+        var persistedReturn = await h.SalesDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == res.Id);
+        Assert.Equal(session.Id, persistedReturn.CashShiftId);
+        Assert.Equal(res.CashTransactionId, persistedReturn.RefundCashTransactionId);
+        Assert.Equal(20m, persistedReturn.RefundedUsd);
+        Assert.Equal(1000m, persistedReturn.RefundedLocal);
+        Assert.Equal(Rate, persistedReturn.RefundRate);
+        Assert.True(persistedReturn.RefundIsPhysicalCash);
+        Assert.Equal(BsCashMethodId, persistedReturn.RefundPayoutMethodId);
+        Assert.False(string.IsNullOrWhiteSpace(persistedReturn.RefundPayoutMethodName));
+
+        Assert.Equal(1000m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
 
         var receivableAfter = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id);
         Assert.Equal(0m, receivableAfter.BalanceUSD);
-        Assert.Equal(ReceivableStatus.Pagada, receivableAfter.Status);
 
         var ticket = await h.ReturnService.GetReturnTicketDataAsync(res.Id);
         Assert.NotNull(ticket);
-        Assert.Equal(10m, ticket!.CxcDebtReducedUsd);
-        Assert.Equal(10m, ticket.CashRefundedUsd);
-        Assert.Equal(500m, ticket.CashRefundedBsS);
+        Assert.Equal(0m, ticket!.CxcDebtReducedUsd);
+        Assert.Equal(20m, ticket.CashRefundedUsd);
+        Assert.Equal(1000m, ticket.CashRefundedBsS);
+        Assert.True(ticket.RefundIsPhysicalCash);
 
         string pdfText = Encoding.ASCII.GetString(SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan));
-        Assert.Contains("REEMBOLSO EN EFECTIVO", pdfText, StringComparison.Ordinal);
-        Assert.Contains("500,00", pdfText, StringComparison.Ordinal);
+        Assert.Contains("REEMBOLSO DE DINERO", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Efectivo - egreso fisico de caja", pdfText, StringComparison.Ordinal);
+        Assert.Contains("1.000,00", pdfText, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Execute_CashRefundCappedAtVerifiedReceived_RefundsOnlyNetPaidExcess()
     {
         using var h = new CashRefundHarness();
-        // Only $5 was actually received although the returned value exceeds the $10 balance by $10.
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 5m, balanceUsd: 10m);
+        // Fully settled sale (no open debt) but only $5 was actually received: the net cap rules.
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 5m, balanceUsd: 0m);
         var session = await h.OpenDrawerWithBsSAsync(2000m);
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
@@ -454,7 +541,7 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_CashRefundByCashierWithoutSupervisorToken_IsRejected()
     {
         using var h = new CashRefundHarness();
-        var (_, _, _, cashier, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, _, cashier, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         await h.OpenDrawerWithBsSAsync(2000m);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -463,14 +550,14 @@ public sealed class SalesReturnCashRefundTests
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
         var receivableAfter = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id);
-        Assert.Equal(10m, receivableAfter.BalanceUSD);
+        Assert.Equal(0m, receivableAfter.BalanceUSD);
     }
 
     [Fact]
     public async Task Execute_CashRefundByCashierWithValidSupervisorToken_Succeeds()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, cashier, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, cashier, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         await h.OpenDrawerWithBsSAsync(2000m);
 
         Func<CancellationToken, Task<ConsumeAuthorizationResult>> consume = _ =>
@@ -484,7 +571,7 @@ public sealed class SalesReturnCashRefundTests
             cancellationToken: default, effectiveResolution: (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
             consumeAuthorization: consume);
 
-        Assert.Equal(10m, res.CashRefundedUsd);
+        Assert.Equal(20m, res.CashRefundedUsd);
         Assert.Equal(admin.Id, res.AuthorizedByUserId);
     }
 
@@ -492,7 +579,7 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_CashRefundWithClosedDrawer_IsRejected()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id));
@@ -500,14 +587,14 @@ public sealed class SalesReturnCashRefundTests
 
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         var receivableAfter = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id);
-        Assert.Equal(10m, receivableAfter.BalanceUSD);
+        Assert.Equal(0m, receivableAfter.BalanceUSD);
     }
 
     [Fact]
     public async Task Execute_CashRefundWithInsufficientPhysicalCash_IsRejectedAndRollsBack()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         await h.OpenDrawerWithBsSAsync(100m);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -517,7 +604,7 @@ public sealed class SalesReturnCashRefundTests
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
         var receivableAfter = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id);
-        Assert.Equal(10m, receivableAfter.BalanceUSD);
+        Assert.Equal(0m, receivableAfter.BalanceUSD);
         // Stock rollback is not asserted here: this harness keeps inventory in a separate InMemory
         // store (shared-connection enroll only applies on the real PG database; see PG-gated test).
     }
@@ -559,7 +646,7 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_CashRefundIdempotentReplay_DoesNotDoubleCashOut()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         var session = await h.OpenDrawerWithBsSAsync(2000m);
         string key = "cash-refund-replay-1";
 
@@ -569,9 +656,10 @@ public sealed class SalesReturnCashRefundTests
         Assert.False(first.IsReplay);
         Assert.True(second.IsReplay);
         Assert.Equal(first.Id, second.Id);
-        Assert.Equal(10m, second.CashRefundedUsd);
+        Assert.Equal(20m, second.CashRefundedUsd);
+        Assert.Equal(20m, second.RefundedUsd);
         Assert.Equal(1, await h.SalesDb.CashTransactions.AsNoTracking().CountAsync(t => t.Source == CashTransactionSource.CreditRefund));
-        Assert.Equal(1500m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
+        Assert.Equal(1000m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
     }
 
     [Fact]
@@ -581,11 +669,27 @@ public sealed class SalesReturnCashRefundTests
         var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
 
-        // Returning 1 unit ($10) exactly settles the $10 balance: no verified excess to refund.
+        // Returning 1 unit ($10) exactly settles the $10 balance: with open debt BEFORE the
+        // return, resolution 3 is refused outright by the Wave 1 gate (no silent downgrade).
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 1m), admin.Id, admin.Id));
+        Assert.Equal(
+            "Las ventas a crédito con deuda pendiente solo permiten rebaja de deuda; no admiten devolución de dinero.",
+            ex.Message);
+
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Execute_CashRefundOnFullyPaidSaleWithoutReceivedMoney_IsRejectedAsNoExcess()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 0m);
+        await h.OpenDrawerWithBsSAsync(2000m);
+
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 1m), admin.Id, admin.Id));
         Assert.Contains("excedente", ex.Message, StringComparison.OrdinalIgnoreCase);
-
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
     }
 
@@ -660,19 +764,19 @@ public sealed class SalesReturnCashRefundTests
         var (_, cust, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
         await AddCxCPaymentAsync(h, cust, receivable, admin.Id, 10m, 55m, BsCashMethodId, DateTime.UtcNow.AddDays(-2));
         await AddCxCPaymentAsync(h, cust, receivable, admin.Id, 10m, 60m, BsCashMethodId, DateTime.UtcNow.AddDays(-1));
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
 
-        Assert.Equal(10m, res.CashRefundedUsd);
-        Assert.Equal(600m, res.CashRefundedBsS);
+        Assert.Equal(20m, res.CashRefundedUsd);
+        Assert.Equal(1200m, res.CashRefundedBsS);
         Assert.Equal(60m, res.CashRefundRate);
         Assert.Equal(SaleStatus.Completed, (await h.SalesDb.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id)).Status);
         var cashTx = await h.SalesDb.CashTransactions.AsNoTracking().SingleAsync(t => t.Id == res.CashTransactionId!.Value);
         Assert.Equal(60m, cashTx.ExchangeRate);
-        Assert.Equal(600m, cashTx.AmountLocal);
+        Assert.Equal(1200m, cashTx.AmountLocal);
     }
 
     [Fact]
@@ -683,7 +787,7 @@ public sealed class SalesReturnCashRefundTests
         // Mixed sale: $20 down payment by Card (method 2, non-cash), $10 financed.
         await AddInitialSalePaymentAsync(h, sale, 20m, 1000m, Rate, paymentMethodId: 2);
         receivable.OriginalUSD = 10m;
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         receivable.OriginalBsS = 500m;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
@@ -701,36 +805,32 @@ public sealed class SalesReturnCashRefundTests
     }
 
     [Fact]
-    public async Task Execute_CashRefundAfterPhase2DebtReduction_ExcludesVoidedPaymentsFromNetReceivedCap()
+    public async Task Execute_CashRefundOnSettledSale_ExcludesVoidedPaymentsFromNetReceivedCap()
     {
         using var h = new CashRefundHarness();
         var (_, cust, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
-        // Valid $15 received (balance $15) plus a voided $15 allocation that must not count.
+        // Valid $15 received plus a voided $15 allocation that must not count toward the cap;
+        // the receivable is fully settled (balance $0) so the Wave 1 money-refund gate passes.
         await AddCxCPaymentAsync(h, cust, receivable, admin.Id, 15m, Rate, BsCashMethodId, DateTime.UtcNow.AddDays(-1));
         await AddCxCPaymentAsync(h, cust, receivable, admin.Id, 15m, Rate, BsCashMethodId, DateTime.UtcNow.AddHours(-1), voided: true);
-        receivable.BalanceUSD = 15m;
+        receivable.BalanceUSD = 0m;
+        receivable.Status = ReceivableStatus.Pagada;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
 
-        // Phase-2 style debt-only return of 1 unit: cumulative guard must see it.
-        var phase2 = await h.ReturnService.ExecuteReturnAsync(sale.Id, DebtOnlyRequest(sale, 1m), admin.Id, admin.Id);
-        Assert.Equal(10m, phase2.CxcDebtReducedUsd);
-
-        // 1 already returned + 3 requested > 3 sold: cumulative guard sees the phase-2 return.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 3m), admin.Id, admin.Id));
-
+        // Returning 2 units ($20 excess) can only refund the $15 effectively received.
         var preview = await h.ReturnService.PreviewReturnAsync(sale.Id, new PreviewSalesReturnRequest
         {
             ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
-            Items = { new SalesReturnLineRequest { OriginalOrderItemId = sale.Items.Single().Id, GoodConditionQty = 1m } }
+            Items = { new SalesReturnLineRequest { OriginalOrderItemId = sale.Items.Single().Id, GoodConditionQty = 2m } }
         });
-        Assert.Equal(5m, preview.EligibleCashRefundUsd);
-        Assert.Equal(250m, preview.EligibleCashRefundBsS);
+        Assert.True(preview.CanRefundMoney);
+        Assert.Equal(15m, preview.EligibleCashRefundUsd);
+        Assert.Equal(750m, preview.EligibleCashRefundBsS);
 
-        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 1m), admin.Id, admin.Id);
-        Assert.Equal(5m, res.CashRefundedUsd);
-        Assert.Equal(250m, res.CashRefundedBsS);
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
+        Assert.Equal(15m, res.CashRefundedUsd);
+        Assert.Equal(750m, res.CashRefundedBsS);
         Assert.Equal(0m, res.OpenDebtAfterUsd);
     }
 
@@ -788,7 +888,7 @@ public sealed class SalesReturnCashRefundTests
         var (_, _, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
         await AddInitialSalePaymentAsync(h, sale, 20m, 1000m, Rate, paymentMethodId: 2);
         receivable.OriginalUSD = 10m;
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         receivable.OriginalBsS = 500m;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
@@ -813,19 +913,20 @@ public sealed class SalesReturnCashRefundTests
         await AddCashPaymentMethodAsync(h, 4, "Efectivo USD", "USD");
         var (_, cust, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
         await AddCxCPaymentAsync(h, cust, receivable, admin.Id, 20m, Rate, paymentMethodId: 4, DateTime.UtcNow.AddDays(-1));
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         await h.SalesDb.SaveChangesAsync();
         await h.Drawer.OpenSessionAsync(2000m, Rate, openingBalanceUsd: 100m);
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
 
-        Assert.Equal(10m, res.CashRefundedUsd);
+        Assert.Equal(20m, res.CashRefundedUsd);
+        Assert.Equal(1000m, res.CashRefundedBsS);
         var cashTx = await h.SalesDb.CashTransactions.AsNoTracking().SingleAsync(t => t.Id == res.CashTransactionId!.Value);
         Assert.Equal(CashTransactionSource.CreditRefund, cashTx.Source);
         Assert.Equal(4, cashTx.PaymentMethodId);
         Assert.Equal("USD", cashTx.CurrencyCode);
-        Assert.Equal(10m, cashTx.AmountUsd);
-        Assert.Equal(500m, cashTx.AmountLocal);
+        Assert.Equal(20m, cashTx.AmountUsd);
+        Assert.Equal(1000m, cashTx.AmountLocal);
     }
 
     [Fact]
@@ -836,7 +937,7 @@ public sealed class SalesReturnCashRefundTests
         var (_, _, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
         await AddInitialSalePaymentAsync(h, sale, 20m, 1000m, Rate, paymentMethodId: 2);
         receivable.OriginalUSD = 10m;
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         receivable.OriginalBsS = 500m;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(2000m);
@@ -848,7 +949,7 @@ public sealed class SalesReturnCashRefundTests
         Assert.DoesNotContain("Bs.S", ex.Message, StringComparison.Ordinal);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
-        Assert.Equal(10m, (await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.Id == receivable.Id)).BalanceUSD);
+        Assert.Equal(0m, (await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.Id == receivable.Id)).BalanceUSD);
     }
 
     [Fact]
@@ -860,7 +961,7 @@ public sealed class SalesReturnCashRefundTests
         var (_, _, admin, _, _, sale, receivable) = await h.SeedCxcAsync(paidUsd: 0m, balanceUsd: 30m);
         await AddInitialSalePaymentAsync(h, sale, 20m, 1000m, Rate, paymentMethodId: 2);
         receivable.OriginalUSD = 10m;
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         receivable.OriginalBsS = 500m;
         await h.SalesDb.SaveChangesAsync();
         await h.OpenDrawerWithBsSAsync(100m);
@@ -932,8 +1033,8 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_CashRefundIdempotentReplayAcrossDifferentSale_IsRejected()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync();
-        var (_, _, _, _, _, otherSale, _) = await h.SeedCxcAsync();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        var (_, _, _, _, _, otherSale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
         await h.OpenDrawerWithBsSAsync(2000m);
         string key = "cash-refund-cross-sale-1";
 
@@ -983,7 +1084,7 @@ public sealed class SalesReturnCashRefundTests
         await h.OpenDrawerWithBsSAsync(2000m);
         await AddInitialSalePaymentAsync(h, sale, 20m, 1000m, Rate, paymentMethodId: BsCashMethodId, createdAtUtc: DateTime.UtcNow);
         receivable.OriginalUSD = 10m;
-        receivable.BalanceUSD = 10m;
+        receivable.BalanceUSD = 0m;
         receivable.OriginalBsS = 500m;
         await h.SalesDb.SaveChangesAsync();
 
@@ -1029,7 +1130,7 @@ public sealed class SalesReturnCashRefundTests
     public async Task Execute_SecondCashRefundAfterLegacyEngineRefund_NetCapExhausted_RejectsWithoutDoublePay()
     {
         using var h = new CashRefundHarness();
-        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(); // received $20, balance $10, 3 x $10
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 20m, balanceUsd: 0m); // received $20, settled, 3 x $10
         var session = await h.OpenDrawerWithBsSAsync(2000m);
         // Historical pre-unification refund already paid the full $20 net received.
         h.SalesDb.CashTransactions.Add(new CashTransaction
@@ -1049,6 +1150,361 @@ public sealed class SalesReturnCashRefundTests
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.Equal(1, await h.SalesDb.CashTransactions.AsNoTracking()
             .CountAsync(t => t.Source == CashTransactionSource.CreditRefund));
-        Assert.Equal(10m, (await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id)).BalanceUSD);
+        Assert.Equal(0m, (await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.SaleId == sale.Id)).BalanceUSD);
+    }
+
+    // ---- Money Refund Wave 1: strict OpenDebtUsd == 0 gate (cash and electronic) ----
+
+    private const int ElectronicMethodId = 90;
+
+    [Fact]
+    public async Task Execute_MoneyRefundWithOpenDebt_ElectronicAlsoRejectedWithGateMessage()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(); // $10 open debt
+        await AddElectronicPaymentMethodAsync(h, ElectronicMethodId, "Transferencia / Pago Móvil", "Bs.S");
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        var returnable = await h.ReturnService.GetReturnableSaleAsync(sale.Id);
+        Assert.Equal(10m, returnable.OpenDebtUsd);
+        Assert.False(returnable.CanRefundMoney);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-1"),
+                admin.Id, admin.Id));
+        Assert.Equal(
+            "Las ventas a crédito con deuda pendiente solo permiten rebaja de deuda; no admiten devolución de dinero.",
+            ex.Message);
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+        Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
+    }
+
+    [Fact]
+    public async Task Execute_ElectronicRefund_SkipsLiquidityStampsPayoutAndAppearsInDailyClosureAudit()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, ElectronicMethodId, "Transferencia / Pago Móvil", "Bs.S");
+        // Drawer holds only Bs.S 100: a physical payout of Bs.S 1000 would fail liquidity,
+        // the electronic channel must skip that check (but still take the session lock).
+        var session = await h.OpenDrawerWithBsSAsync(100m);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "  REF-900  "),
+            admin.Id, admin.Id);
+
+        Assert.Equal(20m, res.RefundedUsd);
+        Assert.Equal(1000m, res.RefundedLocal);
+        Assert.Equal(ElectronicMethodId, res.RefundPayoutMethodId);
+        Assert.Equal("Transferencia / Pago Móvil", res.RefundPayoutMethodName);
+        Assert.Equal("Bs.S", res.RefundCurrencyCode);
+        Assert.Equal("REF-900", res.RefundReferenceNumber);
+        Assert.False(res.RefundIsPhysicalCash);
+        Assert.Equal(admin.Id, res.AuthorizedByUserId);
+
+        var cashTx = await h.SalesDb.CashTransactions.AsNoTracking()
+            .SingleAsync(t => t.Id == res.CashTransactionId!.Value);
+        Assert.Equal(CashTransactionType.Expense, cashTx.Type);
+        Assert.Equal(CashTransactionSource.CreditRefund, cashTx.Source);
+        Assert.False(cashTx.IsPhysicalCash);
+        Assert.Equal("REF-900", cashTx.ReferenceNumber);
+        Assert.Equal(ElectronicMethodId, cashTx.PaymentMethodId);
+        Assert.Contains($"[{res.ReturnNumber}]", cashTx.Description, StringComparison.Ordinal);
+        Assert.Contains("Ref: REF-900", cashTx.Description, StringComparison.Ordinal);
+
+        var persistedReturn = await h.SalesDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == res.Id);
+        Assert.Equal(session.Id, persistedReturn.CashShiftId);
+        Assert.Equal(cashTx.Id, persistedReturn.RefundCashTransactionId);
+        Assert.Equal(20m, persistedReturn.RefundedUsd);
+        Assert.False(persistedReturn.RefundIsPhysicalCash);
+
+        // Physical drawer ledger stays untouched by the electronic payout.
+        Assert.Equal(100m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
+
+        var closureTotals = await DailyClosureTestHelper.CreateService(h.SalesDb)
+            .GetExpectedTotalsByPaymentMethodAsync(DateTime.UtcNow);
+        Assert.Equal(-1000m, closureTotals.Single(t => t.PaymentMethodId == ElectronicMethodId).ExpectedAmountBsS);
+        Assert.Equal(0m, closureTotals.Single(t => t.PaymentMethodId == BsCashMethodId).ExpectedAmountBsS);
+
+        // DEV PDF renders the electronic channel + reference.
+        var ticket = await h.ReturnService.GetReturnTicketDataAsync(res.Id);
+        Assert.NotNull(ticket);
+        Assert.False(ticket!.RefundIsPhysicalCash);
+        string pdfText = DecodePdfText(SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan));
+        Assert.Contains("Pago electrónico · sin egreso físico de caja", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Ref: REF-900", pdfText, StringComparison.Ordinal);
+
+        // Daily Closure exposes the dedicated ElectronicRefunds audit surface. The closure is
+        // seeded persisted (the SQLite harness cannot run the PG drawer rollover) and read
+        // back through GetClosureAsync, which rebuilds the audit window from the closure date.
+        var closureEntity = new DailyClosure
+        {
+            ClosureDate = DateTime.UtcNow,
+            UserId = admin.Id.ToString(),
+            ExchangeRate = Rate,
+            TotalExpectedBsS = 0m,
+            TotalActualBsS = 100m,
+            TotalDifferenceBsS = 100m,
+            Details =
+            {
+                new ClosureDetail
+                {
+                    PaymentMethodId = BsCashMethodId,
+                    PaymentMethodName = "Cash",
+                    ExpectedAmountBsS = 0m,
+                    ActualAmountBsS = 100m,
+                    DifferenceBsS = 100m
+                }
+            }
+        };
+        h.SalesDb.DailyClosures.Add(closureEntity);
+        await h.SalesDb.SaveChangesAsync();
+        var closureService = DailyClosureTestHelper.CreateService(h.SalesDb);
+        var loaded = await closureService.GetClosureAsync(closureEntity.Id);
+
+        var electronicRefund = Assert.Single(loaded!.ElectronicRefunds!);
+        Assert.Equal(res.ReturnNumber, electronicRefund.ReturnNumber);
+        Assert.Equal(sale.Id, electronicRefund.SaleId);
+        Assert.Equal("Transferencia / Pago Móvil", electronicRefund.RefundPayoutMethodName);
+        Assert.Equal("Bs.S", electronicRefund.RefundCurrencyCode);
+        Assert.Equal("REF-900", electronicRefund.RefundReferenceNumber);
+        // Wave 2 alias bindings resolve to the same snapshot.
+        Assert.Equal("Transferencia / Pago Móvil", electronicRefund.PaymentMethodName);
+        Assert.Equal("REF-900", electronicRefund.ReferenceNumber);
+        Assert.Equal(1000m, electronicRefund.Amount);
+        Assert.Equal(20m, electronicRefund.RefundedUsd);
+        Assert.Equal(1000m, electronicRefund.RefundedLocal);
+        Assert.Equal(admin.Name, electronicRefund.CashierName);
+        Assert.Equal(admin.Name, electronicRefund.AuthorizedByUserName);
+
+        string receiptText = DailyClosureService.GenerateReceiptContent(loaded);
+        Assert.Contains("DEVOLUCIONES ELECTRÓNICAS", receiptText, StringComparison.Ordinal);
+        Assert.Contains("Ref: REF-900", receiptText, StringComparison.Ordinal);
+    }
+
+    // DEV PDF Minor #4: an electronic payout whose method is not a transfer (e.g. Zelle) must
+    // keep its own method name and the neutral channel label, never a hardcoded transfer label.
+    [Fact]
+    public void DevPdf_ElectronicRefundWithZelleMethod_RendersMethodNameAndNeutralChannel()
+    {
+        var ticket = new SalesReturnTicketDto
+        {
+            ReturnId = 77,
+            ReturnNumber = "DEV-00077",
+            OriginalOrderId = 11,
+            CreatedAtUtc = DateTime.UtcNow,
+            CashierName = "Cajero Uno",
+            CustomerName = "Ana Pérez",
+            CustomerCedula = "V-12345678",
+            ResolutionLabel = "Reembolso de dinero",
+            ReasonLabel = "Error de compra",
+            TotalReturnedBsS = 1000m,
+            TotalReturnedUsd = 20m,
+            RefundedLocal = 1000m,
+            RefundedUsd = 20m,
+            RefundIsPhysicalCash = false,
+            RefundPayoutMethodName = "Zelle",
+            RefundCurrencyCode = "USD",
+            RefundReferenceNumber = "ZELLE-900"
+        };
+
+        string pdfText = DecodePdfText(SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan));
+
+        Assert.Contains("REEMBOLSO DE DINERO (Zelle)", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Pago electrónico · sin egreso físico de caja", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Ref: ZELLE-900", pdfText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Transferencia / Pago Movil", pdfText, StringComparison.Ordinal);
+    }
+
+    // The hand-rolled PDF writer encodes WinAnsi accents as octal escapes (\363 = ó); decode
+    // them (and the \( \) \\ literal escapes) so assertions can read the rendered text.
+    private static string DecodePdfText(byte[] pdfBytes)
+    {
+        string raw = Encoding.ASCII.GetString(pdfBytes);
+        var decoded = new System.Text.StringBuilder(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == '\\' && i + 1 < raw.Length)
+            {
+                char next = raw[i + 1];
+                if (next is >= '0' and <= '7' && i + 3 < raw.Length
+                    && raw[i + 2] is >= '0' and <= '7' && raw[i + 3] is >= '0' and <= '7')
+                {
+                    decoded.Append((char)Convert.ToInt32(raw.Substring(i + 1, 3), 8));
+                    i += 3;
+                    continue;
+                }
+
+                if (next is '(' or ')' or '\\')
+                {
+                    decoded.Append(next);
+                    i++;
+                    continue;
+                }
+            }
+
+            decoded.Append(raw[i]);
+        }
+
+        return decoded.ToString();
+    }
+
+    [Fact]
+    public async Task Execute_ElectronicRefund_WithoutRequiredReference_IsRejected()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, ElectronicMethodId, "Transferencia / Pago Móvil", "Bs.S");
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        var missing = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId),
+                admin.Id, admin.Id));
+        Assert.Contains("referencia del reembolso es obligatoria", missing.Message, StringComparison.OrdinalIgnoreCase);
+
+        var blank = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "   "),
+                admin.Id, admin.Id));
+        Assert.Contains("referencia del reembolso es obligatoria", blank.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+        Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
+    }
+
+    [Fact]
+    public async Task Execute_MoneyRefund_WithDisallowedInactiveOrWrongCurrencyMethod_IsRejected()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, 91, "Transferencia Inactiva", "Bs.S", isActive: false);
+        await AddElectronicPaymentMethodAsync(h, 92, "Transferencia EUR", "EUR", requiresReference: false);
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        // Card (seeded Id 2) has AllowsRefundPayout = false.
+        var card = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 2, refundReferenceNumber: "REF-1"),
+                admin.Id, admin.Id));
+        Assert.Contains("no admite reembolso de dinero", card.Message, StringComparison.OrdinalIgnoreCase);
+
+        var inactive = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 91, refundReferenceNumber: "REF-1"),
+                admin.Id, admin.Id));
+        Assert.Contains("no admite reembolso de dinero", inactive.Message, StringComparison.OrdinalIgnoreCase);
+
+        // EUR is outside the active Dual USD/VES profile.
+        var wrongCurrency = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 92),
+                admin.Id, admin.Id));
+        Assert.Contains("perfil monetario", wrongCurrency.Message, StringComparison.OrdinalIgnoreCase);
+
+        var missing = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 999),
+                admin.Id, admin.Id));
+        Assert.Contains("no existe", missing.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Execute_ExplicitPhysicalPayoutMethod_StillEnforcesLiquidity()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await h.OpenDrawerWithBsSAsync(100m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: BsCashMethodId),
+                admin.Id, admin.Id));
+        Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Execute_ElectronicRefund_SingleUsdProfile_PaysUsdPayoutPartialReturn()
+    {
+        using var h = new CashRefundHarness();
+        SetSingleProfile(h, "USD");
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, 93, "Transferencia USD", "USD", requiresReference: false);
+        await h.Drawer.OpenSessionAsync(2000m, Rate, openingBalanceUsd: 100m);
+
+        var preview = await h.ReturnService.PreviewReturnAsync(sale.Id, new PreviewSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            RefundPayoutMethodId = 93,
+            Items = { new SalesReturnLineRequest { OriginalOrderItemId = sale.Items.Single().Id, GoodConditionQty = 1m } }
+        });
+        Assert.True(preview.CanRefundMoney);
+        Assert.Equal("USD", preview.RefundCurrencyCode);
+        Assert.False(preview.RefundIsPhysicalCash);
+        Assert.Equal(10m, preview.RefundedUsd);
+        Assert.Equal(500m, preview.RefundedLocal);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            CashRefundRequest(sale, 1m, refundPayoutMethodId: 93),
+            admin.Id, admin.Id);
+
+        Assert.Equal(10m, res.RefundedUsd);
+        Assert.Equal(500m, res.RefundedLocal);
+        Assert.Equal("USD", res.RefundCurrencyCode);
+        Assert.False(res.RefundIsPhysicalCash);
+        var cashTx = await h.SalesDb.CashTransactions.AsNoTracking()
+            .SingleAsync(t => t.Id == res.CashTransactionId!.Value);
+        Assert.Equal("USD", cashTx.CurrencyCode);
+        Assert.False(cashTx.IsPhysicalCash);
+        Assert.Null(cashTx.ReferenceNumber);
+    }
+
+    [Fact]
+    public async Task Execute_SecondElectronicRefund_NetCapUsesRefundedUsdWithoutDoubleCounting()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 20m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, ElectronicMethodId, "Transferencia / Pago Móvil", "Bs.S");
+        var session = await h.OpenDrawerWithBsSAsync(100m);
+
+        var first = await h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-A"),
+            admin.Id, admin.Id);
+        Assert.Equal(10m, first.RefundedUsd);
+
+        // Net received $20 minus the linked RefundedUsd $10 leaves $10: a second payout of
+        // $10 succeeds only if the cap REPLACES (never adds) the linked drawer term.
+        var second = await h.ReturnService.ExecuteReturnAsync(
+            sale.Id,
+            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-B"),
+            admin.Id, admin.Id);
+        Assert.Equal(10m, second.RefundedUsd);
+
+        var exhausted = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-C"),
+                admin.Id, admin.Id));
+        Assert.Contains("excedente", exhausted.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(2, await h.SalesDb.SalesReturns.AsNoTracking().CountAsync());
+        Assert.Equal(2, await h.SalesDb.CashTransactions.AsNoTracking()
+            .CountAsync(t => t.Source == CashTransactionSource.CreditRefund));
+        Assert.Equal(100m, await h.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
     }
 }

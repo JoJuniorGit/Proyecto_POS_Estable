@@ -707,6 +707,21 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
+                                                <DataGridTemplateColumn Header="DEVOLUCIÓN DE DINERO" Width="150">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox Style="{StaticResource SettingsCheckBoxStyle}"
+                                                                      IsChecked="{Binding AllowsRefundPayout, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                      Command="{Binding DataContext.UpdateRefundPayoutRequirementCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                      CommandParameter="{Binding}"
+                                                                      IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                      ToolTip="Si se activa, este método se ofrece para devolver dinero al cliente"
+                                                                      AutomationProperties.AutomationId="Settings_AllowRefundPayoutCheckBox"
+                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
                                                 <DataGridTemplateColumn Header="ACCIONES" Width="92">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>

@@ -35,6 +35,7 @@ import {
   FileText
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import ElectronicRefundsAudit from '../components/returns/ElectronicRefundsAudit.jsx';
 
 /**
  * Bloque 5 (S2): en `Single` solo existen métodos de la moneda del perfil; declarar un método USD
@@ -485,6 +486,11 @@ function RegisterClosePageContent() {
               </tbody>
             </table>
           </div>
+
+          {/* Wave 2 Money Refund (S2): dedicated electronic-refunds audit sub-section.
+              Fed only by closure.electronicRefunds (defensive: hidden while the shift
+              report does not carry it). It never feeds the physical drawer above. */}
+          <ElectronicRefundsAudit refunds={zReport.electronicRefunds} />
 
           {/* Botones de Acción (Full Width en Móvil con Margen Generoso) */}
           <div className="no-print zreport-actions-container pt-4 mt-4 border-top flex flex-column gap-3">
