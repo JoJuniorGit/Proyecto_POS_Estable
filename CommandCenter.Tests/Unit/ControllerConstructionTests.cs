@@ -95,7 +95,9 @@ public class ControllerConstructionTests
     {
         typeof(CashDrawerController),
         typeof(ExchangeRateController),
-        typeof(SettingsController),
+        typeof(SettingsExchangeRateController),
+        typeof(SettingsPricingController),
+        typeof(SettingsMonetaryController),
         typeof(UsersController),
         typeof(AuthController),
         typeof(ProductsController),

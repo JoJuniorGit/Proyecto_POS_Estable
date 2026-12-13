@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Entities;
+using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Module.Services;
@@ -34,7 +35,7 @@ public partial class InventoryService
             var cleanFilter = filter.Trim().ToLower();
             if (_context.Database.IsNpgsql())
             {
-                var pattern = ToLikePattern(cleanFilter);
+                var pattern = LikePattern.ToLikePattern(cleanFilter);
                 query = query.Where(p => EF.Functions.ILike(p.SKU, pattern) || EF.Functions.ILike(p.Name, pattern));
             }
             else

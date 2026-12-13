@@ -137,7 +137,7 @@ try
     // 8.29-B4: carga de .env SOLO en Desarrollo. En Producción/Stage no se recorre el
     // directorio base en busca de .env: evita que un .env residual de un publish/build
     // viejos (o una carpeta de trabajo) inyecte conexiones/secretos en producción.
-    if (builder.Environment.IsDevelopment())
+    if (builder.Environment.IsDevelopment() && !ShouldSkipDotEnvLoad())
     {
         try
         {
@@ -253,4 +253,12 @@ catch (Exception fatalEx)
 
 // 8.6-B6: expone Program para WebApplicationFactory<Program> (clase pública requerida por el
 // integrador de hosting de pruebas sin reescribir el entrypoint de producción).
-public partial class Program { }
+public partial class Program
+{
+    // S4 (#13): skip the Development .env walk when a connection string already comes from the
+    // process environment (E2E fixtures set ConnectionStrings__DefaultConnection); a stray .env
+    // found walking up the base directory must not override it. Interactive runs keep Env.Load.
+    internal static bool ShouldSkipDotEnvLoad()
+        => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection"))
+            || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION"));
+}

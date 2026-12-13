@@ -333,7 +333,7 @@ public partial class CustomerCreditService : ICustomerCreditService
             string term = filter.Search.Trim();
             if (_context.Database.IsNpgsql())
             {
-                string pattern = ToLikePattern(term);
+                string pattern = LikePattern.ToLikePattern(term);
                 filtered = filtered.Where(x =>
                     _context.Customers.Any(customer => customer.Id == x.CustomerId
                         && (EF.Functions.ILike(customer.Name, pattern)
@@ -455,12 +455,6 @@ public partial class CustomerCreditService : ICustomerCreditService
             }
         };
     }
-
-    private static string ToLikePattern(string term) =>
-        "%" + term
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal) + "%";
 
     public async Task<CustomerCreditDetailDto> GetCustomerCreditDetailAsync(
         int customerId,

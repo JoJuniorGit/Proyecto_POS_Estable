@@ -129,10 +129,9 @@ public class ManualPricePolicyTests
         currentUser.Setup(c => c.CanMutateSettings).Returns(true);
         currentUser.Setup(c => c.UserRole).Returns(UserRole.Admin);
 
-        var controller = new SettingsController(
+        var controller = new SettingsPricingController(
             settings.Object,
             currentUser.Object,
-            Mock.Of<IExchangeRateHistoryService>(),
             manualPricePolicy: policy);
 
         var noAdminRes = await controller.SetManualPriceOverrideRolesAsync(

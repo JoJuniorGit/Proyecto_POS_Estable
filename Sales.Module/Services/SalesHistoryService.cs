@@ -144,7 +144,7 @@ internal sealed class SalesHistoryService
         // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
         if (_context.Database.IsNpgsql())
         {
-            var pattern = ToLikePattern(term);
+            var pattern = LikePattern.ToLikePattern(term);
             return query.Where(s =>
                 (isNumericTerm && s.InvoiceNumber == invoiceMatch)
                 || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
@@ -259,7 +259,7 @@ internal sealed class SalesHistoryService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            var pattern = ToLikePattern(term);
+            var pattern = LikePattern.ToLikePattern(term);
             var isNumericTerm = int.TryParse(term, out var invoiceMatch);
 
             query = query.Where(s =>
@@ -524,16 +524,6 @@ internal sealed class SalesHistoryService
                 Reference = p.ReferenceNumber ?? p.SalesReturn?.ReturnNumber
             }).ToList()
         };
-    }
-
-    // 8.9-M11: patrón para ILIKE "%term%" con los comodines LIKE del usuario escapados.
-    private static string ToLikePattern(string term)
-    {
-        var escaped = term
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
-        return $"%{escaped}%";
     }
 
     private static DateTime ToStoreLocal(DateTime value, TimeZoneInfo timeZone) =>

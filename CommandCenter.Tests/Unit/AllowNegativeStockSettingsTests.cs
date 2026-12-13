@@ -28,7 +28,7 @@ public class AllowNegativeStockSettingsTests
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(true);
-        var controller = ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUser.Object, new SystemSettingsService(db));
 
         var result = await controller.GetAllowNegativeStockAsync();
 
@@ -43,7 +43,7 @@ public class AllowNegativeStockSettingsTests
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(true);
-        var controller = ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUser.Object, new SystemSettingsService(db));
 
         await controller.SetAllowNegativeStockAsync(new SetAllowNegativeStockRequest { Allowed = true });
 
@@ -59,7 +59,7 @@ public class AllowNegativeStockSettingsTests
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(false);
-        var controller = ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUser.Object, new SystemSettingsService(db));
 
         var result = await controller.SetAllowNegativeStockAsync(new SetAllowNegativeStockRequest { Allowed = true });
 

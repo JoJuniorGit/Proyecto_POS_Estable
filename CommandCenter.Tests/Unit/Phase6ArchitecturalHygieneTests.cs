@@ -53,23 +53,22 @@ public class Phase6ArchitecturalHygieneTests
     }
 
     [Fact]
-    public async Task SettingsController_SetExchangeRate_SynchronizesSystemSettingAndExchangeRateHistory()
+    public async Task SettingsExchangeRateController_SetExchangeRate_PersistsOnlyToExchangeRateHistory()
     {
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(c => c.CanMutateSettings).Returns(true);
 
-        var controller = ControllerFactory.CreateSettingsController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsExchangeRateController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
 
         var request = new SetExchangeRateRequest { Value = 45.75m };
         var result = await controller.SetExchangeRateAsync(request);
 
         Assert.IsType<OkObjectResult>(result);
 
-        // Verify SystemSetting was persisted
+        // S2 (#12): the manual rate lives only in the history table — no SystemSettings row.
         var setting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "ExchangeRate");
-        Assert.NotNull(setting);
-        Assert.Equal("45.75", setting.Value);
+        Assert.Null(setting);
 
         // Verify ExchangeRateHistory was synchronized (H-API-7)
         var today = TimeZoneHelper.GetVenezuelaDate();
@@ -113,7 +112,7 @@ public class Phase6ArchitecturalHygieneTests
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(c => c.CanMutateSettings).Returns(true);
-        var controller = ControllerFactory.CreateSettingsController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsExchangeRateController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
 
         SetTimeZoneRequest? request = sendBody ? new SetTimeZoneRequest { Id = timeZoneId } : null;
         var result = await controller.SetTimeZoneAsync(request);
@@ -131,7 +130,7 @@ public class Phase6ArchitecturalHygieneTests
         using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
         var currentUserServiceMock = new Mock<ICurrentUserService>();
         currentUserServiceMock.Setup(c => c.CanMutateSettings).Returns(true);
-        var controller = ControllerFactory.CreateSettingsController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsExchangeRateController(db, currentUserServiceMock.Object, new SystemSettingsService(db));
 
         var result = await controller.SetTimeZoneAsync(new SetTimeZoneRequest { Id = $"  {TimeZoneInfo.Utc.Id}  " });
 

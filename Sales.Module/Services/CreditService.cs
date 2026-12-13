@@ -369,7 +369,7 @@ public partial class CreditService : ICreditService
 
         if (search is not null)
         {
-            string pattern = ToLikePattern(search);
+            string pattern = LikePattern.ToLikePattern(search);
             bool isNumericTerm = int.TryParse(search, out int invoiceNumber);
             query = query.Where(receivable =>
                 EF.Functions.ILike(receivable.Customer!.Name, pattern)
@@ -644,16 +644,6 @@ public partial class CreditService : ICreditService
             IsOverdue = isOverdue
         };
     }
-
-    /// <summary>
-    /// Escapa los comodines de LIKE/ILIKE para que la búsqueda sea "contiene texto plano".
-    /// PostgreSQL usa la barra invertida como escape por defecto.
-    /// </summary>
-    private static string ToLikePattern(string term) =>
-        "%" + term
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal) + "%";
 
     private static void ValidateProfileUpdate(CustomerCreditProfileUpdateDto request)
     {

@@ -126,7 +126,9 @@ public class DevSecOpsPhase1HardeningTests
 
     [Theory]
     [InlineData(typeof(ProductsController))]
-    [InlineData(typeof(SettingsController))]
+    [InlineData(typeof(SettingsExchangeRateController))]
+    [InlineData(typeof(SettingsPricingController))]
+    [InlineData(typeof(SettingsMonetaryController))]
     [InlineData(typeof(PaymentMethodsController))]
     [InlineData(typeof(ExchangeRateController))]
     [InlineData(typeof(UsersController))]

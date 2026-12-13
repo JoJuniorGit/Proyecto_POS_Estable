@@ -407,7 +407,7 @@ public partial class CreditService
         string term = search.Trim();
         if (_context.Database.IsNpgsql())
         {
-            string pattern = ToLikePattern(term);
+            string pattern = LikePattern.ToLikePattern(term);
             bool isNumericTerm = int.TryParse(term, out int invoiceNumber);
             return query.Where(receivable =>
                 (receivable.Customer != null
@@ -454,7 +454,7 @@ public partial class CreditService
         string term = search.Trim();
         if (_context.Database.IsNpgsql())
         {
-            string pattern = ToLikePattern(term);
+            string pattern = LikePattern.ToLikePattern(term);
             return query.Where(payment =>
                 (payment.Customer != null
                     && (EF.Functions.ILike(payment.Customer.Name, pattern)

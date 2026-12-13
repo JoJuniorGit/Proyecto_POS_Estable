@@ -22178,3 +22178,26 @@ C3. Focalizados: ClientHttpContractTests 96/96; ApiErrorParserThrowMappedTests 1
 D. RESIDUAL
 D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto.
 D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).
+
+ANEXO CLV: REMEDIACION AUDITORIA OLA 3 (#8,#11,#12,#13) (2026-12-13)
+
+A. ALCANCE
+A1. #8: un unico ToLikePattern canonico en Core/Helpers/LikePattern.cs; eliminadas las copias privadas en Inventory (catalogo/export), CreditService(+Paid), CustomerCreditService, SalesHistoryService y SalesService.HoldOrders (quinta copia). El canonico se introdujo en la Ola 2 como prerrequisito.
+A2. #11: SettingsController dividido en SettingsExchangeRateController (exchange-rate/timezone), SettingsPricingController (comisiones/formatos/politicas) y SettingsMonetaryController (perfil monetario, empresa, dias de conteo); 26/26 endpoints con paridad de ruta, verbo, [Authorize]/rol y contrato JSON verificada contra HEAD. SettingsController.cs eliminado.
+A3. #12: tasa manual solo en ExchangeRateHistory: fuera la escritura duplicada a SystemSettings y la lectura fallback; test Phase6 actualizado a la nueva semantica.
+A4. #13: Program.cs omite Env.Load/DotNetEnv cuando ConnectionStrings__DefaultConnection o TEST_POSTGRES_CONNECTION ya estan en el entorno del proceso; dev interactivo sigue cargando .env.
+
+B. ARCHIVOS
+B1. Backend.API: Controllers/SettingsController.cs (eliminado), Controllers/SettingsExchangeRateController.cs, Controllers/SettingsPricingController.cs, Controllers/SettingsMonetaryController.cs (nuevos), Program.cs.
+B2. Sales.Module: Services/CreditService.cs, Services/CreditService.Paid.cs, Services/CustomerCreditService.cs, Services/SalesHistoryService.cs, Services/SalesService.HoldOrders.cs. Inventory.Module: Services/InventoryService.Export.cs.
+B3. Tests: Builders/ControllerFactory.cs y suites de settings/monetary/pricing/commission migradas a los 3 controladores (AllowNegativeStock, CashAdvanceCommission, CurrencyFormat, CurrencyRate, MonetaryProfile, MonetarySetupStatus, SettingsPricingPolicies, SettingsPricingPoliciesClient, SettingsCashAdvanceCommissionClient, ProductRoundingClient, ManualPricePolicy, Phase6ArchitecturalHygiene, DevSecOpsPhase1Hardening, StockKardexController, ClientHttpContract, ControllerConstruction); nuevos LikePatternTests, ProgramDotEnvGuardTests, SettingsExchangeRateSettingsTests.
+B4. odd/tasks/ola-3-remediacion-auditoria.md.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release (acumulado Olas 1-3 + follow-ups) -> 5904/5904, 10/10 lotes.
+C3. Paridad Settings: grep HEAD vs controladores nuevos 26=26 rutas/verbos/atributos; cuerpos identicos salvo #12.
+
+D. RESIDUAL
+D1. Sin paquetes nuevos, sin cambios en Web.Frontend, #7 intacto; opencode.json excluido del commit (churn de configuracion ajeno a las olas).
+D2. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente).

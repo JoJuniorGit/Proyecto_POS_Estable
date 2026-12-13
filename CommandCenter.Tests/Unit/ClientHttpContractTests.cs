@@ -716,7 +716,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetTimeZoneAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/timezone", typeof(SettingsController), nameof(SettingsController.GetTimeZoneAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/timezone", typeof(SettingsExchangeRateController), nameof(SettingsExchangeRateController.GetTimeZoneAsync));
     }
 
     [Fact]
@@ -724,7 +724,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetTimeZoneAsync("America/Caracas"));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/settings/timezone", typeof(SettingsController), nameof(SettingsController.SetTimeZoneAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/settings/timezone", typeof(SettingsExchangeRateController), nameof(SettingsExchangeRateController.SetTimeZoneAsync));
     }
 
     [Fact]
@@ -732,7 +732,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetCurrencyFormatAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/currency-format", typeof(SettingsController), nameof(SettingsController.GetCurrencyFormatAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/currency-format", typeof(SettingsPricingController), nameof(SettingsPricingController.GetCurrencyFormatAsync));
     }
 
     [Fact]
@@ -740,7 +740,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetCurrencyFormatAsync("International"));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/currency-format", typeof(SettingsController), nameof(SettingsController.SetCurrencyFormatAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/currency-format", typeof(SettingsPricingController), nameof(SettingsPricingController.SetCurrencyFormatAsync));
     }
 
     [Fact]
@@ -748,7 +748,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetAllowNegativeStockAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/allow-negative-stock", typeof(SettingsController), nameof(SettingsController.GetAllowNegativeStockAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/allow-negative-stock", typeof(SettingsPricingController), nameof(SettingsPricingController.GetAllowNegativeStockAsync));
     }
 
     [Fact]
@@ -756,7 +756,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetAllowNegativeStockAsync(true));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/allow-negative-stock", typeof(SettingsController), nameof(SettingsController.SetAllowNegativeStockAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/allow-negative-stock", typeof(SettingsPricingController), nameof(SettingsPricingController.SetAllowNegativeStockAsync));
     }
 
     [Fact]

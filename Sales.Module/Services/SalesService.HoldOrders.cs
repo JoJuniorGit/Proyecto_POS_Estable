@@ -1041,7 +1041,7 @@ public partial class SalesService
         // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
         if (_context.Database.IsNpgsql())
         {
-            var pattern = ToPendingSalesLikePattern(term);
+            var pattern = LikePattern.ToLikePattern(term);
             return query.Where(s =>
                 (isNumericTerm && s.Id == saleIdMatch)
                 || (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
@@ -1057,17 +1057,6 @@ public partial class SalesService
             || (s.Customer != null && s.Customer.Name.ToLower().Contains(loweredTerm))
             || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(loweredTerm)));
     }
-
-    // "%term%" pattern with LIKE wildcards escaped (same criterion as SalesHistoryService).
-    private static string ToPendingSalesLikePattern(string term)
-    {
-        var escaped = term
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
-        return $"%{escaped}%";
-    }
-
 
     private void RegisterIdempotencyRecord(string? key, byte[]? payloadHash, string requestPath, string responseBody, int? actingUserId)
         => _context.AddIdempotentRequestRecord(key, payloadHash, requestPath, responseBody, actingUserId, _idempotencyTtl);

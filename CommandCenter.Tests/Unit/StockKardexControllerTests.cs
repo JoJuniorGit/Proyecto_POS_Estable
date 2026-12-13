@@ -192,14 +192,14 @@ public sealed class StockKardexControllerTests
     [Fact]
     public void SettingsController_CompanyNameRoutes_MatchContract()
     {
-        var getMethod = typeof(SettingsController).GetMethod(nameof(SettingsController.GetCompanyNameAsync))!;
+        var getMethod = typeof(SettingsMonetaryController).GetMethod(nameof(SettingsMonetaryController.GetCompanyNameAsync))!;
         var getAttribute = getMethod
             .GetCustomAttributes(typeof(HttpGetAttribute), inherit: false)
             .Cast<HttpGetAttribute>()
             .Single();
         Assert.Equal("company-name", getAttribute.Template);
 
-        var postMethod = typeof(SettingsController).GetMethod(nameof(SettingsController.SetCompanyNameAsync))!;
+        var postMethod = typeof(SettingsMonetaryController).GetMethod(nameof(SettingsMonetaryController.SetCompanyNameAsync))!;
         var postAttribute = postMethod
             .GetCustomAttributes(typeof(HttpPostAttribute), inherit: false)
             .Cast<HttpPostAttribute>()
