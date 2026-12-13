@@ -36,23 +36,6 @@ public class CashDrawerService : ICashDrawerService
         _monetaryProfileService = monetaryProfileService;
     }
 
-    public async Task<CashDrawerSessionResponseDto?> GetActiveSessionAsync(CancellationToken cancellationToken = default)
-    {
-        var session = await _context.CashDrawerSessions
-            .AsNoTracking()
-            .Include(s => s.Transactions)
-            .FirstOrDefaultAsync(s => s.Status == CashDrawerStatus.Open, cancellationToken);
-        if (session == null) return null;
-
-        var methodBalances = await _balances.GetPhysicalMethodBalancesAsync(session.Id, cancellationToken);
-        var currencySummaries = await _balances.GetCurrencySessionSummariesAsync(session, cancellationToken);
-        return MapSession(session) with
-        {
-            PhysicalMethodBalances = methodBalances.Count == 0 ? null : methodBalances,
-            CurrencySummaries = currencySummaries
-        };
-    }
-
     /// <inheritdoc />
     public async Task<CashDrawerSessionHeaderDto?> GetActiveSessionHeaderAsync(CancellationToken cancellationToken = default)
     {

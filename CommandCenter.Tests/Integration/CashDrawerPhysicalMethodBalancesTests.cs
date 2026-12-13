@@ -113,7 +113,7 @@ public class CashDrawerPhysicalMethodBalancesTests
         Assert.True(local.IsActive);
         Assert.True(local.CanDispense);
 
-        var activeSession = await service.GetActiveSessionAsync();
+        var activeSession = await service.GetActiveSessionWithTransactionsAsync();
         Assert.NotNull(activeSession);
         Assert.NotNull(activeSession!.PhysicalMethodBalances);
         Assert.Equal(2, activeSession.PhysicalMethodBalances!.Count);

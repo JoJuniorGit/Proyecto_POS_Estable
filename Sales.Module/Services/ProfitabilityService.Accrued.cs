@@ -61,35 +61,26 @@ public partial class ProfitabilityService
 
         var merchandiseSalesQuery = filteredSales.Where(sale => sale.SaleType == SaleType.Merchandise);
 
-        var grossSaleRows = hasProductFilter
-            ? new List<SaleAmountRow>()
-            : await LoadSaleAmountsAsync(grossSalesQuery, cancellationToken);
-        var grossItems = await LoadSaleItemsAsync(
-            grossSalesQuery, productIds, hasProductFilter, cancellationToken);
+        // S1 (#13): loaders return provider-aggregated summaries (see IsSqliteProvider); only
+        // SQLite falls back to projected decimal reads summed in C#.
+        var grossItems = await LoadSaleItemsSummaryAsync(
+            grossSalesQuery, productIds, hasProductFilter, isSingle, cancellationToken);
+        var returnItems = await LoadReturnItemsSummaryAsync(
+            merchandiseSalesQuery, fromUtc, toUtc, productIds, hasProductFilter, isSingle, cancellationToken);
+        var cancelledItems = await LoadSaleItemsSummaryAsync(
+            cancelledSalesQuery, productIds, hasProductFilter, isSingle, cancellationToken);
 
-        var returnHeaders = hasProductFilter
-            ? new List<ReturnAmountRow>()
-            : await LoadReturnAmountsAsync(merchandiseSalesQuery, fromUtc, toUtc, cancellationToken);
-        var returnItems = await LoadReturnItemsAsync(
-            merchandiseSalesQuery, fromUtc, toUtc, productIds, hasProductFilter, cancellationToken);
-
-        var cancelledSaleRows = hasProductFilter
-            ? new List<SaleAmountRow>()
-            : await LoadSaleAmountsAsync(cancelledSalesQuery, cancellationToken);
-        var cancelledItems = await LoadSaleItemsAsync(
-            cancelledSalesQuery, productIds, hasProductFilter, cancellationToken);
-
-        var revenue = AggregateItemRevenue(grossItems, returnItems, cancelledItems, isSingle);
+        var revenue = AggregateItemRevenue(grossItems, returnItems, cancelledItems);
 
         var grossSales = hasProductFilter
-            ? grossItems.Sum(item => ItemRevenue(item, isSingle))
-            : grossSaleRows.Sum(row => SaleAmount(row, isSingle));
+            ? grossItems.RevenueTotal
+            : await LoadSaleAmountsSumAsync(grossSalesQuery, isSingle, cancellationToken);
         var cancellations = hasProductFilter
-            ? cancelledItems.Sum(item => ItemRevenue(item, isSingle))
-            : cancelledSaleRows.Sum(row => SaleAmount(row, isSingle));
+            ? cancelledItems.RevenueTotal
+            : await LoadSaleAmountsSumAsync(cancelledSalesQuery, isSingle, cancellationToken);
         var returns = hasProductFilter
-            ? returnItems.Sum(row => ReturnAmount(row, isSingle))
-            : returnHeaders.Sum(row => ReturnAmount(row, isSingle));
+            ? returnItems.AmountTotal
+            : await LoadReturnAmountsSumAsync(merchandiseSalesQuery, fromUtc, toUtc, isSingle, cancellationToken);
 
         var serviceCommissions = await LoadServiceCommissionsAsync(
             filteredSales, fromUtc, toUtc, isSingle, cancellationToken);
@@ -104,14 +95,13 @@ public partial class ProfitabilityService
         // unchanged.
         var paymentMethodIds = filter.PaymentMethodIds ?? Array.Empty<int>();
         var hasPaymentMethodFilter = paymentMethodIds.Count > 0;
-        var feeRows = await LoadFeeRowsAsync(
-            fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter, cancellationToken);
-        var reversalRows = await LoadFeeReversalRowsAsync(
-            fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter, cancellationToken);
+        var feeSummary = await LoadFeeSummaryAsync(
+            fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter, isSingle, cancellationToken);
+        var reversalFeeAmount = await LoadFeeReversalFeeSumAsync(
+            fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter, isSingle, cancellationToken);
 
-        var paymentMethodFees = feeRows.Sum(row => FeeAmount(row, isSingle))
-            - reversalRows.Sum(row => FeeAmount(row, isSingle));
-        var fxDifference = feeRows.Sum(row => FxDifference(row, isSingle));
+        var paymentMethodFees = feeSummary.FeeAmount - reversalFeeAmount;
+        var fxDifference = feeSummary.FxDifference;
 
         var netSales = grossSales - cancellations - returns;
         var grossProfit = revenue.KnownRevenue - revenue.KnownCogs;
@@ -129,32 +119,11 @@ public partial class ProfitabilityService
             ? revenue.KnownRevenue / totalRevenue * 100m
             : 0m;
 
-        var knownFeePaymentAmount = 0m;
-        var unknownFeePaymentAmount = 0m;
-        var unknownFeePaymentsCount = 0;
-        foreach (var row in feeRows)
-        {
-            // Cash payments have no acquirer fee by definition (FeeConfigured stays false without
-            // meaning "unknown"); they must not dilute fee coverage.
-            if (row.IsCash)
-            {
-                continue;
-            }
-
-            if (row.FeeConfigured)
-            {
-                knownFeePaymentAmount += PaymentAmount(row, isSingle);
-            }
-            else
-            {
-                unknownFeePaymentAmount += PaymentAmount(row, isSingle);
-                unknownFeePaymentsCount++;
-            }
-        }
-
-        var feePaymentAmount = knownFeePaymentAmount + unknownFeePaymentAmount;
+        // Cash payments have no acquirer fee by definition and never dilute fee coverage; the
+        // fee summary already excludes them from the known/unknown coverage amounts.
+        var feePaymentAmount = feeSummary.KnownFeePaymentAmount + feeSummary.UnknownFeePaymentAmount;
         var feeCoveragePercent = feePaymentAmount > 0m
-            ? knownFeePaymentAmount / feePaymentAmount * 100m
+            ? feeSummary.KnownFeePaymentAmount / feePaymentAmount * 100m
             : 0m;
 
         return new AccruedResult(
@@ -185,9 +154,9 @@ public partial class ProfitabilityService
                 UnknownCostRevenue = revenue.UnknownRevenue,
                 UnknownCostLinesCount = revenue.UnknownLinesCount,
                 FeeCoveragePercent = feeCoveragePercent,
-                KnownFeePaymentAmount = knownFeePaymentAmount,
-                UnknownFeePaymentAmount = unknownFeePaymentAmount,
-                UnknownFeePaymentsCount = unknownFeePaymentsCount
+                KnownFeePaymentAmount = feeSummary.KnownFeePaymentAmount,
+                UnknownFeePaymentAmount = feeSummary.UnknownFeePaymentAmount,
+                UnknownFeePaymentsCount = feeSummary.UnknownFeePaymentsCount
             });
     }
 
@@ -211,24 +180,58 @@ public partial class ProfitabilityService
         return query;
     }
 
-    private static async Task<List<SaleAmountRow>> LoadSaleAmountsAsync(
+    // S1 (#13): EF SQLite throws NotSupportedException on decimal SUM, so only SQLite falls
+    // back to projected decimal reads summed in C#. ProviderName matches the SalesDbContext
+    // SQLite convention; Sales.Module does not reference the Sqlite EF package, so the
+    // IsSqlite() extension is unavailable here. PostgreSQL/InMemory aggregate in the provider.
+    private bool IsSqliteProvider => _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
+
+    // The 2-arg Math.Round(decimal, digits) translates to PostgreSQL round(numeric, digits)
+    // (half away from zero, matching the guarded quotients); the 3-arg overload does not
+    // translate. InMemory executes aggregates in C#, where 2-arg is ToEven, so InMemory keeps
+    // the explicit AwayFromZero overload for exact parity.
+    private bool IsInMemoryProvider => _context.Database.ProviderName?.Contains("InMemory", StringComparison.OrdinalIgnoreCase) == true;
+
+    private async Task<decimal> LoadSaleAmountsSumAsync(
         IQueryable<Sale> salesQuery,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
-        return await salesQuery
-            .Select(sale => new SaleAmountRow
-            {
-                TotalUSD = sale.TotalUSD,
-                TotalBsS = sale.TotalBsS,
-                AppliedRate = sale.AppliedRate
-            })
-            .ToListAsync(cancellationToken);
+        if (IsSqliteProvider)
+        {
+            var rows = await salesQuery
+                .Select(sale => new SaleAmountRow
+                {
+                    TotalUSD = sale.TotalUSD,
+                    TotalBsS = sale.TotalBsS,
+                    AppliedRate = sale.AppliedRate
+                })
+                .ToListAsync(cancellationToken);
+            return rows.Sum(row => SaleAmount(row, isSingle));
+        }
+
+        if (isSingle)
+        {
+            return await salesQuery.SumAsync(sale => (decimal?)sale.TotalBsS, cancellationToken) ?? 0m;
+        }
+
+        if (IsInMemoryProvider)
+        {
+            return await salesQuery.SumAsync(sale => (decimal?)(sale.TotalBsS > 0m && sale.AppliedRate > 0m
+                ? Math.Round(sale.TotalBsS / sale.AppliedRate, 4, MidpointRounding.AwayFromZero)
+                : sale.TotalUSD), cancellationToken) ?? 0m;
+        }
+
+        return await salesQuery.SumAsync(sale => (decimal?)(sale.TotalBsS > 0m && sale.AppliedRate > 0m
+            ? Math.Round(sale.TotalBsS / sale.AppliedRate, 4)
+            : sale.TotalUSD), cancellationToken) ?? 0m;
     }
 
-    private async Task<List<SaleItemCostRow>> LoadSaleItemsAsync(
+    private async Task<ItemSummary> LoadSaleItemsSummaryAsync(
         IQueryable<Sale> salesQuery,
         IReadOnlyList<int> productIds,
         bool hasProductFilter,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
         var query =
@@ -250,13 +253,60 @@ public partial class ProfitabilityService
             query = query.Where(row => productIds.Contains(row.ProductId));
         }
 
-        return await query.ToListAsync(cancellationToken);
+        if (IsSqliteProvider)
+        {
+            var rows = await query.ToListAsync(cancellationToken);
+            return SummarizeSaleItems(rows, isSingle);
+        }
+
+        var groups = await query
+            .GroupBy(row => (isSingle ? row.UnitCostLocal : row.UnitCostUSD) > 0m)
+            .Select(group => new SaleItemGroupSummary
+            {
+                Known = group.Key,
+                Revenue = group.Sum(row => (decimal?)(isSingle ? row.SubtotalBsS : row.Subtotal)) ?? 0m,
+                Cogs = group.Sum(row => (decimal?)(((isSingle ? row.UnitCostLocal : row.UnitCostUSD) ?? 0m) * row.Quantity)) ?? 0m,
+                Count = group.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        return new ItemSummary(
+            groups.Where(group => group.Known).Sum(group => group.Revenue),
+            groups.Where(group => !group.Known).Sum(group => group.Revenue),
+            groups.Where(group => group.Known).Sum(group => group.Cogs),
+            groups.Where(group => !group.Known).Sum(group => group.Count));
     }
 
-    private async Task<List<ReturnAmountRow>> LoadReturnAmountsAsync(
+    private static ItemSummary SummarizeSaleItems(IReadOnlyList<SaleItemCostRow> rows, bool isSingle)
+    {
+        var knownRevenue = 0m;
+        var unknownRevenue = 0m;
+        var knownCogs = 0m;
+        var unknownLinesCount = 0;
+
+        foreach (var item in rows)
+        {
+            var revenue = ItemRevenue(item, isSingle);
+            if (HasKnownCost(item.UnitCostUSD, item.UnitCostLocal, isSingle))
+            {
+                knownRevenue += revenue;
+                knownCogs += UnitCost(item.UnitCostUSD, item.UnitCostLocal, isSingle) * item.Quantity;
+            }
+            else
+            {
+                unknownRevenue += revenue;
+                unknownLinesCount++;
+            }
+        }
+
+        return new ItemSummary(knownRevenue, unknownRevenue, knownCogs, unknownLinesCount);
+    }
+
+    private async Task<decimal> LoadReturnAmountsSumAsync(
         IQueryable<Sale> merchandiseSalesQuery,
         DateTime fromUtc,
         DateTime toUtc,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
         var creditReturnsQuery =
@@ -281,17 +331,37 @@ public partial class ProfitabilityService
                 AppliedRate = sale.AppliedRate
             };
 
-        var rows = await creditReturnsQuery.ToListAsync(cancellationToken);
-        rows.AddRange(await salesReturnsQuery.ToListAsync(cancellationToken));
-        return rows;
+        if (IsSqliteProvider)
+        {
+            var rows = await creditReturnsQuery.ToListAsync(cancellationToken);
+            rows.AddRange(await salesReturnsQuery.ToListAsync(cancellationToken));
+            return rows.Sum(row => ReturnAmount(row, isSingle));
+        }
+
+        if (isSingle)
+        {
+            // Credit returns have no Bs.S snapshot (ReturnedBsS is null by projection), so the
+            // legacy rule multiplies by the sale snapshot rate; SalesReturn headers carry the
+            // exact TotalReturnedBsS.
+            var creditReturns = await creditReturnsQuery.SumAsync(
+                row => (decimal?)(row.ReturnedUSD * row.AppliedRate), cancellationToken) ?? 0m;
+            var salesReturns = await salesReturnsQuery.SumAsync(
+                row => (decimal?)row.ReturnedBsS, cancellationToken) ?? 0m;
+            return creditReturns + salesReturns;
+        }
+
+        var creditReturnsDual = await creditReturnsQuery.SumAsync(row => (decimal?)row.ReturnedUSD, cancellationToken) ?? 0m;
+        var salesReturnsDual = await salesReturnsQuery.SumAsync(row => (decimal?)row.ReturnedUSD, cancellationToken) ?? 0m;
+        return creditReturnsDual + salesReturnsDual;
     }
 
-    private async Task<List<ReturnItemRow>> LoadReturnItemsAsync(
+    private async Task<ReturnItemSummary> LoadReturnItemsSummaryAsync(
         IQueryable<Sale> merchandiseSalesQuery,
         DateTime fromUtc,
         DateTime toUtc,
         IReadOnlyList<int> productIds,
         bool hasProductFilter,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
         var legacyQuery =
@@ -348,9 +418,67 @@ public partial class ProfitabilityService
             phase2Query = phase2Query.Where(row => productIds.Contains(row.ProductId));
         }
 
-        var rows = await legacyQuery.ToListAsync(cancellationToken);
-        rows.AddRange(await phase2Query.ToListAsync(cancellationToken));
-        return rows;
+        if (IsSqliteProvider)
+        {
+            var rows = await legacyQuery.ToListAsync(cancellationToken);
+            rows.AddRange(await phase2Query.ToListAsync(cancellationToken));
+            return SummarizeReturnItems(rows, isSingle);
+        }
+
+        var legacyGroups = await GroupReturnItemRowsAsync(legacyQuery, isSingle, cancellationToken);
+        var phase2Groups = await GroupReturnItemRowsAsync(phase2Query, isSingle, cancellationToken);
+        var groups = legacyGroups.Concat(phase2Groups);
+
+        return new ReturnItemSummary(
+            groups.Where(group => group.Known).Sum(group => group.Revenue),
+            groups.Where(group => !group.Known).Sum(group => group.Revenue),
+            groups.Where(group => group.Known).Sum(group => group.Cogs),
+            groups.Sum(group => group.Amount));
+    }
+
+    private static async Task<List<ReturnItemGroupSummary>> GroupReturnItemRowsAsync(
+        IQueryable<ReturnItemRow> query,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        return await query
+            .GroupBy(row => (isSingle ? row.UnitCostLocal : row.UnitCostUSD) > 0m)
+            .Select(group => new ReturnItemGroupSummary
+            {
+                Known = group.Key,
+                Revenue = group.Sum(row => (decimal?)(row.ItemQuantity > 0m
+                    ? (isSingle ? row.ItemSubtotalBsS : row.ItemSubtotal) * (row.Quantity / row.ItemQuantity)
+                    : 0m)) ?? 0m,
+                Cogs = group.Sum(row => (decimal?)(((isSingle ? row.UnitCostLocal : row.UnitCostUSD) ?? 0m) * row.RecoveredCostQuantity)) ?? 0m,
+                Amount = group.Sum(row => (decimal?)(isSingle ? (row.AmountBsS ?? row.AmountUSD * row.AppliedRate) : row.AmountUSD)) ?? 0m
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private static ReturnItemSummary SummarizeReturnItems(IReadOnlyList<ReturnItemRow> rows, bool isSingle)
+    {
+        var knownRevenueReduction = 0m;
+        var unknownRevenueReduction = 0m;
+        var knownCogsReduction = 0m;
+        var amountTotal = 0m;
+
+        foreach (var row in rows)
+        {
+            var revenue = ReturnItemRevenue(row, isSingle);
+            if (HasKnownCost(row.UnitCostUSD, row.UnitCostLocal, isSingle))
+            {
+                knownRevenueReduction += revenue;
+                knownCogsReduction += UnitCost(row.UnitCostUSD, row.UnitCostLocal, isSingle) * row.RecoveredCostQuantity;
+            }
+            else
+            {
+                unknownRevenueReduction += revenue;
+            }
+
+            amountTotal += ReturnAmount(row, isSingle);
+        }
+
+        return new ReturnItemSummary(knownRevenueReduction, unknownRevenueReduction, knownCogsReduction, amountTotal);
     }
 
     private async Task<decimal> LoadServiceCommissionsAsync(
@@ -368,7 +496,7 @@ public partial class ProfitabilityService
             && sale.Date >= fromUtc
             && sale.Date < toUtc
             && (sale.CancelledAtUtc == null || sale.CancelledAtUtc >= fromUtc));
-        var earned = await LoadCommissionAmountsAsync(earnedQuery, cancellationToken);
+        var earned = await LoadCommissionSumAsync(earnedQuery, isSingle, cancellationToken);
 
         // S10-style event-period reversal: the commission recognized in a previous period is
         // subtracted when the cash advance is cancelled inside the current window.
@@ -377,27 +505,31 @@ public partial class ProfitabilityService
             && sale.InvoiceNumber != null
             && sale.CancelledAtUtc >= fromUtc
             && sale.CancelledAtUtc < toUtc);
-        var cancelled = await LoadCommissionAmountsAsync(cancelledQuery, cancellationToken);
+        var cancelled = await LoadCommissionSumAsync(cancelledQuery, isSingle, cancellationToken);
 
-        return SumCommissions(earned, isSingle) - SumCommissions(cancelled, isSingle);
+        return earned - cancelled;
     }
 
-    private static async Task<List<CommissionAmountRow>> LoadCommissionAmountsAsync(
+    private async Task<decimal> LoadCommissionSumAsync(
         IQueryable<Sale> salesQuery,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
-        return await salesQuery
-            .Select(sale => new CommissionAmountRow
-            {
-                CommissionUSD = sale.CommissionAmountUSD,
-                CommissionLocal = sale.CommissionAmountLocal
-            })
-            .ToListAsync(cancellationToken);
-    }
+        if (IsSqliteProvider)
+        {
+            var rows = await salesQuery
+                .Select(sale => new CommissionAmountRow
+                {
+                    CommissionUSD = sale.CommissionAmountUSD,
+                    CommissionLocal = sale.CommissionAmountLocal
+                })
+                .ToListAsync(cancellationToken);
+            return rows.Sum(row => isSingle ? row.CommissionLocal : row.CommissionUSD);
+        }
 
-    private static decimal SumCommissions(List<CommissionAmountRow> rows, bool isSingle)
-    {
-        return rows.Sum(row => isSingle ? row.CommissionLocal : row.CommissionUSD);
+        return isSingle
+            ? await salesQuery.SumAsync(sale => (decimal?)sale.CommissionAmountLocal, cancellationToken) ?? 0m
+            : await salesQuery.SumAsync(sale => (decimal?)sale.CommissionAmountUSD, cancellationToken) ?? 0m;
     }
 
     private async Task<decimal> LoadPettyCashExpensesAsync(
@@ -406,45 +538,49 @@ public partial class ProfitabilityService
         bool isSingle,
         CancellationToken cancellationToken)
     {
-        var activeRows = await _context.PettyCashExpenses
+        var activeQuery = _context.PettyCashExpenses
             .AsNoTracking()
             .Where(expense =>
                 expense.Status == PettyCashStatus.Active
                 && expense.CreatedAtUtc >= fromUtc
-                && expense.CreatedAtUtc < toUtc)
-            .Select(expense => new PettyCashAmountRow
-            {
-                AmountUsd = expense.AmountUsd,
-                AmountBsS = expense.AmountBsS
-            })
-            .ToListAsync(cancellationToken);
+                && expense.CreatedAtUtc < toUtc);
 
         // A cancellation reverses an expense recognized in an earlier period; an expense created
         // and cancelled inside the same window was never counted (Status is already Cancelled).
-        var reversedRows = await _context.PettyCashExpenses
+        var reversedQuery = _context.PettyCashExpenses
             .AsNoTracking()
             .Where(expense =>
                 expense.Status == PettyCashStatus.Cancelled
                 && expense.CancelledAtUtc >= fromUtc
                 && expense.CancelledAtUtc < toUtc
-                && expense.CreatedAtUtc < fromUtc)
-            .Select(expense => new PettyCashAmountRow
-            {
-                AmountUsd = expense.AmountUsd,
-                AmountBsS = expense.AmountBsS
-            })
-            .ToListAsync(cancellationToken);
+                && expense.CreatedAtUtc < fromUtc);
 
-        return activeRows.Sum(row => isSingle ? row.AmountBsS : row.AmountUsd)
-            - reversedRows.Sum(row => isSingle ? row.AmountBsS : row.AmountUsd);
+        if (IsSqliteProvider)
+        {
+            var activeRows = await activeQuery
+                .Select(expense => new PettyCashAmountRow { AmountUsd = expense.AmountUsd, AmountBsS = expense.AmountBsS })
+                .ToListAsync(cancellationToken);
+            var reversedRows = await reversedQuery
+                .Select(expense => new PettyCashAmountRow { AmountUsd = expense.AmountUsd, AmountBsS = expense.AmountBsS })
+                .ToListAsync(cancellationToken);
+            return activeRows.Sum(row => isSingle ? row.AmountBsS : row.AmountUsd)
+                - reversedRows.Sum(row => isSingle ? row.AmountBsS : row.AmountUsd);
+        }
+
+        var activeSum = isSingle
+            ? await activeQuery.SumAsync(expense => (decimal?)expense.AmountBsS, cancellationToken) ?? 0m
+            : await activeQuery.SumAsync(expense => (decimal?)expense.AmountUsd, cancellationToken) ?? 0m;
+        var reversedSum = isSingle
+            ? await reversedQuery.SumAsync(expense => (decimal?)expense.AmountBsS, cancellationToken) ?? 0m
+            : await reversedQuery.SumAsync(expense => (decimal?)expense.AmountUsd, cancellationToken) ?? 0m;
+        return activeSum - reversedSum;
     }
 
-    private async Task<List<FeeRow>> LoadFeeRowsAsync(
+    private IQueryable<FeeRow> BuildSaleFeeQuery(
         DateTime fromUtc,
         DateTime toUtc,
         IReadOnlyList<int> paymentMethodIds,
-        bool hasPaymentMethodFilter,
-        CancellationToken cancellationToken)
+        bool hasPaymentMethodFilter)
     {
         var salePaymentSource = _context.SalePayments.AsNoTracking();
         if (hasPaymentMethodFilter)
@@ -454,7 +590,7 @@ public partial class ProfitabilityService
                 && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
-        var salePayments = await (
+        return
                 from payment in salePaymentSource
                 join method in _context.PaymentMethods.AsNoTracking()
                     on payment.PaymentMethodId equals (int?)method.Id into methods
@@ -471,9 +607,15 @@ public partial class ProfitabilityService
                     FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null || payment.SalesReturnId != null,
                     FxDifferenceBsS = 0m,
                     PaymentRate = 0m
-                })
-            .ToListAsync(cancellationToken);
+                };
+    }
 
+    private IQueryable<FeeRow> BuildReceivableFeeQuery(
+        DateTime fromUtc,
+        DateTime toUtc,
+        IReadOnlyList<int> paymentMethodIds,
+        bool hasPaymentMethodFilter)
+    {
         var receivablePaymentSource = _context.ReceivablePayments
             .AsNoTracking()
             .Where(payment => !payment.IsVoided);
@@ -484,7 +626,7 @@ public partial class ProfitabilityService
                 && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
-        var receivablePayments = await (
+        return
                 from payment in receivablePaymentSource
                 join method in _context.PaymentMethods.AsNoTracking()
                     on payment.PaymentMethodId equals (int?)method.Id into methods
@@ -501,17 +643,138 @@ public partial class ProfitabilityService
                     FeeConfigured = payment.FeeConfigured || payment.CustomerCreditMovementId != null,
                     FxDifferenceBsS = payment.FxDifferenceBsS,
                     PaymentRate = payment.PaymentRate
-                })
-            .ToListAsync(cancellationToken);
-
-        return salePayments.Concat(receivablePayments).ToList();
+                };
     }
 
-    private async Task<List<FeeRow>> LoadFeeReversalRowsAsync(
+    private async Task<FeeSummary> LoadFeeSummaryAsync(
         DateTime fromUtc,
         DateTime toUtc,
         IReadOnlyList<int> paymentMethodIds,
         bool hasPaymentMethodFilter,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        var saleFeeQuery = BuildSaleFeeQuery(fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter);
+        var receivableFeeQuery = BuildReceivableFeeQuery(fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter);
+
+        if (IsSqliteProvider)
+        {
+            var rows = await saleFeeQuery.ToListAsync(cancellationToken);
+            rows.AddRange(await receivableFeeQuery.ToListAsync(cancellationToken));
+            return SummarizeFeeRows(rows, isSingle);
+        }
+
+        var saleGroups = await GroupFeeRowsAsync(saleFeeQuery, isSingle, cancellationToken);
+        var receivableGroups = await GroupFeeRowsAsync(receivableFeeQuery, isSingle, cancellationToken);
+        var fxDifference = await LoadReceivableFxDifferenceSumAsync(
+            fromUtc, toUtc, paymentMethodIds, hasPaymentMethodFilter, isSingle, cancellationToken);
+        var groups = saleGroups.Concat(receivableGroups).ToList();
+
+        return new FeeSummary(
+            groups.Sum(group => group.FeeAmount),
+            fxDifference,
+            groups.Where(group => !group.IsCash && group.FeeConfigured).Sum(group => group.Amount),
+            groups.Where(group => !group.IsCash && !group.FeeConfigured).Sum(group => group.Amount),
+            groups.Where(group => !group.IsCash && !group.FeeConfigured).Sum(group => group.Count));
+    }
+
+    private static async Task<List<FeeGroupSummary>> GroupFeeRowsAsync(
+        IQueryable<FeeRow> query,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        return await query
+            .GroupBy(row => new { row.IsCash, row.FeeConfigured })
+            .Select(group => new FeeGroupSummary
+            {
+                IsCash = group.Key.IsCash,
+                FeeConfigured = group.Key.FeeConfigured,
+                FeeAmount = group.Sum(row => (decimal?)(isSingle ? row.FeeLocal : row.FeeUsd)) ?? 0m,
+                Amount = group.Sum(row => (decimal?)(isSingle ? row.AmountLocal : row.Amount)) ?? 0m,
+                Count = group.Count()
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private static FeeSummary SummarizeFeeRows(IReadOnlyList<FeeRow> rows, bool isSingle)
+    {
+        var feeAmount = 0m;
+        var fxDifference = 0m;
+        var knownFeePaymentAmount = 0m;
+        var unknownFeePaymentAmount = 0m;
+        var unknownFeePaymentsCount = 0;
+
+        foreach (var row in rows)
+        {
+            feeAmount += FeeAmount(row, isSingle);
+            fxDifference += FxDifference(row, isSingle);
+
+            // Cash payments have no acquirer fee by definition (FeeConfigured stays false without
+            // meaning "unknown"); they must not dilute fee coverage.
+            if (row.IsCash)
+            {
+                continue;
+            }
+
+            if (row.FeeConfigured)
+            {
+                knownFeePaymentAmount += PaymentAmount(row, isSingle);
+            }
+            else
+            {
+                unknownFeePaymentAmount += PaymentAmount(row, isSingle);
+                unknownFeePaymentsCount++;
+            }
+        }
+
+        return new FeeSummary(feeAmount, fxDifference, knownFeePaymentAmount, unknownFeePaymentAmount, unknownFeePaymentsCount);
+    }
+
+    private async Task<decimal> LoadReceivableFxDifferenceSumAsync(
+        DateTime fromUtc,
+        DateTime toUtc,
+        IReadOnlyList<int> paymentMethodIds,
+        bool hasPaymentMethodFilter,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        // SalePayments contribute FxDifference 0 by construction (see BuildSaleFeeQuery), so the
+        // FX line only aggregates receivable payments, exactly as the row loop did.
+        var source = _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => !payment.IsVoided
+                && payment.ReceivedAtUtc >= fromUtc
+                && payment.ReceivedAtUtc < toUtc);
+        if (hasPaymentMethodFilter)
+        {
+            source = source.Where(payment =>
+                payment.PaymentMethodId.HasValue
+                && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
+        }
+
+        if (isSingle)
+        {
+            return await source.SumAsync(payment => (decimal?)payment.FxDifferenceBsS, cancellationToken) ?? 0m;
+        }
+
+        if (IsInMemoryProvider)
+        {
+            return await source.SumAsync(payment => (decimal?)(payment.PaymentRate > 0m
+                ? Math.Round(payment.FxDifferenceBsS / payment.PaymentRate, 4, MidpointRounding.AwayFromZero)
+                : 0m), cancellationToken) ?? 0m;
+        }
+
+        return await source.SumAsync(payment => (decimal?)(payment.PaymentRate > 0m
+            ? Math.Round(payment.FxDifferenceBsS / payment.PaymentRate, 4)
+            : 0m), cancellationToken) ?? 0m;
+    }
+
+    private async Task<decimal> LoadFeeReversalFeeSumAsync(
+        DateTime fromUtc,
+        DateTime toUtc,
+        IReadOnlyList<int> paymentMethodIds,
+        bool hasPaymentMethodFilter,
+        bool isSingle,
         CancellationToken cancellationToken)
     {
         // F2-S2/S10: exactly the SalePayments of issued sales whose CancelledAtUtc falls in the
@@ -527,13 +790,18 @@ public partial class ProfitabilityService
                 && paymentMethodIds.Contains(payment.PaymentMethodId.Value));
         }
 
-        return await (
+        var joinedQuery =
                 from payment in paymentSource
                 join sale in _context.Sales.AsNoTracking() on payment.SaleId equals sale.Id
                 where sale.InvoiceNumber != null
                     && sale.CancelledAtUtc >= fromUtc
                     && sale.CancelledAtUtc < toUtc
-                select new FeeRow
+                select payment;
+
+        if (IsSqliteProvider)
+        {
+            var rows = await joinedQuery
+                .Select(payment => new FeeRow
                 {
                     PaymentMethodId = payment.PaymentMethodId,
                     Amount = 0m,
@@ -544,67 +812,28 @@ public partial class ProfitabilityService
                     FxDifferenceBsS = 0m,
                     PaymentRate = 0m
                 })
-            .ToListAsync(cancellationToken);
+                .ToListAsync(cancellationToken);
+            return rows.Sum(row => FeeAmount(row, isSingle));
+        }
+
+        return isSingle
+            ? await joinedQuery.SumAsync(payment => (decimal?)payment.FeeAmountLocal, cancellationToken) ?? 0m
+            : await joinedQuery.SumAsync(payment => (decimal?)payment.FeeAmountUsd, cancellationToken) ?? 0m;
     }
 
     private static ItemRevenueAggregate AggregateItemRevenue(
-        IReadOnlyList<SaleItemCostRow> grossItems,
-        IReadOnlyList<ReturnItemRow> returnItems,
-        IReadOnlyList<SaleItemCostRow> cancelledItems,
-        bool isSingle)
+        ItemSummary grossItems,
+        ReturnItemSummary returnItems,
+        ItemSummary cancelledItems)
     {
-        var knownRevenue = 0m;
-        var unknownRevenue = 0m;
-        var knownCogs = 0m;
-        // F2-S2 coverage: count the unknown-cost lines present in the gross qualifying sales.
-        // Returns and cancellations reduce UnknownCostRevenue proportionally, but they do not
-        // erase the historical line from the coverage denominator.
-        var unknownLinesCount = 0;
-
-        foreach (var item in grossItems)
-        {
-            var revenue = ItemRevenue(item, isSingle);
-            if (HasKnownCost(item.UnitCostUSD, item.UnitCostLocal, isSingle))
-            {
-                knownRevenue += revenue;
-                knownCogs += UnitCost(item.UnitCostUSD, item.UnitCostLocal, isSingle) * item.Quantity;
-            }
-            else
-            {
-                unknownRevenue += revenue;
-                unknownLinesCount++;
-            }
-        }
-
-        foreach (var row in returnItems)
-        {
-            var revenue = ReturnItemRevenue(row, isSingle);
-            if (HasKnownCost(row.UnitCostUSD, row.UnitCostLocal, isSingle))
-            {
-                knownRevenue -= revenue;
-                knownCogs -= UnitCost(row.UnitCostUSD, row.UnitCostLocal, isSingle) * row.RecoveredCostQuantity;
-            }
-            else
-            {
-                unknownRevenue -= revenue;
-            }
-        }
-
-        foreach (var item in cancelledItems)
-        {
-            var revenue = ItemRevenue(item, isSingle);
-            if (HasKnownCost(item.UnitCostUSD, item.UnitCostLocal, isSingle))
-            {
-                knownRevenue -= revenue;
-                knownCogs -= UnitCost(item.UnitCostUSD, item.UnitCostLocal, isSingle) * item.Quantity;
-            }
-            else
-            {
-                unknownRevenue -= revenue;
-            }
-        }
-
-        return new ItemRevenueAggregate(knownRevenue, unknownRevenue, knownCogs, unknownLinesCount);
+        // F2-S2 coverage: only the gross qualifying lines count unknown-cost lines. Returns and
+        // cancellations reduce UnknownCostRevenue proportionally, but they do not erase the
+        // historical line from the coverage denominator.
+        return new ItemRevenueAggregate(
+            grossItems.KnownRevenue - returnItems.KnownRevenueReduction - cancelledItems.KnownRevenue,
+            grossItems.UnknownRevenue - returnItems.UnknownRevenueReduction - cancelledItems.UnknownRevenue,
+            grossItems.KnownCogs - returnItems.KnownCogsReduction - cancelledItems.KnownCogs,
+            grossItems.UnknownLinesCount);
     }
 
     private static decimal SaleAmount(SaleAmountRow row, bool isSingle)
@@ -683,6 +912,63 @@ public partial class ProfitabilityService
         decimal UnknownRevenue,
         decimal KnownCogs,
         int UnknownLinesCount);
+
+    private sealed record ItemSummary(
+        decimal KnownRevenue,
+        decimal UnknownRevenue,
+        decimal KnownCogs,
+        int UnknownLinesCount)
+    {
+        public decimal RevenueTotal => KnownRevenue + UnknownRevenue;
+    }
+
+    private sealed record ReturnItemSummary(
+        decimal KnownRevenueReduction,
+        decimal UnknownRevenueReduction,
+        decimal KnownCogsReduction,
+        decimal AmountTotal);
+
+    private sealed record FeeSummary(
+        decimal FeeAmount,
+        decimal FxDifference,
+        decimal KnownFeePaymentAmount,
+        decimal UnknownFeePaymentAmount,
+        int UnknownFeePaymentsCount);
+
+    private sealed class SaleItemGroupSummary
+    {
+        public bool Known { get; init; }
+
+        public decimal Revenue { get; init; }
+
+        public decimal Cogs { get; init; }
+
+        public int Count { get; init; }
+    }
+
+    private sealed class ReturnItemGroupSummary
+    {
+        public bool Known { get; init; }
+
+        public decimal Revenue { get; init; }
+
+        public decimal Cogs { get; init; }
+
+        public decimal Amount { get; init; }
+    }
+
+    private sealed class FeeGroupSummary
+    {
+        public bool IsCash { get; init; }
+
+        public bool FeeConfigured { get; init; }
+
+        public decimal FeeAmount { get; init; }
+
+        public decimal Amount { get; init; }
+
+        public int Count { get; init; }
+    }
 
     private sealed class SaleAmountRow
     {

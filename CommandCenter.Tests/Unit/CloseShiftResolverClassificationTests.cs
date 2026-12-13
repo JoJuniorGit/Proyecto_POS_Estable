@@ -68,7 +68,7 @@ public class CloseShiftResolverClassificationTests
     private static Mock<ICashDrawerService> CreateMockCashDrawer()
     {
         var mock = new Mock<ICashDrawerService>();
-        mock.Setup(c => c.GetActiveSessionAsync())
+        mock.Setup(c => c.GetActiveSessionWithTransactionsAsync())
             .ReturnsAsync(new CashDrawerSessionResponseDto
             {
                 Id = 1,

@@ -333,7 +333,7 @@ public class FinancialAuditRemediationTests
         Assert.Equal(300m, previous.ClosingBalanceLocal);
         Assert.Equal(70m, previous.ClosingBalanceUsd);
 
-        var current = await drawer.GetActiveSessionAsync();
+        var current = await drawer.GetActiveSessionWithTransactionsAsync();
         Assert.NotNull(current);
         Assert.Equal(300m, current!.OpeningBalanceLocal);
         Assert.Equal(70m, current.OpeningBalanceUsd);

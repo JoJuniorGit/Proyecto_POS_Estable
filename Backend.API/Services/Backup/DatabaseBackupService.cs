@@ -279,7 +279,9 @@ public sealed partial class DatabaseBackupService : IBackupService
 
         return new BackupOverviewDto
         {
-            IsHealthy = alerts.Count == 0,
+            // S2 (#15): BackupOnSameVolume is a visibility warning only; every other alert
+            // (BackupOverdue, RestoreVerifyOverdue, ...) still marks the system unhealthy.
+            IsHealthy = alerts.All(alert => string.Equals(alert.Code, "BackupOnSameVolume", StringComparison.Ordinal)),
             IsOperationRunning = IsOperationRunning,
             Alerts = alerts,
             LastSuccessfulBackupUtc = lastBackupUtc,

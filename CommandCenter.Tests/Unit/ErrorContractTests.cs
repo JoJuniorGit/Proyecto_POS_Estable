@@ -611,7 +611,7 @@ public class ErrorContractTests
                     new(1, "Efectivo Bs.S", "Bs.S", 100m, 100m, 0m, "Balanced")
                 }));
 
-        mockCashDrawer.Setup(c => c.GetActiveSessionAsync())
+        mockCashDrawer.Setup(c => c.GetActiveSessionWithTransactionsAsync())
             .ReturnsAsync(new CashDrawerSessionResponseDto { OpeningExchangeRate = 50m });
 
         var controller = CreateShiftsController(mockCashDrawer, mockDailyClosure, mockUser);

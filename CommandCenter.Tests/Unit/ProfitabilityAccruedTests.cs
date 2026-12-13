@@ -1,5 +1,6 @@
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
+using Microsoft.EntityFrameworkCore;
 using Core.Interfaces;
 using Moq;
 using Sales.Module.Data;
@@ -74,6 +75,104 @@ public class ProfitabilityAccruedTests
             CreatePayment(4, saleId: 1, createdAt: new DateTime(2026, 11, 2, 12, 30, 0, DateTimeKind.Utc),
                 amountUsd: 30m, amountBsS: 1500m, rate: 50m, feeUsd: 0m, feeLocal: 0m,
                 feeConfigured: false, paymentMethodId: 2));
+
+        context.CreditReturns.Add(CreateReturn(1, saleId: 1,
+            createdAt: new DateTime(2026, 11, 2, 14, 0, 0, DateTimeKind.Utc), returnedUsd: 50m, refundRate: 50m,
+            CreateReturnItem(1, saleItemId: 1, quantity: 1m, amountUsd: 50m)));
+
+        context.PettyCashExpenses.Add(CreateExpense(1,
+            createdAtUtc: new DateTime(2026, 11, 2, 17, 0, 0, DateTimeKind.Utc),
+            status: PettyCashStatus.Active, amountUsd: 10m, amountBsS: 500m));
+
+        context.ReceivablePayments.Add(CreateReceivablePayment(1,
+            receivedAtUtc: new DateTime(2026, 11, 2, 19, 0, 0, DateTimeKind.Utc),
+            amountUsd: 40m, amountBsS: 2000m, rate: 50m, feeUsd: 0.9m, feeLocal: 45m,
+            feeConfigured: true, fxDifferenceBsS: 100m));
+
+        await context.SaveChangesAsync();
+
+        var summary = await CreateService(context, MonetaryMode.Dual).GetSummaryAsync(CreateWindowFilter());
+        var accrued = summary.Accrued;
+        var coverage = summary.Coverage;
+
+        Assert.Equal(160m, accrued.GrossSales);
+        Assert.Equal(30m, accrued.Cancellations);
+        Assert.Equal(50m, accrued.Returns);
+        Assert.Equal(80m, accrued.NetSales);
+        Assert.Equal(20m, accrued.KnownCostRevenue);
+        Assert.Equal(60m, accrued.UnknownCostRevenue);
+        Assert.Equal(15m, accrued.Cogs);
+        Assert.Equal(5m, accrued.GrossProfit);
+        Assert.Equal(25m, accrued.GrossMarginPercent);
+        Assert.Equal(1.4m, accrued.ServiceCommissions);
+        Assert.Equal(2m, accrued.FxDifferenceInformational);
+        Assert.Equal(10m, accrued.PettyCashExpenses);
+        Assert.Equal(1.4m, accrued.PaymentMethodFees);
+        Assert.Equal(-5m, accrued.NetProfit);
+        Assert.Equal(-25m, accrued.NetMarginPercent);
+
+        Assert.Equal(25m, coverage.CostCoveragePercent);
+        Assert.Equal(20m, coverage.KnownCostRevenue);
+        Assert.Equal(15m, coverage.KnownCogs);
+        Assert.Equal(60m, coverage.UnknownCostRevenue);
+        Assert.Equal(1, coverage.UnknownCostLinesCount);
+        Assert.Equal(70m, coverage.FeeCoveragePercent);
+        Assert.Equal(140m, coverage.KnownFeePaymentAmount);
+        Assert.Equal(60m, coverage.UnknownFeePaymentAmount);
+        Assert.Equal(1, coverage.UnknownFeePaymentsCount);
+    }
+
+    // S1 (#13): same Dual USD scenario on SQLite must hit the projected-read fallback
+    // branches and produce the exact same summary values as the InMemory aggregate path.
+    [Fact]
+    public async Task GetSummaryAsync_DualUsdSqlite_FillsAccruedAndCoverageWithParity()
+    {
+        var db = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var context = db.context;
+        using var connection = db.connection;
+        // Parity with the InMemory scenario: dummy parent ids from the shared seed helpers
+        // (Receivable/Customer/Session) are irrelevant to aggregation; InMemory does not enforce FKs.
+        await context.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=OFF;");
+
+        var knownItem = CreateItem(1, productId: 10, quantity: 2m, subtotalUsd: 100m, subtotalBsS: 5000m,
+            unitCostUsd: 30m, unitCostLocal: 1500m);
+        var unknownItem = CreateItem(2, productId: 20, quantity: 1m, subtotalUsd: 60m, subtotalBsS: 3000m,
+            unitCostUsd: null, unitCostLocal: null);
+        var cancelledPriorItem = CreateItem(3, productId: 30, quantity: 3m, subtotalUsd: 30m, subtotalBsS: 1500m,
+            unitCostUsd: 5m, unitCostLocal: 250m);
+
+        var knownSale = CreateSale(1, new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc),
+            SaleStatus.Completed, SaleType.Merchandise, totalUsd: 100m, totalBsS: 5000m, rate: 50m,
+            items: knownItem);
+        var unknownSale = CreateSale(2, new DateTime(2026, 11, 2, 13, 0, 0, DateTimeKind.Utc),
+            SaleStatus.Completed, SaleType.Merchandise, totalUsd: 60m, totalBsS: 3000m, rate: 50m,
+            items: unknownItem);
+        var cancelledPriorSale = CreateSale(3, new DateTime(2026, 10, 30, 12, 0, 0, DateTimeKind.Utc),
+            SaleStatus.Cancelled, SaleType.Merchandise, totalUsd: 30m, totalBsS: 1500m, rate: 50m,
+            cancelledAtUtc: new DateTime(2026, 11, 2, 15, 30, 0, DateTimeKind.Utc),
+            items: cancelledPriorItem);
+        var cashAdvance = CreateSale(4, new DateTime(2026, 11, 2, 16, 0, 0, DateTimeKind.Utc),
+            SaleStatus.Completed, SaleType.CashAdvance, totalUsd: 0m, totalBsS: 0m, rate: 50m,
+            commissionUsd: 1.4m, commissionLocal: 70m);
+
+        context.Sales.AddRange(knownSale, unknownSale, cancelledPriorSale, cashAdvance);
+
+        // SQLite template already seeds PaymentMethods Id 1 (Cash, IsCash) and Id 2 (Card);
+        // add only the free Id 3 non-cash method the payments below reference by default.
+        context.PaymentMethods.Add(
+            new PaymentMethod { Id = 3, Name = "Punto de Venta", IsCash = false, IsActive = true, DisplayOrder = 2 });
+
+        context.SalePayments.AddRange(
+            CreatePayment(1, saleId: 1, createdAt: new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Utc),
+                amountUsd: 100m, amountBsS: 5000m, rate: 50m, feeUsd: 2m, feeLocal: 100m, feeConfigured: true),
+            CreatePayment(2, saleId: 2, createdAt: new DateTime(2026, 11, 2, 13, 0, 0, DateTimeKind.Utc),
+                amountUsd: 60m, amountBsS: 3000m, rate: 50m, feeUsd: 0m, feeLocal: 0m, feeConfigured: false),
+            CreatePayment(3, saleId: 3, createdAt: new DateTime(2026, 10, 30, 12, 0, 0, DateTimeKind.Utc),
+                amountUsd: 30m, amountBsS: 1500m, rate: 50m, feeUsd: 1.5m, feeLocal: 75m, feeConfigured: true),
+            // Seeded SQLite Cash method (Id 1, IsCash) plays the cash role of the InMemory test's Id 2.
+            CreatePayment(4, saleId: 1, createdAt: new DateTime(2026, 11, 2, 12, 30, 0, DateTimeKind.Utc),
+                amountUsd: 30m, amountBsS: 1500m, rate: 50m, feeUsd: 0m, feeLocal: 0m,
+                feeConfigured: false, paymentMethodId: 1));
 
         context.CreditReturns.Add(CreateReturn(1, saleId: 1,
             createdAt: new DateTime(2026, 11, 2, 14, 0, 0, DateTimeKind.Utc), returnedUsd: 50m, refundRate: 50m,

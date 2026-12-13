@@ -69,7 +69,7 @@ public class CashDrawerClosureTests
 
         public async Task<CashDrawerSessionDto?> GetActiveSessionAsync()
         {
-            var session = await _serverService.GetActiveSessionAsync();
+            var session = await _serverService.GetActiveSessionWithTransactionsAsync();
             if (session == null) return null;
 
             return new CashDrawerSessionDto

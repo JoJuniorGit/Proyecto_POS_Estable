@@ -31,8 +31,6 @@ public class CashAdvanceResultDto
 
 public interface ICashDrawerService
 {
-    Task<CashDrawerSessionResponseDto?> GetActiveSessionAsync(CancellationToken cancellationToken = default);
-
     /// <summary>
     /// Lote 21 (S6): open-session header (id, status, opening rate) read with a single SQL
     /// projection: no Includes and no balance queries.

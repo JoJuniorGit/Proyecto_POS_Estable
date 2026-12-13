@@ -632,6 +632,106 @@ public class BackupSystemUnitTests
     }
 
     [Fact]
+    public async Task GetOverviewAsync_BackupOnSameVolumeAlone_IsHealthyTrueAndKeepsWarningAlert()
+    {
+        var overview = await CreateHealthOverviewAsync(TimeSpan.FromHours(1), TimeSpan.FromDays(1));
+
+        Assert.True(overview.BackupOnSameVolume);
+        Assert.Contains(overview.Alerts, alert => alert.Code == "BackupOnSameVolume" && alert.Severity == "Warning");
+        Assert.True(overview.IsHealthy);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_RestoreVerifyOverdue_IsHealthyFalse()
+    {
+        var overview = await CreateHealthOverviewAsync(TimeSpan.FromHours(1), TimeSpan.FromDays(11));
+
+        Assert.Contains(overview.Alerts, alert => alert.Code == "RestoreVerifyOverdue");
+        Assert.False(overview.IsHealthy);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_BackupOverdue_IsHealthyFalse()
+    {
+        var overview = await CreateHealthOverviewAsync(TimeSpan.FromHours(49), TimeSpan.FromDays(1));
+
+        Assert.Contains(overview.Alerts, alert => alert.Code == "BackupOverdue");
+        Assert.False(overview.IsHealthy);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_BackupOnSameVolumePlusBackupOverdue_IsHealthyFalse()
+    {
+        var overview = await CreateHealthOverviewAsync(TimeSpan.FromHours(49), TimeSpan.FromDays(1));
+
+        Assert.Contains(overview.Alerts, alert => alert.Code == "BackupOnSameVolume");
+        Assert.Contains(overview.Alerts, alert => alert.Code == "BackupOverdue");
+        Assert.False(overview.IsHealthy);
+    }
+
+    private static async Task<BackupOverviewDto> CreateHealthOverviewAsync(TimeSpan backupAge, TimeSpan verifyAge)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cc_health_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var nowUtc = DateTime.UtcNow;
+            var options = new DbContextOptionsBuilder<InventoryDbContext>()
+                .UseInMemoryDatabase($"health_{Guid.NewGuid():N}")
+                .Options;
+            using var db = new InventoryDbContext(options);
+            db.BackupExecutionLogs.AddRange(
+                new BackupExecutionLog
+                {
+                    OperationType = BackupOperationType.ManualBackup,
+                    Status = BackupExecutionStatus.Succeeded,
+                    StartedAtUtc = nowUtc - backupAge - TimeSpan.FromMinutes(1),
+                    CompletedAtUtc = nowUtc - backupAge,
+                    FileName = "commandcenter_recent.dump"
+                },
+                new BackupExecutionLog
+                {
+                    OperationType = BackupOperationType.ManualRestoreVerify,
+                    Status = BackupExecutionStatus.Succeeded,
+                    StartedAtUtc = nowUtc - verifyAge - TimeSpan.FromMinutes(1),
+                    CompletedAtUtc = nowUtc - verifyAge,
+                    FileName = "commandcenter_recent.dump"
+                });
+            await db.SaveChangesAsync();
+
+            string root = Path.GetPathRoot(tempDir)!;
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Backup:Directory"] = tempDir,
+                    [BackupStorageAdvisor.PostgresDataDirectorySetting] = Path.Combine(root, "pgdata")
+                })
+                .Build();
+            var settingsMock = new Mock<ISystemSettingsService>();
+            settingsMock.Setup(s => s.GetSettingsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            var tzMock = new Mock<ITimeZoneProvider>();
+            tzMock.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TimeZoneInfo.Utc);
+
+            var service = new DatabaseBackupService(
+                db,
+                settingsMock.Object,
+                config,
+                tzMock.Object,
+                new Mock<IPostgresToolLocator>().Object,
+                new Mock<IBackupProcessRunner>().Object,
+                new BackupHistoryJournal(),
+                NullLogger<DatabaseBackupService>.Instance);
+
+            return await service.GetOverviewAsync(includeDiskFallback: false);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GetOverviewAsync_WhenDatabaseFails_OnlyReadsDiskJournalWhenIncludeDiskFallbackTrue()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"cc_fallback_{Guid.NewGuid():N}");

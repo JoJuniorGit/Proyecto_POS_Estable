@@ -209,7 +209,7 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
 
         // Retirar los 250 Bs.S de gaveta dejando saldo Bs.S insuficiente para anular
         await drawer.AddTransactionAsync(
-            (await drawer.GetActiveSessionAsync())!.Id,
+            (await drawer.GetActiveSessionHeaderAsync())!.Id,
             CashTransactionType.Expense,
             CashTransactionSource.CashOut,
             amountLocal: 250m,
@@ -468,7 +468,7 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
 
             // Lote 20: el cierre declara el efectivo CONTADO por método (fondo inicial + ventas),
             // no el esperado de turno. El rollover abre la sesión siguiente con ese conteo.
-            var activeSession = await drawer.GetActiveSessionAsync();
+            var activeSession = await drawer.GetActiveSessionHeaderAsync();
             var physicalBalances = activeSession is null
                 ? Array.Empty<PhysicalMethodBalanceDto>()
                 : (await drawer.GetPhysicalMethodBalancesAsync(activeSession.Id)).ToArray();
