@@ -150,6 +150,12 @@
   background-color: var(--bg-hover);
 }
 
+/* Opción activa por teclado: misma señal de selección que el resto del POS. */
+.search-suggestion-item.is-active {
+  background-color: var(--accent-primary-light);
+  box-shadow: inset 3px 0 0 var(--accent-primary);
+}
+
 .suggestion-info {
   display: flex;
   flex-direction: column;

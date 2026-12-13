@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Core.DTOs;
 using Desktop.Client.Services;
@@ -24,6 +26,7 @@ public partial class EditSaleDialog : Window
         _viewModel.ProductAddedOrUpdated += OnProductAddedOrUpdated;
         _viewModel.FocusSearchRequested += OnFocusSearchRequested;
         _viewModel.SelectAllSearchRequested += OnSelectAllSearchRequested;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
         Loaded += OnLoaded;
         Closed += OnWindowClosed;
     }
@@ -60,10 +63,15 @@ public partial class EditSaleDialog : Window
         }
 
         FocusSearchBox();
+        if (ItemsDataGrid.SelectedItem == null)
+        {
+            SelectRow(0);
+        }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        PreviewKeyDown -= OnWindowPreviewKeyDown;
         _viewModel.CloseRequested -= OnViewModelCloseRequested;
         _viewModel.ProductAddedOrUpdated -= OnProductAddedOrUpdated;
         _viewModel.FocusSearchRequested -= OnFocusSearchRequested;
@@ -73,13 +81,66 @@ public partial class EditSaleDialog : Window
 
     private void OnProductAddedOrUpdated(object? sender, EditableSaleItemVm item)
     {
-        ItemsDataGrid?.ScrollIntoView(item);
+        if (ItemsDataGrid != null)
+        {
+            ItemsDataGrid.SelectedItem = item;
+            ItemsDataGrid.ScrollIntoView(item);
+        }
+
         FocusSearchBox();
     }
 
     private void OnFocusSearchRequested(object? sender, EventArgs e) => FocusSearchBox();
 
-    private void OnSelectAllSearchRequested(object? sender, EventArgs e)
+    private void OnSelectAllSearchRequested(object? sender, EventArgs e) => FocusSearchAndSelect();
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var selectedItem = ItemsDataGrid?.SelectedItem as EditableSaleItemVm;
+        var shortcut = EditSaleDialogKeyboard.Resolve(
+            e.Key,
+            isEditableTextFocus: Keyboard.FocusedElement is TextBoxBase,
+            isSearchSuggestionsOpen: ProductSearch.IsOpen,
+            hasSelectedItem: selectedItem != null,
+            isSelectedLineQuantityLocked: selectedItem?.IsQuantityLocked == true,
+            canSave: _viewModel.SaveCommand.CanExecute(null),
+            itemCount: _viewModel.Items.Count);
+
+        if (!shortcut.Handled)
+        {
+            return;
+        }
+
+        // Se consume antes de ejecutar: F2/F4/F8 y Supr nunca alcanzan al POS de fondo.
+        e.Handled = true;
+
+        switch (shortcut.Action)
+        {
+            case EditSaleDialogKeyAction.FocusSearch:
+                FocusSearchAndSelect();
+                break;
+            case EditSaleDialogKeyAction.Save:
+                _viewModel.SaveCommand.Execute(null);
+                break;
+            case EditSaleDialogKeyAction.Cancel:
+                _viewModel.CloseCommand.Execute(null);
+                break;
+            case EditSaleDialogKeyAction.MoveSelection:
+                MoveSelection(shortcut.SelectionDelta);
+                break;
+            case EditSaleDialogKeyAction.IncreaseQuantity:
+                AdjustSelectedQuantity(1);
+                break;
+            case EditSaleDialogKeyAction.DecreaseQuantity:
+                AdjustSelectedQuantity(-1);
+                break;
+            case EditSaleDialogKeyAction.RemoveItem:
+                RemoveSelectedItem();
+                break;
+        }
+    }
+
+    private void FocusSearchAndSelect()
     {
         Dispatcher.BeginInvoke(new Action(() =>
         {
@@ -94,6 +155,67 @@ public partial class EditSaleDialog : Window
         {
             ProductSearch.FocusInput();
         }), DispatcherPriority.Input);
+    }
+
+    private void MoveSelection(int delta)
+    {
+        int count = _viewModel.Items.Count;
+        if (count == 0)
+        {
+            return;
+        }
+
+        int current = ItemsDataGrid.SelectedIndex;
+        int next = current < 0 ? 0 : Math.Clamp(current + delta, 0, count - 1);
+        SelectRow(next);
+    }
+
+    private void SelectRow(int index)
+    {
+        if (index < 0 || index >= _viewModel.Items.Count)
+        {
+            return;
+        }
+
+        var item = _viewModel.Items[index];
+        ItemsDataGrid.SelectedItem = item;
+        ItemsDataGrid.ScrollIntoView(item);
+    }
+
+    private void AdjustSelectedQuantity(int direction)
+    {
+        if (ItemsDataGrid.SelectedItem is not EditableSaleItemVm item || item.IsQuantityLocked)
+        {
+            return;
+        }
+
+        if (direction > 0)
+        {
+            item.IncreaseQuantityCommand.Execute(null);
+        }
+        else if (item.CanDecrease)
+        {
+            item.DecreaseQuantityCommand.Execute(null);
+        }
+    }
+
+    private void RemoveSelectedItem()
+    {
+        int index = ItemsDataGrid.SelectedIndex;
+        if (index < 0 || index >= _viewModel.Items.Count)
+        {
+            return;
+        }
+
+        _viewModel.Items[index].RemoveItemCommand.Execute(null);
+
+        if (_viewModel.Items.Count == 0)
+        {
+            ItemsDataGrid.SelectedItem = null;
+            return;
+        }
+
+        SelectRow(Math.Min(index, _viewModel.Items.Count - 1));
     }
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e)

@@ -1,17 +1,32 @@
+import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { formatNumberEs, resolveBsSPrice, resolveEffectiveBsS } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import './SuggestionList.css';
 
-export default function SuggestionList({ suggestions, isLoading, onSelectSuggestion, exchangeRate }) {
+export default function SuggestionList({
+  suggestions,
+  isLoading,
+  activeIndex = -1,
+  onActiveIndexChange,
+  onSelectSuggestion,
+  exchangeRate,
+  listId,
+}) {
   const { mode, primaryCurrencySymbol, secondaryCurrencySymbol } = useMonetaryProfile();
   const localCurrencySymbol = (mode === MONETARY_MODE_DUAL && secondaryCurrencySymbol)
     || primaryCurrencySymbol;
 
+  // La opción activa por teclado se mantiene visible dentro del desplegable.
+  useEffect(() => {
+    if (!listId || activeIndex < 0) return;
+    document.getElementById(`${listId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, listId]);
+
   if (isLoading) {
     return (
-      <div className="search-dropdown flex-center">
+      <div id={listId} role="listbox" className="search-dropdown flex-center">
         <Loader2 className="animate-spin" size={20} />
         <span>Buscando productos...</span>
       </div>
@@ -20,26 +35,31 @@ export default function SuggestionList({ suggestions, isLoading, onSelectSuggest
 
   if (!suggestions || suggestions.length === 0) {
     return (
-      <div className="search-dropdown empty">
+      <div id={listId} role="listbox" className="search-dropdown empty">
         <span>Producto no encontrado</span>
       </div>
     );
   }
 
   return (
-    <div className="search-dropdown">
-      {suggestions.map((item) => {
+    <div id={listId} role="listbox" className="search-dropdown">
+      {suggestions.map((item, idx) => {
         // 8.186-T2 (S1/S3): el servidor proyecta el efectivo Bs.S (motor único); el canónico
         // USD × tasa (8.143) queda solo como fallback documentado si el campo falta o viene <= 0.
         const priceBsS = resolveEffectiveBsS(
           item.effectivePriceBsS,
           resolveBsSPrice(item.priceUSD, item.priceBsS, exchangeRate)
         );
+        const isActive = idx === activeIndex;
         return (
           <div
             key={item.id}
-            className="search-suggestion-item"
+            id={`${listId}-option-${idx}`}
+            role="option"
+            aria-selected={isActive}
+            className={`search-suggestion-item${isActive ? ' is-active' : ''}`}
             onClick={() => onSelectSuggestion(item)}
+            onMouseEnter={() => onActiveIndexChange?.(idx)}
           >
             <div className="suggestion-info">
               <div className="flex-center-gap sl-tags-row">

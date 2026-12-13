@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle, useId } from 'react';
 import { Search, X } from 'lucide-react';
 import { getProductSuggestions } from '../../services/productsApi';
 import SuggestionList from './SuggestionList';
@@ -27,13 +27,35 @@ export function resolveSuggestionFetchMode(previousTrigger, nextTrigger) {
   return shouldRefetchOnRateChange(previous.rate, next.rate) ? 'fetch' : 'skip';
 }
 
+/**
+ * Traduce una tecla del buscador a una acción del desplegable (lógica pura, testeable).
+ * Reutiliza el contrato de HoldSaleModal: flechas con wrap-around y Enter sobre la activa.
+ */
+export function resolveSuggestionKeyAction(key, { isOpen, activeIndex, resultCount }) {
+  if (key === 'Escape') return { type: isOpen ? 'close' : 'none' };
+  if (!isOpen || resultCount <= 0) return { type: 'none' };
+
+  if (key === 'ArrowDown') {
+    return { type: 'move', index: activeIndex < resultCount - 1 ? activeIndex + 1 : 0 };
+  }
+  if (key === 'ArrowUp') {
+    return { type: 'move', index: activeIndex > 0 ? activeIndex - 1 : resultCount - 1 };
+  }
+  if (key === 'Enter') {
+    return { type: 'select', index: activeIndex >= 0 && activeIndex < resultCount ? activeIndex : 0 };
+  }
+  return { type: 'none' };
+}
+
 const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, ref) {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const searchRef = useRef(null);
   const inputRef = useRef(null);
+  const listId = useId();
   const { exchangeRate } = useExchangeRate();
 
   const debouncedQuery = useDebounce(query, 300);
@@ -59,6 +81,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
       setSuggestions([]);
       setIsOpen(false);
       setLoading(false);
+      setActiveIndex(-1);
       return;
     }
     if (mode === 'skip') return;
@@ -73,6 +96,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
       .then((results) => {
         if (controller.signal.aborted) return;
         setSuggestions(results || []);
+        setActiveIndex(-1);
         setIsOpen(true);
       })
       .catch((err) => {
@@ -105,7 +129,9 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
       setQuery('');
       setSuggestions([]);
       setIsOpen(false);
+      setActiveIndex(-1);
     },
+    isDropdownOpen: () => isOpen,
   }));
 
   // Handle outside click to close dropdown
@@ -113,6 +139,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
     function handleClickOutside(event) {
       if (searchRef.current && !searchRef.current.contains(event.target)) {
         setIsOpen(false);
+        setActiveIndex(-1);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -124,6 +151,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
     setQuery('');
     setSuggestions([]);
     setIsOpen(false);
+    setActiveIndex(-1);
 
     // Re-enfocar el campo de búsqueda inmediatamente sólo si no hay un modal abriéndose/abierto
     if (!document.querySelector('.modal-backdrop, .modal, [role="dialog"]')) {
@@ -132,10 +160,26 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Escape') {
+    const action = resolveSuggestionKeyAction(e.key, {
+      isOpen,
+      activeIndex,
+      resultCount: suggestions.length,
+    });
+
+    if (action.type === 'move') {
+      e.preventDefault();
+      setActiveIndex(action.index);
+      return;
+    }
+    if (action.type === 'select') {
+      e.preventDefault();
+      handleSelect(suggestions[action.index]);
+      return;
+    }
+    if (action.type === 'close') {
+      e.preventDefault();
       setIsOpen(false);
-    } else if (e.key === 'Enter' && suggestions.length > 0) {
-      handleSelect(suggestions[0]);
+      setActiveIndex(-1);
     }
   };
 
@@ -148,11 +192,22 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
           type="text"
           className="search-input pos-search-input"
           data-scanner-trap="true"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
           aria-label={ariaLabel || undefined}
           placeholder="Buscar producto por nombre o código (F2)..."
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => query.trim() && setIsOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActiveIndex(-1);
+          }}
+          onFocus={() => {
+            setActiveIndex(-1);
+            if (query.trim()) setIsOpen(true);
+          }}
           onKeyDown={handleKeyDown}
         />
         {query && (
@@ -163,6 +218,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
               setQuery('');
               setSuggestions([]);
               setIsOpen(false);
+              setActiveIndex(-1);
             }}
           >
             <X size={16} />
@@ -172,10 +228,16 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
 
       {isOpen && (
         <SuggestionList
+          listId={listId}
           suggestions={suggestions}
           isLoading={loading}
+          activeIndex={activeIndex}
+          onActiveIndexChange={setActiveIndex}
           onSelectSuggestion={handleSelect}
-          onClose={() => setIsOpen(false)}
+          onClose={() => {
+            setIsOpen(false);
+            setActiveIndex(-1);
+          }}
           exchangeRate={exchangeRate}
         />
       )}

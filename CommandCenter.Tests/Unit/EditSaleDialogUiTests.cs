@@ -57,6 +57,20 @@ public class EditSaleDialogUiTests
         Assert.Contains("{Binding RemoveItemCommand}", xaml, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void KeyboardHints_AreCompactAndDoNotChangeTheTableContract()
+    {
+        var xaml = File.ReadAllText(ResolveFile("EditSaleDialog.xaml"));
+
+        Assert.Contains("Buscar producto por nombre o código (F2)", xaml, StringComparison.Ordinal);
+        Assert.Contains("Cancelar (F8)", xaml, StringComparison.Ordinal);
+        Assert.Contains("Guardar cambios (F4)", xaml, StringComparison.Ordinal);
+        Assert.Contains("↑/↓ · +/− · Supr", xaml, StringComparison.Ordinal);
+        // La densidad de la tabla se conserva.
+        Assert.Contains("RowHeight=\"56\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("ColumnHeaderHeight=\"40\"", xaml, StringComparison.Ordinal);
+    }
+
     private static string ResolveFile(string fileName)
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);

@@ -82,6 +82,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Hints de operación sin ratón en una sola línea, sin robar altura a la tabla. */
+.es-footer-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.es-shortcut-legend {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .es-footer-total-value {
   display: inline-flex;
   align-items: baseline;
@@ -326,6 +342,11 @@
 }
 
 .es-empty-table { border-radius: 8px; }
+
+/* Fila activa del teclado: mismo token de selección del carrito, legible en ambos temas. */
+.es-modal-shell .es-table-wrapper .cart-row.selected {
+  background-color: var(--accent-primary-light);
+}
 
 .es-th-action { width: 44px; }
 

@@ -1,8 +1,10 @@
 using System;
 using System.Windows;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
 using Core.Logging;
+using Desktop.Client.Messages;
 using Desktop.Client.Views;
 using Desktop.Client.ViewModels;
 using Microsoft.Extensions.Logging;
@@ -513,6 +515,9 @@ public partial class WpfDialogService
                 confirmed = true;
                 modifiedItems = dialog.ModifiedItems;
             }
+
+            // El POS recupera el buscador (y sus atajos) apenas se cierra el modal de edición.
+            WeakReferenceMessenger.Default.Send(new EditSaleDialogClosedMessage());
         };
 
 

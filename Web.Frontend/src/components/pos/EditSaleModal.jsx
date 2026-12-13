@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Modal from '../ui/Modal';
 import SearchBar from './SearchBar';
 import QuantityInput from './QuantityInput';
@@ -304,6 +304,91 @@ function isLineQuantityLocked(item) {
 }
 
 /**
+ * Paso de cantidad de una línea: el mismo que usan el stepper y el alta de productos
+ * (unidades enteras, 100 Grs/Ml, 0,25 Lb, 0,100 Kg/Lt). Función pura para teclado y render.
+ */
+export function resolveItemStep(item) {
+  const isFrac = Boolean(
+    item?.isFractional ||
+    item?.isFractionable ||
+    (item?.unitOfMeasure && item?.unitOfMeasure !== 'Und' && item?.unitOfMeasure !== 0)
+  );
+  if (!isFrac) return 1;
+  if (item?.unitOfMeasure === 'Grs' || item?.unitOfMeasure === 'Ml') return 100;
+  if (item?.unitOfMeasure === 'Lb') return 0.25;
+  return 0.100;
+}
+
+/** Fila activa tras agregar: la última si el producto entró nuevo, o la línea de catálogo tocada. */
+export function findActiveIndexForProduct(items, productId, previousLength) {
+  if (items.length > previousLength) return items.length - 1;
+  const index = items.findIndex(
+    item => item?.productId === productId && !isLineQuantityLocked(item)
+  );
+  return index >= 0 ? index : items.length - 1;
+}
+
+/** Fila activa tras eliminar: la adyacente, o la última si se borró el final. */
+export function nextActiveIndexAfterRemoval(removedIndex, remainingCount) {
+  if (remainingCount <= 0) return -1;
+  return Math.min(removedIndex, remainingCount - 1);
+}
+
+/**
+ * Contrato de teclado del modal de edición. Devuelve null cuando la tecla pertenece al control
+ * enfocado (texto editable); F2/F4/F8 siempre se consumen para que no lleguen al POS de fondo.
+ * @param {{ key?: string, code?: string, isEditableTarget?: boolean, isDropdownOpen?: boolean, itemCount?: number, activeIndex?: number, isQuantityLocked?: boolean, canSave?: boolean, isSaving?: boolean }} state
+ * @returns {{ action: 'focusSearch'|'save'|'cancel'|'moveSelection'|'increaseQuantity'|'decreaseQuantity'|'removeItem'|null, preventDefault: boolean, stopPropagation: boolean, delta?: number } | null}
+ */
+export function resolveEditSaleShortcut({
+  key = '',
+  code = '',
+  isEditableTarget = false,
+  isDropdownOpen = false,
+  itemCount = 0,
+  activeIndex = -1,
+  isQuantityLocked = false,
+  canSave = false,
+  isSaving = false,
+} = {}) {
+  const handled = { action: null, preventDefault: true, stopPropagation: true };
+
+  if (key === 'F2') return { ...handled, action: 'focusSearch' };
+  if (key === 'F4') return { ...handled, action: canSave && !isSaving ? 'save' : null };
+  if (key === 'F8') return { ...handled, action: isSaving ? null : 'cancel' };
+
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    if (isDropdownOpen || itemCount <= 0) return null;
+    return {
+      ...handled,
+      action: 'moveSelection',
+      delta: key === 'ArrowUp' ? -1 : 1,
+    };
+  }
+
+  // Supr/+/- pertenecen al texto cuando el foco está en un campo editable.
+  if (isEditableTarget) return null;
+
+  const hasActiveItem = activeIndex >= 0 && activeIndex < itemCount;
+
+  if (key === 'Delete' || key === 'Del') {
+    return hasActiveItem ? { ...handled, action: 'removeItem' } : null;
+  }
+
+  if (key === '+' || key === 'Add' || code === 'NumpadAdd') {
+    if (!hasActiveItem || isQuantityLocked) return handled;
+    return { ...handled, action: 'increaseQuantity' };
+  }
+
+  if (key === '-' || key === 'Subtract' || code === 'NumpadSubtract') {
+    if (!hasActiveItem || isQuantityLocked) return handled;
+    return { ...handled, action: 'decreaseQuantity' };
+  }
+
+  return null;
+}
+
+/**
  * Firma de las líneas bloqueadas (producto + cantidad) para que "Guardar cambios" detecte la
  * eliminación de una línea manual aunque el producto vuelva a entrar a catálogo con la misma
  * cantidad, y para no marcar cambios cuando el pedido queda intacto.
@@ -352,18 +437,25 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
   const isDual = mode === 'Dual';
   const accountRate = resolveAccountRate(sale, exchangeRate);
   const [items, setItems] = useState(() => buildEditableItems(sale, accountRate));
+  const [activeIndex, setActiveIndex] = useState(() => (sale?.items?.length > 0 ? 0 : -1));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState(null);
+  const searchRef = useRef(null);
+  const isSavingRef = useRef(false);
 
   useEffect(() => {
-    setItems(buildEditableItems(sale, accountRate));
+    const nextItems = buildEditableItems(sale, accountRate);
+    setItems(nextItems);
+    setActiveIndex(nextItems.length > 0 ? 0 : -1);
     setError(null);
   }, [sale, exchangeRate, accountRate]);
 
   const handleAddProduct = (prod) => {
     if (!prod) return;
     const isWholesaleSale = String(sale?.priceListType || '').toLowerCase() === 'wholesale';
-    setItems(prev => addOrIncrementProduct(prev, prod, accountRate, isWholesaleSale));
+    const nextItems = addOrIncrementProduct(items, prod, accountRate, isWholesaleSale);
+    setItems(nextItems);
+    setActiveIndex(findActiveIndexForProduct(nextItems, prod.id, items.length));
   };
 
   const handleUpdateQuantity = (idx, newQty) => {
@@ -371,7 +463,25 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
   };
 
   const handleRemoveItem = (idx) => {
-    setItems(prev => prev.filter((_, i) => i !== idx));
+    if (idx < 0 || idx >= items.length) return;
+    const nextItems = items.filter((_, i) => i !== idx);
+    setItems(nextItems);
+    setActiveIndex(nextActiveIndexAfterRemoval(idx, nextItems.length));
+  };
+
+  // +/- con el mismo paso del stepper y recálculo Mayor/Detal; la línea manual queda intacta.
+  const handleStepQuantity = (idx, direction) => {
+    setItems(prev => {
+      const current = prev[idx];
+      if (!current || isLineQuantityLocked(current)) return prev;
+
+      const step = resolveItemStep(current);
+      const currentQty = Number(current.quantity) || 0;
+      const newQty = direction > 0
+        ? Math.round((currentQty + step) * 1000) / 1000
+        : Math.max(step, Math.round((currentQty - step) * 1000) / 1000);
+      return updateItemQuantity(prev, idx, newQty, accountRate);
+    });
   };
 
   // Cálculos financieros reactivos en tiempo real (8.186-T7b: resumen puro y testeable)
@@ -399,7 +509,8 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
     && !isBelowPaidAmount;
 
   const handleSave = async () => {
-    if (!sale?.id || !canSave) return;
+    if (isSavingRef.current || !sale?.id || !canSave) return;
+    isSavingRef.current = true;
     setIsSaving(true);
     setError(null);
     try {
@@ -416,15 +527,96 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
       console.error('[EditSaleModal] Error al guardar cambios:', err);
       setError(err.message || 'Error al guardar las modificaciones del pedido.');
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   };
 
   const handleClose = () => {
-    if (!isSaving) {
+    if (!isSavingRef.current) {
       onClose?.();
     }
   };
+
+  // Estado vivo para el listener capture sin re-suscribirlo en cada tecla.
+  const keyboardStateRef = useRef(null);
+  keyboardStateRef.current = {
+    itemCount: items.length,
+    activeIndex,
+    isQuantityLocked: isLineQuantityLocked(items[activeIndex]),
+    canSave,
+    isSaving,
+    isDropdownOpen: () => searchRef.current?.isDropdownOpen?.() === true,
+    focusSearch: () => searchRef.current?.focus(),
+    save: handleSave,
+    cancel: handleClose,
+    remove: () => handleRemoveItem(activeIndex),
+    step: (direction) => handleStepQuantity(activeIndex, direction),
+    move: (delta) => setActiveIndex(prev => {
+      const count = items.length;
+      if (count === 0) return -1;
+      if (prev < 0) return 0;
+      return Math.min(count - 1, Math.max(0, prev + delta));
+    }),
+  };
+
+  // Captura global con limpieza: el modal consume F2/F4/F8, ↑/↓, +/− y Supr antes del POS.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const handleKeyDown = (event) => {
+      const state = keyboardStateRef.current;
+      if (!state) return;
+
+      const isEditableTarget = Boolean(
+        event.target?.closest?.('input, textarea, select, [contenteditable="true"]')
+      );
+      const directive = resolveEditSaleShortcut({
+        key: event.key,
+        code: event.code,
+        isEditableTarget,
+        isDropdownOpen: state.isDropdownOpen(),
+        itemCount: state.itemCount,
+        activeIndex: state.activeIndex,
+        isQuantityLocked: state.isQuantityLocked,
+        canSave: state.canSave,
+        isSaving: state.isSaving,
+      });
+      if (!directive) return;
+
+      event.preventDefault();
+      if (directive.stopPropagation) event.stopPropagation();
+
+      switch (directive.action) {
+        case 'focusSearch':
+          state.focusSearch();
+          break;
+        case 'save':
+          state.save();
+          break;
+        case 'cancel':
+          state.cancel();
+          break;
+        case 'moveSelection':
+          state.move(directive.delta);
+          break;
+        case 'increaseQuantity':
+          state.step(1);
+          break;
+        case 'decreaseQuantity':
+          state.step(-1);
+          break;
+        case 'removeItem':
+          state.remove();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen]);
 
   return (
     <Modal
@@ -440,7 +632,15 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
       footer={(
         <div className="es-footer">
           <div className="es-footer-total">
-            <span className="es-footer-count">{productCountLabel}</span>
+            <div className="es-footer-meta">
+              <span className="es-footer-count">{productCountLabel}</span>
+              <span
+                className="es-shortcut-legend"
+                title="↑/↓: seleccionar línea · +/−: ajustar cantidad · Supr: eliminar"
+              >
+                ↑/↓ · +/− · Supr
+              </span>
+            </div>
             <span className="es-footer-total-label">Total</span>
             <span className={`es-footer-total-value${newTotalChanged ? ' is-changed' : ''}`}>
               {formatSecondary(newTotalBsS)}
@@ -451,7 +651,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
           </div>
           <div className="es-footer-actions">
             <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose} disabled={isSaving}>
-              Cancelar
+              Cancelar (F8)
             </button>
             <button
               type="button"
@@ -465,7 +665,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                 </>
               ) : (
                 <>
-                  <Save size={16} /> Guardar cambios
+                  <Save size={16} /> Guardar cambios (F4)
                 </>
               )}
             </button>
@@ -481,7 +681,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
 
       {/* Buscador de Productos (Mismo componente del POS) */}
       <div className="es-search-area">
-        <SearchBar onSelectProduct={handleAddProduct} ariaLabel="Agregar producto al pedido" />
+        <SearchBar ref={searchRef} onSelectProduct={handleAddProduct} ariaLabel="Agregar producto al pedido" />
       </div>
 
       {/* Tabla de Productos Editables con Estilo del Carrito del POS */}
@@ -511,10 +711,16 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                   item.isFractionable ||
                   (item.unitOfMeasure && item.unitOfMeasure !== 'Und' && item.unitOfMeasure !== 0)
                 );
-                const step = !isFrac ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+                const step = resolveItemStep(item);
+                const isActive = activeIndex === idx;
 
                 return (
-                  <tr key={`${item.saleItemId || 'new'}-${item.productId}-${idx}`} className="cart-row">
+                  <tr
+                    key={`${item.saleItemId || 'new'}-${item.productId}-${idx}`}
+                    className={`cart-row${isActive ? ' selected' : ''}`}
+                    aria-selected={isActive}
+                    onClick={() => setActiveIndex(idx)}
+                  >
                     <td className="font-medium">
                       <span className="es-product-name">{item.displayProductName || item.productName}</span>
                       {isLineQuantityLocked(item) && (

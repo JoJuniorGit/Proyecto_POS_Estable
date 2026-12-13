@@ -338,7 +338,7 @@
                                            ItemsSource="{Binding Suggestions}"
                                            SelectedItem="{Binding SelectedSuggestion, Mode=TwoWay}"
                                            IsOpen="{Binding IsSuggestionsOpen, Mode=TwoWay}"
-                                           Placeholder="Buscar producto por nombre o código (SKU)..."
+                                           Placeholder="Buscar producto por nombre o código (F2)"
                                            EnterCommand="{Binding SubmitSearchOrScanCommand}"
                                            ClearCommand="{Binding ClearSearchCommand}"
                                            HasNoResults="{Binding HasSearchNotFound}"
@@ -590,6 +590,10 @@
                             <TextBlock Text="{Binding ProductCountText}" FontSize="13"
                                        FontWeight="SemiBold" Foreground="#334155"
                                        VerticalAlignment="Center"/>
+                            <TextBlock Text="↑/↓ · +/− · Supr" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#475569" VerticalAlignment="Center"
+                                       Margin="10,0,0,0"
+                                       ToolTip="↑/↓: seleccionar línea · +/−: ajustar cantidad · Supr: eliminar"/>
                             <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
                                     Height="22" CornerRadius="11" Padding="10,0" Margin="10,0,0,0"
                                     VerticalAlignment="Center"
@@ -606,19 +610,21 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Cancelar" Command="{Binding CloseCommand}"
+                        <Button Content="Cancelar (F8)" Command="{Binding CloseCommand}"
                                 Style="{StaticResource EditSecondaryButtonStyle}"
                                 MinWidth="112" Height="42" Padding="22,0"
                                 HorizontalContentAlignment="Center"
-                                Margin="0,0,10,0"/>
+                                Margin="0,0,10,0"
+                                ToolTip="Cancelar y cerrar el modal"/>
                         <Button Command="{Binding SaveCommand}"
                                 Style="{StaticResource EditPrimaryButtonStyle}"
                                 MinWidth="185" Height="42" Padding="22,0"
-                                HorizontalContentAlignment="Center">
+                                HorizontalContentAlignment="Center"
+                                ToolTip="Guardar cambios del pedido">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ContentSave" Width="17" Height="17"
                                                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="Guardar Cambios" VerticalAlignment="Center"/>
+                                <TextBlock Text="Guardar cambios (F4)" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

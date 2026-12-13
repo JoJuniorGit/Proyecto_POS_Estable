@@ -142,10 +142,19 @@ public partial class EditableSaleItemVm : ObservableObject
 
     public EditableSaleItemVm()
     {
-        IncreaseQuantityCommand = new RelayCommand(() => Quantity += StepAmount);
+        IncreaseQuantityCommand = new RelayCommand(() =>
+        {
+            if (!IsQuantityLocked)
+            {
+                Quantity += StepAmount;
+            }
+        });
         DecreaseQuantityCommand = new RelayCommand(() =>
         {
-            if (CanDecrease) Quantity -= StepAmount;
+            if (!IsQuantityLocked && CanDecrease)
+            {
+                Quantity -= StepAmount;
+            }
         });
         RemoveItemCommand = new RelayCommand(() => OnRemoveAction?.Invoke());
     }

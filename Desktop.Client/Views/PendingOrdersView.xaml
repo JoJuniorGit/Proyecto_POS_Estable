@@ -482,7 +482,8 @@
                                                      Foreground="#334155" VerticalAlignment="Center"
                                                      Margin="10,0,4,0"/>
                             <Grid Grid.Column="1">
-                                <TextBox AutomationProperties.AutomationId="PendingOrders_SearchInput"
+                                <TextBox x:Name="SearchBox"
+                                         AutomationProperties.AutomationId="PendingOrders_SearchInput"
                                          Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          BorderThickness="0" Background="Transparent"
                                          VerticalContentAlignment="Center" FontSize="14"

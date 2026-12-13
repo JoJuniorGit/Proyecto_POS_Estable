@@ -393,6 +393,39 @@ public class EditSaleDialogViewModelTests
     }
 
     [Fact]
+    public void ManualPriceLine_KeyboardQuantityCommandsAreIgnored()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateManualSale(), exchangeRate: 50m);
+        var item = Assert.Single(vm.Items);
+
+        item.IncreaseQuantityCommand.Execute(null);
+        item.DecreaseQuantityCommand.Execute(null);
+
+        Assert.Equal(3m, item.Quantity);
+        Assert.Equal(7m, item.UnitPrice);
+        Assert.Equal(1050m, vm.NewTotalBsS);
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void QuantityCommand_ReachesWholesaleMinimum_ReappliesMayorLive()
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(CreateWholesaleSale(quantity: 5m, unitPrice: 10m), exchangeRate: 50m);
+        var item = Assert.Single(vm.Items);
+
+        Assert.Equal(10m, item.UnitPrice);
+        item.IncreaseQuantityCommand.Execute(null);
+
+        Assert.Equal(6m, item.Quantity);
+        Assert.Equal(8m, item.UnitPrice);
+        Assert.Equal(48m, item.Subtotal);
+        Assert.False(item.ShowsRetailFallback);
+        vm.Dispose();
+    }
+
+    [Fact]
     public void AddingSameSku_WhenOnlyManualLineExists_AppendsSeparateCatalogLine()
     {
         var vm = new EditSaleDialogViewModel();
