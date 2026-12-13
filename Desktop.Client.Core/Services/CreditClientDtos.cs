@@ -358,47 +358,6 @@ public class CreditCancelClientResultDto
     public string? Reason { get; set; }
 }
 
-/// <summary>Devolución total o parcial: el valor por línea lo calcula el servidor sobre la base efectiva.</summary>
-public class CreditReturnRequestClientDto
-{
-    public List<CreditReturnItemClientRequestDto> Items { get; set; } = new();
-    public string? Reason { get; set; }
-    public string? IdempotencyKey { get; set; }
-}
-
-public class CreditReturnItemClientRequestDto
-{
-    public int SaleItemId { get; set; }
-    public decimal Quantity { get; set; }
-}
-
-public class CreditReturnItemClientResultDto
-{
-    public int SaleItemId { get; set; }
-    public decimal Quantity { get; set; }
-    public decimal AmountUSD { get; set; }
-}
-
-public class CreditReturnClientResultDto
-{
-    public int ReturnId { get; set; }
-    public int SaleId { get; set; }
-    public int ReceivableId { get; set; }
-    public int CustomerId { get; set; }
-    public decimal ReturnedUSD { get; set; }
-    public decimal RefundedUSD { get; set; }
-    public decimal RefundedBsS { get; set; }
-    public decimal? RefundRate { get; set; }
-    public int? CashTransactionId { get; set; }
-    public decimal BalanceAfterUSD { get; set; }
-    public ReceivableStatus Status { get; set; }
-    public SaleStatus SaleStatus { get; set; }
-    public DateTime CreatedAtUtc { get; set; }
-    public string? Reason { get; set; }
-    public bool IsReplay { get; set; }
-    public List<CreditReturnItemClientResultDto> Items { get; set; } = new();
-}
-
 /// <summary>
 /// T4 (F3, S4): 403 de sobregiro de cupo. Conserva el contexto exacto (cliente, venta, financiado
 /// y disponible) que el hub debe reenviar para que la solicitud quede ligada al hash del token.

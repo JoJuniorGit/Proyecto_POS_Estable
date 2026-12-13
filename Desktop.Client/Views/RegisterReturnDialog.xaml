@@ -917,7 +917,7 @@
                 <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0">
                     <WrapPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center"
-                                    Visibility="{Binding HasPositiveAvailableCredit, Converter={StaticResource BoolToVis}}">
+                                    Visibility="{Binding ShowResolutionPicker, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="Resolución" FontSize="11" FontWeight="Bold" Foreground="#475569"
                                        VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <Border Style="{StaticResource FieldFrameStyle}" Height="32">
@@ -933,6 +933,25 @@
                                 Visibility="{Binding IsCxcOnlyResolution, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="El monto total se aplica automáticamente a reducir la deuda abierta en CxC (Bs.S 0,00 de excedente)."
                                        FontSize="11" Foreground="#92400E" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </Border>
+
+                        <!-- Reembolso en efectivo del excedente CxC: montos del preview del servidor, plano sin sombra. -->
+                        <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="6"
+                                Padding="8,4" Margin="0,0,12,0" VerticalAlignment="Center"
+                                Visibility="{Binding IsCashRefundResolutionSelected, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="RegisterReturn_CashRefundPanel">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="CashMultiple" Width="13" Height="13"
+                                                         Foreground="#065F46" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Reembolso en efectivo elegible: " FontSize="11" FontWeight="SemiBold"
+                                           Foreground="#065F46" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CashRefundSummaryDisplay}" FontSize="11" FontWeight="Bold"
+                                           Foreground="#065F46" VerticalAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular"
+                                           AutomationProperties.AutomationId="RegisterReturn_CashRefundAmount"/>
+                                <TextBlock Text="{Binding CashRefundNoticeDisplay}" FontSize="11"
+                                           Foreground="#047857" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
                         </Border>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center"

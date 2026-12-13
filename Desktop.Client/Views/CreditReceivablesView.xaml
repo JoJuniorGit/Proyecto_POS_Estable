@@ -37,13 +37,6 @@
                               Direction="270"
                               ShadowDepth="2"/>
 
-            <DropShadowEffect x:Key="CxcMenuShadow"
-                              Color="#0F172A"
-                              BlurRadius="14"
-                              Opacity="0.10"
-                              Direction="270"
-                              ShadowDepth="2"/>
-
             <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
 
             <Style x:Key="CxcCardStyle" TargetType="Border" BasedOn="{StaticResource EnterpriseTableCardStyle}"/>
@@ -205,7 +198,6 @@
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="10"
                                     Padding="{TemplateBinding Padding}"
-                                    Effect="{StaticResource CxcMenuShadow}"
                                     SnapsToDevicePixels="True">
                                 <StackPanel IsItemsHost="True"
                                             KeyboardNavigation.DirectionalNavigation="Cycle"/>
@@ -1034,7 +1026,7 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="" MinWidth="140" Width="SizeToCells"
+                        <DataGridTemplateColumn Header="" MinWidth="208" Width="SizeToCells"
                                                 HeaderStyle="{StaticResource CxcRightColumnHeaderStyle}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -1063,7 +1055,27 @@
                                                 </Style>
                                             </Button.Style>
                                         </Button>
-                                        <Button x:Name="MoreActionsButton"
+                                                                                <Button Content="Devolver"
+                                                Command="{Binding Data.ReturnReceivableSaleCommand, Source={StaticResource Proxy}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.AutomationId="CreditReceivables_ReturnMenu"
+                                                ToolTip="Registrar devolución: nota de crédito, cambio, rebaja de deuda o reembolso en efectivo del excedente"
+                                                Margin="0,0,4,0">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource CxcSecondaryCompactButtonStyle}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding Data.CanRegisterMerchandiseReturn, Source={StaticResource Proxy}}" Value="True"/>
+                                                                <Condition Binding="{Binding IsLockedByOther}" Value="False"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>                                        <Button x:Name="MoreActionsButton"
                                                 Content="⋯"
                                                 AutomationProperties.AutomationId="CreditReceivables_MoreActions"
                                                 Tag="{Binding Data, Source={StaticResource Proxy}}"
@@ -1120,53 +1132,6 @@
                                                                                          VerticalAlignment="Center"
                                                                                          Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
                                                                 <TextBlock Text="PDF" Margin="9,0,0,0"
-                                                                           VerticalAlignment="Center"
-                                                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <MenuItem Command="{Binding PlacementTarget.Tag.ReturnReceivableSaleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                              CommandParameter="{Binding}"
-                                                              AutomationProperties.AutomationId="CreditReceivables_ReturnSale">
-                                                        <MenuItem.Style>
-                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuItemStyle}"/>
-                                                        </MenuItem.Style>
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                <materialDesign:PackIcon Kind="KeyboardReturn" Width="16" Height="16"
-                                                                                         VerticalAlignment="Center"
-                                                                                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
-                                                                <TextBlock Text="Devolver mercancía" Margin="9,0,0,0"
-                                                                           VerticalAlignment="Center"
-                                                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <Separator/>
-                                                    <MenuItem Command="{Binding PlacementTarget.Tag.ReturnCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                              CommandParameter="{Binding}"
-                                                              AutomationProperties.AutomationId="CreditReceivables_Return">
-                                                        <MenuItem.Style>
-                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource CxcMenuItemStyle}">
-                                                                <Setter Property="IsEnabled" Value="False"/>
-                                                                <Style.Triggers>
-                                                                    <MultiDataTrigger>
-                                                                        <MultiDataTrigger.Conditions>
-                                                                            <Condition Binding="{Binding PlacementTarget.Tag.CanManageCreditReturns, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Value="True"/>
-                                                                            <Condition Binding="{Binding CanReturn}" Value="True"/>
-                                                                            <Condition Binding="{Binding IsLockedByOther}" Value="False"/>
-                                                                        </MultiDataTrigger.Conditions>
-                                                                        <Setter Property="IsEnabled" Value="True"/>
-                                                                    </MultiDataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </MenuItem.Style>
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                <materialDesign:PackIcon Kind="UndoVariant" Width="16" Height="16"
-                                                                                         VerticalAlignment="Center"
-                                                                                         Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
-                                                                <TextBlock Text="Devolver" Margin="9,0,0,0"
                                                                            VerticalAlignment="Center"
                                                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/>
                                                             </StackPanel>
@@ -1845,7 +1810,7 @@
                         Command="{Binding ReturnOrderDetailCommand}"
                         Visibility="{Binding CanReturnOrderDetail, Converter={StaticResource BoolToVis}}"
                         Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                        Height="32" Padding="14,0"
+                        Height="36" MinWidth="88" Padding="18,0"
                         Foreground="#6D28D9" BorderBrush="#DDD6FE"
                         AutomationProperties.AutomationId="CreditReceivables_DetailReturnButton"/>
             </shared:OrderDetailSlideOverControl.FooterActions>

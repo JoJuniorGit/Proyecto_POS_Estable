@@ -274,22 +274,40 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         };
         _selectedReason = ReasonOptions[0];
 
-        ResolutionOptions = new[]
-        {
-            new ReturnResolutionChoice(
-                SalesReturnResolutionType.StoreCredit,
-                "Acreditar a Saldo a Favor (Bs.S)",
-                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
-            new ReturnResolutionChoice(
-                SalesReturnResolutionType.MerchandiseExchange,
-                "Cambio por Mercancía",
-                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
-        };
+        ResolutionOptions = BuildResolutionOptions(includeCashRefund: false);
         _selectedResolution = ResolutionOptions[0];
     }
 
     public IReadOnlyList<ReturnReasonChoice> ReasonOptions { get; }
-    public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; }
+
+    // La opción de reembolso en efectivo solo se ofrece cuando la venta tiene deuda CxC abierta;
+    // se reconstruye al cargar la venta (InitializeAsync) para no alterar los demás orígenes.
+    public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; private set; }
+
+    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeCashRefund)
+    {
+        var options = new List<ReturnResolutionChoice>
+        {
+            new(
+                SalesReturnResolutionType.StoreCredit,
+                "Acreditar a Saldo a Favor (Bs.S)",
+                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
+            new(
+                SalesReturnResolutionType.MerchandiseExchange,
+                "Cambio por Mercancía",
+                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
+        };
+
+        if (includeCashRefund)
+        {
+            options.Add(new ReturnResolutionChoice(
+                SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                "Deuda CxC + reembolso en efectivo",
+                "Primero reduce la deuda abierta en CxC y devuelve el excedente efectivamente pagado en efectivo desde caja."));
+        }
+
+        return options;
+    }
     public ObservableCollection<ReturnLineEntryViewModel> Lines { get; } = new();
     public ObservableCollection<ReturnLineRowViewModel> Rows { get; } = new();
 
@@ -441,7 +459,57 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public string CxcReducedBsSDisplay => $"Bs.S {LocalCxcReducedBsS:N2}";
     public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
     public bool HasPositiveAvailableCredit => LocalAvailableCreditBsS > 0.005m;
-    public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable;
+    public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable && !IsCashRefundResolutionSelected;
+
+    /// <summary>Símbolo local de la venta (perfil monetario del servidor); nunca recalcular el del día.</summary>
+    public string LocalCurrencySymbol => !string.IsNullOrWhiteSpace(ReturnableSale?.LocalCurrencySymbol)
+        ? ReturnableSale.LocalCurrencySymbol
+        : "Bs.S";
+
+    public bool IsCashRefundResolutionSelected =>
+        SelectedResolution?.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund;
+
+    /// <summary>El selector permanece visible con reembolso en efectivo elegido aunque el excedente caiga a cero.</summary>
+    public bool ShowResolutionPicker => HasPositiveAvailableCredit || IsCashRefundResolutionSelected;
+
+    /// <summary>
+    /// Reembolso en efectivo elegible según el preview del servidor (excedente efectivamente
+    /// pagado, topeado). Sin preview es solo una estimación local: exceso sobre la deuda abierta.
+    /// </summary>
+    public decimal LocalEligibleCashRefundUsd
+    {
+        get
+        {
+            if (Preview != null) return Preview.EligibleCashRefundUsd;
+            if (ReturnableSale == null || !ReturnableSale.HasOpenReceivable) return 0m;
+            return Math.Max(0m, LocalTotalReturnedUsd - ReturnableSale.OpenDebtUsd);
+        }
+    }
+
+    public decimal LocalEligibleCashRefundBsS
+    {
+        get
+        {
+            if (Preview != null) return Preview.EligibleCashRefundBsS;
+            decimal rate = ReturnableSale?.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 0m;
+            return rate > 0m
+                ? PricingCalculator.RoundToDigital(LocalEligibleCashRefundUsd * rate)
+                : 0m;
+        }
+    }
+
+    public bool HasEligibleCashRefund => LocalEligibleCashRefundUsd > 0.005m;
+
+    public string CashRefundSummaryDisplay =>
+        $"$ {LocalEligibleCashRefundUsd.ToString("N2", MoneyFormat.Culture)} · {LocalCurrencySymbol} {LocalEligibleCashRefundBsS.ToString("N2", MoneyFormat.Culture)}";
+
+    /// <summary>Admin/Manager sellan el reembolso en el servidor; el cajero exige autorización de supervisor.</summary>
+    public bool RequiresSupervisorForCashRefund =>
+        IsCashRefundResolutionSelected && _userSession?.IsAdmin != true && _userSession?.IsManager != true;
+
+    public string CashRefundNoticeDisplay => RequiresSupervisorForCashRefund
+        ? "El reembolso en efectivo requiere autorización de un Administrador o Supervisor al confirmar."
+        : "El excedente se reembolsa en efectivo desde caja tras reducir la deuda CxC.";
     public bool RequiresMandatoryNotes => SelectedReason?.Category == SalesReturnReasonCategory.Other || TotalMermaUnits > 0m;
 
     public string NotesHint => RequiresMandatoryNotes
@@ -471,6 +539,15 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo para devolver.";
             if (RequiresMandatoryNotes && string.IsNullOrWhiteSpace(Notes))
                 return "La observación es obligatoria cuando el motivo es 'Otro' o incluye unidades en merma.";
+            if (IsCashRefundResolutionSelected)
+            {
+                if (!HasOpenReceivable)
+                    return "El reembolso en efectivo solo aplica a devoluciones de ventas a crédito con deuda abierta en CxC.";
+                if (LocalAvailableCreditBsS <= 0.005m)
+                    return "Sin excedente sobre la deuda abierta en CxC: el reembolso en efectivo solo aplica al monto que supere dicha deuda.";
+                if (Preview != null && Preview.EligibleCashRefundUsd <= 0.005m && Preview.AvailableCreditUsd > 0.005m)
+                    return "El excedente no corresponde a dinero efectivamente pagado: no existe reembolso en efectivo elegible para esta devolución.";
+            }
             if (NeedsRegisteredCustomerForStoreCredit)
                 return "CLIENTE GENERAL no puede acumular Saldo a Favor. Cambie a 'Cambio por Mercancía' o asigne un cliente registrado.";
             return null;
@@ -492,6 +569,8 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             var data = await _salesReturnService.GetReturnableSaleAsync(_saleId, cancellationToken);
             ReturnableSale = data;
+            ResolutionOptions = BuildResolutionOptions(includeCashRefund: data.HasOpenReceivable);
+            OnPropertyChanged(nameof(ResolutionOptions));
 
             Lines.Clear();
             foreach (var item in data.Items)
@@ -593,9 +672,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var resolutionType = IsCxcOnlyResolution
-            ? SalesReturnResolutionType.CxCDebtReductionOnly
-            : SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit;
+        var resolutionType = IsCashRefundResolutionSelected
+            ? SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            : IsCxcOnlyResolution
+                ? SalesReturnResolutionType.CxCDebtReductionOnly
+                : SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit;
 
         if (resolutionType == SalesReturnResolutionType.MerchandiseExchange && LocalAvailableCreditBsS > 0m)
         {
@@ -946,6 +1027,15 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CxcReducedBsSDisplay));
         OnPropertyChanged(nameof(HasPositiveAvailableCredit));
         OnPropertyChanged(nameof(IsCxcOnlyResolution));
+        OnPropertyChanged(nameof(LocalCurrencySymbol));
+        OnPropertyChanged(nameof(IsCashRefundResolutionSelected));
+        OnPropertyChanged(nameof(ShowResolutionPicker));
+        OnPropertyChanged(nameof(LocalEligibleCashRefundUsd));
+        OnPropertyChanged(nameof(LocalEligibleCashRefundBsS));
+        OnPropertyChanged(nameof(HasEligibleCashRefund));
+        OnPropertyChanged(nameof(CashRefundSummaryDisplay));
+        OnPropertyChanged(nameof(RequiresSupervisorForCashRefund));
+        OnPropertyChanged(nameof(CashRefundNoticeDisplay));
         OnPropertyChanged(nameof(RequiresMandatoryNotes));
         OnPropertyChanged(nameof(NotesHint));
         OnPropertyChanged(nameof(NeedsRegisteredCustomerForStoreCredit));

@@ -14,7 +14,7 @@ namespace CommandCenter.Tests.Unit;
 
 /// <summary>
 /// T4 (F3, S3): dashboard global de cuentas por cobrar. Filtros de cartera, totales, alertas de
-/// mora, estado de cuenta, abonos, anulación sin pagos, devolución Admin/Manager y comprobantes.
+/// mora, estado de cuenta, abonos, anulación sin pagos, devolución unificada con lease y comprobantes.
 /// </summary>
 public class CreditReceivablesDashboardTests
 {
@@ -70,6 +70,18 @@ public class CreditReceivablesDashboardTests
         var dialog = new Mock<IDialogService>();
         var vm = new CreditReceivablesViewModel(sales.Object, payments.Object, dialog.Object, Session(role));
         return (vm, sales, payments, dialog);
+    }
+
+    private static (CreditReceivablesViewModel Vm, Mock<ISalesService> Sales, Mock<ISalesReturnClientService> Returns, Mock<IDialogService> Dialog) CreateWithReturns(
+        UserRole role)
+    {
+        var sales = new Mock<ISalesService>();
+        var dialog = new Mock<IDialogService>();
+        var returns = new Mock<ISalesReturnClientService>();
+        var vm = new CreditReceivablesViewModel(
+            sales.Object, new Mock<IPaymentService>().Object, dialog.Object, Session(role),
+            salesReturnService: returns.Object);
+        return (vm, sales, returns, dialog);
     }
 
     [Fact]
@@ -326,55 +338,73 @@ public class CreditReceivablesDashboardTests
     }
 
     [Fact]
-    public async Task Return_WhenCashier_IsDeniedByRole()
+    public async Task Return_WhenDriver_IsDeniedWithoutLeaseOrDialog()
     {
-        var (vm, sales, _, dialog) = Create(UserRole.Cashier);
+        var (vm, sales, _, dialog) = CreateWithReturns(UserRole.Driver);
         sales.Setup(s => s.GetCreditReceivablesAsync(It.IsAny<CreditReceivablesFilterClientDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(List(Row()));
 
         await vm.EnsureLoadedAsync();
-        Assert.False(vm.CanManageCreditReturns);
-        await vm.ReturnCommand.ExecuteAsync(vm.Receivables.First());
+        Assert.False(vm.CanRegisterMerchandiseReturn);
+        await vm.ReturnReceivableSaleCommand.ExecuteAsync(vm.Receivables.First());
 
-        dialog.Verify(d => d.ShowWarning("Devolución CxC", It.Is<string>(m => m.Contains("Administrador"))), Times.Once);
-        sales.Verify(s => s.GetSaleAsync(It.IsAny<int>()), Times.Never);
+        dialog.Verify(d => d.ShowRegisterReturnDialogAsync(It.IsAny<RegisterReturnViewModel>()), Times.Never);
+        sales.Verify(s => s.ClaimCustomerCreditAsync(It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Return_WhenManager_OpensReturnDialogAndReportsCajaResult()
+    public async Task Return_WhenCashier_AcquiresCustomerClaimLeaseAndOpensUnifiedDialogWithIt()
     {
-        var (vm, sales, _, dialog) = Create(UserRole.Manager);
-        var row = Row();
+        var (vm, sales, returns, dialog) = CreateWithReturns(UserRole.Cashier);
+        var claimToken = Guid.Parse("22222222-2222-2222-2222-222222222222");
         sales.Setup(s => s.GetCreditReceivablesAsync(It.IsAny<CreditReceivablesFilterClientDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(List(row));
-        sales.Setup(s => s.GetSaleAsync(11)).ReturnsAsync(new Core.DTOs.SaleDto
-        {
-            Id = 11,
-            Items = new List<Core.DTOs.SaleItemDto>
+            .ReturnsAsync(List(Row()));
+        sales.Setup(s => s.ClaimCustomerCreditAsync(7, "Management", false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResourceClaimClientDto { ResourceId = 7, ClaimToken = claimToken, IsActive = true, IsOwnedByCurrentSession = true });
+        returns.Setup(r => r.GetReturnableSaleAsync(11, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ReturnableSaleDto
             {
-                new() { Id = 4, ProductId = 1, ProductName = "Producto", Quantity = 2m, UnitPrice = 50m }
-            }
-        });
-        CreditReturnDialogViewModel? captured = null;
-        dialog.Setup(d => d.ShowModalAsync(It.IsAny<object>(), "RootDialog"))
-            .Callback<object, string?>((content, _) => captured = Assert.IsType<CreditReturnDialogViewModel>(content))
-            .ReturnsAsync(new CreditReturnClientResultDto
-            {
-                ReturnId = 2,
                 SaleId = 11,
-                ReceivableId = 1,
-                ReturnedUSD = 10m,
-                RefundedUSD = 5m,
-                BalanceAfterUSD = 30m
+                InvoiceNumber = 21,
+                CustomerId = 7,
+                CustomerName = "Ana Pérez",
+                HasOpenReceivable = true,
+                OpenDebtUsd = 40m,
+                OriginalExchangeRate = 40m,
+                IsEligible = true,
+                Items = new List<ReturnableSaleItemDto>
+                {
+                    new()
+                    {
+                        OriginalOrderItemId = 901,
+                        ProductId = 1,
+                        ProductName = "Producto",
+                        AvailableDeliveredQuantity = 2m,
+                        TotalAvailableToReturnQuantity = 2m,
+                        OriginalUnitPriceBsS = 2000m
+                    }
+                }
             });
 
+        RegisterReturnViewModel? captured = null;
+        dialog.Setup(d => d.ShowRegisterReturnDialogAsync(It.IsAny<RegisterReturnViewModel>()))
+            .Callback<RegisterReturnViewModel>(v => captured = v)
+            .ReturnsAsync((RegisterReturnDialogResult?)null);
+
         await vm.EnsureLoadedAsync();
-        await vm.ReturnCommand.ExecuteAsync(vm.Receivables.First());
+        await vm.ReturnReceivableSaleCommand.ExecuteAsync(vm.Receivables.First());
 
         Assert.NotNull(captured);
-        Assert.Single(captured!.Lines);
-        Assert.Contains("devolución", vm.SuccessMessage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("caja", vm.SuccessMessage, StringComparison.OrdinalIgnoreCase);
+        var claimContext = (SalesReturnClaimClientContext?)typeof(RegisterReturnViewModel)
+            .GetField("_claimContext", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(captured);
+        Assert.NotNull(claimContext);
+        Assert.Equal(claimToken, claimContext!.ClaimToken);
+        Assert.True(claimContext.RequireActiveClaim);
+        sales.Verify(s => s.ClaimCustomerCreditAsync(7, "Management", false, It.IsAny<CancellationToken>()), Times.Once);
+        // El diálogo se canceló: el lease adquirido se libera al salir del flujo.
+        sales.Verify(s => s.ReleaseCustomerCreditAsync(7, claimToken, false, It.IsAny<CancellationToken>()), Times.Once);
+        vm.Dispose();
     }
 
     [Fact]

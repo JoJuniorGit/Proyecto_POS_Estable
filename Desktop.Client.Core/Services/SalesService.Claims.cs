@@ -93,32 +93,6 @@ public partial class SalesService
             ?? throw new InvalidOperationException("No se pudo leer el resultado de la anulación.");
     }
 
-    public async Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        Guid? claimToken,
-        CancellationToken cancellationToken = default)
-    {
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/credit-return")
-        {
-            Content = JsonContent.Create(request)
-        };
-        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
-        {
-            httpRequest.Headers.Add("Idempotency-Key", request.IdempotencyKey);
-        }
-        AttachClaimToken(httpRequest, claimToken);
-
-        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar la devolución.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
-        }
-
-        return await response.Content.ReadFromJsonAsync<CreditReturnClientResultDto>(cancellationToken: cancellationToken)
-            ?? throw new InvalidOperationException("No se pudo leer el resultado de la devolución.");
-    }
-
     public Task<ResourceClaimClientDto?> ClaimPendingPickupAsync(
         int saleId,
         string? action = null,

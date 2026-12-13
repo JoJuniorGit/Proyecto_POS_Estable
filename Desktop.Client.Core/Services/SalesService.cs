@@ -859,30 +859,6 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
             ?? throw new System.Exception("No se pudo leer el resultado de la anulación.");
     }
 
-    public async Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        System.Threading.CancellationToken cancellationToken = default)
-    {
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/credit-return")
-        {
-            Content = JsonContent.Create(request)
-        };
-        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
-        {
-            httpRequest.Headers.Add("Idempotency-Key", request.IdempotencyKey);
-        }
-
-        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar la devolución.", cancellationToken, bodyExceptionFactory: TryMapCreditError);
-        }
-
-        return await response.Content.ReadFromJsonAsync<CreditReturnClientResultDto>(cancellationToken: cancellationToken)
-            ?? throw new System.Exception("No se pudo leer el resultado de la devolución.");
-    }
-
     public async Task<byte[]?> GetCreditSaleReceiptAsync(
         int saleId,
         System.Threading.CancellationToken cancellationToken = default)

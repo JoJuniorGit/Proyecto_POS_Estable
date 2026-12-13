@@ -174,7 +174,10 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         }
     }
 
-    public bool CanManageCreditReturns => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
+    // Mirrors the ReturnSaleByIdAsync guard so the row "Devolver" button can reflect merchandise
+    // availability without opening the dialog; the command itself still re-checks before routing.
+    public bool CanRegisterMerchandiseReturn =>
+        _salesReturnService != null && _userSession?.IsDriver != true;
 
     public bool HasOverdueAlert => TotalOverdueUSD > 0m;
     public bool ShowEmptyState => HasLoaded && !IsLoading && Receivables.Count == 0;
@@ -608,77 +611,6 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         }
     }
 
-    [RelayCommand]
-    public async Task ReturnAsync(CreditReceivableClientItemDto? row)
-    {
-        if (row == null) return;
-
-        if (!CanManageCreditReturns)
-        {
-            _dialogService.ShowWarning(
-                "Devolución CxC",
-                "La devolución de ventas a crédito requiere autorización de un Administrador o Supervisor.");
-            return;
-        }
-
-        if (row.IsLockedByOther)
-        {
-            _dialogService.ShowWarning("Cartera en gestión", row.LockTooltipText);
-            return;
-        }
-
-        bool acquired = false;
-        try
-        {
-            await _claimLease.AcquireAsync(row.CustomerId);
-            acquired = true;
-
-            var sale = await _salesService.GetSaleAsync(row.SaleId);
-            var dialogVm = new CreditReturnDialogViewModel(
-                _salesService,
-                _dialogService,
-                row,
-                sale,
-                _claimLease.ActiveClaimToken);
-            var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreditReturnClientResultDto;
-            if (dialogVm.LostClaimConflict != null)
-            {
-                _claimLease.ClearAfterServerCompletion(row.CustomerId);
-                acquired = false;
-                await EnsureLoadedAsync();
-                return;
-            }
-
-            if (result == null) return;
-
-            _claimLease.ClearAfterServerCompletion(row.CustomerId);
-            acquired = false;
-            await EnsureLoadedAsync();
-
-            SuccessMessage = result.RefundedUSD > 0m
-                ? $"Devolución registrada. La caja reembolsó {CurrencyDisplay.FormatPrimary(result.RefundedUSD)} ({CurrencyDisplay.FormatSecondary(result.RefundedBsS)}). Saldo pendiente: {CurrencyDisplay.FormatPrimary(result.BalanceAfterUSD)}."
-                : $"Devolución registrada. Saldo pendiente actualizado: {CurrencyDisplay.FormatPrimary(result.BalanceAfterUSD)}.";
-        }
-        catch (ClaimConflictException ex)
-        {
-            _claimLease.ClearAfterServerCompletion(row.CustomerId);
-            acquired = false;
-            _dialogService.ShowError("Cartera bloqueada", ex.Message);
-            await EnsureLoadedAsync();
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Devolución CxC", $"No se pudo registrar la devolución: {ex.Message}");
-        }
-        finally
-        {
-            if (acquired)
-            {
-                await _claimLease.ReleaseAsync();
-            }
-        }
-    }
-
     private static async Task OpenPdfAsync(byte[] bytes, string fileName)
     {
         await Task.Yield();
@@ -826,7 +758,43 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 _dialogService.ShowWarning("Cartera en gestión", receivable.LockTooltipText);
                 return;
             }
-            await ReturnSaleByIdAsync(receivable.SaleId, receivable.CustomerId);
+
+            if (_salesReturnService == null || _userSession?.IsDriver == true) return;
+
+            // Mismo lease que abono/anulación: se adquiere antes del flujo unificado, se honra
+            // dentro del diálogo (ReturnSaleByIdAsync lee el token activo) y se libera al salir;
+            // tras completar en el servidor el lease ya quedó consumido y solo se limpia el estado.
+            bool acquired = false;
+            try
+            {
+                await _claimLease.AcquireAsync(receivable.CustomerId);
+                acquired = true;
+
+                var completed = await ReturnSaleByIdAsync(receivable.SaleId, receivable.CustomerId);
+                if (completed != null)
+                {
+                    _claimLease.ClearAfterServerCompletion(receivable.CustomerId);
+                    acquired = false;
+                }
+            }
+            catch (ClaimConflictException ex)
+            {
+                _claimLease.ClearAfterServerCompletion(receivable.CustomerId);
+                acquired = false;
+                _dialogService.ShowError("Cartera bloqueada", ex.Message);
+                await EnsureLoadedAsync();
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("Devolución CxC", $"No se pudo registrar la devolución: {ex.Message}");
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    await _claimLease.ReleaseAsync();
+                }
+            }
         }
         else if (item is PaidReceivableClientItemDto paid)
         {
@@ -840,14 +808,14 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         await ReturnFlowHelper.OpenReturnTicketByIdAsync(returnId, _salesReturnService, _dialogService, ReceiptOpener);
     }
 
-    private async Task ReturnSaleByIdAsync(int saleId, int? customerId)
+    private async Task<SalesReturnResultDto?> ReturnSaleByIdAsync(int saleId, int? customerId)
     {
-        if (_salesReturnService == null || _userSession?.IsDriver == true) return;
+        if (_salesReturnService == null || _userSession?.IsDriver == true) return null;
         SalesReturnClaimClientContext? claimCtx = customerId.HasValue && _claimLease.ActiveResourceId == customerId.Value && _claimLease.ActiveClaimToken.HasValue
             ? new SalesReturnClaimClientContext(_claimLease.ActiveClaimToken, SessionId: null, RequireActiveClaim: true)
             : null;
 
-        await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
+        return await ReturnFlowHelper.OpenRegisterReturnFlowAsync(
             saleId,
             _salesReturnService,
             _dialogService,

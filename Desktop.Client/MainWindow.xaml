@@ -86,9 +86,6 @@
         <DataTemplate DataType="{x:Type vm:CreditStatementDialogViewModel}">
             <views:CreditStatementDialog/>
         </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:CreditReturnDialogViewModel}">
-            <views:CreditReturnDialog/>
-        </DataTemplate>
     </Window.Resources>
 
 

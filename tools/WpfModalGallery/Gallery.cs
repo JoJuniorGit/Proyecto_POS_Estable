@@ -598,26 +598,6 @@ internal sealed class Gallery
             return new CreditPaymentDialog { DataContext = vm };
         });
 
-        ControlCapture("devolucion-credito", "Devolución de crédito", () =>
-        {
-            // La captura muestra el split real: una línea entera y otra fraccionaria.
-            var sale = SampleSale();
-            var fractionalLine = sale.Items[1];
-            fractionalLine.ProductName = "Arroz Primor (granel)";
-            fractionalLine.Quantity = 1.5m;
-            fractionalLine.IsFractional = true;
-            fractionalLine.UnitOfMeasure = UnitOfMeasureType.Kg;
-            fractionalLine.Subtotal = 1.95m;
-            fractionalLine.SubtotalBsS = 97.5m;
-
-            var vm = new CreditReturnDialogViewModel(
-                _services.GetRequiredService<ISalesService>(),
-                _services.GetRequiredService<IDialogService>(),
-                SampleReceivable(),
-                sale);
-            return new CreditReturnDialog { DataContext = vm };
-        });
-
         ControlCapture("estado-cuenta", "Estado de cuenta del cliente", () =>
         {
             var statement = new CreditStatementClientDto

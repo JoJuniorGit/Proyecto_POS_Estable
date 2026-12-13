@@ -610,18 +610,6 @@ public interface ISalesService
         CancellationToken cancellationToken = default)
         => CancelCreditSaleAsync(saleId, reason, cancellationToken);
 
-    /// <summary>Registra la devolución total o parcial de una venta a crédito.</summary>
-    Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        CancellationToken cancellationToken = default);
-    Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        Guid? claimToken,
-        CancellationToken cancellationToken = default)
-        => RegisterCreditReturnAsync(saleId, request, cancellationToken);
-
     Task<ResourceClaimClientDto?> ClaimCustomerCreditAsync(int customerId, string? action = null, bool takeover = false, CancellationToken cancellationToken = default)
         => Task.FromResult<ResourceClaimClientDto?>(null);
     Task<ResourceClaimClientDto?> HeartbeatCustomerCreditAsync(int customerId, Guid? claimToken, CancellationToken cancellationToken = default)
