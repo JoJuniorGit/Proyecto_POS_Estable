@@ -21935,3 +21935,171 @@ C2. E2E Playwright no ejecutado en esta sesion.
 
 D. RESIDUAL
 D1. Sin cambios de backend ni de contrato.
+
+ANEXO CXLV: ATAJOS DE TECLADO DEL MODAL EDITAR PRODUCTOS DEL PEDIDO — WPF + WEB (2026-12-12)
+
+A. ALCANCE
+A1. F2 enfoca y selecciona el buscador; F4 ejecuta Guardar solo con cambios validos y sin guardado en curso; F8 cancela y cierra.
+A2. Flechas arriba/abajo seleccionan la fila activa con el desplegable cerrado; +/- aplican el mismo step y recalculan Mayor/Detal; Supr elimina y reajusta la seleccion. Las lineas con Precio Manual bloquean cantidad y permiten eliminar.
+A3. Proteccion de texto editable (Supr/+/- no secuestran inputs) y captura de eventos: PreviewKeyDown en WPF y listener capture con cleanup en web; el POS recupera el foco al cerrar el modal.
+A4. Hints compactos (F2/F4/F8) y leyenda de flechas/step/Supr sin alterar densidad, thead sticky, data-testid ni contraste AA/AAA.
+
+B. ARCHIVOS
+B1. Desktop.Client/Views/EditSaleDialog.xaml(.cs) y EditSaleDialogKeyboard.cs.
+B2. Desktop.Client.Core/ViewModels/EditableSaleItemVm.cs y Messages/EditSaleDialogClosedMessage.cs.
+B3. Desktop.Client/Services/WpfDialogService.Modals.cs y Views/PendingOrdersView.xaml(.cs).
+B4. Web.Frontend/src/components/pos/EditSaleModal.jsx/.css y pos/SearchBar.jsx.
+B5. Pruebas: EditSaleDialogKeyboardTests, EditSaleDialogViewModelTests, EditSaleDialogUiTests y EditSaleModal.shortcuts.test.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5812/5812 (incluye WpfUi).
+C3. Web.Frontend -> 1457/1457; lint 0 warnings / 0 errors; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+
+D. RESIDUAL
+D1. Sin commit automatico por pedido explicito del mantenedor; el bundle wwwroot se regenero con el build.
+D2. Verificacion manual de teclado sobre la app interactiva pendiente; la evidencia es unitaria y estructural.
+ANEXO CXLVI: NAVEGACION POR FLECHAS EN EL BUSCADOR WEB (2026-12-12)
+
+A. ALCANCE
+A1. SearchBar permite ArrowUp/ArrowDown entre las sugerencias con wrap-around y Enter agrega la sugerencia activa (o la primera si no hay seleccion).
+A2. La opcion activa se resalta con el token de seleccion, se mantiene visible con scrollIntoView y expone role=listbox/option + aria-activedescendant.
+A3. Escape cierra el desplegable; el indice activo se reinicia al cambiar consulta, al refrescar resultados, al limpiar y al seleccionar.
+
+B. ARCHIVOS
+B1. Web.Frontend/src/components/pos/SearchBar.jsx y SuggestionList.jsx.
+B2. Web.Frontend/src/styles/components.css (estado is-active).
+B3. Pruebas: SearchBar.keyboard.test.js.
+
+C. GATE
+C1. Web.Frontend -> 1465/1465.
+C2. lint 0 warnings / 0 errors; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+C3. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores (sin cambios .NET).
+
+D. RESIDUAL
+D1. Sin commit automatico; el bundle wwwroot se regenero con el build.
+D2. Verificacion manual de teclado en navegador pendiente; la evidencia es unitaria y SSR.
+ANEXO CXLVII: RECORTE DE COLUMNAS EN DEVOLUCIONES Y VALIDACION NUMERICA DE CANTIDADES (2026-12-12)
+
+A. ALCANCE — TABLA DE DEVOLUCIONES
+A1. WPF RegisterReturnDialog y web RegisterReturnModal eliminan por completo las columnas SUBTOTAL HIST. y ACCION (incluido el boton Max por linea).
+A2. El ancho libre se reparte entre las columnas restantes: PRODUCTO absorbe el espacio y REINGRESO/MERMA quedan simetricas (WPF star widths; web 44/12/22/22). Se conservan sticky header, densidad y contraste.
+
+B. ALCANCE — VALIDACION DE CANTIDADES
+B1. Los tres TextBox de cantidad del modal WPF de devoluciones usan QuantityInputBehavior: solo digitos, un separador y hasta 3 decimales; AllowDecimals se enlaza a IsFractional.
+B2. Auditoria de superficies de cantidad: POS inline, EditSaleDialog, ManualPriceDialog, PartialDeliveryDialog, CreditReturnDialog y AdjustStockDialog ya bloquean letras/negativos y decimales en productos enteros; web QuantityInput, RegisterReturnModal, CreditReturnModal, PartialDeliveryModal y ManualPriceModal ya usan isFractional. El backend de conteo fisico tambien rechaza decimales en productos no fraccionarios.
+B3. Sin cambios de contrato ni librerias nuevas.
+
+C. ARCHIVOS
+C1. Desktop.Client/Views/RegisterReturnDialog.xaml.
+C2. Web.Frontend/src/components/returns/RegisterReturnModal.jsx/.css y structure.test.js.
+C3. Pruebas: CommandCenter.Tests/Unit/RegisterReturnDialogUiTests.cs (nuevo) y returnQtyRules.test.js.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5815/5815.
+D3. Web.Frontend -> 1466/1466; lint 0/0; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+
+E. RESIDUAL
+E1. Sin commit automatico; el bundle wwwroot se regenero con el build.
+E2. La factura de proveedor no expone fraccionabilidad por linea en su DTO; el conteo fisico web depende del rechazo del backend porque su DTO ciego no incluye IsFractional.
+ANEXO CXLVIII: DEVOLUCIONES CON CUSTODIA SIN +STOCK Y FILAS POR ORIGEN (2026-12-12)
+
+A. BACKEND / CONTRATO
+A1. InventoryService.ApplyReturnStockMovementsAsync ya no suma custodia al stock fisico: crea un StockMovement de cantidad 0 (NewStockLevel sin cambio) para trazabilidad de kardex; solo GoodConditionQty suma stock y DamagedMermaQty mantiene el asiento doble +N/-N.
+A2. SalesReturnService rechaza merma cuando no hay entregado disponible con el mensaje explicito "No aplica merma a mercancia en custodia"; conserva los limites custodia <= pendiente y entregado+merma <= entregado disponible, y rechaza lineas duplicadas del mismo SaleItemId.
+A3. ReturnableSaleItemDto expone ademas los alias de lectura DeliveredAvailableQty/CustodyAvailableQty (JSON deliveredAvailableQty/custodyAvailableQty) manteniendo AvailableDeliveredQuantity/AvailableCustodyQuantity. El endpoint sigue aceptando GoodConditionQty/DamagedMermaQty/CustodyReleasedQty en una sola linea por SaleItemId (pura o mixta).
+
+B. CLIENTES
+B1. WPF RegisterReturnDialog y web RegisterReturnModal eliminan por completo la columna CUSTODIA y restauran PRODUCTO, DISP., REINGRESO / LIBERAR, MERMA (SIN STOCK), SUBTOTAL HIST. y ACCION (Max por fila).
+B2. Cada linea se parte en fila Entregado y/o En custodia. La fila de custodia muestra pill azul "En custodia · sin +stock", DISP. real, stepper de liberacion y merma deshabilitada con "—"/tooltip. La mixta muestra dos filas y consolida el payload por SaleItemId.
+B3. Max por fila llena solo su origen; Devolver todo completa entregado y custodia. El pie muestra "Reingresa N al stock · Libera M de custodia" cuando hay seleccion.
+
+C. ARCHIVOS
+C1. Inventory.Module/Services/InventoryService.Returns.cs.
+C2. Sales.Module/Services/SalesReturnService.Queries.cs y Core/DTOs/SalesReturnDtos.cs.
+C3. Desktop.Client/Views/RegisterReturnDialog.xaml y Desktop.Client.Core/ViewModels/RegisterReturnViewModel.cs + ReturnLineRowViewModel.cs (nuevo).
+C4. Web.Frontend/src/components/returns/RegisterReturnModal.jsx/.css y returnQtyRules.js.
+C5. Pruebas: SalesReturnUnitTests, RegisterReturnRowsTests, RegisterReturnDialogUiTests, SalesReturnPostgresTests (actualizado), returnQtyRules.test.js y RegisterReturnModal.structure.test.js.
+
+D. GATE
+D1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+D2. Lane NoDocker Release -> 5823/5823.
+D3. Web.Frontend -> 1471/1471; lint 0/0; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+D4. Carril Postgres: intentado; bloqueado por entorno sin TEST_POSTGRES_CONNECTION ni appsettings.Development.json con DefaultConnection (las 6 pruebas fallan en RequireResolution antes de ejecutar asserts).
+
+E. RESIDUAL
+E1. Sin commit automatico; el bundle wwwroot se regenero con el build.
+E2. La validacion Postgres real de la custodia queda pendiente de configurar TEST_POSTGRES_CONNECTION; la logica esta cubierta por SQLite/InMemory y pruebas de UI.
+ANEXO CXLIX: RECORTE FINAL DE SUBTOTAL HIST. Y ACCION EN DEVOLUCIONES (2026-12-12)
+
+A. ALCANCE
+A1. WPF RegisterReturnDialog y web RegisterReturnModal eliminan por completo las columnas SUBTOTAL HIST. y ACCION, incluido el boton Max por fila.
+A2. Quedan cuatro columnas: PRODUCTO, DISP., REINGRESO / LIBERAR y MERMA (SIN STOCK). El ancho se reparte 44/12/22/22 (web) y con star widths equivalentes en WPF; los steppers conservan 116px y no se recortan.
+A3. Se mantiene la separacion de filas Entregado / En custodia, el boton global Devolver todo (Max), la merma deshabilitada en custodia y el micro-resumen de impacto. Se retiran los estilos/handlers exclusivos de la columna de accion y del subtotal por fila.
+
+B. ARCHIVOS
+B1. Desktop.Client/Views/RegisterReturnDialog.xaml.
+B2. Web.Frontend/src/components/returns/RegisterReturnModal.jsx/.css.
+B3. Pruebas: RegisterReturnDialogUiTests y RegisterReturnModal.structure.test.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5823/5823.
+C3. Web.Frontend -> 1471/1471; lint 0/0; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+
+D. RESIDUAL
+D1. Sin commit automatico; el bundle wwwroot se regenero con el build.
+D2. Carril Postgres sigue sin ejecutarse por falta de TEST_POSTGRES_CONNECTION (misma limitacion del ANEXO CXLVIII).
+
+ANEXO CL: HISTORIAL DE VENTAS — DISTINTIVO CREDITO Y FILTRO POR CONDICION (2026-12-12)
+
+A. CONTRATO / BACKEND
+A1. SaleHistoryDto expone IsCredit, CreditStatus (Pendiente/Parcial/Saldada), CreditBalanceUSD y CreditBalanceBsS; la marca sobrevive al pago y se deriva de la obligacion CxC 1:1 no anulada.
+A2. GET /api/sales/history acepta saleCondition=all|cash|credit aplicado antes de Count/Skip/Take; vacio o desconocido se comporta como all y compone con busqueda, fechas y alcance por cajero.
+A3. El saldo Bs.S se congela con Receivable.HistoricalRate (nunca la tasa del dia).
+
+B. WEB
+B1. Pill Credito (cian AA, sin sombras) en la lista y en la cabecera del detalle; estado resumido Pendiente/Parcial/Saldada con saldo es-VE, tabular-nums y soporte Single/Dual.
+B2. Select Condicion (Todas/Contado/Credito) integrado en la barra; al cambiar vuelve a pagina 1 y Limpiar restablece Todas.
+
+C. WPF
+C1. Pill Credito bajo el N Factura, ComboBox Condicion homologado y resumen de la obligacion con saldo en el slide-over.
+C2. El ComboBox usa ItemTemplate explicito para mostrar la etiqueta (el template propio del estilo no propaga DisplayMemberPath al selection box).
+
+D. ARCHIVOS
+D1. Sales.Module/DTOs/SaleHistoryDto.cs, Interfaces/ISalesService.cs, Services/SalesHistoryService.cs y SalesService.History.cs.
+D2. Backend.API/Controllers/SalesController.History.cs; CommandCenter.Tests/Unit/SalesHistoryCreditConditionTests.cs (nuevo).
+D3. Web: services/historyApi.js(+test), pages/HistoryPage.jsx/.css/.test.js y components/shared/OrderDetailModal.jsx/.css.
+D4. WPF: Services/ISalesService.cs y SalesService.cs, ViewModels/SalesHistoryViewModel(.Filters).cs, Presentation/OrderDetailDrawerModel.cs, Views/SalesHistoryView.xaml, Views/Shared/OrderDetailSlideOverControl.xaml; pruebas SalesHistoryViewModelTests y OrderDetailProjectionTests.
+D5. odd/tasks/history-credit-badge-filter.md.
+
+E. GATE
+E1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+E2. Lane NoDocker Release -> 5830/5830.
+E3. Web.Frontend -> 1476/1476; lint 0/0; vite build OK; Backend.API/wwwroot/index.html con 0 bytes CR.
+E4. Carril Postgres no ejecutado: sin Docker ni TEST_POSTGRES_CONNECTION en el entorno.
+
+F. RESIDUAL
+F1. Verificacion visual del badge y del filtro en las apps interactivas pendiente; la evidencia es unitaria, estructural y de contrato.
+
+ANEXO CLI: DEVOLUCIONES — COPY DE KPIS Y ABONO A CxC EN Bs.S CON EQUIVALENCIA USD (2026-12-12)
+
+A. ALCANCE
+A1. Web y WPF: el KPI pasa de "TOTAL DEVUELTO HISTORICO" a "Total de la Devolucion"; se elimina por completo la tarjeta "CREDITO NETO DISPONIBLE" y su codigo muerto (estilos KpiCredit*, propiedad AvailableCreditSummaryDisplay y su notify en WPF).
+A2. "ABONADO A DEUDA CxC" se presenta en Bs.S principal con equivalencia USD secundaria, a la tasa congelada (preview/factura o ratio local/USD del ticket). Aplica a modal web y WPF, comprobante web, ticket termico WPF y PDF del servidor.
+A3. La tarjeta de CxC solo se muestra cuando la venta tiene obligacion abierta o un abono real; en WPF la tarjeta total ocupa el ancho completo cuando se oculta.
+
+B. ARCHIVOS
+B1. Web: RegisterReturnModal.jsx/.css/.structure.test.js, ReturnTicketModal.jsx, services/salesReturnApi.js/.test.js y pages/CreditReceivablesPage.jsx.
+B2. WPF: Views/RegisterReturnDialog.xaml, Core/ViewModels/RegisterReturnViewModel.cs y ReturnReceiptViewModel.cs.
+B3. Backend: Sales.Module/Receipts/SalesReturnReceiptPdfGenerator.cs.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 5830/5830.
+C3. Web.Frontend -> 1476/1476; lint 0/0; vite build OK; index.html con 0 bytes CR.
+
+D. RESIDUAL
+D1. El equivalente local de tickets legacy sin totalReturnedUsd cae a solo USD.
+D2. Verificacion visual en navegador y app WPF pendiente.
