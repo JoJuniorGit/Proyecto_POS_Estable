@@ -9,16 +9,8 @@ export function roundUsd(amount) {
   return Math.round(num * 100) / 100;
 }
 
-/**
- * Rounds a Bs.S monetary amount to 2 decimal places.
- * @param {number|string} amount
- * @returns {number}
- */
-export function roundBs(amount) {
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return 0;
-  return Math.round(num * 100) / 100;
-}
+// Bs.S rounding is identical to USD rounding; alias keeps every call site untouched.
+export { roundUsd as roundBs };
 
 /**
  * Converts a USD amount to Bs.S using ceiling rounding to 2 decimal places.

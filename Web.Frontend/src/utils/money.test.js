@@ -2,7 +2,7 @@
 // redondeo AwayFromZero de `PricingCalculator.EffectiveUsdFromBsS` del backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { bsToUsd, usdToBs } from './money.js';
+import { bsToUsd, roundBs, roundUsd, usdToBs } from './money.js';
 
 describe('money.js bsToUsd [14B/S4]', () => {
   it('1. preserves 4-decimal precision', () => {
@@ -37,5 +37,51 @@ describe('money.js bsToUsd [14B/S4]', () => {
     assert.strictEqual(usdToBs(10, 36.5), 365);
     assert.strictEqual(usdToBs(1, 1.001), 1.01);
     assert.strictEqual(usdToBs(10, 0), 0);
+  });
+});
+
+describe('money.js roundUsd/roundBs [dedup]', () => {
+  it('6. roundBs is the same single implementation as roundUsd (alias)', () => {
+    assert.strictEqual(roundBs, roundUsd);
+  });
+
+  it('7. roundUsd and roundBs return identical values for representative inputs', () => {
+    const inputs = [0, 1.004, 1.006, 0.005, 0.015, 1.005, -0.015, -1.005, -2.5, 1234567.895, 999999999.99, '12.345', 'abc', null, undefined, NaN, Infinity, -Infinity];
+    for (const input of inputs) {
+      assert.strictEqual(roundBs(input), roundUsd(input), `roundBs(${input}) !== roundUsd(${input})`);
+    }
+  });
+
+  it('8. rounds to 2 decimals with Math.round semantics (half toward +Infinity)', () => {
+    assert.strictEqual(roundUsd(0), 0);
+    assert.strictEqual(roundUsd(0.005), 0.01);
+    assert.strictEqual(roundUsd(0.015), 0.02);
+    // Binary float: 1.005 * 100 = 100.499999..., so Math.round gives 100, not 101.
+    assert.strictEqual(roundUsd(1.005), 1);
+    assert.strictEqual(roundBs(1.005), 1);
+    assert.strictEqual(roundUsd('12.345'), 12.35);
+  });
+
+  it('9. supports negatives with Math.round semantics (not away from zero)', () => {
+    assert.strictEqual(roundUsd(-1.5), -1.5);
+    assert.strictEqual(roundUsd(-2.5), -2.5);
+    // Math.round(-1.5) === -1, so -0.015 rounds toward +Infinity, not away from zero.
+    assert.strictEqual(roundUsd(-0.015), -0.01);
+    assert.strictEqual(roundBs(-0.015), -0.01);
+    assert.strictEqual(roundUsd(-1.005), -1);
+  });
+
+  it('10. returns 0 for non-finite/non-numeric input and keeps large values intact', () => {
+    for (const round of [roundUsd, roundBs]) {
+      assert.strictEqual(round('abc'), 0);
+      assert.strictEqual(round(null), 0);
+      assert.strictEqual(round(undefined), 0);
+      assert.strictEqual(round(NaN), 0);
+      assert.strictEqual(round(Infinity), 0);
+      assert.strictEqual(round(-Infinity), 0);
+    }
+    assert.strictEqual(roundUsd(1234567.895), 1234567.9);
+    assert.strictEqual(roundBs(1234567.895), 1234567.9);
+    assert.strictEqual(roundUsd(999999999.99), 999999999.99);
   });
 });
