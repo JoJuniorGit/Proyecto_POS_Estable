@@ -1,6 +1,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { resolveBaseUrl, setCustomBaseUrl, apiFetch, api, resolvePaginationState } from './api.js';
+import { canOfferRecovery, hasOrphanedSnapshot, isSnapshotOwnedByCashier, saveRecoverySnapshot, readRecoverySnapshot } from '../utils/saleRecovery.js';
+import { resolveVisiblePendingRecovery } from '../context/CartContext.jsx';
 
 describe('api.js resolveBaseUrl & setCustomBaseUrl', () => {
   let originalWindow;
@@ -155,6 +157,167 @@ describe('api.js resolveBaseUrl & setCustomBaseUrl', () => {
 
     setCustomBaseUrl('https://8.8.8.8');
     assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+  });
+
+  it('10. On port 5001 with ?paired=true&pair=<token> (no ?api=) claims against origin, scrubs URL, without persisting or reloading', async () => {
+    const calls = [];
+    const replaceCalls = [];
+    let reloads = 0;
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      calls.push({ url, config });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ status: 'ok', paired: true }),
+        text: async () => ''
+      };
+    };
+    global.window = {
+      location: {
+        protocol: 'https:',
+        origin: 'https://192.168.1.50:5001',
+        hostname: '192.168.1.50',
+        port: '5001',
+        search: '?paired=true&pair=TOK123&thumbprint=AB12',
+        pathname: '/',
+        hash: '',
+        reload: () => { reloads += 1; }
+      },
+      history: {
+        replaceState: (...args) => { replaceCalls.push(args); }
+      }
+    };
+
+    try {
+      const url = resolveBaseUrl();
+      assert.strictEqual(url, 'https://192.168.1.50:5001');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      assert.strictEqual(calls.length, 1, 'pair token must be claimed exactly once');
+      assert.strictEqual(calls[0].url, 'https://192.168.1.50:5001/api/pairing/claim');
+      assert.strictEqual(calls[0].config.method, 'POST');
+      assert.deepStrictEqual(JSON.parse(calls[0].config.body), { token: 'TOK123' });
+      assert.strictEqual(replaceCalls.length, 1, 'pairing params must be scrubbed from the URL');
+      assert.strictEqual(replaceCalls[0][2], '/', 'token, paired and thumbprint must not remain in the URL');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined, 'must not persist when target equals origin');
+      assert.strictEqual(reloads, 0, 'must not force a reload when target equals origin');
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
+  });
+
+  it('11. On port 5001 a failed pair claim still scrubs pair/paired/thumbprint (token burned, no re-claim loop)', async () => {
+    const calls = [];
+    const replaceCalls = [];
+    let reloads = 0;
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      calls.push({ url, config });
+      return {
+        ok: false,
+        status: 400,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ message: 'Token de emparejamiento inválido, expirado o ya utilizado.' }),
+        text: async () => ''
+      };
+    };
+    global.window = {
+      location: {
+        protocol: 'https:',
+        origin: 'https://192.168.1.50:5001',
+        hostname: '192.168.1.50',
+        port: '5001',
+        search: '?paired=true&pair=TOK123&thumbprint=AB12',
+        pathname: '/',
+        hash: '',
+        reload: () => { reloads += 1; }
+      },
+      history: {
+        replaceState: (...args) => { replaceCalls.push(args); }
+      }
+    };
+
+    try {
+      const url = resolveBaseUrl();
+      assert.strictEqual(url, 'https://192.168.1.50:5001');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      assert.strictEqual(calls.length, 1, 'pair token claim must be attempted exactly once');
+      assert.strictEqual(calls[0].url, 'https://192.168.1.50:5001/api/pairing/claim');
+      assert.strictEqual(replaceCalls.length, 1, 'pairing params must be scrubbed even when the claim fails');
+      assert.strictEqual(replaceCalls[0][2], '/', 'token, paired and thumbprint must not remain in the URL');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+      assert.strictEqual(reloads, 0);
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
+  });
+});
+
+describe('saleRecovery cashier isolation (#12)', () => {
+  const now = 1_700_000_000_000;
+  const snapA = { saleId: 42, cashierId: 7, itemCount: 3, status: 'Pending', savedAt: now - 1000 };
+
+  function createMemoryStorage() {
+    const store = new Map();
+    return {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => { store.set(key, String(value)); },
+      removeItem: (key) => { store.delete(key); },
+      clear: () => { store.clear(); }
+    };
+  }
+
+  beforeEach(() => {
+    globalThis.window = { localStorage: createMemoryStorage(), sessionStorage: createMemoryStorage() };
+  });
+
+  afterEach(() => {
+    delete globalThis.window;
+  });
+
+  it('1. Cashier B is never offered Cashier A snapshot; A is offered it; legacy null-cashier snapshot is offerable to B', () => {
+    assert.strictEqual(isSnapshotOwnedByCashier(snapA, 8), false);
+    assert.strictEqual(isSnapshotOwnedByCashier(snapA, 7), true);
+    assert.strictEqual(isSnapshotOwnedByCashier({ ...snapA, cashierId: '7' }, 7), true, 'string/number ids must compare equal');
+    assert.strictEqual(canOfferRecovery(snapA, now, 8), false);
+    assert.strictEqual(canOfferRecovery(snapA, now, 7), true);
+    assert.strictEqual(canOfferRecovery({ ...snapA, cashierId: null }, now, 8), true, 'legacy null snapshots stay offerable');
+  });
+
+  it('2. hasOrphanedSnapshot hides A snapshot from B without deleting it, and A still sees it afterwards', () => {
+    saveRecoverySnapshot({ saleId: 42, cashierId: 7, itemCount: 3, status: 'Pending' });
+
+    assert.strictEqual(hasOrphanedSnapshot(Date.now(), 8), false, 'B must never see A crashed cart');
+    const stored = readRecoverySnapshot();
+    assert.ok(stored, 'B checks must not delete A snapshot from localStorage');
+    assert.strictEqual(stored.saleId, 42);
+    assert.strictEqual(stored.cashierId, 7);
+    assert.strictEqual(hasOrphanedSnapshot(Date.now(), 7), true, 'A can still recover after B session');
+  });
+
+  it('3. Visible pending recovery is null for B and the snapshot for A (recover/discard guard relies on the same ownership check)', () => {
+    assert.strictEqual(isSnapshotOwnedByCashier(snapA, 8), false, 'recover/discard must be denied for B');
+    assert.strictEqual(resolveVisiblePendingRecovery(snapA, 8), null);
+    assert.deepStrictEqual(resolveVisiblePendingRecovery(snapA, 7), snapA);
+    assert.deepStrictEqual(resolveVisiblePendingRecovery({ ...snapA, cashierId: null }, 8), { ...snapA, cashierId: null });
+  });
+
+  it('4. With visible pendingRecovery null for B, the stored-snapshot fallback still denies B and allows A (recover/discard must not clear A snapshot)', () => {
+    saveRecoverySnapshot({ saleId: 42, cashierId: 7, itemCount: 3, status: 'Pending' });
+    const visibleForB = resolveVisiblePendingRecovery(readRecoverySnapshot(), 8);
+    assert.strictEqual(visibleForB, null, 'B visible recovery is null even though A snapshot is stored');
+
+    // Mismo predicado que recoverPendingSale/discardPendingRecovery: visible ?? stored.
+    const effectiveForB = visibleForB ?? readRecoverySnapshot();
+    assert.strictEqual(isSnapshotOwnedByCashier(effectiveForB, 8), false, 'B recover/discard must hide without clearing');
+    const storedAfterB = readRecoverySnapshot();
+    assert.ok(storedAfterB && storedAfterB.saleId === 42, 'A snapshot survives B recover/discard predicate');
+
+    const effectiveForA = resolveVisiblePendingRecovery(readRecoverySnapshot(), 7) ?? readRecoverySnapshot();
+    assert.strictEqual(isSnapshotOwnedByCashier(effectiveForA, 7), true, 'A recovers normally after B session');
   });
 });
 

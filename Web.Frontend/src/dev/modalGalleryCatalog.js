@@ -19,7 +19,6 @@ export const MODAL_GALLERY_ITEMS = [
   { slug: 'register-return', title: 'Registrar Devolución' },
   { slug: 'return-ticket', title: 'Comprobante de Devolución' },
   { slug: 'credit-payment', title: 'Registrar Abono CxC' },
-  { slug: 'credit-return', title: 'Devolución de Venta a Crédito' },
   { slug: 'credit-statement', title: 'Estado de Cuenta' },
   { slug: 'register-advance', title: 'Registrar Anticipo' },
   { slug: 'advance-refund', title: 'Devolución de Saldo a Favor' },

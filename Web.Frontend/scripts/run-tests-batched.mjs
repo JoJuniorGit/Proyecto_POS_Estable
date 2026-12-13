@@ -15,7 +15,7 @@ export const DEFAULT_CONCURRENCY = Math.max(1, Math.min(4, os.cpus().length));
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_SRC_DIR = path.join(PACKAGE_ROOT, 'src');
-const TEST_FILE_PATTERN = /\.test\.m?js$/;
+const TEST_FILE_PATTERN = /\.test\.(?:m?js|jsx)$/;
 const TEST_CALL_PATTERN = /(?:^|[^\w$.])(?:it|test)(?:\.(?:skip|only|todo))?\s*\(/gm;
 const SUMMARY_LINE_PATTERN =
   /^[ \t]*[ℹ#][ \t]+(tests|suites|pass|fail|cancelled|skipped|todo)[ \t]+(\d+)\b/gm;

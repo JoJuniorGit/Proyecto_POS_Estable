@@ -21,7 +21,6 @@ import EditSaleModal from '../components/pos/EditSaleModal';
 import RegisterReturnModal from '../components/returns/RegisterReturnModal';
 import ReturnTicketModal from '../components/returns/ReturnTicketModal';
 import CreditPaymentModal from '../components/credit/CreditPaymentModal';
-import CreditReturnModal from '../components/credit/CreditReturnModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
 import RegisterAdvanceModal from '../components/credit/RegisterAdvanceModal';
 import AdvanceCashRefundModal from '../components/credit/AdvanceCashRefundModal';
@@ -200,8 +199,6 @@ function renderModal(slug) {
           onViewOrderDetail={noop}
         />
       );
-    case 'credit-return':
-      return <CreditReturnModal isOpen onClose={noop} row={receivable} onSuccess={noop} />;
     case 'credit-statement':
       return (
         <CreditStatementModal

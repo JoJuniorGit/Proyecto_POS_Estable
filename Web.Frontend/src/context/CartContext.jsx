@@ -14,7 +14,7 @@ import {
 } from '../services/salesApi';
 import { getLineAmounts } from '../utils/formatters';
 import { bsToUsd } from '../utils/money';
-import { hasOrphanedSnapshot, readRecoverySnapshot, saveRecoverySnapshot, clearRecoverySnapshot } from '../utils/saleRecovery';
+import { hasOrphanedSnapshot, readRecoverySnapshot, saveRecoverySnapshot, clearRecoverySnapshot, isSnapshotOwnedByCashier } from '../utils/saleRecovery';
 import { detectOtherTab, startTabPresenceResponder } from '../utils/tabPresence';
 
 const CartStateContext = createContext(null);
@@ -41,6 +41,18 @@ const CART_STORAGE_KEYS = ['active_pos_sale_id', 'active_pos_sale_cache', 'activ
 export function shouldClearCartOnSessionChange(previousUserId, nextUserId) {
   if (previousUserId === null || previousUserId === undefined) return false;
   return previousUserId !== (nextUserId ?? null);
+}
+
+/**
+ * #12: el snapshot de recuperación solo se expone a su cajero dueño (o a cualquiera
+ * si es legado sin cashierId). Ocultarlo nunca borra el snapshot almacenado.
+ * @param {object|null} snapshot
+ * @param {number|string|null|undefined} userId
+ * @returns {object|null}
+ */
+export function resolveVisiblePendingRecovery(snapshot, userId) {
+  if (!snapshot || !isSnapshotOwnedByCashier(snapshot, userId)) return null;
+  return snapshot;
 }
 
 /**
@@ -177,8 +189,8 @@ export function CartProvider({ children }) {
     }
     return null;
   });
-  const [pendingRecovery, setPendingRecovery] = useState(() => (hasOrphanedSnapshot() ? readRecoverySnapshot() : null));
-  const [recoveryResolved, setRecoveryResolved] = useState(() => !hasOrphanedSnapshot());
+  const [pendingRecovery, setPendingRecovery] = useState(() => (hasOrphanedSnapshot(Date.now(), user?.id) ? readRecoverySnapshot() : null));
+  const [recoveryResolved, setRecoveryResolved] = useState(() => !hasOrphanedSnapshot(Date.now(), user?.id));
   const [selectedItemId, setSelectedItemId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -190,7 +202,7 @@ export function CartProvider({ children }) {
   const currentSaleRef = useRef(currentSale);
   currentSaleRef.current = currentSale;
   const recoveryUnresolvedRef = useRef(Boolean(pendingRecovery));
-  recoveryUnresolvedRef.current = Boolean(pendingRecovery);
+  recoveryUnresolvedRef.current = Boolean(resolveVisiblePendingRecovery(pendingRecovery, user?.id));
   // S4: id vigente y cajero previo para detectar logout/cambio de usuario también en callbacks
   // async ya en vuelo (un response tardío no debe repoblar el carrito del usuario anterior).
   const userIdRef = useRef(user?.id ?? null);
@@ -218,6 +230,16 @@ export function CartProvider({ children }) {
       clearExchange,
     });
   }, [user?.id, clearExchange]);
+
+  // #12: al montar sin usuario (o como otro cajero) el snapshot ajeno queda oculto;
+  // cuando inicia sesión su dueño, se le vuelve a ofrecer sin haberlo borrado.
+  useEffect(() => {
+    if (!user?.id || pendingRecovery) return;
+    if (hasOrphanedSnapshot(Date.now(), user.id)) {
+      setPendingRecovery(readRecoverySnapshot());
+      setRecoveryResolved(false);
+    }
+  }, [user?.id, pendingRecovery]);
 
   const persistSaleState = useCallback((saleOverride) => {
     if (typeof window === 'undefined') return;
@@ -249,17 +271,22 @@ export function CartProvider({ children }) {
       console.warn('[CartContext] Error persistiendo la venta activa:', e);
     }
 
+    // #12: persistir la venta de B nunca pisa ni borra el snapshot crasheado de A.
+    const storedSnapshot = readRecoverySnapshot();
+    const mayTouchSnapshot = !storedSnapshot || isSnapshotOwnedByCashier(storedSnapshot, user?.id);
     if (sale?.id && sale.status === 'Pending' && hasItems) {
-      saveRecoverySnapshot({
-        saleId: sale.id,
-        cashierId: sale.cashierId ?? user?.id ?? null,
-        cashierName: user?.name ?? null,
-        customerName: sale.customerName ?? null,
-        itemCount: sale.items.length,
-        totalUSD: sale.totalUSD ?? 0,
-        status: sale.status,
-      });
-    } else {
+      if (mayTouchSnapshot) {
+        saveRecoverySnapshot({
+          saleId: sale.id,
+          cashierId: sale.cashierId ?? user?.id ?? null,
+          cashierName: user?.name ?? null,
+          customerName: sale.customerName ?? null,
+          itemCount: sale.items.length,
+          totalUSD: sale.totalUSD ?? 0,
+          status: sale.status,
+        });
+      }
+    } else if (mayTouchSnapshot) {
       clearRecoverySnapshot();
     }
   }, [user?.id, user?.name]);
@@ -373,6 +400,9 @@ export function CartProvider({ children }) {
   // ventas Pending huérfanas sin cajero asignado; al iniciar sesión el efecto se re-ejecuta.
   useEffect(() => {
     if (!user?.id || !recoveryResolved || currentSaleRef.current?.id) return;
+    // #12: mientras exista un snapshot recuperable para este cajero no se crea una
+    // venta nueva (su persistencia vacía borraría el snapshot antes de resolverlo).
+    if (hasOrphanedSnapshot(Date.now(), user.id)) return;
 
     const restoreOrStartSale = async () => {
       const restoreUserId = user?.id;
@@ -598,7 +628,22 @@ const resetCart = useCallback(async () => {
   const recoverPendingSale = useCallback(async () => {
     const snapshot = pendingRecovery;
 
+    // #12: otro cajero no recupera ni borra el snapshot ajeno; solo se oculta.
+    if (snapshot && !isSnapshotOwnedByCashier(snapshot, userIdRef.current)) {
+      setPendingRecovery(null);
+      setRecoveryResolved(true);
+      return false;
+    }
+
     if (!snapshot?.saleId) {
+      // #12: con pendingRecovery visible en null (snapshot ajeno filtrado para B),
+      // recuperar no debe borrar el snapshot almacenado de A; solo se oculta.
+      const storedSnapshot = readRecoverySnapshot();
+      if (storedSnapshot && !isSnapshotOwnedByCashier(storedSnapshot, userIdRef.current)) {
+        setPendingRecovery(null);
+        setRecoveryResolved(true);
+        return false;
+      }
       clearRecoverySnapshot();
       setPendingRecovery(null);
       setRecoveryResolved(true);
@@ -635,11 +680,21 @@ const resetCart = useCallback(async () => {
   }, [pendingRecovery, persistSaleState]);
 
   const discardPendingRecovery = useCallback(() => {
+    // #12: descartar solo aplica al dueño; ante un snapshot ajeno se oculta sin borrarlo.
+    // Si el visible es null (filtrado para otro cajero), manda el almacenado: descartar
+    // desde B nunca borra el snapshot crasheado de A.
+    const storedSnapshot = pendingRecovery ?? readRecoverySnapshot();
+    if (storedSnapshot && !isSnapshotOwnedByCashier(storedSnapshot, userIdRef.current)) {
+      setPendingRecovery(null);
+      setRecoveryResolved(true);
+      setRecoveryError(null);
+      return;
+    }
     clearRecoverySnapshot();
     setPendingRecovery(null);
     setRecoveryResolved(true);
     setRecoveryError(null);
-  }, []);
+  }, [pendingRecovery]);
 
   const flushSaleState = useCallback(() => persistSaleState(), [persistSaleState]);
 
@@ -679,7 +734,7 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
 
   const stateValue = useMemo(() => ({
     currentSale,
-    pendingRecovery,
+    pendingRecovery: resolveVisiblePendingRecovery(pendingRecovery, user?.id),
     recoveryError,
     recoveryProcessing,
     items,
@@ -693,7 +748,7 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     subtotalBsS,
     totalBsS,
     effectiveTotalUSD,
-  }), [currentSale, pendingRecovery, recoveryError, recoveryProcessing, items, selectedItemId, loading, error, subtotalUSD, totalUSD, subtotalBsS, totalBsS, effectiveTotalUSD]);
+  }), [currentSale, pendingRecovery, user?.id, recoveryError, recoveryProcessing, items, selectedItemId, loading, error, subtotalUSD, totalUSD, subtotalBsS, totalBsS, effectiveTotalUSD]);
 
   const applySaleUpdate = useCallback((updatedSale) => {
     if (!updatedSale?.id) return;

@@ -58,7 +58,14 @@ export function readCleanShutdown() {
   }
 }
 
-export function canOfferRecovery(snapshot, now = Date.now()) {
+// #12: un snapshot ajeno nunca se ofrece a otro cajero; el legado sin cashierId
+// (null) se trata como recuperable por compatibilidad con sesiones ya crasheadas.
+export function isSnapshotOwnedByCashier(snapshot, cashierId) {
+  if (!snapshot || snapshot.cashierId == null) return true;
+  return Number(snapshot.cashierId) === Number(cashierId);
+}
+
+export function canOfferRecovery(snapshot, now = Date.now(), cashierId) {
   if (!snapshot || typeof snapshot !== 'object') return false;
 
   const saleId = Number(snapshot.saleId);
@@ -72,12 +79,14 @@ export function canOfferRecovery(snapshot, now = Date.now()) {
   const savedAt = Number(snapshot.savedAt);
   if (!Number.isFinite(savedAt) || savedAt <= 0) return false;
 
+  if (!isSnapshotOwnedByCashier(snapshot, cashierId)) return false;
+
   return now - savedAt <= RECOVERY_MAX_AGE_MS;
 }
 
-export function hasOrphanedSnapshot(now = Date.now()) {
+export function hasOrphanedSnapshot(now = Date.now(), cashierId) {
   const snapshot = readRecoverySnapshot();
-  if (!canOfferRecovery(snapshot, now)) return false;
+  if (!canOfferRecovery(snapshot, now, cashierId)) return false;
 
   const clean = readCleanShutdown();
   if (clean && clean.saleId === Number(snapshot.saleId) && clean.at >= Number(snapshot.savedAt)) return false;

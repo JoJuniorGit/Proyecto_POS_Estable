@@ -13,7 +13,6 @@ import {
   completeCreditSaleWithAuthorization,
   registerCreditPayment,
   cancelCreditSale,
-  registerCreditReturn,
   getCreditSaleReceipt,
   getCreditPaymentReceipt,
   isCreditOverLimitError,
@@ -169,7 +168,7 @@ describe('creditApi — filtros de cartera global', () => {
   });
 });
 
-describe('creditApi — cierre a crédito, abonos, anulación y devolución', () => {
+describe('creditApi — cierre a crédito, abonos y anulación', () => {
   let originalFetch;
   let fetchCalls;
 
@@ -293,21 +292,6 @@ describe('creditApi — cierre a crédito, abonos, anulación y devolución', ()
     assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), { reason: null });
   });
 
-  it('14. registerCreditReturn POSTs items/reason with a stable Idempotency-Key header', async () => {
-    await registerCreditReturn(
-      9,
-      { items: [{ saleItemId: 3, quantity: 2 }], reason: ' dañado ' },
-      'ret-key'
-    );
-
-    assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/sales/9/credit-return');
-    assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'ret-key');
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      items: [{ saleItemId: 3, quantity: 2 }],
-      reason: 'dañado',
-      idempotencyKey: 'ret-key',
-    });
-  });
 });
 
 describe('creditApi — comprobantes PDF', () => {

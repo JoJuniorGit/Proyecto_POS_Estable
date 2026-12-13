@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.resolve(__dirname, name), 'utf-8');
 
-const returnSource = read('CreditReturnModal.jsx');
 const paymentSource = read('CreditPaymentModal.jsx');
 
 function assertCreditModalWiring(source, label) {
@@ -20,13 +19,7 @@ function assertCreditModalWiring(source, label) {
 }
 
 describe('CxC modals — fingerprinted attempt holders (13A / S12)', () => {
-  it('1. CreditReturnModal reuses the key on network retry and rotates on edited lines', () => {
-    assertCreditModalWiring(returnSource, 'CreditReturnModal');
-    assert.match(returnSource, /registerCreditReturn\(row\.saleId, \{[\s\S]{0,120}\}, idempotencyKey, \{ claimToken \}\)/);
-    assert.doesNotMatch(returnSource, /\}, null, \{ claimToken \}\)/);
-  });
-
-  it('2. CreditPaymentModal no longer sends null per click', () => {
+  it('1. CreditPaymentModal no longer sends null per click', () => {
     assertCreditModalWiring(paymentSource, 'CreditPaymentModal');
     assert.match(paymentSource, /registerCreditPayment\(payload, idempotencyKey, \{ claimToken \}\)/);
     assert.doesNotMatch(paymentSource, /registerCreditPayment\(payload, null,/);

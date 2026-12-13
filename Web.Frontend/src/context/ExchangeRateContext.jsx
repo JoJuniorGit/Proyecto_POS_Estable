@@ -6,11 +6,44 @@ import { registerShutdownCleanup } from '../utils/shutdownRegistry';
 
 const ExchangeRateContext = createContext();
 
+export const RATE_OUTDATED_MS = 24 * 60 * 60 * 1000;
+export const RATE_TICK_INTERVAL_MS = 60_000;
+
+/** #16: frontera pura de expiración; `nowMs` permite verificar el cruce de las 24h. */
+export function isRateOutdatedAt(lastUpdated, nowMs) {
+  if (!lastUpdated) return true;
+  return nowMs - new Date(lastUpdated).getTime() > RATE_OUTDATED_MS;
+}
+
+/**
+ * #16: ticker de 1 minuto que reevalúa la expiración en pestañas abiertas sin
+ * broadcast nuevo. Los temporizadores son inyectables (mismo patrón que
+ * createInactivityWatcher) para verificar el flip y el cleanup con fake timers.
+ */
+export function createRateOutdatedTicker({
+  onTick,
+  intervalMs = RATE_TICK_INTERVAL_MS,
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval,
+  now = () => Date.now(),
+} = {}) {
+  const intervalId = setIntervalFn(() => onTick(now()), intervalMs);
+  let stopped = false;
+  return {
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      clearIntervalFn(intervalId);
+    },
+  };
+}
+
 export function ExchangeRateProvider({ children }) {
   const { isAuthenticated } = useAuth();
   const [exchangeRate, setExchangeRate] = useState(0);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
     // Both the REST read and the hub negotiate require a session cookie: querying them on the
@@ -74,9 +107,15 @@ export function ExchangeRateProvider({ children }) {
     };
   }, [isAuthenticated]);
 
+  // #16: sin este tick, una pestaña abierta al cruzar las 24h nunca refrescaba el aviso.
+  useEffect(() => {
+    const ticker = createRateOutdatedTicker({ onTick: (tickNow) => setNowTick(tickNow) });
+    return () => ticker.stop();
+  }, []);
+
   const isRateOutdated = useMemo(
-    () => !lastUpdated || (Date.now() - new Date(lastUpdated).getTime() > 24 * 60 * 60 * 1000),
-    [lastUpdated]
+    () => isRateOutdatedAt(lastUpdated, nowTick),
+    [lastUpdated, nowTick]
   );
 
   // 8.6-M1: F5 ahora expone syncBcvRate real. Llama al endpoint que raspa el portal BCV y

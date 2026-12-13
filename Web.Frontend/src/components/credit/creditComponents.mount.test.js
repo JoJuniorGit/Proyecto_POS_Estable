@@ -8,7 +8,6 @@ import React from 'react';
 import CreditProfilePanel from './CreditProfilePanel.jsx';
 import CreditPaymentModal from './CreditPaymentModal.jsx';
 import CreditStatementModal from './CreditStatementModal.jsx';
-import CreditReturnModal from './CreditReturnModal.jsx';
 import CustomerModal from '../pos/CustomerModal.jsx';
 import { AuthProvider } from '../../context/AuthContext';
 
@@ -68,19 +67,11 @@ describe('crédito CxC — montaje real de componentes', () => {
     assert.match(visibleText(html), /Ana Pérez · V-12345678/);
   });
 
-  it('4. renders the statement modal and the return modal without data yet', () => {
+  it('4. renders the statement modal without data yet', () => {
     let statementHtml = '';
-    let returnHtml = '';
     assert.doesNotThrow(() => {
       statementHtml = renderToString(
         <CreditStatementModal isOpen customerId={7} customerName="Ana Pérez" onClose={() => {}} />
-      );
-      returnHtml = renderToString(
-        <CreditReturnModal
-          isOpen
-          row={{ saleId: 9, invoiceDisplay: 'F00009', customerName: 'Ana Pérez', balanceUSD: 100 }}
-          onClose={() => {}}
-        />
       );
     });
 
@@ -88,7 +79,6 @@ describe('crédito CxC — montaje real de componentes', () => {
     assert.match(statementHtml, /csm-modal/);
     assert.match(statementHtml, /modal-footer/);
     assert.match(visibleText(statementHtml), /Ana Pérez/);
-    assert.match(returnHtml, /Devolución de venta a crédito/);
   });
 
   it('5. mounts CustomerModal (with the credit panel wired) inside the auth provider', () => {

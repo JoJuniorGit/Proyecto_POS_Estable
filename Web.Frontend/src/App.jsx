@@ -17,6 +17,7 @@ import FullScreenLoader from './components/ui/FullScreenLoader';
 import SaleRecoveryModal from './components/pos/SaleRecoveryModal';
 import { useShutdownGuard } from './hooks/useShutdownGuard';
 import { hasOpenModals } from './utils/modalRegistry';
+import { isSnapshotOwnedByCashier } from './utils/saleRecovery';
 import { isValidView, normalizeRole, resolveAccessibleView } from './navigation/roleViews';
 import AccessDenied from './navigation/AccessDenied';
 
@@ -63,6 +64,8 @@ function MainApp() {
   const { exchangeRate, isRateOutdated } = useExchangeRate();
   const { pendingExchange, exchangeSeq, clearExchange } = useExchangeReturn() || {};
   const { currentSale, totalUSD, totalBsS, resetCart, updateCustomer, items, pendingRecovery, recoveryError, recoveryProcessing, recoverPendingSale, discardPendingRecovery, flushSaleState } = useCart();
+  // #12: el modal de recuperación solo se muestra al cajero dueño del snapshot.
+  const isRecoveryVisible = Boolean(pendingRecovery) && isSnapshotOwnedByCashier(pendingRecovery, user?.id);
 
   const viewAccess = resolveAccessibleView(user?.role, currentView);
   const activeView = viewAccess.allowed ? currentView : viewAccess.view;
@@ -271,10 +274,10 @@ function MainApp() {
     Boolean(completedInvoice) ||
     Boolean(completedHoldSuccess) ||
     Boolean(exchangeReturnTicket) ||
-    Boolean(pendingRecovery) ||
+    isRecoveryVisible ||
     Boolean(checkoutRef.current?.hasPayments) ||
     hasOpenModals()
-  ), [items.length, isCheckoutOpen, isHoldModalOpen, completedInvoice, completedHoldSuccess, exchangeReturnTicket, pendingRecovery]);
+  ), [items.length, isCheckoutOpen, isHoldModalOpen, completedInvoice, completedHoldSuccess, exchangeReturnTicket, isRecoveryVisible]);
 
   useShutdownGuard({ getHasVolatileState, flushState: flushSaleState });
 
@@ -340,7 +343,7 @@ function MainApp() {
       )}
 
       <SaleRecoveryModal
-        isOpen={Boolean(pendingRecovery)}
+        isOpen={isRecoveryVisible}
         recovery={pendingRecovery}
         isProcessing={recoveryProcessing}
         error={recoveryError}

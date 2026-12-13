@@ -754,10 +754,6 @@
   font-size: 0.82rem;
 }
 
-.credit-return-line-qty {
-  width: 90px;
-}
-
 @media (max-width: 768px) {
   .credit-table-wrap {
     display: none;

@@ -268,34 +268,6 @@ export async function cancelCreditSale(saleId, reason = null, { claimToken = nul
   }, headers ? { headers } : {});
 }
 
-/**
- * Registra la devolución total o parcial de una venta a crédito. El valor por línea lo calcula
- * el servidor sobre la base efectiva; la clave de idempotencia viaja en cuerpo y header.
- * @param {number} saleId
- * @param {{items: Array<{saleItemId: number, quantity: number}>, reason?: string|null}} payload
- * @param {string|null} [idempotencyKey]
- * @param {{ claimToken?: string|null }} [options]
- */
-export async function registerCreditReturn(saleId, payload = {}, idempotencyKey = null, { claimToken = null } = {}) {
-  const key = idempotencyKey || generateIdempotencyKey('credit-ret');
-  const trimmed = typeof payload.reason === 'string' ? payload.reason.trim() : '';
-  const headers = { 'Idempotency-Key': key };
-  if (claimToken) {
-    headers['X-Claim-Token'] = claimToken;
-  }
-
-  return await api.post(`/api/sales/${saleId}/credit-return`, {
-    items: (payload.items || []).map((item) => ({
-      saleItemId: item.saleItemId,
-      quantity: item.quantity,
-    })),
-    reason: trimmed.length > 0 ? trimmed : null,
-    idempotencyKey: key,
-  }, {
-    headers,
-  });
-}
-
 export async function claimCustomerCredit(customerId, { action = 'Management', takeover = false, reason = null } = {}) {
   return await api.post(
     `/api/sales/customers/${customerId}/credit-claim?force=${takeover ? 'true' : 'false'}`,

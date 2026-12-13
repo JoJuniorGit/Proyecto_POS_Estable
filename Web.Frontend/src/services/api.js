@@ -40,6 +40,27 @@ export async function claimPairingToken(apiBaseUrl, token) {
   }
 }
 
+/**
+ * #7: retira los parámetros de emparejamiento de la URL visible. El token es de un
+ * solo uso: tras el intento de claim se quema en éxito y en fallo, para que nunca
+ * quede en el historial ni dispare un nuevo claim al re-resolver la URL base.
+ */
+function scrubPairingParams(urlParams) {
+  try {
+    urlParams.delete('pair');
+    urlParams.delete('paired');
+    urlParams.delete('thumbprint');
+    if (!window.history?.replaceState || !window.location?.pathname) return;
+    const newQuery = urlParams.toString();
+    const newUrl = window.location.pathname + (newQuery ? `?${newQuery}` : '') + (window.location.hash || '');
+    window.history.replaceState({}, (typeof document !== 'undefined' ? document.title : ''), newUrl);
+  } catch (err) {
+    if (typeof console !== 'undefined' && console.warn) {
+      console.warn('Failed to scrub pairing params from URL:', err);
+    }
+  }
+}
+
 export function resolveBaseUrl() {
   if (typeof window === 'undefined') {
     return 'http://localhost:5000';
@@ -49,6 +70,28 @@ export function resolveBaseUrl() {
   const origin = window.location?.origin;
   const hostname = window.location?.hostname || 'localhost';
   const port = window.location?.port ? String(window.location.port) : '';
+
+  // #7: el QR de emparejamiento apunta al origen Kestrel (5000/5001) sin ?api=.
+  // Reclamar antes del early-exit: el objetivo es el propio origen, así que no se
+  // persiste URL ni se recarga; el token se limpia de la URL tras el intento.
+  if (port === '5000' || port === '5001') {
+    try {
+      const pairParams = new URLSearchParams(window.location?.search || '');
+      const pairToken = pairParams.get('pair');
+      const hasApiParam = pairParams.get('api') || pairParams.get('server') || pairParams.get('backend');
+      if (pairToken && !hasApiParam) {
+        const targetOrigin = origin || (isHttps ? `https://${hostname}:5001` : `http://${hostname}:5000`);
+        claimPairingToken(targetOrigin, pairToken).then(
+          () => scrubPairingParams(pairParams),
+          () => scrubPairingParams(pairParams)
+        );
+      }
+    } catch (err) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('Error claiming pairing token on default port:', err);
+      }
+    }
+  }
 
   // 1. Si se sirve directamente desde el servidor Kestrel integrado en 5000 o 5001
   if (port === '5000' || port === '5001') {
@@ -99,18 +142,16 @@ export function resolveBaseUrl() {
             try {
               if (claimed) {
                 localStorage.setItem('pos_custom_api_url', normalized);
-                if (window.history?.replaceState && window.location?.pathname) {
-                  urlParams.delete('api');
-                  urlParams.delete('server');
-                  urlParams.delete('backend');
-                  urlParams.delete('paired');
-                  urlParams.delete('pair');
-                  const newQuery = urlParams.toString();
-                  const newUrl = window.location.pathname + (newQuery ? `?${newQuery}` : '') + (window.location.hash || '');
-                  window.history.replaceState({}, (typeof document !== 'undefined' ? document.title : ''), newUrl);
-                }
+                urlParams.delete('api');
+                urlParams.delete('server');
+                urlParams.delete('backend');
+                scrubPairingParams(urlParams);
                 // Si cambió, forzar recarga para usar la nueva URL validada
                 window.location.reload();
+              } else {
+                // #7: el token se quema también en fallo; sin scrub quedaría en el
+                // historial y podría reintentarse en cada resolveBaseUrl.
+                scrubPairingParams(urlParams);
               }
             } catch (err) {
               if (typeof console !== 'undefined' && console.warn) {

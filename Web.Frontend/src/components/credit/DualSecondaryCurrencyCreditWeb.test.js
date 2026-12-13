@@ -11,7 +11,6 @@ import React from 'react';
 import CreditPaymentModal from './CreditPaymentModal.jsx';
 import { resolveCreditPocketProfile } from './creditLogic.js';
 import { resolveCreditCurrencyLabels } from './CreditProfilePanel.jsx';
-import { resolveCreditReturnCurrencyLabels } from './CreditReturnModal.jsx';
 import { resolveCreditStatementCurrencyLabels } from './CreditStatementModal.jsx';
 import CreditReceivablesPage from '../../pages/CreditReceivablesPage.jsx';
 import { AuthProvider } from '../../context/AuthContext';
@@ -101,10 +100,6 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
     assert.strictEqual(
       resolveCreditStatementCurrencyLabels(DUAL_USD_VES).localLabel,
       'Bs.S'
-    );
-    assert.strictEqual(
-      resolveCreditReturnCurrencyLabels(DUAL_USD_COP).localLabel,
-      'COP'
     );
   });
 
