@@ -147,7 +147,36 @@ public partial class SalesService
                 {
                     decimal dust = Math.Round(totalRequestedUsd - totalOpenUsd, 4, MidpointRounding.AwayFromZero);
                     var last = resolvedTenders[^1];
-                    resolvedTenders[^1] = last with { AmountUsd = Math.Max(0m, Math.Round(last.AmountUsd - dust, 4, MidpointRounding.AwayFromZero)) };
+                    decimal trimmedUsd = Math.Max(0m, Math.Round(last.AmountUsd - dust, 4, MidpointRounding.AwayFromZero));
+                    decimal? trimmedExplicitLocal = last.ExplicitLocalAmount;
+                    decimal? trimmedPocketDebit = last.PocketDebitAmount;
+
+                    if (!string.IsNullOrWhiteSpace(last.CustomerCreditCurrency))
+                    {
+                        string? normalizedCreditIso = CurrencyCodeNormalizer.NormalizeToIso(last.CustomerCreditCurrency);
+                        if (string.Equals(normalizedCreditIso, "USD", StringComparison.Ordinal))
+                        {
+                            trimmedPocketDebit = Math.Round(trimmedUsd, 2, MidpointRounding.AwayFromZero);
+                            trimmedExplicitLocal = Math.Round(trimmedPocketDebit.Value * paymentRate, 2, MidpointRounding.AwayFromZero);
+                        }
+                        else
+                        {
+                            decimal recomputedLocal = Math.Round(trimmedUsd * paymentRate, 2, MidpointRounding.AwayFromZero);
+                            trimmedPocketDebit = recomputedLocal;
+                            trimmedExplicitLocal = recomputedLocal;
+                        }
+                    }
+                    else if (last.ExplicitLocalAmount.HasValue)
+                    {
+                        trimmedExplicitLocal = Math.Round(trimmedUsd * paymentRate, 2, MidpointRounding.AwayFromZero);
+                    }
+
+                    resolvedTenders[^1] = last with
+                    {
+                        AmountUsd = trimmedUsd,
+                        ExplicitLocalAmount = trimmedExplicitLocal,
+                        PocketDebitAmount = trimmedPocketDebit
+                    };
                 }
 
                 // 22A-S2: todo abono (efectivo, electrónico o Saldo a Favor) se serializa con el
