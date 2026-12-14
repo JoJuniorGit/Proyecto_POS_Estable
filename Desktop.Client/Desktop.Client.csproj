@@ -22,13 +22,12 @@
     <PackageReference Include="ZXing.Net.Bindings.Windows.Compatibility" />
   </ItemGroup>
 
-  <!-- Wave 3 #10: opt-out for production installer builds. Default false keeps the
-       e2e mock available in standard Release builds (CI runs CommandCenter.Wpf.E2ETests
-       against Release, so the DEBUG preprocessor symbol must NOT be used). The release
-       script passes DisableE2EMock=true, which defines DISABLE_E2E_MOCK and excludes
-       the mock handler from compilation. -->
+  <!-- Wave 3 #10 / Round 5 #1: opt-in for E2E mock builds. Default true keeps the
+       E2E mock excluded from standard and production builds (DISABLE_E2E_MOCK). CI
+       runs CommandCenter.Wpf.E2ETests with -p:DisableE2EMock=false explicitly so the
+       mock mode is compiled in only for E2E runs. -->
   <PropertyGroup>
-    <DisableE2EMock Condition="'$(DisableE2EMock)' == ''">false</DisableE2EMock>
+    <DisableE2EMock Condition="'$(DisableE2EMock)' == ''">true</DisableE2EMock>
     <DefineConstants Condition="'$(DisableE2EMock)' == 'true'">$(DefineConstants);DISABLE_E2E_MOCK</DefineConstants>
   </PropertyGroup>
 

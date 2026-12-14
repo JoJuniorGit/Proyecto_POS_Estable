@@ -245,7 +245,7 @@ jobs:
       # El harness lanza Backend.API.exe y Desktop.Client.exe desde bin/Release (el csproj E2E no
       # tiene referencias de proyecto): el build completo de la solución es prerequisito.
       - name: Build Solution (TreatWarningsAsErrors)
-        run: dotnet build CommandCenter.slnx --no-restore --configuration Release
+        run: dotnet build CommandCenter.slnx --no-restore --configuration Release -p:DisableE2EMock=false
 
       - name: Generate Stable HTTPS Certificate for E2E
         shell: pwsh

@@ -51,5 +51,11 @@
     <ProjectReference Include="..\UpdaterService\UpdaterService.csproj" />
   </ItemGroup>
 
+  <!-- Round 5 #1 (Option A): Desktop.Client defaults to DisableE2EMock=true and excludes
+       E2EMockHttpMessageHandler.cs. Compile it here only when not already included in Desktop.Client
+       so E2E mock contract tests keep running without compiling the mock into production binaries. -->
+  <ItemGroup Condition="'$(DisableE2EMock)' != 'false'">
+    <Compile Include="..\Desktop.Client\Services\E2EMockHttpMessageHandler.cs" Link="TestDoubles\E2EMockHttpMessageHandler.cs" />
+  </ItemGroup>
 
 </Project>
