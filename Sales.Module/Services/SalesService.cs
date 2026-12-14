@@ -52,7 +52,58 @@ public partial class SalesService : ISalesService
     // (AddItemAsync y UpdateSaleItemsAsync). El adelanto de efectivo solo entra por CreateCashAdvanceSaleAsync.
     private const string CashAdvanceSaleItemRejectionMessage = "Los productos de adelanto de efectivo no pueden agregarse ni modificarse en una venta; use el flujo de adelanto de efectivo.";
 
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SalesService(
+        SalesDbContext context,
+        IInventoryService inventoryService,
+        IDomainEventDispatcher domainEventDispatcher,
+        ICashDrawerService cashDrawerService,
+        ISystemSettingsService settingsService,
+        Sales.Module.Interfaces.IHoldOrderNotifier holdOrderNotifier,
+        Microsoft.Extensions.Logging.ILogger<SalesService> logger,
+        IMemoryCache cache,
+        ICreditService creditService,
+        IMonetaryProfileService monetaryProfileService,
+        ICurrencyRateService currencyRateService,
+        Sales.Module.Interfaces.ISalesClaimNotifier salesClaimNotifier,
+        ICustomerCreditService customerCreditService,
+        Sales.Module.Services.IdempotencyTtl idempotencyTtl,
+        ITimeZoneProvider timeZoneProvider)
+        : this(
+            context,
+            inventoryService,
+            domainEventDispatcher,
+            cashDrawerService,
+            settingsService,
+            holdOrderNotifier,
+            logger,
+            cache,
+            creditService,
+            monetaryProfileService,
+            currencyRateService,
+            salesClaimNotifier,
+            customerCreditService,
+            idempotencyTtl,
+            timeZoneProvider,
+            allowOptionalDependencies: true)
+    {
+        ArgumentNullException.ThrowIfNull(inventoryService);
+        ArgumentNullException.ThrowIfNull(domainEventDispatcher);
+        ArgumentNullException.ThrowIfNull(cashDrawerService);
+        ArgumentNullException.ThrowIfNull(settingsService);
+        ArgumentNullException.ThrowIfNull(holdOrderNotifier);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(creditService);
+        ArgumentNullException.ThrowIfNull(monetaryProfileService);
+        ArgumentNullException.ThrowIfNull(currencyRateService);
+        ArgumentNullException.ThrowIfNull(salesClaimNotifier);
+        ArgumentNullException.ThrowIfNull(customerCreditService);
+        ArgumentNullException.ThrowIfNull(idempotencyTtl);
+        ArgumentNullException.ThrowIfNull(timeZoneProvider);
+    }
+
+    internal SalesService(
         SalesDbContext context,
         IInventoryService inventoryService,
         IDomainEventDispatcher domainEventDispatcher,
@@ -67,8 +118,12 @@ public partial class SalesService : ISalesService
         Sales.Module.Interfaces.ISalesClaimNotifier? salesClaimNotifier = null,
         ICustomerCreditService? customerCreditService = null,
         Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null,
-        ITimeZoneProvider? timeZoneProvider = null)
+        ITimeZoneProvider? timeZoneProvider = null,
+        bool allowOptionalDependencies = true)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = allowOptionalDependencies;
+
         _context = context;
         _history = new SalesHistoryService(context, timeZoneProvider);
         // 8.211-T3c3b1 (S4): the profile must be assigned before the anchor is built so Single

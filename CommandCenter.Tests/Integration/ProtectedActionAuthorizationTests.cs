@@ -472,6 +472,9 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
                     provider.GetRequiredService<SalesDbContext>(),
                     TimeSpan.FromSeconds(60),
                     inventoryService: authorizationInventory.Object));
+            builder.Services.AddScoped<ICheckoutCalculationService>(_ => Mock.Of<ICheckoutCalculationService>());
+            builder.Services.AddScoped<IManagementClaimService>(_ => Mock.Of<IManagementClaimService>());
+            builder.Services.AddScoped<Core.Interfaces.IManualPricePolicy>(_ => new Core.Services.ManualPricePolicy(settings.Object));
 
             _application = builder.Build();
             _application.UseAuthentication();

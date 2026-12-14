@@ -46,15 +46,46 @@ public partial class SalesController : ControllerBase
     private readonly IManagementClaimService? _claimService;
     private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
 
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SalesController(
-        ISalesService salesService, 
+        ISalesService salesService,
+        Core.Interfaces.ICurrentUserService currentUserService,
+        Core.Interfaces.IIdempotencyService idempotencyService,
+        IAuthorizationCoordinator authorizationCoordinator,
+        ICheckoutCalculationService checkoutCalculationService,
+        IManagementClaimService claimService,
+        Core.Interfaces.IManualPricePolicy manualPricePolicy)
+        : this(
+            salesService,
+            currentUserService,
+            idempotencyService,
+            authorizationCoordinator,
+            checkoutCalculationService,
+            claimService,
+            manualPricePolicy,
+            allowOptionalDependencies: true)
+    {
+        ArgumentNullException.ThrowIfNull(idempotencyService);
+        ArgumentNullException.ThrowIfNull(authorizationCoordinator);
+        ArgumentNullException.ThrowIfNull(checkoutCalculationService);
+        ArgumentNullException.ThrowIfNull(claimService);
+        ArgumentNullException.ThrowIfNull(manualPricePolicy);
+    }
+
+    internal SalesController(
+        ISalesService salesService,
         Core.Interfaces.ICurrentUserService currentUserService,
         Core.Interfaces.IIdempotencyService? idempotencyService = null,
         IAuthorizationCoordinator? authorizationCoordinator = null,
         ICheckoutCalculationService? checkoutCalculationService = null,
         IManagementClaimService? claimService = null,
-        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null)
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null,
+        bool allowOptionalDependencies = true)
     {
+        ArgumentNullException.ThrowIfNull(salesService);
+        ArgumentNullException.ThrowIfNull(currentUserService);
+        _ = allowOptionalDependencies;
+
         _salesService = salesService;
         _currentUserService = currentUserService;
         _idempotencyService = idempotencyService;
@@ -104,10 +135,10 @@ public partial class SalesController : ControllerBase
         }
         catch (System.Collections.Generic.KeyNotFoundException)
         {
-            return true;
+            return false;
         }
 
-        if (meta == null) return true;
+        if (meta == null) return false;
 
         if (string.Equals(meta.Value.Status, "OnHold", StringComparison.Ordinal)) return true;
 
