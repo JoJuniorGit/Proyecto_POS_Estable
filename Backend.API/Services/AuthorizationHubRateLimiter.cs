@@ -44,30 +44,40 @@ public sealed class AuthorizationHubRateLimiter : IAuthorizationHubRateLimiter
         retryAfterSeconds = 0;
         if (userId <= 0)
         {
-            // La identidad inválida se rechaza antes de llegar aquí; no consume cupo.
-            return true;
+            retryAfterSeconds = 1;
+            return false;
         }
 
         var key = $"{userId}:{operation}";
         var now = _timeProvider.GetUtcNow();
-        var window = _windows.GetOrAdd(key, _ => new Window(now));
 
-        lock (window)
+        while (true)
         {
-            if (now - window.Start >= _window)
-            {
-                window.Start = now;
-                window.Count = 0;
-            }
+            var window = _windows.GetOrAdd(key, _ => new Window(now));
 
-            if (window.Count >= _permitLimit)
+            lock (window)
             {
-                var remaining = window.Start + _window - now;
-                retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
-                return false;
-            }
+                if (!_windows.TryGetValue(key, out var current) || !ReferenceEquals(current, window))
+                {
+                    continue;
+                }
 
-            window.Count++;
+                if (now - window.Start >= _window)
+                {
+                    window.Start = now;
+                    window.Count = 0;
+                }
+
+                if (window.Count >= _permitLimit)
+                {
+                    var remaining = window.Start + _window - now;
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
+                    return false;
+                }
+
+                window.Count++;
+                break;
+            }
         }
 
         if (_windows.Count > CleanupThreshold)
@@ -86,7 +96,7 @@ public sealed class AuthorizationHubRateLimiter : IAuthorizationHubRateLimiter
             {
                 if (now - entry.Value.Start >= _window)
                 {
-                    _windows.TryRemove(entry.Key, out _);
+                    _windows.TryRemove(KeyValuePair.Create(entry.Key, entry.Value));
                 }
             }
         }
